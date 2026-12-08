@@ -10,6 +10,8 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -195,12 +197,12 @@ object GymType {
     val discardAction = TextStyle(fontFamily = FontFamily.Default, fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp)
     val onboardingBackGlyph = TextStyle(fontSize = 32.sp)
 
-    // Onboarding.
+    // Onboarding. A page's title and body stand centred in balanced lines, unhyphenated.
     val wordmark = sans(30, FontWeight.Bold, leading = 36)
     val onboardingKicker = sans(11, FontWeight.Medium, leading = 16, tracking = 2.2)
-    val onboardingTitle = gymTypography.headlineLarge.copy(lineHeight = 38.sp)
-    val onboardingBody = gymTypography.bodyLarge.copy(lineHeight = 24.sp)
-    val onboardingChip = gymTypography.labelSmall.copy(lineHeight = 16.sp, letterSpacing = .1.sp)
+    val onboardingTitle = gymTypography.headlineLarge.copy(lineHeight = 38.sp).balanced()
+    val onboardingBody = gymTypography.bodyLarge.copy(lineHeight = 24.sp).balanced()
+    val onboardingChip = gymTypography.labelSmall.copy(lineHeight = 16.sp, letterSpacing = .1.sp, textAlign = TextAlign.Center)
 
     // The debug native-parts specimen's captions.
     val specimenCaption = sans(11, FontWeight.Medium, leading = 15, tracking = 0.0)
@@ -216,6 +218,8 @@ fun GymType.stepperValue(role: TextStyle, size: Int): TextStyle =
 fun TextStyle.overContainer(): TextStyle = LocalTextStyle.current.merge(this)
 
 private fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+private fun TextStyle.balanced(): TextStyle = copy(textAlign = TextAlign.Center, lineBreak = LineBreak.Heading, hyphens = Hyphens.None)
 
 private fun sans(size: Int, weight: FontWeight = FontWeight.Normal, leading: Int? = null, tracking: Double? = null): TextStyle =
     WindmillFont.body(size, weight).tabular()

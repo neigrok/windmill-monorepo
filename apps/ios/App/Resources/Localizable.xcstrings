@@ -32824,48 +32824,48 @@
         }
       }
     },
-    "End the day with a line or a page, in your own words. Nothing is graded or shared." : {
+    "End the day with a line or a page, in your own words." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "দিনটা শেষ করুন এক লাইন বা এক পাতা লিখে, নিজের ভাষায়। কোনো নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।"
+            "value" : "দিনটা শেষ করুন এক লাইন বা এক পাতা লিখে, নিজের ভাষায়।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten. Nichts wird bewertet oder geteilt."
+            "value" : "Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Termina el día con una línea o una página, con tus propias palabras. Nada se califica ni se comparte."
+            "value" : "Termina el día con una línea o una página, con tus propias palabras."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Termine la journée par une ligne ou une page, avec tes propres mots. Rien n’est évalué ni partagé."
+            "value" : "Termine la journée par une ligne ou une page, avec tes propres mots."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri. Tidak ada yang dinilai atau dibagikan."
+            "value" : "Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Termine o dia com uma linha ou uma página, com suas palavras. Nada recebe nota nem é compartilhado."
+            "value" : "Termine o dia com uma linha ou uma página, com suas palavras."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Заверши день строчкой или страницей — своими словами. Ничего не оценивается и никому не показывается."
+            "value" : "Заверши день строчкой или страницей — своими словами."
           }
         }
       }

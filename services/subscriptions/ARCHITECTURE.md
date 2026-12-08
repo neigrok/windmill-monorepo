@@ -451,20 +451,20 @@ a Sentry fingerprint or a throttle's slot:
 | `ApiFailure` | `code` | When | Of the API |
 |---|---|---|---|
 | `Unreachable` | `api_unreachable` | No answer within 3 s: nothing listened, the connection broke or Apple stalled | yes |
-| `Unauthorized` | `api_unauthorized` | 401: Apple refused the token, so the key, its id or its issuer is not the one App Store Connect issued | yes |
+| `Unauthorized` | `api_unauthorized` | 401: Apple refused the token in this environment. The key, its id or its issuer is not one App Store Connect issued, or the environment is production and the app has no release there yet | yes |
 | `RateLimited` | `api_rate_limited` | 429 | yes |
 | `ServerError` | `api_server_error` | A 5xx, or a 404 whose `errorCode` Apple names retryable: 4040002, 4040004 or 4040006 | yes |
 | `NotFound` | `api_not_found` | Any other 404, or a status answer that lists no entry for the lineage | no |
 | `BadRequest` | `api_bad_request` | Any other answer that is not a success, a redirect among them, or an invalid request input | no |
 | `Malformed` | `api_malformed` | A success whose body is not the shape Apple documents, or `hasMore: true` with no cursor or the same cursor passed in | no |
 
-`of_the_api()` is true of a failure any request would meet now, whatever it asks: the sweep stops writing
-hints at one rather than try each ([The sweep](#the-sweep)). The client verifies nothing it pulls: the door
-hands each entry to `SignedDataVerifier::verify_status` ([above](#app-store-signature-verification)), then
-to `decode_status` ([App Store decoding](#app-store-decoding)). `crates/app_store/tests/server_api.rs` runs
-all five operations against an Apple served on a local port: the token's header, claims and signature, each
-environment's host, query and path encoding, redacted `Debug`, `Arc<dyn AppStoreApi>`, and the failure each
-answer comes to.
+`of_the_api()` is true of a failure any request to the same environment would meet now, whatever it asks: the
+sweep stops writing that environment's hints at one rather than try each ([The sweep](#the-sweep)). The client
+verifies nothing it pulls: the door hands each entry to `SignedDataVerifier::verify_status`
+([above](#app-store-signature-verification)), then to `decode_status` ([App Store decoding](#app-store-decoding)).
+`crates/app_store/tests/server_api.rs` runs all five operations against an Apple served on a local port: the
+token's header, claims and signature, each environment's host, query and path encoding, redacted `Debug`,
+`Arc<dyn AppStoreApi>`, and the failure each answer comes to.
 
 The calls, hosts, token and error codes follow Apple's App Store Server API reference:
 [Get All Subscription Statuses](https://developer.apple.com/documentation/appstoreserverapi/get-all-subscription-statuses),
@@ -613,7 +613,7 @@ redacted (spec §10).
 | `settle(kept, code)` | Settles a notification that states nothing to apply with the code of what it was; a settled notification keeps its first outcome |
 | `postpone(kept, by_millis)` | Leaves a kept notification unsettled and out of `unsettled` for that long: one that waits on what no retry brings sooner, such as its subscription's status. A redelivery still hands it back |
 | `unsettled(limit)` | The kept notifications not yet settled and not waiting after a failed attempt or a postponement, the longest kept first: what the sweep applies (§7 step 1) |
-| `store_hints(limit)`, `clear_store_hint(hint)` | The account hints owed to the stores, the longest owed first: each whose subscription is bound to its account. Clearing one once its store took it; a hint owed since to another account stays |
+| `store_hints(environment, limit)`, `clear_store_hint(hint)` | The account hints owed to the stores in one environment, the longest owed first: each whose subscription is bound to its account. Clearing one once its store took it; a hint owed since to another account stays |
 | `forget_stale_store_hints()` | Drops every hint no longer owed, its subscription bound to another account since, and answers how many |
 | `count_store_hint_refusal(hint)` | Counts a refusal by the store a retry cannot change: the hint waits 1, 2, 4 and 8 hours, and the fifth settles it abandoned, which it answers |
 | `erase_account(account)` | The erasure of §6.4, in one transaction: below. It answers an `Erasure`: whether this call recorded the account first, `erased_at`, each lineage it changed with its events' seqs, and how many owed hints it dropped. An erasure repeated changes nothing and answers the first `erased_at` |
@@ -725,6 +725,7 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `stale_subscriptions(verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
 | `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4 fallback) |
 | `history_synced_through(store, environment)` | The persisted `history_watermarks.synced_through` for `(store, environment)`, if any (§7 step 4) |
+| `holds_subscriptions(store, environment)` | Whether any subscription of `(store, environment)` exists, in any state (§7 step 4) |
 | `seed_history_watermark(store, environment, through)` / `advance_history_watermark(store, environment, through)` | Seeds an initial watermark when none exists (`on conflict do nothing`), or advances it monotonically via `greatest` once a history pass completes cleanly |
 | `inbox_backlog()` | Count and oldest age in milliseconds of unsettled (non-failed) inbox rows, read via `inbox_unsettled` (§10) |
 | `transfer_binding(subscription_id, target_account_id)` | Atomically moves a subscription's binding to `target_account_id` through `domain::transfer` (§4 INV-9), updating period attribution, store hints and feed events with entitlement snapshots |
@@ -770,7 +771,8 @@ Two operator CLI subcommands run against the configured database (see [RUNBOOK.m
 - `subscriptions replay-history <sandbox|production> (--since-hours <n> | --from-ms <ms> --to-ms <ms>)`
   reads `ReplayHistoryConfig`, opens the ledger, replays Apple's notification history over the chosen window
   without advancing `history_watermarks`, emits one `sweep.history` JSON line with no payloads or IDs, and
-  exits 0 when all pages finish without failure or truncation.
+  exits 0 when all pages finish without failure or truncation. Production's history refused before the app's
+  release ([Step 4](#the-sweep)) was not replayed, so it exits 1.
 - `subscriptions transfer-binding <subscription-uuid> <target-account-uuid>` reads `DatabaseConfig`, opens the
   ledger, executes `Ledger::transfer_binding` atomically, emits one `operator.transfer_binding` JSON line with
   no IDs, and exits 0 on transfer or idempotent `already_bound`.
@@ -1062,15 +1064,17 @@ the oldest unsettled row is at least 15 minutes old, it emits one throttled Sent
 1. **Drops** every hint no longer owed (`Ledger::forget_stale_store_hints`): its subscription is bound to
    another account since. An account's erasure drops its hints itself ([Writing](#writing)). No account's id
    reaches a store for a subscription it does not hold.
-2. **Reads** `Ledger::store_hints` 100 at a time, the longest owed first, but for hints waiting after a
-   refusal or abandoned.
+2. **Reads** `Ledger::store_hints` 100 at a time for each environment, the longest owed first, but for hints
+   waiting after a refusal or abandoned. Each environment has its own page, so hints one environment's API
+   keeps failing never crowd out the other's.
 3. **Writes** each as the lineage's app account token (Set App Account Token), and clears it once Apple took
    it (`Ledger::clear_store_hint`).
 
 What Apple answers decides what becomes of the hint:
 
 - A failure of the API as a whole (`ApiFailure::of_the_api`: Apple does not answer, refuses the key, limits
-  the rate or fails itself) counts against no hint and ends the pass; the next pass writes the hint again.
+  the rate or fails itself) counts against no hint and skips the rest of that environment's hints for the pass;
+  the other environment's are still written, and the next pass writes this one again.
 - A refusal of this hint (`api_not_found`, `api_bad_request`, `api_malformed`) counts against it
   (`Ledger::count_store_hint_refusal`), as a notification's failed apply does: it waits 1, 2, 4, then 8 hours,
   and the fifth refusal settles it abandoned, never written again and reported once.
@@ -1092,9 +1096,9 @@ Each hint written writes one `store.hint` line: `operation`, `store`, `environme
 | `forgotten` | none; `hints` counts the hints a pass dropped | `info` | no |
 | `refused` | the `ApiFailure`'s: Apple refused this hint, which waits | `warn` | no |
 | `abandoned` | the `ApiFailure`'s: the fifth refusal | `error` | yes, once for each hint |
-| `write_failed` | the `ApiFailure`'s: the API failed as a whole | `error` | yes, at most once in ten minutes for each code |
+| `write_failed` | the `ApiFailure`'s: the API failed as a whole | `error` | yes, at most once in ten minutes for each code in each environment |
 | `unrecorded` | the `StorageError`'s: the ledger did not record what Apple answered | `error` | yes, the same |
-| `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, the same |
+| `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, at most once in ten minutes for each code |
 
 `HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Without an App Store API key it skips
 cleanly without calling Apple, logging errors or emitting a cron check-in. When the API key is configured, each pass
@@ -1103,8 +1107,10 @@ is watched by a Sentry Cron Monitor (`subscriptions-hourly-sweep`, 60-minute int
 pass unwinds). Every successful pull through `Ledger::apply` stamps `verified_at = greatest(verified_at, pulled_at)`
 even when no domain field changed, so unchanged subscriptions are not re-pulled until they become due or stale again.
 API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.storekit.apple.com` vs
-`api.storekit-sandbox.apple.com`), so a flaky Sandbox host never aborts Production pulls or history replay; only
-`ApiFailure::Unauthorized` (invalid shared IAP key), `StoreApiUnavailable`, or a ledger outage ends the whole pass.
+`api.storekit-sandbox.apple.com`), so a failing Sandbox host never aborts Production pulls or history replay, nor
+the reverse; only `StoreApiUnavailable` (no key) or a ledger outage ends the whole pass. A 401 is one environment's
+answer too: Apple refuses an app's production API until the app's first release there, while sandbox takes the same
+key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is always reported.
 
 - **Step 2 (`sweep.due`).** Reads `Ledger::due_subscriptions` 100 rows at a time (up to 100 pages) with keyset
   pagination on `(verified_at asc nulls first, id asc)` for subscriptions whose `accessUntil` (INV-2, including the
@@ -1117,7 +1123,7 @@ API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.
   older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
   a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
   `environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
-  static operation `sweep.drift` (throttled per 10 minutes). Writes one summary `sweep.drift` line (`store`,
+  static operation `sweep.drift` (throttled per 10 minutes in each store environment). Writes one summary `sweep.drift` line (`store`,
   `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
   corrects drift without technical failures still finishes the cron check-in as `Ok`.
 - **Step 4 (`sweep.history`).** For `Production` then `Sandbox` independently, reads `Ledger::history_synced_through`
@@ -1128,7 +1134,13 @@ API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.
   seen-cursor guard (`pagination_loop` if a token repeats). Every returned `signed_payload` goes through
   `AppStoreDoor::ingest_history_notification`: full signature and chain verification against the pinned root and
   requested environment (without the public door's 8-day age cap, since payloads come directly from Apple's
-  authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). Already-settled
+  authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). A 401 from
+  Production before Apple served any page of the pass, while `Ledger::holds_subscriptions` finds no production
+  subscription, is taken for Apple's answer to an app not yet released: the pass marks the environment
+  `unreleased`, its line carries `code` `api_unauthorized` at `info`, nothing is reported, and the pass stays ok,
+  so the Cron Monitor checks in `Ok`; no page is read, so Production's watermark holds and its first read after
+  the release covers the time since. A 401 from Sandbox, or from Production after a page or once the ledger holds
+  a production subscription, is a failure reported as any other. Already-settled
   deliveries are duplicate no-ops. Advances `history_watermarks` to `now` only when all pages complete cleanly
   (`!truncated && !cancelled && failed == 0 && unread.is_none()`), so live deliveries on startup, partial-page
   failures, cancellations or truncation never advance past missed notifications. Hitting the page cap logs a warning,
@@ -1200,9 +1212,15 @@ reports, each logged with the event's `sentry_event_id` (absent while Sentry is 
 - `telemetry::report` reports an unexpected failure of a named operation (spec §10), at `error`, or at
   `warning` for what is worth knowing of without being one. Its message is the operation, such as
   `ledger.open`; its tags are `operation`, `code` and, from the database, `sqlstate`; one Issue gathers
-  each operation and code. It answers the event's id, which the caller's own line carries, as the
-  door's `store.notification` line does. A `telemetry::Throttle` reports each operation and code at
-  most once an interval, for what can recur as often as something outside the service likes.
+  each operation and code. `telemetry::report_in` reports a failure of work done in one store
+  environment: its `store_environment` tag names the environment (Sentry's own `environment` is the
+  deployment's), and one Issue gathers each operation, code and store environment, so production's
+  failures and sandbox's are two. The hourly steps and the hint sweep report so whatever they meet
+  pulling a subscription, reading an environment's history or writing a hint; a ledger read across
+  both environments, such as a page of due subscriptions, reports without one. Each answers the
+  event's id, which the caller's own line carries, as the door's `store.notification` line does. A
+  `telemetry::Throttle` reports each Issue at most once an interval, for what can recur as often as
+  something outside the service likes.
   `telemetry::report_failure` reports and writes `<operation> failed` at `error`, for `ledger.open`,
   `feed.read` and `account.read`; an erasure the ledger did not answer is reported under `account.unbind` and
   its code, its own line carrying the event's id.

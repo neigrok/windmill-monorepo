@@ -6,14 +6,13 @@ struct WindmillApp: App {
   @Environment(\.scenePhase) var scenePhase
   @State var model: AppModel?
   @State var failure: String?
-  @State var introduction = false
-  @State var launchLink = false
   @State var workoutLink = false
   // A roadmap's address on the site that came before the model was ready, which it follows once it is.
   @State var roadmapLink: URL?
   // The locale every view formats in, read again when the phone's region or clock changes.
   @State var locale = Locale.app
-  @UIApplicationDelegateAdaptor(OnboardingLaunchDelegate.self) var launchDelegate
+  @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
+  var launch: OnboardingLaunch { .current }
   let settings: AppSettings
   let telemetry: AppTelemetry
   let suite: String?
@@ -48,8 +47,8 @@ struct WindmillApp: App {
   var root: some View {
     Group {
       if let model {
-        if introduction {
-          OnboardingScreen(replay: false, telemetry: telemetry) { introduction = false }
+        if launch.presenting {
+          OnboardingScreen(replay: false, telemetry: telemetry, finish: launch.finish)
         } else { RootScreen(model: model) }
       } else if let failure {
         ZStack { ShellPalette.canvas.ignoresSafeArea(); Text(failure).foregroundStyle(ShellPalette.ink).padding(24) }
@@ -59,11 +58,11 @@ struct WindmillApp: App {
         ?? (model?.appearance ?? AppModel.Appearance(preferences: preferences)).style)
     }
     .onOpenURL { url in
-      launchLink = true; introduction = false
+      launch.doorOpened()
       if url.scheme == "windmill", url.host == "workout" { workoutLink = true; model?.openActivityWorkout() }
     }
     .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-      launchLink = true; introduction = false
+      launch.doorOpened()
       guard let url = activity.webpageURL else { return }
       if let model { model.open(roadmapLink: url) } else { roadmapLink = url }
     }
@@ -90,16 +89,11 @@ struct WindmillApp: App {
         WorkoutActivityIntentHandler.model = created
         if let owed = created.discardOwed { _ = await created.discard(owed) }
         created.gym.startWorkoutActivity()
-        var onboardingFixture = false
-        if let board = settings.board, !settings.restoreBoard {
-          onboardingFixture = OnboardingFixture.prepare(board, model: created)
-          if !onboardingFixture, await !ShellFixture.prepare(board, model: created) { await BoardFixture.prepare(board, model: created) }
-        }
+        if let board = settings.board, !settings.restoreBoard, !OnboardingFixture.prepare(board, model: created),
+           await !ShellFixture.prepare(board, model: created) { await BoardFixture.prepare(board, model: created) }
         try await OfflineFixture.prepare(created)
         await CoachFixture.prepare(created.gym, signIn: true)
-        if settings.board == nil && settings.scenario == nil || onboardingFixture {
-          introduction = try OnboardingLaunch.shouldPresent(model: created, deepLink: launchLink || launchDelegate.deepLink)
-        }
+        if settings.board == nil && settings.scenario == nil || OnboardingFixture.decides(settings.board) { launch.decide(preferences: preferences) }
         if workoutLink { created.openActivityWorkout() }
         if let roadmapLink { created.open(roadmapLink: roadmapLink) }
         WorkoutActivityIntentHandler.present(created)
@@ -116,7 +110,7 @@ struct WindmillApp: App {
 extension WindmillApp {
   // The front room's accent: the shell's brand while You, Keep or Where to start? is in front.
   var windowTint: UIColor {
-    guard let model, !introduction, !model.welcome, model.sheet == nil else { return ShellPalette.uiBrand }
+    guard let model, !launch.presenting, !model.welcome, model.sheet == nil else { return ShellPalette.uiBrand }
     switch model.selectedRoom {
     case .journal: return JournalPalette.uiLamp
     case .gym: return GymPalette.uiAccent

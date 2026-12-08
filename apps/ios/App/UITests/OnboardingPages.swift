@@ -7,7 +7,7 @@ import XCTest
   static let bodies = [
     "A skill tree, a journal and a workout log under one roof. You can start without an account.",
     "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
-    "End the day with a line or a page, in your own words. Nothing is graded or shared.",
+    "End the day with a line or a page, in your own words.",
     "Two taps a set, and next time your numbers are already there."
   ]
   static let scenes = [
@@ -17,9 +17,9 @@ import XCTest
     "A lifter raises a barbell from the floor at dawn."
   ]
 
-  static func launch(arguments: [String] = []) -> OnboardingPages {
+  static func launch(board: String = "onboarding-fresh", arguments: [String] = []) -> OnboardingPages {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "onboarding-fresh"] + arguments
+    app.launchArguments = ["-model-server", "-board", board] + arguments
     app.launch()
     return OnboardingPages(app: app)
   }

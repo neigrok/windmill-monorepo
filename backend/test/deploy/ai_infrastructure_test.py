@@ -31,6 +31,9 @@ class AiInfrastructureTest(unittest.TestCase):
                 "(CF_IPS is not configured anywhere — if it is listed, both the live fetch and the compose fallback came back empty.)\n", ""))
         for changes in ({"AI_CARRY_KEY": "PRIVATE_CARRY_CANARY"},
                         {"AI_OPERATOR_SECRET": "f" * 32},
+                        {"AI_READER_SECRET": "o" * 32},
+                        {"AI_READER_SECRET": "A" * 43},
+                        {"AI_READER_SECRET": "PRIVATE_READER_CANARY"},
                         {"AI_PASS_KEYS": '{"test-private":"' + "A" * 43 + '"}'},
                         {"AI_ANTHROPIC_KEY": "PRIVATE_PROVIDER_CANARY\ninjected=true"},
                         {"AI_OPENAI_KEY": "PRIVATE_PROVIDER_$CANARY"}):
@@ -38,6 +41,10 @@ class AiInfrastructureTest(unittest.TestCase):
                 env={**environment, **changes}, capture_output=True, text=True, timeout=5)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "",
                 "Refusing to render — AI database, carry, public keys or internal secrets are invalid.\n"))
+        for reader in ("", "r" * 32):
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard],
+                env={**environment, "AI_READER_SECRET": reader}, capture_output=True, text=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_dependency_rule_rejects_normal_and_build_edges_including_renames(self):
         root = Path(__file__).resolve().parents[3]
@@ -70,6 +77,8 @@ class AiInfrastructureTest(unittest.TestCase):
         carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
         self.assertEqual(carrying("AI_FUNDING_SECRET"), ["ai", "server"])
         self.assertEqual(carrying("AI_OPERATOR_SECRET"), ["ai"])
+        self.assertEqual(carrying("AI_READER_SECRET"), ["ai"])
+        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["ai"])
         self.assertEqual(carrying("AI_INTERNAL_URL"), ["server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["ai"])

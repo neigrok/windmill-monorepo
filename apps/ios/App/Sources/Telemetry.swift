@@ -44,7 +44,7 @@ nonisolated enum TelemetryPrivacy {
     "journal_line_saved", "journal_save_refused", "journal_echo_shown", "journal_echo_opened", "journal_echo_dismissed", "journal_echo_useful",
     "journal_echo_ink", "journal_echo_reader_opened", "journal_echo_intro_dismissed",
     "sync_pull_outcome", "sync_push_outcome", "sync_inverse", "sync_commit", "api_request_failed", "client_error",
-    "onboarding_screen_viewed", "onboarding_skipped", "onboarding_finished", "onboarding_replayed", "room_switched", "room_adoption_answered", "gym_screen_viewed", "gym_action",
+    "onboarding_screen_viewed", "onboarding_skipped", "onboarding_finished", "onboarding_interrupted", "onboarding_replayed", "room_switched", "room_adoption_answered", "gym_screen_viewed", "gym_action",
     "gym_activity_set_logged", "gym_activity_offer_refused", "gym_session_started", "gym_session_finished", "gym_set_logged", "gym_routine_saved",
     "gym_workout_adjusted", "gym_exercise_updated", "gym_setup_step", "gym_ask_started", "gym_ask_outcome", "coach_turn", "coach_ability", "gym_proposal_outcome", "gym_connect_tool", "gym_import_recovery",
     "gym_workout_picker", "gym_rest_target_reached", "gym_workout_plan_changed", "gym_receipt_plan_saved", "gym_workout_load_typed",
