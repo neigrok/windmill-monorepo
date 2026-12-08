@@ -49,11 +49,9 @@ impl Database {
     }
 }
 
-const DEADLINE: Duration = Duration::from_secs(2);
-
 async fn held(store: &Store) -> Lock {
     match store
-        .connect(DEADLINE)
+        .connect(Duration::from_secs(2))
         .await
         .unwrap()
         .try_lock()
@@ -86,7 +84,7 @@ async fn advisory_locks(admin: &mut PgConnection, database: &Database) -> (i64, 
 
 async fn migrated(database: &Database) -> Store {
     let store = Store::new(&database.url).unwrap();
-    let mut session = store.connect(DEADLINE).await.unwrap();
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
     session.migrate().await.unwrap();
     session.close().await;
     store
@@ -143,12 +141,10 @@ async fn a_second_session_is_refused_the_lock_without_waiting_on_the_server_and_
     first.beat().await.unwrap();
 
     let mut admin = database.admin().await;
-    let second = busy(store.connect(DEADLINE).await.unwrap()).await;
-    let second = busy(second).await;
+    let mut asking = busy(busy(store.connect(Duration::from_secs(2)).await.unwrap()).await).await;
     let while_refused = advisory_locks(&mut admin, &database).await;
     first.release().await;
     let released = Instant::now();
-    let mut asking = second;
     let mut second = loop {
         match asking.try_lock().await.unwrap() {
             LockAttempt::Held(lock) => break lock,
@@ -193,6 +189,7 @@ async fn a_migration_that_cannot_take_its_own_lock_ends_at_its_deadline_and_leav
     let migrated = session.migrate().await;
     let took = started.elapsed();
     session.close().await;
+    // The server ends the waiting statement at its statement_timeout, which can come just after the client's deadline.
     let mut left = advisory_locks(&mut admin, &database).await;
     while left != (1, 0) && started.elapsed() < Duration::from_secs(2) {
         tokio::time::sleep(Duration::from_millis(20)).await;
