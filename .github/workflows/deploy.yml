@@ -211,9 +211,10 @@ jobs:
             echo "Refusing to render — SUBSCRIPTIONS_DB_PASSWORD must be 64 lowercase hex characters (openssl rand -hex 32)."
             exit 1
           fi
+          # A malformed analytics password leaves only the analytics service out of the deploy, which deploy-production.sh
+          # reports; the value itself goes no further than this check.
           if [[ -n "$ANALYTICS_DB_PASSWORD" && ! "$ANALYTICS_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "Refusing to render — ANALYTICS_DB_PASSWORD must be empty or 64 lowercase hex characters (openssl rand -hex 32)."
-            exit 1
+            ANALYTICS_DB_PASSWORD=malformed
           fi
           # A bearer secret is written to .env as it is, so it holds nothing compose would read as markup.
           if [[ -n "$SUBSCRIPTIONS_INTERNAL_TOKEN" && ! "$SUBSCRIPTIONS_INTERNAL_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then

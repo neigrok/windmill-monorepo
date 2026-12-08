@@ -466,30 +466,88 @@ class DeployProductionTest(unittest.TestCase):
             ["compose", "ps", "-aq", "ai-db"],
             ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "ai-provisioning-container"]])
 
-    def test_an_analytics_password_that_is_not_hex_refuses_before_any_change(self):
-        for password in ("e" * 63, "E" * 64, "PRIVATE_ANALYTICS_CANARY"):
+    def test_an_analytics_password_that_is_not_hex_leaves_every_analytics_line_and_container_as_it_was(self):
+        live = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" +
+                "7" * 64 + "\n")
+        for password in ("e" * 63, "E" * 64, "malformed", "${PRIVATE_ANALYTICS_CANARY"):
             with self.subTest(password=password):
                 self.upload_candidate()
+                (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + live)
                 with (self.work / "rendered.env").open("a") as rendered:
-                    rendered.write("ANALYTICS_DB_PASSWORD=" + password + "\n")
+                    rendered.write("ANALYTICS_INPUTS=" + "9" * 64 + "\nANALYTICS_DB_PASSWORD=" + password + "\n")
                 self.state(commands=[])
-                self.assert_preflight_refusal("analytics service configuration is invalid")
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr.splitlines()[0]), (1,
+                    "FAIL analytics service: ANALYTICS_DB_PASSWORD is not 64 lowercase hex characters, so its database is "
+                    "not provisioned and the service is not started; the backend is deployed and serving"))
+                self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
+                                 live + "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
+                                 "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n")
+                self.assertEqual([command for command in self.state()["commands"]
+                                  if any("analytics" in argument for argument in command)], [])
 
-    def test_with_its_password_and_no_image_for_this_commit_analytics_keeps_its_pinned_image_or_refuses_before_any_change(self):
+    def test_with_its_password_and_no_image_it_can_pin_analytics_keeps_its_live_image_or_is_left_as_it_was(self):
+        absent = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" +
+                  "6" * 64 + "\n")
+        for state, why, tried in (
+                ({"analyticsImageMissing": True},
+                 "no analytics service image could be pulled for this commit, and none runs here to keep", []),
+                ({"analyticsImageId": "PRIVATE_ANALYTICS_IMAGE"}, "candidate analytics image has no immutable content ID",
+                 [["image", "inspect", "--format", "{{.Id}}", "ghcr.io/neigrok/windmill-monorepo:analytics-new"]])):
+            with self.subTest(why=why):
+                self.upload_candidate()
+                (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + absent)
+                self.light_analytics()
+                self.state(commands=[], analyticsImageMissing=False, analyticsImageId="sha256:" + "9" * 64,
+                           absentImages=["sha256:" + "6" * 64])
+                self.state(**state)
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stderr.splitlines()[0]), (1,
+                    "FAIL analytics service: " + why + ", so its database is not provisioned and the service is not "
+                    "started; the backend is deployed and serving"))
+                self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
+                                 "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
+                                 "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n" + absent)
+                self.assertEqual([command[5:] for command in self.state()["commands"]
+                                  if any("analytics" in argument for argument in command)], [["pull", "analytics"]] + [
+                                     command[5:] for command in tried])
+        self.upload_candidate()
+        kept = "ANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n"
+        (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + kept)
         self.light_analytics()
-        self.state(analyticsImageMissing=True)
-        self.assert_preflight_refusal("no analytics service image could be pulled for this commit, and none runs here to keep")
-        self.state(analyticsImageMissing=False, analyticsImageId="PRIVATE_ANALYTICS_IMAGE")
-        self.assert_preflight_refusal("candidate analytics image has no immutable content ID")
-        with (self.work / ".env").open("a") as live:
-            live.write("ANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n")
-        self.state(analyticsImageMissing=True, analyticsRunningId="sha256:" + "7" * 64)
+        self.state(commands=[], analyticsImageMissing=True, analyticsRunningId="sha256:" + "7" * 64, absentImages=[])
         result = self.deploy()
         self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertIn("NOTE analytics service: no image could be pulled for this commit, so it keeps the one it runs, sha256:" +
                       "7" * 64 + "\n", result.stdout)
-        self.assertIn("ANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n",
-                      (self.work / ".env").read_text())
+        self.assertIn(kept, (self.work / ".env").read_text())
+
+    def test_an_analytics_service_left_out_turns_the_run_red_only_once_the_backend_and_the_other_services_deployed(self):
+        for case, why in (
+                ({"password": "E" * 64}, "ANALYTICS_DB_PASSWORD is not 64 lowercase hex characters"),
+                ({"analyticsImageMissing": True},
+                 "no analytics service image could be pulled for this commit, and none runs here to keep"),
+                ({"analyticsImageId": "PRIVATE_ANALYTICS_IMAGE"}, "candidate analytics image has no immutable content ID")):
+            with self.subTest(why=why):
+                self.upload_candidate()
+                (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n")
+                with (self.work / "rendered.env").open("a") as rendered:
+                    rendered.write("ANALYTICS_DB_PASSWORD=" + case.pop("password", "e" * 64) + "\n")
+                self.state(commands=[], analyticsImageMissing=False, analyticsImageId="sha256:" + "9" * 64,
+                           caddyMount="# live Caddyfile\n", caddyActive={"file": "# live Caddyfile\n"})
+                self.state(**case)
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
+                    PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED,
+                    "FAIL analytics service: " + why + ", so its database is not provisioned and the service is not "
+                    "started; the backend is deployed and serving\n"
+                    "FAIL deploy: the analytics service did not pass; the backend is deployed and serving\n"))
+                state = self.state()
+                self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
+                    BACKEND_UP, ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
+                    SUBSCRIPTIONS_UP, *AI_UP])
+                self.assertEqual((state["promoted"], state["caddyActive"]), (True, {"file": "# candidate Caddyfile\n"}))
+                self.assertEqual(list(self.temporary.iterdir()), [])
 
     def test_analytics_is_kept_or_replaced_by_what_it_is_built_from_as_the_ai_service_is(self):
         for changed in (False, True):
@@ -1879,20 +1937,19 @@ class DeployWorkflowTest(unittest.TestCase):
                                              "SUBSCRIPTIONS_INTERNAL_TOKEN": value, "ANALYTICS_DB_PASSWORD": ""})
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
-    def test_the_analytics_password_renders_once_and_only_empty_or_as_hex(self):
+    def test_the_analytics_password_renders_once_and_only_empty_as_hex_or_as_the_word_malformed(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
-        malformed = ("Refusing to render — ANALYTICS_DB_PASSWORD must be empty or 64 lowercase hex characters"
-                     " (openssl rand -hex 32).\n")
+        guard += 'printf %s "$ANALYTICS_DB_PASSWORD"\n'
         required = {key: "configured" for key in ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD",
                                                   "RESEND_FROM", "CF_IPS")}
         required.update({"AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}", "AI_CARRY_KEY": "A" * 43,
                          "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32,
                          "SUBSCRIPTIONS_DB_PASSWORD": "f" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": ""})
-        for value, outcome in (("", (0, "")), ("0123456789abcdef" * 4, (0, "")), ("A" * 64, (1, malformed)),
-                               ("a" * 63, (1, malformed)), ("a" * 64 + "\n", (1, malformed)),
-                               ("private canary@host/db", (1, malformed))):
+        for value, outcome in (("", (0, "")), ("0123456789abcdef" * 4, (0, "0123456789abcdef" * 4)),
+                               ("A" * 64, (0, "malformed")), ("a" * 63, (0, "malformed")),
+                               ("a" * 64 + "\n", (0, "malformed")), ("private canary@host/db", (0, "malformed"))):
             with self.subTest(length=len(value)):
                 result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
                                         env={**os.environ, **required, "ANALYTICS_DB_PASSWORD": value})

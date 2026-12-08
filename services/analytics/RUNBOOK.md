@@ -88,7 +88,10 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
 
 1. **Is the service meant to run?** A deploy whose `ANALYTICS_DB_PASSWORD` is empty prints `NOTE analytics
    service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not
-   started`, and touches neither. A container started by an earlier deploy keeps running on what it was given;
+   started`, and touches neither. One whose secret is not 64 lowercase hex characters, or that cannot pin an
+   analytics image, touches neither too, keeps the live `.env`'s `ANALYTICS_` lines, prints `FAIL analytics
+   service: <why>, so its database is not provisioned and the service is not started; …` and ends red once
+   everything else has deployed. A container started by an earlier deploy keeps running on what it was given;
    stop it with `docker compose stop analytics` when the service is meant to be off.
 2. **Is it running?** `docker compose ps analytics`. A container that restarts in a loop says why on stderr:
    a variable's name, `loop_ended` or a panic's `service.panic` line. `docker inspect --format

@@ -113,11 +113,13 @@ if any("$" in value for key, value in values.items() if key.startswith("AI_")):
     refuse()
 PYAI
 # The analytics service runs only while its database's password is set (README.md, "The analytics service"), and the
-# password sits in its database URL unescaped.
+# password sits in its database URL unescaped. A password that is not hex, or an image this deploy cannot pin, leaves
+# the service out of the deploy as an empty password does: `analytics_left_out` says why, and the run turns red once
+# every other unit has passed.
 analytics_password=$(sed -n 's/^ANALYTICS_DB_PASSWORD=//p' rendered.env)
+analytics_left_out=
 if [[ -n "$analytics_password" && ! "$analytics_password" =~ ^[0-9a-f]{64}$ ]]; then
-  printf 'FAIL analytics service configuration is invalid\n' >&2
-  exit 1
+  analytics_left_out='ANALYTICS_DB_PASSWORD is not 64 lowercase hex characters'
 fi
 candidate_env=.env.next
 verification=$(mktemp -d)
@@ -130,7 +132,17 @@ write_candidate() {
   printf '%s=%s\n' "$1" "$2" >> "$verification/candidate.env"
   mv "$verification/candidate.env" "$candidate_env"
 }
+# A service left out keeps every line the live deployment holds for it, so nothing of it changes.
+keep_live_analytics() {
+  local key
+  for key in ANALYTICS_DB_PASSWORD ANALYTICS_INPUTS ANALYTICS_IMAGE; do
+    sed "/^$key=/d" "$candidate_env" > "$verification/candidate.env"
+    [[ ! -f .env ]] || grep "^$key=" .env >> "$verification/candidate.env" || true
+    mv "$verification/candidate.env" "$candidate_env"
+  done
+}
 cp rendered.env "$candidate_env"
+[[ -z "$analytics_left_out" ]] || keep_live_analytics
 prior_pg=$(live POSTGRES_PASSWORD | head -1)
 [[ -z "$prior_pg" ]] || write_candidate POSTGRES_PASSWORD "$prior_pg"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
@@ -228,9 +240,11 @@ fi
 write_candidate SUBSCRIPTIONS_IMAGE "$subscriptions_id"
 
 # The AI and analytics services are pinned the same way, but one that changed and has no image for this commit keeps the
-# image the live deployment pins it to, while that is still on this host.
+# image the live deployment pins it to, while that is still on this host. For a unit it cannot pin it writes nothing and
+# says why in `unpinned`.
 pin() {
   local name=$1 service=$2 inputs=$3 pinned=$4 replaced image id
+  unpinned=
   replaced=$(replacement "$inputs" "$pinned")
   [[ -z "$replaced" ]] || printf "NOTE %s service: pulls this commit's image, since %s\n" "$name" "$replaced"
   if [[ -z "$replaced" ]]; then
@@ -241,15 +255,15 @@ pin() {
       python3 -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
     id=$(docker image inspect --format '{{.Id}}' "$image")
     if [[ ! "$id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-      printf 'FAIL candidate %s image has no immutable content ID\n' "$name" >&2
-      exit 1
+      unpinned="candidate $name image has no immutable content ID"
+      return 0
     fi
   else
     id=$(live "$pinned")
     if [[ ! "$id" =~ ^sha256:[a-f0-9]{64}$ ]] ||
        ! docker image inspect --format '{{.Id}}' "$id" > /dev/null 2>&1; then
-      printf 'FAIL no %s service image could be pulled for this commit, and none runs here to keep\n' "$name" >&2
-      exit 1
+      unpinned="no $name service image could be pulled for this commit, and none runs here to keep"
+      return 0
     fi
     printf 'NOTE %s service: no image could be pulled for this commit, so it keeps the one it runs, %s\n' "$name" "$id"
     write_candidate "$inputs" "$(live "$inputs")"
@@ -257,8 +271,14 @@ pin() {
   write_candidate "$pinned" "$id"
 }
 pin AI ai AI_INPUTS AI_IMAGE
-if [[ -n "$analytics_password" ]]; then
+if [[ -n "$unpinned" ]]; then
+  printf 'FAIL %s\n' "$unpinned" >&2
+  exit 1
+fi
+if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
+  analytics_left_out=$unpinned
+  [[ -z "$analytics_left_out" ]] || keep_live_analytics
 fi
 
 # The inspected images and sync minimum are approved before any migration or container changes.
@@ -510,7 +530,11 @@ subscriptions_status=$?
 (set -e; start_beside AI ai ai-db AI_IMAGE 'waiting up to 720 s for it to drain')
 ai_status=$?
 analytics_status=0
-if [[ -n "$analytics_password" ]]; then
+if [[ -n "$analytics_left_out" ]]; then
+  printf 'FAIL analytics service: %s, so its database is not provisioned and the service is not started; the backend is deployed and serving\n' \
+    "$analytics_left_out" >&2
+  analytics_status=1
+elif [[ -n "$analytics_password" ]]; then
   (set -e; start_analytics)
   analytics_status=$?
 else

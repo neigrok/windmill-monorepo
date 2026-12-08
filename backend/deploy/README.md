@@ -337,9 +337,7 @@ spending capacity. Reopening admission is a separate decision after that account
 The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) reads nothing and sends
 nothing yet: it migrates its own database, holds its lock and checks in to the Sentry Cron Monitor `analytics-cycle`
 while it holds it. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
-characters from `openssl rand -hex 32`; the render refuses any other non-empty value, naming the variable and never its
-value, and `deploy-production.sh` refuses again before any change with `FAIL analytics service configuration is
-invalid`.
+characters from `openssl rand -hex 32`.
 
 While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
 one line where it would start them: `NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not
@@ -347,23 +345,33 @@ provisioned and the service is not started`. Every other unit deploys as it does
 an earlier deploy started keeps running as it is, on the password it was given, until it is stopped by hand
 (`docker compose stop analytics`).
 
+A deploy also leaves the service out when the secret holds anything else, or when it cannot pin an analytics image. It
+pins nothing for it, runs neither `analytics-db` nor `analytics`, keeps every `ANALYTICS_` line of the live `.env` as
+it is, and prints one line where it would start them: `FAIL analytics service: <why>, so its database is not
+provisioned and the service is not started; the backend is deployed and serving`. `<why>` is `ANALYTICS_DB_PASSWORD is
+not 64 lowercase hex characters`, which the render passes on as the word `malformed` instead of the secret's value;
+`no analytics service image could be pulled for this commit, and none runs here to keep`; or `candidate analytics image
+has no immutable content ID`. Every other unit deploys and is verified as it is with the service started, and the run
+then ends red with `FAIL deploy: the analytics service did not pass; the backend is deployed and serving`.
+
 With the secret set, the deploy pins `analytics-<sha>` before promotion as it pins the AI service, by the same rules
 ([What a deploy replaces](#what-a-deploy-replaces)). A commit with no `analytics-<sha>`, as one from before Backend CI
-published it, keeps the image the live deployment pins while that is on the host; where none is, the deploy refuses
-before any change with `FAIL no analytics service image could be pulled for this commit, and none runs here to keep`.
-Once the AI service has had its turn, and only when `ai-db` exited 0, it runs `analytics-db`, which provisions
-`windmill_analytics` and its role of the same name with `provision.sh` and the rules in
-`deploy/analytics-db/pg_hba.conf`, through the steps [The subscription database](#the-subscription-database) lists:
+published it, keeps the image the live deployment pins while that is on the host; where none is, the service is left
+out of the deploy as above. Once the AI service has had its turn, and only when `ai-db` exited 0, it runs
+`analytics-db`, which provisions `windmill_analytics` and its role of the same name with `provision.sh` and the rules
+in `deploy/analytics-db/pg_hba.conf`, through the steps [The subscription database](#the-subscription-database) lists:
 the backend's role and every other ledger's role are refused the database, and its role every other database, over the
 network and the socket. Its block stands between `windmill_ai`'s and `windmill_subscriptions`'. The one-shot ends in
-`PASS windmill_analytics database: …` or `FAIL windmill_analytics database: <what failed>`. Then the deploy starts
-`analytics` and waits up to 60 s for it to turn healthy on its pinned image: `PASS analytics service: healthy on its
-pinned image`, or `… its running container kept, not recreated, …` when compose left it in place. A running container
-on another image is replaced after `NOTE analytics service: its running container runs another image, so compose
-replaces it, waiting up to 10 s for it to stop`; on SIGTERM the service gives its loops 5 s to end and releases its
-lock. When `ai-db` did not exit 0, the run prints `FAIL analytics database provisioning waits on the AI database's,
-which did not succeed`. Any analytics failure turns the run red, while the backend and the other services stay
-deployed.
+`PASS windmill_analytics database: …` or `FAIL windmill_analytics database: <what failed>`. Once it has run, a
+`provision.sh` whose ledger list lacks `windmill_analytics` fails `subscriptions-db` and `ai-db` on that block, so a
+revert keeps `windmill_analytics` in the list, or first removes the block, `# BEGIN windmill_analytics` to `# END
+windmill_analytics`, from `pg_hba.conf` by hand. Then the deploy starts `analytics` and waits up to 60 s for it to
+turn healthy on its pinned image: `PASS analytics service: healthy on its pinned image`, or `… its running container
+kept, not recreated, …` when compose left it in place. A running container on another image is replaced after `NOTE
+analytics service: its running container runs another image, so compose replaces it, waiting up to 10 s for it to
+stop`; on SIGTERM the service ends within 5 s, whatever it was doing, and its lock goes with its session. When `ai-db`
+did not exit 0, the run prints `FAIL analytics database provisioning waits on the AI database's, which did not
+succeed`. Any analytics failure turns the run red, while the backend and the other services stay deployed.
 
 The container runs on the compose network `default` alone, never on `internal-doors`, with no host port and no
 listener of any kind. It has a read-only root, a 1 MiB memory-backed `/tmp` where it keeps its health file, no Linux
