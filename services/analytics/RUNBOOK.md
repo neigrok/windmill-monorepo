@@ -126,12 +126,12 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
 ## Memory limit
 
 Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's
-`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached 14,299,136 bytes
-(13.6 MiB) for the image built from this tree through start, migration, taking the lock, check-ins, its lock
-session ended by the server, a second process taking the lock, a wait for it and a stop; it settles near
-12 MiB, 6 MiB of it the process's own. It was measured on Docker Desktop, `linux/arm64`; the VPS runs
+`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,016,512
+bytes (13.4 MiB) for the image built from this tree, in a container that started, migrated, waited for the lock,
+took it once the server ended the holder's session, checked in, and kept it while a third process waited and
+stopped; it settles near 12 MiB, about 8 MiB of it the process's own. It was measured on Docker Desktop, `linux/arm64`; the VPS runs
 `linux/amd64`. The service holds one database session at a time, and Sentry's queue, which holds at most 30
-envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.5 times the peak for what
+envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.8 times the peak for what
 that queue holds while Sentry is slow. Reaching the limit kills the process, `docker inspect --format
 '{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts it again. Measure again, the same way,
 when the service starts reading or sending:
