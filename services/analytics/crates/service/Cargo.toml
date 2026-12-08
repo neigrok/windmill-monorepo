@@ -1,0 +1,24 @@
+[package]
+name = "analytics-service"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "analytics"
+path = "src/main.rs"
+
+[dependencies]
+analytics-domain = { path = "../domain" }
+analytics-sources = { path = "../sources" }
+analytics-storage = { path = "../storage" }
+analytics-telegram = { path = "../telegram" }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["json"] }
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+[lints]
+workspace = true
