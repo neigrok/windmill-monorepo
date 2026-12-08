@@ -2,7 +2,7 @@ mod client;
 mod message;
 mod updates;
 
-pub use client::{BotToken, Failure, InvalidConfiguration, Sound, Telegram};
+pub use client::{BotToken, Failure, SetupFailure, Sound, Telegram};
 pub use message::Message;
 pub use updates::{Acknowledgement, Ignored, Offset, Updates};
 

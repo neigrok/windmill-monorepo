@@ -1,4 +1,5 @@
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -6,7 +7,6 @@ use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
-use tokio::sync::OnceCell;
 use tokio::time::{Instant, sleep_until};
 
 use crate::updates::{Offset, Update, Updates};
@@ -15,7 +15,8 @@ use crate::{ChatId, Message, MessageId, UserId};
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const POLL_TIMEOUT: Duration = Duration::from_secs(50);
 const MESSAGE_INTERVAL: Duration = Duration::from_secs(1);
-const LONGEST_RETRY_AFTER: Duration = Duration::from_secs(3600);
+const LONGEST_WAIT: Duration = Duration::from_secs(5);
+const LONGEST_RETRY_AFTER_S: u64 = 86_400;
 
 // Neither Debug nor Display: the token posts as the bot (§8).
 pub struct BotToken(String);
@@ -36,18 +37,22 @@ pub enum Sound {
 pub enum Failure {
     Timeout,
     Connect,
-    Status(u16),
     Decode,
+    Status(u16),
+    MessageGone,
+    ChatNotFound,
+    TooLong,
+    Parse,
+    Empty,
+    Blocked,
 }
 
+// The client parses every body itself, so reqwest's errors, a body cut short among them, are the transport's.
 impl Failure {
     fn transport(error: reqwest::Error) -> Self {
         let error = error.without_url();
         if error.is_timeout() {
             return Self::Timeout;
-        }
-        if error.is_body() || error.is_decode() {
-            return Self::Decode;
         }
         Self::Connect
     }
@@ -58,8 +63,14 @@ impl fmt::Display for Failure {
         match self {
             Self::Timeout => formatter.write_str("timeout"),
             Self::Connect => formatter.write_str("connect"),
-            Self::Status(code) => write!(formatter, "status_{code}"),
             Self::Decode => formatter.write_str("decode"),
+            Self::Status(code) => write!(formatter, "status_{code}"),
+            Self::MessageGone => formatter.write_str("message_gone"),
+            Self::ChatNotFound => formatter.write_str("chat_not_found"),
+            Self::TooLong => formatter.write_str("too_long"),
+            Self::Parse => formatter.write_str("parse"),
+            Self::Empty => formatter.write_str("empty"),
+            Self::Blocked => formatter.write_str("blocked"),
         }
     }
 }
@@ -67,29 +78,83 @@ impl fmt::Display for Failure {
 impl std::error::Error for Failure {}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct InvalidConfiguration;
+pub enum SetupFailure {
+    ApiUrl,
+    Token,
+    Tls,
+}
 
-impl fmt::Display for InvalidConfiguration {
+impl fmt::Display for SetupFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("invalid_configuration")
+        match self {
+            Self::ApiUrl => formatter.write_str("api_url"),
+            Self::Token => formatter.write_str("token"),
+            Self::Tls => formatter.write_str("tls"),
+        }
     }
 }
 
-impl std::error::Error for InvalidConfiguration {}
+impl std::error::Error for SetupFailure {}
 
+#[derive(Clone, Copy)]
 enum Refusal {
     Failed(Failure),
+    Limited(u64),
     Unchanged,
 }
 
 impl Refusal {
-    fn into_failure(self) -> Failure {
+    fn failure(self) -> Failure {
         match self {
             Self::Failed(failure) => failure,
+            Self::Limited(_) => Failure::Status(429),
             Self::Unchanged => Failure::Status(400),
         }
     }
+
+    fn retry_after_s(self) -> Option<u64> {
+        match self {
+            Self::Limited(seconds) => Some(seconds),
+            Self::Failed(_) | Self::Unchanged => None,
+        }
+    }
 }
+
+// Telegram names some refusals only in its description; each is matched here and never echoed.
+const DESCRIBED: [(u16, &str, Refusal); 8] = [
+    (400, "message is not modified", Refusal::Unchanged),
+    (
+        400,
+        "message to edit not found",
+        Refusal::Failed(Failure::MessageGone),
+    ),
+    (
+        400,
+        "message can't be edited",
+        Refusal::Failed(Failure::MessageGone),
+    ),
+    (
+        400,
+        "chat not found",
+        Refusal::Failed(Failure::ChatNotFound),
+    ),
+    (
+        400,
+        "message is too long",
+        Refusal::Failed(Failure::TooLong),
+    ),
+    (400, "can't parse entities", Refusal::Failed(Failure::Parse)),
+    (
+        400,
+        "message text is empty",
+        Refusal::Failed(Failure::Empty),
+    ),
+    (
+        403,
+        "bot was blocked by the user",
+        Refusal::Failed(Failure::Blocked),
+    ),
+];
 
 #[derive(Deserialize)]
 struct Envelope<T> {
@@ -119,19 +184,23 @@ struct Endpoints {
     answer_callback_query: Url,
 }
 
+// Messages wait their turn a second apart; a hold longer than LONGEST_WAIT is refused at once, so the sender's backoff owns it.
 struct Pace {
     next: Mutex<Instant>,
 }
 
 impl Pace {
-    async fn turn(&self) {
+    async fn turn(&self) -> Result<(), Failure> {
         loop {
             let due = {
                 let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
                 let now = Instant::now();
                 if *next <= now {
                     *next = now + MESSAGE_INTERVAL;
-                    return;
+                    return Ok(());
+                }
+                if *next - now > LONGEST_WAIT {
+                    return Err(Failure::Status(429));
                 }
                 *next
             };
@@ -141,7 +210,7 @@ impl Pace {
 
     fn hold(&self, wait: Duration) {
         let mut next = self.next.lock().unwrap_or_else(PoisonError::into_inner);
-        *next = (*next).max(Instant::now() + wait.min(LONGEST_RETRY_AFTER));
+        *next = (*next).max(Instant::now() + wait);
     }
 }
 
@@ -151,7 +220,7 @@ pub struct Telegram {
     chat: ChatId,
     owner: UserId,
     pace: Pace,
-    webhook_deleted: OnceCell<()>,
+    webhook_deleted: AtomicBool,
 }
 
 impl Telegram {
@@ -162,21 +231,22 @@ impl Telegram {
         token: BotToken,
         chat: ChatId,
         owner: UserId,
-    ) -> Result<Self, InvalidConfiguration> {
-        let api = Url::parse(api).map_err(|_| InvalidConfiguration)?;
-        let BotToken(token) = token;
-        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-');
+    ) -> Result<Self, SetupFailure> {
+        let api = Url::parse(api).map_err(|_| SetupFailure::ApiUrl)?;
         if !matches!(api.scheme(), "http" | "https")
             || api.query().is_some()
             || api.fragment().is_some()
-            || token.is_empty()
-            || !token.bytes().all(plain)
         {
-            return Err(InvalidConfiguration);
+            return Err(SetupFailure::ApiUrl);
+        }
+        let BotToken(token) = token;
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-');
+        if token.is_empty() || !token.bytes().all(plain) {
+            return Err(SetupFailure::Token);
         }
         let bot = format!("{}/bot{token}/", api.as_str().trim_end_matches('/'));
         let endpoint =
-            |method: &str| Url::parse(&format!("{bot}{method}")).map_err(|_| InvalidConfiguration);
+            |method: &str| Url::parse(&format!("{bot}{method}")).map_err(|_| SetupFailure::ApiUrl);
         let http = Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
@@ -184,7 +254,7 @@ impl Telegram {
             .referer(false)
             .connect_timeout(REQUEST_TIMEOUT)
             .build()
-            .map_err(|_| InvalidConfiguration)?;
+            .map_err(|_| SetupFailure::Tls)?;
         Ok(Self {
             http,
             endpoints: Endpoints {
@@ -199,19 +269,19 @@ impl Telegram {
             pace: Pace {
                 next: Mutex::new(Instant::now()),
             },
-            webhook_deleted: OnceCell::new(),
+            webhook_deleted: AtomicBool::new(false),
         })
     }
 
     pub async fn send(&self, message: &Message, sound: Sound) -> Result<MessageId, Failure> {
-        self.pace.turn().await;
         let started = Instant::now();
-        let mut body = message.body(self.chat);
-        body["disable_notification"] = json!(sound == Sound::Off);
+        let body = message.body(self.chat).map(|mut body| {
+            body["disable_notification"] = json!(sound == Sound::Off);
+            body
+        });
         let sent = self
-            .call::<Sent>(&self.endpoints.send_message, body, REQUEST_TIMEOUT)
-            .await
-            .map_err(Refusal::into_failure);
+            .deliver::<Sent>(&self.endpoints.send_message, body)
+            .await;
         let duration_ms = started.elapsed().as_millis() as u64;
         let loud = sound == Sound::On;
         match sent {
@@ -226,43 +296,46 @@ impl Telegram {
                 );
                 Ok(MessageId(sent.message_id))
             }
-            Err(failure) => {
+            Err(refusal) => {
                 tracing::warn!(
                     operation = "sink.send",
                     product = "analytics",
                     loud,
                     outcome = "failed",
-                    cause = failure.to_string(),
+                    cause = refusal.failure().to_string(),
+                    retry_after_s = refusal.retry_after_s(),
                     duration_ms,
                     "failed"
                 );
-                Err(failure)
+                Err(refusal.failure())
             }
         }
     }
 
     pub async fn edit(&self, id: MessageId, message: &Message) -> Result<(), Failure> {
-        self.pace.turn().await;
         let started = Instant::now();
-        let mut body = message.body(self.chat);
-        body["message_id"] = json!(id.0);
+        let body = message.body(self.chat).map(|mut body| {
+            body["message_id"] = json!(id.0);
+            body
+        });
         let edited = self
-            .call::<IgnoredAny>(&self.endpoints.edit_message_text, body, REQUEST_TIMEOUT)
+            .deliver::<IgnoredAny>(&self.endpoints.edit_message_text, body)
             .await;
         let duration_ms = started.elapsed().as_millis() as u64;
         let outcome = match edited {
             Ok(_) => "edited",
             Err(Refusal::Unchanged) => "unchanged",
-            Err(Refusal::Failed(failure)) => {
+            Err(refusal) => {
                 tracing::warn!(
                     operation = "sink.edit",
                     product = "analytics",
                     outcome = "failed",
-                    cause = failure.to_string(),
+                    cause = refusal.failure().to_string(),
+                    retry_after_s = refusal.retry_after_s(),
                     duration_ms,
                     "failed"
                 );
-                return Err(failure);
+                return Err(refusal.failure());
             }
         };
         tracing::info!(
@@ -275,29 +348,50 @@ impl Telegram {
         Ok(())
     }
 
-    // The first poll deletes any webhook, since a webhook set on the bot stops polling (§8).
+    // A webhook set on the bot stops polling (§8): it is deleted before the first poll and again after a 409.
     pub async fn poll(&self, offset: Offset) -> Result<Updates, Failure> {
-        self.webhook_deleted
-            .get_or_try_init(|| async {
+        let started = Instant::now();
+        let fetched: Result<Vec<Update>, (&str, Refusal)> = async {
+            if !self.webhook_deleted.load(Ordering::Acquire) {
                 self.call::<IgnoredAny>(&self.endpoints.delete_webhook, json!({}), REQUEST_TIMEOUT)
                     .await
-                    .map(|_| ())
-                    .map_err(Refusal::into_failure)
-            })
-            .await?;
-        let body = json!({
-            "offset": offset.0,
-            "timeout": POLL_TIMEOUT.as_secs(),
-            "allowed_updates": ["callback_query"],
-        });
-        let batch = self
-            .call::<Vec<Update>>(
+                    .map_err(|refusal| ("delete_webhook", refusal))?;
+                self.webhook_deleted.store(true, Ordering::Release);
+            }
+            let body = json!({
+                "offset": offset.0,
+                "timeout": POLL_TIMEOUT.as_secs(),
+                "allowed_updates": ["callback_query"],
+            });
+            self.call(
                 &self.endpoints.get_updates,
                 body,
                 POLL_TIMEOUT + REQUEST_TIMEOUT,
             )
             .await
-            .map_err(Refusal::into_failure)?;
+            .map_err(|refusal| ("get_updates", refusal))
+        }
+        .await;
+        let batch = match fetched {
+            Ok(batch) => batch,
+            Err((step, refusal)) => {
+                if refusal.failure() == Failure::Status(409) {
+                    self.webhook_deleted.store(false, Ordering::Release);
+                }
+                tracing::warn!(
+                    operation = "telegram.poll",
+                    product = "analytics",
+                    door = "telegram",
+                    step,
+                    outcome = "failed",
+                    cause = refusal.failure().to_string(),
+                    retry_after_s = refusal.retry_after_s(),
+                    duration_ms = started.elapsed().as_millis() as u64,
+                    "failed"
+                );
+                return Err(refusal.failure());
+            }
+        };
         let mut updates = Updates {
             acknowledgements: Vec::new(),
             ignored: Vec::new(),
@@ -329,7 +423,7 @@ impl Telegram {
                 )
                 .await;
             let duration_ms = started.elapsed().as_millis() as u64;
-            match answered.map_err(Refusal::into_failure) {
+            match answered {
                 Ok(_) => tracing::info!(
                     operation = "telegram.update",
                     product = "analytics",
@@ -339,12 +433,13 @@ impl Telegram {
                     duration_ms,
                     "accepted"
                 ),
-                Err(failure) => tracing::warn!(
+                Err(refusal) => tracing::warn!(
                     operation = "telegram.update",
                     product = "analytics",
                     door = "telegram",
                     outcome = "accepted",
-                    answer = failure.to_string(),
+                    answer = refusal.failure().to_string(),
+                    retry_after_s = refusal.retry_after_s(),
                     duration_ms,
                     "accepted"
                 ),
@@ -352,6 +447,17 @@ impl Telegram {
             updates.acknowledgements.push(callback.acknowledgement);
         }
         Ok(updates)
+    }
+
+    // A message without visible text has no body and is refused as empty without a request.
+    async fn deliver<T: DeserializeOwned>(
+        &self,
+        endpoint: &Url,
+        body: Option<Value>,
+    ) -> Result<T, Refusal> {
+        let body = body.ok_or(Refusal::Failed(Failure::Empty))?;
+        self.pace.turn().await.map_err(Refusal::Failed)?;
+        self.call(endpoint, body, REQUEST_TIMEOUT).await
     }
 
     async fn call<T: DeserializeOwned>(
@@ -379,23 +485,28 @@ impl Telegram {
             }
             return Err(Refusal::Failed(Failure::Status(status.as_u16())));
         };
-        if let Some(seconds) = envelope
+        let retry_after_s = envelope
             .parameters
             .and_then(|parameters| parameters.retry_after)
-        {
+            .map(|seconds| seconds.min(LONGEST_RETRY_AFTER_S));
+        if let Some(seconds) = retry_after_s {
             self.pace.hold(Duration::from_secs(seconds));
         }
         if envelope.ok {
             return envelope.result.ok_or(Refusal::Failed(Failure::Decode));
         }
         let code = envelope.error_code.unwrap_or(status.as_u16());
-        if code == 400
-            && envelope
-                .description
-                .is_some_and(|description| description.contains("message is not modified"))
-        {
-            return Err(Refusal::Unchanged);
+        if let (429, Some(seconds)) = (code, retry_after_s) {
+            return Err(Refusal::Limited(seconds));
         }
-        Err(Refusal::Failed(Failure::Status(code)))
+        let description = envelope.description.unwrap_or_default();
+        let described = DESCRIBED
+            .iter()
+            .find(|(known, phrase, _)| *known == code && description.contains(phrase));
+        Err(
+            described.map_or(Refusal::Failed(Failure::Status(code)), |(_, _, refusal)| {
+                *refusal
+            }),
+        )
     }
 }

@@ -6,14 +6,14 @@ use crate::{AlertId, ChatId, MessageId, UserId};
 #[derive(Clone, Copy, Debug, Default, Eq, Ord, PartialEq, PartialOrd)]
 pub struct Offset(pub i64);
 
+// The next offset follows the batch even below the stored one: after a quiet week Telegram restarts its ids at random.
 impl Offset {
     pub(crate) fn after(self, batch: &[Update]) -> Self {
-        Self(
-            batch
-                .iter()
-                .map(|update| update.update_id.saturating_add(1))
-                .fold(self.0, i64::max),
-        )
+        batch
+            .iter()
+            .map(|update| update.update_id.saturating_add(1))
+            .max()
+            .map_or(self, Self)
     }
 }
 

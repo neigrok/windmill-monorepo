@@ -8,6 +8,7 @@ use crate::{AlertId, ChatId};
 #[derive(Clone, Default)]
 pub struct Message {
     html: String,
+    visible: bool,
     acknowledge: Option<AlertId>,
 }
 
@@ -42,19 +43,24 @@ impl Message {
         self
     }
 
-    pub(crate) fn body(&self, chat: ChatId) -> Value {
+    pub(crate) fn body(&self, chat: ChatId) -> Option<Value> {
+        if !self.visible {
+            return None;
+        }
         let mut body = json!({"chat_id": chat.0, "text": self.html, "parse_mode": "HTML"});
         if let Some(alert) = self.acknowledge {
             body["reply_markup"] = json!({
                 "inline_keyboard": [[{"text": "Acknowledge", "callback_data": alert.0.to_string()}]]
             });
         }
-        body
+        Some(body)
     }
 
     fn push(mut self, open: &str, value: impl Display, close: &str) -> Self {
+        let text = value.to_string();
+        self.visible |= text.chars().any(|character| !character.is_whitespace());
         self.html.push_str(open);
-        for character in value.to_string().chars() {
+        for character in text.chars() {
             match character {
                 '&' => self.html.push_str("&amp;"),
                 '<' => self.html.push_str("&lt;"),
