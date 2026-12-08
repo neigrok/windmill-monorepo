@@ -323,7 +323,7 @@ class OnboardingExistingDataTests {
         compose.onNodeWithText("On the web").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
         compose.onNodeWithText("A page a night.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Write a line or a page, in your own words. Nothing is graded or shared.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Write a line or a page, in your own words.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("On the web").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
         compose.onNodeWithText("Log the set.").performScrollTo().assertIsDisplayed()

@@ -330,7 +330,8 @@ impl fmt::Debug for TestNotificationStatus {
 pub enum ApiFailure {
     // No answer within REQUEST_BOUND: nothing listened, the connection broke or Apple stalled.
     Unreachable,
-    // 401: Apple refused the token, so the key, its id or its issuer is not the one App Store Connect issued.
+    // 401: Apple refused the token in this environment. The key, its id or its issuer is not one App Store Connect
+    // issued, or the environment is production and the app has no release there yet.
     Unauthorized,
     // 429.
     RateLimited,
@@ -357,7 +358,8 @@ impl ApiFailure {
         }
     }
 
-    // Whether any request would fail the same way now, whatever it asks: the API is at fault, not the request.
+    // Whether any request to the same environment would fail the same way now, whatever it asks: the API is at fault,
+    // not the request.
     pub fn of_the_api(self) -> bool {
         matches!(
             self,

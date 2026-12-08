@@ -255,7 +255,8 @@ class DeployProductionTest(unittest.TestCase):
         (self.work / "roadmap-engine.env").write_text("")
         (self.work / "maintenance").mkdir()
         self.ai_env = ("AI_DB_PASSWORD=" + "c" * 64 + "\nAI_PASS_KEYS={}\nAI_CARRY_KEY=" + "A" * 43 +
-                       "\nAI_FUNDING_SECRET=" + "f" * 32 + "\nAI_OPERATOR_SECRET=" + "o" * 32 + "\n")
+                       "\nAI_FUNDING_SECRET=" + "f" * 32 + "\nAI_OPERATOR_SECRET=" + "o" * 32 +
+                       "\nAI_READER_SECRET=\n")
         self.upload_candidate()
         self.state_path = root / "docker-state.json"
         self.state_path.write_text(json.dumps({"commands": [], "caddyMount": "# live Caddyfile\n",
@@ -355,6 +356,12 @@ class DeployProductionTest(unittest.TestCase):
                          [(note + HANDED + PROVISIONED + "\n" + DEPLOYED, ""), (HANDED + PROVISIONED + "\n" + DEPLOYED, ""),
                           (note + HANDED + PROVISIONED + "\n" + DEPLOYED, "")])
 
+    def test_a_reader_secret_of_its_own_passes_the_ai_preflight(self):
+        path = self.work / "rendered.env"
+        path.write_text(path.read_text().replace("AI_READER_SECRET=\n", "AI_READER_SECRET=" + "r" * 32 + "\n"))
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_ai_image_is_pinned_before_promotion_and_starts_after_both_prior_services(self):
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -371,6 +378,11 @@ class DeployProductionTest(unittest.TestCase):
             self.upload_candidate()
             path = self.work / "rendered.env"
             path.write_text("\n".join(line for line in path.read_text().splitlines() if not line.startswith(key + "=")) + "\n")
+            self.assert_preflight_refusal("AI service configuration is missing or invalid")
+        for reader in ("o" * 32, "A" * 43, "r" * 31):
+            self.upload_candidate()
+            path = self.work / "rendered.env"
+            path.write_text(path.read_text().replace("AI_READER_SECRET=\n", "AI_READER_SECRET=" + reader + "\n"))
             self.assert_preflight_refusal("AI service configuration is missing or invalid")
         self.upload_candidate()
         self.state(aiImageMissing=True)
@@ -1619,8 +1631,9 @@ class DeployWorkflowTest(unittest.TestCase):
         fingerprints = subprocess.run([sys.executable, str(SCRIPT.with_name("image_inputs.py")), commit], cwd=repository,
                                       check=True, capture_output=True, text=True).stdout.splitlines()
         rendered = (repository / "rendered.env").read_text().splitlines()
-        self.assertEqual(rendered[:4], ["IMAGE_TAG=" + commit] + fingerprints)
-        self.assertEqual([line.partition("=")[0] for line in fingerprints], ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS"])
+        self.assertEqual(rendered[:len(fingerprints) + 1], ["IMAGE_TAG=" + commit] + fingerprints)
+        self.assertEqual([line.partition("=")[0] for line in fingerprints],
+                         ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS"])
         self.assertEqual([line for line in rendered if line.startswith(("SENTRY_RELEASE=", "BACKEND_TAG="))], [])
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
         server = compose.split("\n  server:\n", 1)[1].split("\n  embedder:\n", 1)[0]
@@ -1651,25 +1664,27 @@ class DeployWorkflowTest(unittest.TestCase):
                    "backend/deploy/sync_compatibility.py", "backend/test/deploy/ai_db_test.py",
                    "backend/test/platform/server_test.cpp", "services/embedder/server.js",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
+                   "services/analytics/crates/service/src/main.rs",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog.json",
                    "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
-                   ".github/workflows/ai.yml")
+                   ".github/workflows/ai.yml", ".github/workflows/analytics.yml")
         git("init", "-q", "-b", "main")
         for path in tracked:
             (root / path).parent.mkdir(parents=True, exist_ok=True)
             (root / path).write_text("first\n")
         base = commit(lambda: None, "base")
         before = fingerprints(base)
-        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS"])
+        self.assertEqual(list(before), ["BACKEND_INPUTS", "SUBSCRIPTIONS_INPUTS", "AI_INPUTS", "ANALYTICS_INPUTS"])
         def moved(sha):
             after = fingerprints(sha)
             return {unit.removesuffix("_INPUTS") for unit in after if after[unit] != before[unit]}
         changes = [(path, lambda path=path: (root / path).write_text("second\n"), units) for path, units in (
             ("services/ai/src/main.rs", {"AI"}),
             ("services/subscriptions/src/main.rs", {"SUBSCRIPTIONS"}),
+            ("services/analytics/crates/service/src/main.rs", {"ANALYTICS"}),
             ("backend/platform/server.cpp", {"BACKEND"}),
             ("backend/test/platform/server_test.cpp", {"BACKEND"}),
             ("backend/deploy/sync_compatibility.py", {"BACKEND"}),
@@ -1679,7 +1694,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/gym/catalog.json", {"BACKEND"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
-            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI"}),
+            (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS"}),
             ("backend/README.md", set()), ("services/subscriptions/ARCHITECTURE.md", set()),
             ("backend/deploy/Caddyfile", set()), ("backend/deploy/docker-compose.yml", set()),
             ("backend/deploy/ai-db/pg_hba.conf", set()), ("backend/test/deploy/ai_db_test.py", set()),
@@ -1687,6 +1702,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("packages/api-contract/ai/wire/call.json", {"BACKEND"}), ("packages/api-contract/domain-kit/vector.json", {"BACKEND"}),
             ("web/src/main.js", set()),
             (".github/workflows/deploy.yml", set()), (".github/workflows/ai.yml", set()),
+            (".github/workflows/analytics.yml", set()),
             ("services/ai/src/added.rs", {"AI"}))]
         changes += [
             ("a deleted backend file", lambda: (root / "backend/platform/server.cpp").unlink(), {"BACKEND"}),
@@ -1713,7 +1729,8 @@ class DeployWorkflowTest(unittest.TestCase):
         specification.loader.exec_module(inputs)
         build = (root / ".github/workflows/backend.yml").read_text().split("\n  build-and-push:\n", 1)[1]
         units = {"backend": "BACKEND_INPUTS", "services/embedder": "BACKEND_INPUTS",
-                 "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS"}
+                 "services/subscriptions": "SUBSCRIPTIONS_INPUTS", "services/ai": "AI_INPUTS",
+                 "services/analytics": "ANALYTICS_INPUTS"}
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
         self.assertEqual(re.findall(r"^          build-contexts: (\S+)$", build, re.M), ["contract=packages/api-contract"])
         for context, unit in units.items():

@@ -81,6 +81,8 @@ jobs:
           # funds each paid period's grant there (backend/deploy/README.md).
           AI_FUNDING_SECRET: ${{ secrets.AI_FUNDING_SECRET }}
           AI_OPERATOR_SECRET: ${{ secrets.AI_OPERATOR_SECRET }}
+          # Opens the AI service's budgets door alone (docs/foundation/analytics-service.md §3.1). Empty ⇒ it opens nothing.
+          AI_READER_SECRET: ${{ secrets.AI_READER_SECRET }}
           AI_ANTHROPIC_KEY: ${{ secrets.AI_ANTHROPIC_KEY }}
           # The repository's OpenAI key serves the AI service's live transcription, which Talk writes through.
           AI_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -240,7 +242,9 @@ jobs:
           except (ValueError, TypeError):
               refuse()
           secrets = [os.environ.get(key, "") for key in ("AI_FUNDING_SECRET", "AI_OPERATOR_SECRET")]
-          if any(not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value) for value in secrets) or len(set([carry, *secrets])) != 3:
+          if os.environ.get("AI_READER_SECRET"):
+              secrets.append(os.environ["AI_READER_SECRET"])
+          if any(not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value) for value in secrets) or len(set([carry, *secrets])) != len(secrets) + 1:
               refuse()
           for key, value in os.environ.items():
               if key.startswith("AI_") and any(character in value for character in "\r\n$"):
@@ -270,7 +274,7 @@ jobs:
             python3 backend/deploy/image_inputs.py "$IMAGE_TAG"
             for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
-                       AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
+                       AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \
                        RESEND_API_KEY RESEND_FROM RESEND_WEBHOOK_SECRET ANTHROPIC_API_KEY \
                        COACH_MAX_OUTPUT_TOKENS AI_ALLOWANCES_ENABLED AI_ANONYMOUS_LIFETIME_USD \
