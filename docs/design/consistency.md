@@ -777,11 +777,12 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   `210:28`, `210:56`) have no iPhone screen left to draw.
 - **9j · Who the introduction opens for (owner, 2026-12-08).** The iPhone opens it on the first
   plain launch on which the install has not presented it, whatever the phone holds, an install that
-  updated included, and shows a phone holding work its room after it; a launch through a link, a
-  user activity or a quick action opens that door and leaves the introduction to the next plain
-  launch (`OnboardingLaunch.shouldPresent` in `Onboarding.swift`). Android opens it only on the
-  launcher's first launch of a new install that holds no account and no gym data, and any first
-  launch uses it up (`OnboardingLaunch.kt`).
+  updated included, and shows a phone holding work its room after it; a door (a link, a user
+  activity, a quick action, an intent that brings Windmill forward) opens with no introduction when
+  it is known before the launch decides and closes the introduction when it opens over it, and
+  either way leaves it to the next plain launch (`OnboardingLaunch` in `Onboarding.swift`). Android
+  opens it only on the launcher's first launch of a new install that holds no account and no gym
+  data, and any first launch uses it up (`OnboardingLaunch.kt`).
 
 ## Roadmap
 

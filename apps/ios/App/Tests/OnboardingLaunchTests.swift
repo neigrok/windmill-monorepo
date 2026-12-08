@@ -20,23 +20,53 @@ import SyncAPI
     return try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
   }
 
-  // The first plain launch presents and is marked before it returns, so an exit or a crash halfway never replays it.
-  @Test func theFirstPlainLaunchPresentsOnceAndIsMarkedBeforeItReturns() {
+  // Each `OnboardingLaunch` below is one process's launch over the phone's preferences.
+
+  // The first plain launch presents and is marked as it does, so an exit or a crash halfway never replays it.
+  @Test func theFirstPlainLaunchPresentsOnceAndIsMarkedAsItDoes() {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    let first = OnboardingLaunch(); first.decide(preferences: preferences)
+    #expect(first.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    let second = OnboardingLaunch(); second.decide(preferences: preferences)
+    #expect(!second.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
   }
 
-  // A launch through a door presents nothing and leaves the mark unset, so the next plain launch presents; once marked, no
-  // launch does.
-  @Test func aLaunchThroughADoorLeavesTheIntroductionToTheNextPlainLaunch() {
+  // A door known before the launch decides presents nothing and leaves the mark unset, so the next plain launch presents.
+  @Test func aDoorBeforeTheDecisionLeavesTheIntroductionToTheNextPlainLaunch() {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: true))
-    #expect(preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
-    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: true))
+    let throughDoor = OnboardingLaunch(); throughDoor.doorOpened(); throughDoor.decide(preferences: preferences)
+    #expect(!throughDoor.presenting && preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
+    let plain = OnboardingLaunch(); plain.decide(preferences: preferences)
+    #expect(plain.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+  }
+
+  // A door that opens while the introduction is up closes it and clears the mark, so the next plain launch presents again.
+  @Test func aDoorWhileTheIntroductionIsUpClosesItAndClearsTheMark() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    let interrupted = OnboardingLaunch(); interrupted.decide(preferences: preferences); interrupted.doorOpened()
+    #expect(!interrupted.presenting && preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
+    let plain = OnboardingLaunch(); plain.decide(preferences: preferences)
+    #expect(plain.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+  }
+
+  // Once the person has left the introduction, or on a launch that presented none, a door clears nothing: the replay from
+  // About Windmill stands over such a launch, and no door over it brings the introduction back.
+  @Test func aDoorAfterTheIntroductionIsLeftKeepsTheMark() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    let left = OnboardingLaunch(); left.decide(preferences: preferences); left.finish(); left.doorOpened()
+    #expect(!left.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    let marked = OnboardingLaunch(); marked.decide(preferences: preferences); marked.doorOpened()
+    #expect(!marked.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+  }
+
+  // The launch decides once for the process: asked again, as a scene phase that flips mid-launch asks, it neither takes the
+  // introduction down nor presents the one a door deferred.
+  @Test func theLaunchDecidesOnceForTheProcess() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!, unmarked = UserDefaults(suiteName: UUID().uuidString)!
+    let presenting = OnboardingLaunch(); presenting.decide(preferences: preferences); presenting.decide(preferences: preferences)
+    #expect(presenting.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    let deferred = OnboardingLaunch(); deferred.doorOpened(); deferred.decide(preferences: unmarked); deferred.decide(preferences: unmarked)
+    #expect(!deferred.presenting && unmarked.object(forKey: OnboardingLaunch.presentedKey) == nil)
   }
 
   // A phone that updated can carry `windmillIntroductionShown`, which does not say the introduction was presented. It is not
@@ -44,17 +74,20 @@ import SyncAPI
   @Test func aPhoneThatUpdatedCarryingTheUnreadMarkStillPresents() {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     preferences.set(true, forKey: "windmillIntroductionShown")
-    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    let updated = OnboardingLaunch(); updated.decide(preferences: preferences)
+    #expect(updated.presenting)
     #expect(preferences.dictionaryRepresentation().filter { $0.key.hasPrefix("windmillIntroduction") } as? [String: Bool]
             == ["windmillIntroductionShown": true, "windmillIntroductionPresented": true])
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    let next = OnboardingLaunch(); next.decide(preferences: preferences)
+    #expect(!next.presenting)
   }
 
   // What an earlier install can leave for the next: Keychain keeps a session and a signed-out one past removing the app, and
   // storage can stand without preferences.
   enum Left: CaseIterable { case nothing, session, signedOutSession, storage }
 
-  // The app's own runtime opens over what was left, and the introduction presents over a phone signed out on Where to start?.
+  // The app's own runtime opens over what was left and deletes a session it finds, and the introduction presents over a phone
+  // signed out on Where to start?.
   @Test(arguments: Left.allCases) func aFreshInstallPresentsWhateverAnEarlierInstallLeft(_ left: Left) throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
     let service = "works.windmill.install-tests.\(UUID())"
@@ -76,9 +109,10 @@ import SyncAPI
     #expect([tokens.accounts(), revocations.accounts()] == [left == .session ? ["prior-account"] : [], left == .signedOutSession ? ["prior-session"] : []])
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: service)
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
-    #expect(OnboardingLaunch.shouldPresent(preferences: model.preferences, throughDoor: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    let launch = OnboardingLaunch(); launch.decide(preferences: model.preferences)
+    #expect(launch.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
     #expect(try runtime.account() == nil)
+    #expect(runtime.tokens.accounts().isEmpty)
     #expect(model.account == nil && model.welcome)
   }
 
@@ -88,7 +122,8 @@ import SyncAPI
     first.openJournal()
     first.journal.type("A line already here."); #expect(first.journal.save())
     let relaunched = try AppModel(runner: first.runner, preferences: first.preferences)
-    #expect(OnboardingLaunch.shouldPresent(preferences: relaunched.preferences, throughDoor: false))
+    let launch = OnboardingLaunch(); launch.decide(preferences: relaunched.preferences)
+    #expect(launch.presenting)
     #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)
   }
 

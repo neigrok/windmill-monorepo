@@ -63,6 +63,7 @@ enum QuickAction: Equatable {
   static var waiting: QuickAction?
 
   static func perform(_ action: QuickAction) {
+    OnboardingLaunch.current.doorOpened()
     guard let model else { waiting = action; return }
     model.perform(action)
   }
@@ -85,20 +86,13 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
   }
 }
 
-// What launched Windmill arrives with the scene's connection, on every cold launch and before the first screen: a link, a
-// user activity or one of Windmill's quick actions is a door the person chose. A launch through one is known from here, since
-// a link's own callback can come after the launch has decided what to open. The quick action itself waits for the first
-// screen. A quick action chosen while Windmill runs reaches the scene.
+// What launched Windmill arrives with the scene's connection, on every cold launch and before the first screen. A link or a
+// user activity that comes with it is a door the launch knows of here, since the link's own callback can come after the launch
+// has decided. A quick action that launched Windmill comes with it too; one chosen while Windmill runs reaches the scene.
 @MainActor final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
-  static var connectedThroughDoor = false
-  static func connectsThroughDoor(links: Int, activities: Int, quickAction: QuickAction?) -> Bool {
-    links > 0 || activities > 0 || quickAction != nil
-  }
   func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-    let action = options.shortcutItem.flatMap(QuickAction.init)
-    Self.connectedThroughDoor = Self.connectsThroughDoor(links: options.urlContexts.count, activities: options.userActivities.count,
-                                                         quickAction: action)
-    if let action { QuickActionHandler.perform(action) }
+    if !options.urlContexts.isEmpty || !options.userActivities.isEmpty { OnboardingLaunch.current.doorOpened() }
+    if let action = options.shortcutItem.flatMap(QuickAction.init) { QuickActionHandler.perform(action) }
   }
   func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                    completionHandler: @escaping (Bool) -> Void) {

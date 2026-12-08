@@ -215,8 +215,9 @@ final class AppRuntime {
       throw error
     }
     let transport: any SyncTransport
-    let boardClock = (settings.board != nil && settings.board?.hasPrefix("workout-live-activity") != true) || OfflineFixture.argument != nil
-    // The phone's clock, which the model server reads too: a board's stands still, a Coach board's runs on from launch.
+    let boardClock = (settings.board != nil && settings.board?.contains("live-activity") != true) || OfflineFixture.argument != nil
+    // The phone's clock, which the model server reads too: a board's stands still, a Coach board's runs on from launch, and a
+    // board named for a Live Activity keeps the phone's own.
     let phoneWall: any WallClock = if !boardClock { SystemClock() } else if settings.roadmapCoach { RunningBoardClock() } else { BoardClock() }
     #if DEBUG
     if settings.modelServer {

@@ -53,26 +53,34 @@ import SyncAPI
     #expect(QuickAction(UIApplicationShortcutItem(type: "elsewhere", localizedTitle: "Write tonight")) == nil)
   }
 
+  // A quick action is a door: taken before the first screen, it waits for it, and the launch, which decides in between,
+  // presents no introduction and leaves the mark unset.
   @Test func anActionTakenBeforeTheFirstScreenWaitsForItAndWritesTonight() throws {
     let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
+    OnboardingLaunch.current = launch; defer { OnboardingLaunch.current = appLaunch }
     QuickActionHandler.model = nil
     QuickActionHandler.perform(.write)
     #expect(QuickActionHandler.waiting == .write && !app.journal.editing)
+    launch.decide(preferences: app.preferences)
+    #expect(!launch.presenting && app.preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
     QuickActionHandler.present(app)
     #expect(QuickActionHandler.waiting == nil && app.selectedRoom == .journal && !app.welcome && app.journal.editing)
     #expect(app.journal.editorDay == app.journal.today && !app.journal.inkVisible)
     #expect(recorder.entries.withLock { $0 }.filter { $0.name == "quick_action" }.map(\.properties) == [["item": "write"]])
   }
 
-  // A scene that connects with a link, a user activity or one of Windmill's quick actions connects through a door; a plain
-  // launch and a shortcut that is not ours connect through none.
-  @Test func aLinkAUserActivityOrOneOfWindmillsQuickActionsConnectsThroughADoor() {
-    let connections: [(Int, Int, QuickAction?)] = [
-      (0, 0, nil), (1, 0, nil), (0, 1, nil), (0, 0, QuickAction(QuickAction.write.shortcut)),
-      (0, 0, QuickAction(UIApplicationShortcutItem(type: "elsewhere", localizedTitle: "Write tonight"))),
-    ]
-    #expect(connections.map { QuickActionSceneDelegate.connectsThroughDoor(links: $0, activities: $1, quickAction: $2) }
-            == [false, true, true, true, false])
+  // Chosen while the launch's introduction is up, a quick action closes it, clears the mark and opens its place.
+  @Test func aQuickActionOverTheIntroductionClosesItAndClearsTheMark() throws {
+    let recorder = TelemetryRecorder(), (_, app) = try model(recorder)
+    let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
+    OnboardingLaunch.current = launch; QuickActionHandler.present(app)
+    defer { OnboardingLaunch.current = appLaunch; QuickActionHandler.model = nil }
+    launch.decide(preferences: app.preferences)
+    #expect(launch.presenting && app.preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    QuickActionHandler.perform(.write)
+    #expect(!launch.presenting && app.preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
+    #expect(app.selectedRoom == .journal && app.journal.editing)
   }
 
   // A quick action chosen while Windmill runs reaches the scene's delegate, which hands it to the model; another shortcut is not ours.

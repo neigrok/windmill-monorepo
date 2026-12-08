@@ -3,9 +3,12 @@ import SwiftUI
 
 // Simulator fixtures for the shell go through the launch policy, the journal actions and the real sign-in door.
 enum OnboardingFixture {
+  // A board named `onboarding-…` decides the introduction as a launch without a board does, on the launch that seeds it and
+  // on each one that restores it.
+  static func decides(_ board: String?) -> Bool { board?.hasPrefix("onboarding-") == true }
   static func prepare(_ board: String, model: AppModel) -> Bool {
     #if DEBUG && targetEnvironment(simulator)
-    guard board.hasPrefix("onboarding-") else { return false }
+    guard decides(board) else { return false }
     // `onboarding-holding` already holds a journal page; every other onboarding board is a phone holding nothing.
     if board == "onboarding-holding" { model.openJournal(); model.journal.type("A page on this phone."); model.journal.done() }
     else { model.welcome = true }

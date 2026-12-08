@@ -54,17 +54,38 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   }
 }
 
-// The introduction opens the first plain launch on which this install has not presented it, whoever is on the phone and
-// whatever it holds. The mark is set as the introduction is presented and at no other time, so an exit halfway never
-// replays it and a launch through a door, which opens that door, leaves it to the next plain launch. The mark and the door
-// are all the rule reads.
-enum OnboardingLaunch {
+// The introduction at a launch. A plain launch presents it on an install that has not presented it, whoever is on the phone
+// and whatever it holds, and marks it as it opens, so an exit halfway never replays it. A door is a way in the person chose: a
+// link, a user activity, one of Windmill's quick actions or an intent that brings Windmill forward. A door known before the
+// launch decides leaves the introduction and its mark to the next plain launch. A door that opens while the introduction is
+// up closes it and clears the mark, so whichever side of the decision a door lands on, the person gets the door now and the
+// introduction at the next plain launch. The launch decides once for the process, and the replay from About Windmill is no
+// part of it.
+@MainActor @Observable final class OnboardingLaunch {
   static let presentedKey = "windmillIntroductionPresented"
-  static func shouldPresent(preferences: UserDefaults, throughDoor: Bool) -> Bool {
-    guard !throughDoor, !preferences.bool(forKey: presentedKey) else { return false }
-    preferences.set(true, forKey: presentedKey)
-    return true
+  static var current = OnboardingLaunch()
+
+  enum Stage { case undecided(throughDoor: Bool), presenting(UserDefaults), settled }
+  private var stage = Stage.undecided(throughDoor: false)
+  var presenting: Bool { if case .presenting = stage { true } else { false } }
+
+  func doorOpened() {
+    switch stage {
+    case .undecided: stage = .undecided(throughDoor: true)
+    case .presenting(let preferences): preferences.removeObject(forKey: Self.presentedKey); stage = .settled
+    case .settled: break
+    }
   }
+
+  func decide(preferences: UserDefaults) {
+    guard case .undecided(let throughDoor) = stage else { return }
+    guard !throughDoor, !preferences.bool(forKey: Self.presentedKey) else { stage = .settled; return }
+    preferences.set(true, forKey: Self.presentedKey)
+    stage = .presenting(preferences)
+  }
+
+  // The person left the introduction by its own Skip or Get started.
+  func finish() { stage = .settled }
 }
 
 struct OnboardingScreen: View {
@@ -141,7 +162,9 @@ struct OnboardingScreen: View {
         settles += 1
       }
       .sensoryFeedback(.selection, trigger: settles)
-      .onDisappear { if replay && !exited { telemetry.event("onboarding_finished", properties: properties) } }
+      // Taken off the screen any other way than its own exit, a replay records where it ended and a launch introduction
+      // that a door closed records where it was interrupted.
+      .onDisappear { if !exited { telemetry.event(replay ? "onboarding_finished" : "onboarding_interrupted", properties: properties) } }
   }
 
   // The first page's identity, and Skip on every page of a first run but the last.
