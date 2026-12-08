@@ -767,7 +767,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   in your own words. Nothing is graded or shared.*; the iPhone's read *A skill tree, a journal and
   a workout log under one roof. You can start without an account.*, *Plant a goal as a tree of
   steps. Each one you finish opens the next, and you watch it grow.* and *End the day with a line
-  or a page, in your own words. Nothing is graded or shared.* The iPhone's Roadmap title takes the
+  or a page, in your own words.* The iPhone's Roadmap title takes the
   typographic apostrophe, *Map what you’re learning.*; Android's is straight
   (`gym/src/main/res/values/onboarding.xml`). In Indonesian the iPhone's title reads *Petakan apa
   yang kamu pelajari.*, which holds two lines on the smallest iPhone; Android's title and the web's
