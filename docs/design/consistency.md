@@ -383,8 +383,8 @@ and Android disagree.
   moves `shell/danger` to a red brick, `#A62B2B` light (6.43:1 on `shell/canvas`) and `#F2685A`
   dark, ΔE2000 14.8 and 15.3 from clay. `gym/alarm` keeps `#A84E35`: no clay sits in the gym
   room. The other surfaces keep the earlier values:
-  Android's onboarding glimpses draw the gym accent `#137A6C` (`OnboardingGlimpses.kt`,
-  `OnboardingPager.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
+  Android's onboarding draws the gym accent `#137A6C` (`OnboardingPager.kt`, through
+  `GymSkin.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
   (`--accent-terracotta-500`). Figma Theme roles `ios/gym/accent`, `ios/gym/accent-soft`,
   `ios/shell/brand` and `ios/shell/danger` use the iOS values.
 - **9c · Sets have no type (build drift).** The owner removed set types from the product; canon and
@@ -735,19 +735,22 @@ and Android disagree.
 ## Onboarding
 
 Drawings: Shell iOS section
-[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037). The
+[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037) and
+Shell Android section
+[A-R1…A-R4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=605-3425). The
 four-screen introduction was decided on 2026-10-04 — direction A · Three rooms, iOS page 4 leads to
 Where to start?, About Windmill in You and the account sheet, and the four screens are the accepted
-exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`).
+exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`):
+one round stained-glass picture per page under a 3 pt (Android: 3 dp) rim, still, with the page's
+words centred beneath in balanced lines.
 
 - **9c · The roadmap glimpse.** `_Glimpse / Roadmap` (`210:2`) fans the sail tree from the root to
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9f · Android onboarding gym drawing.** Shell · Android A4 (`2:10131`,
-  Daylight `2:10203`) matches the approved current-rack substitution: three headerless rows,
-  the checked current row, glyph clocks, *100 kg total*, *5 reps* and the full-width *Log set*.
-  Its editable miniature preserves the Shell card, copy, pager, actions and surrounding geometry.
+- **9f · Android's glimpse boards.** Shell · Android A4 (`2:10131`, Daylight `2:10203`) is titled
+  🚀 In production and draws the gym glimpse; Android builds the round pictures of A-R1…A-R4
+  (`605:3425`) and draws no glimpse. For the designer: archive the glimpse boards.
 - **9g · Where each product lives.** The iOS app tags Journal and Gym *In this app* and Roadmap
   *On the web* (`Onboarding.swift`); Android tags Roadmap and Journal *On the web* and Gym
   *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the
@@ -756,25 +759,17 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   accessibility sizes, with the picture after it at 260 pt, so a page opens on its title and body.
   At the standard sizes the picture keeps the lead at one size on all four pages, the size the
   tallest page's words leave, from 346 pt down to a 150 pt floor before any page scrolls; a page
-  that scrolls fades its bottom edge under the dots. Check Android at font scale 2.0 on a device
-  for the same cut.
-- **9i · Pictures on the iPhone, glimpses on Android (owner, 2026-12-07).** Each iOS page draws one
-  round stained-glass picture in a 3 pt rim with its words centred beneath in balanced lines, and
-  the pictures are still (`Onboarding.swift`, `Assets.xcassets/onboarding`). Android draws a
-  product glimpse per page with its words leading from the left (`OnboardingGlimpses.kt`), and its
-  first three bodies read *One account keeps them together. You can start without one.*, *Your goal
-  as a skill tree. Each step opens the next, and you watch it grow.* and *Write a line or a page,
-  in your own words.*; the iPhone's read *A skill tree, a journal and
-  a workout log under one roof. You can start without an account.*, *Plant a goal as a tree of
-  steps. Each one you finish opens the next, and you watch it grow.* and *End the day with a line
-  or a page, in your own words. Nothing is graded or shared.* The iPhone's Roadmap title takes the
-  typographic apostrophe, *Map what you’re learning.*; Android's is straight
-  (`gym/src/main/res/values/onboarding.xml`). In Indonesian the iPhone's title reads *Petakan apa
-  yang kamu pelajari.*, which holds two lines on the smallest iPhone; Android's title and the web's
-  Roadmap tagline read *Petakan apa yang sedang kamu pelajari*. For the owner: whether Android takes the pictures
-  and the iPhone's words; tracked on the dogfood node `android-onboarding-round-pictures`. For the
-  designer: the Design System library's iOS `Onboarding / Glimpse` components (`210:73`, `210:2`,
-  `210:28`, `210:56`) have no iPhone screen left to draw.
+  that scrolls fades its bottom edge under the dots. Android does the same in dp, with the words
+  leading from font scale 1.5 (`OnboardingPager.kt`).
+- **9i · The two phones' pictures and words.** Android's Journal body is one sentence, *End the
+  day with a line or a page, in your own words.* (`gym/src/main/res/values/onboarding.xml`); the
+  iPhone's adds *Nothing is graded or shared.* (`Onboarding.swift`). In Indonesian both phones'
+  Roadmap title reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan
+  apa yang sedang kamu pelajari*. Shell · Android A-R1…A-R4 draw the title in ExtraBold and, in
+  Light, the wordmark and the Roadmap dot in `#BC6C42`; Android sets the title in Bold and both in
+  `#D08A5E` in either mode (`GymType.kt`, `OnboardingPager.kt`). For the owner: which of the two
+  moves. For the designer: the Design System library's iOS `Onboarding / Glimpse` components
+  (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
 
 ## Roadmap
 
@@ -2163,8 +2158,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     rows *Set N* (`Gym/Routines/RoutineMovementEditor.swift:184`). Spoken labels keep *Set N*. The
     onboarding glimpse's current row reads *3* too: Shell Android's glimpse frames (`66:5725`,
     `66:5754`) and the Design System library's iOS `Onboarding / Glimpse / Gym` (`210:56`, *3 · target
-    100 × 5*). Its *set 3 of 5* and its *Set 3 logged* confirmation keep the word. Android's glimpse still draws *Set 3*
-    (`ui/onboarding/OnboardingGlimpses.kt:349`).
+    100 × 5*). Its *set 3 of 5* and its *Set 3 logged* confirmation keep the word.
   - *D1 · Delivery and connection problems (owner ruling).* A workout says nothing about sync: a
     set it saved is expected to sync. Sync state lives in one static place, reached from You:
     Android Shell 16f–16n and the seat dot 00.11 (✅). The row and 16g count the things 16g lists;

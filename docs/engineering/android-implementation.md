@@ -959,27 +959,12 @@ The shared `packages/api-contract/gym/domain/training-reads.json` corpus preserv
 Those verified paths require a separately coordinated all-set/range contract update; this Android
 detail change does not claim to correct them.
 
-## Task 52 · Current rack in the onboarding gym picture
+## Task 52 · The introduction in the capture rig
 
-The gym example retains the Shell card, reading band, caption, pager and surrounding copy. Its
-three headerless rows carry the set number, inline load basis and reps, with logged checks and an
-accent current row. The existing workout/since-set glyphs supply the clock context. The load uses
-the rack's tabular system-sans treatment; reps and the full-width Log action keep the existing Shell positions.
-The animation retains the press and lands its check in row 3. Reduced motion draws the completed
-row immediately, including at zero platform animator scale. There is no separate saved line,
-old set counter, column header, last-time line or single-movement position marker.
-
-The implementation reuses the clock drawables and existing check painter. The four-picture Canvas
-keeps the other three draw routines unchanged. Its pixel test helper is shared by the Journal
-caret checks and the new gym checks, covering both gym skins, the wide action and the landing.
-Twelve gym and eleven app onboarding checks pass with zero failures/errors/skips; the existing
-first-launch, page-view and exit paths stay intact. Thirty-one capture-tool checks pass.
-
-The A4 recipe uses an opt-in boolean launcher choice, isolated to one empty-account scenario in its
-batch. Other fixture-account scenarios remain composable. It invokes
-the real MAIN/LAUNCHER intent because the ordinary VIEW launch intentionally bypasses first-run
-onboarding. The default rig launch stays VIEW, and no product flag or debug application hook is
-added. The recipe follows the three Next actions and Get started. Paired A4 normal and reduced-motion/configuration-restored frames are accepted on `8d844b43`; page 4 and the enabled Get started action survive recreation. The four frame/XML pairs and their hashes are retained with the original APK. A named native `onboarding_page_viewed` receipt was not preserved after the failed recipe run dropped its fixture database. Generic intake 202 lines do not establish that event. The eleven app onboarding/event tests cover the unchanged pipeline; this picture adds no step or failure boundary. Ledger 9f records the obsolete table header still present in the Shell drawing.
+The `onboarding-gym.json` recipe uses an opt-in boolean launcher choice, isolated to one empty-account scenario in its
+batch. Other fixture-account scenarios remain composable. It invokes the real MAIN/LAUNCHER intent because the rig's
+ordinary VIEW launch is a door, and a door opens without the introduction. The default rig launch stays VIEW, and no
+product flag or debug application hook is added. The recipe follows the three Next actions and Get started.
 
 
 ## Task 45 · Hidden logger and independent notification visibility

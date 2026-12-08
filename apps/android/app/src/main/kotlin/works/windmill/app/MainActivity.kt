@@ -59,9 +59,9 @@ import works.windmill.platform.design.WindmillMaterial
 import works.windmill.platform.you.DeleteAccount
 import works.windmill.platform.you.YouSheet
 import works.windmill.platform.telemetry.LocalTelemetry
+import works.windmill.gym.ui.onboarding.OnboardingPage
 import works.windmill.gym.ui.onboarding.OnboardingPager
 import works.windmill.platform.you.YouDestination
-import works.windmill.platform.auth.LocalSession
 import works.windmill.platform.ClientUpdateDestination
 import works.windmill.platform.LocalClientUpdateDestination
 import works.windmill.platform.opening
@@ -72,7 +72,7 @@ import works.windmill.platform.i18n.text
 
 class MainActivity : ComponentActivity() {
     private var introduction by mutableStateOf(false)
-    private var introductionPage = 0
+    private var introductionPage = OnboardingPage.Windmill
     private var launchRevision by mutableIntStateOf(0)
     private var tileLaunchRevision by mutableIntStateOf(0)
 
@@ -82,10 +82,7 @@ class MainActivity : ComponentActivity() {
         val runtime = application as WindmillApplication
         introduction = if (savedInstanceState != null && savedInstanceState.getString("windmill_introduction_process") == processToken) {
             savedInstanceState.getBoolean("windmill_introduction")
-        } else runtime.onboardingLaunch.firstLaunch(
-                hasAccount = runtime.auth.localSession != LocalSession.Absent,
-                deepLink = intent.action != Intent.ACTION_MAIN || !intent.hasCategory(Intent.CATEGORY_LAUNCHER) || intent.data != null,
-            )
+        } else runtime.onboardingLaunch.presents(intent)
         if (savedInstanceState == null) route(intent)
         setContent {
             val dark = isSystemInDarkTheme()
@@ -112,9 +109,9 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action != Intent.ACTION_MAIN || !intent.hasCategory(Intent.CATEGORY_LAUNCHER) || intent.data != null) {
+        if (intent.opensADoor) {
             if (introduction) (application as WindmillApplication).telemetry.event("onboarding_exited",
-                mapOf("state" to "first_launch", "screen" to listOf("windmill", "roadmap", "journal", "gym")[introductionPage], "outcome" to "closed"))
+                mapOf("state" to "first_launch", "screen" to introductionPage.screen, "outcome" to "closed"))
             introduction = false
             launchRevision++
         }
@@ -131,7 +128,7 @@ class MainActivity : ComponentActivity() {
         if (introduction && isFinishing) {
             introduction = false
             (application as WindmillApplication).telemetry.event("onboarding_exited",
-                mapOf("state" to "first_launch", "screen" to listOf("windmill", "roadmap", "journal", "gym")[introductionPage], "outcome" to "closed"))
+                mapOf("state" to "first_launch", "screen" to introductionPage.screen, "outcome" to "closed"))
         }
         (application as WindmillApplication).telemetry.event("app_backgrounded")
         super.onStop()
@@ -185,7 +182,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntroductionExit: () -> Unit,
-    launchRevision: Int = 0, tileLaunchRevision: Int = 0, onIntroductionPage: (Int) -> Unit = {}) {
+    launchRevision: Int = 0, tileLaunchRevision: Int = 0, onIntroductionPage: (OnboardingPage) -> Unit = {}) {
     val auth = runtime.auth
     LaunchedEffect(Unit) { if (auth.handoffRevision == 0L) auth.restore() }
     val scope = rememberCoroutineScope()
@@ -202,7 +199,7 @@ internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntrodu
     var youUp by rememberSaveable { mutableStateOf(false) }
     var signIn by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
-    var aboutPage by remember { mutableIntStateOf(0) }
+    var aboutPage by remember { mutableStateOf(OnboardingPage.Windmill) }
     var completingSignIn by rememberSaveable { mutableLongStateOf(0L) }
     LaunchedEffect(auth.handoffRevision, auth.handoffPending, auth.handoffResult) {
         val revision = auth.handoffRevision
@@ -225,7 +222,7 @@ internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntrodu
     LaunchedEffect(launchRevision) {
         if (launchRevision > 0 && about) {
             runtime.telemetry.event("onboarding_exited", mapOf("state" to "replay",
-                "screen" to listOf("windmill", "roadmap", "journal", "gym")[aboutPage], "outcome" to "closed"))
+                "screen" to aboutPage.screen, "outcome" to "closed"))
             about = false
         }
     }

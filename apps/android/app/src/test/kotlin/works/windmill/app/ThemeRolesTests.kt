@@ -7,7 +7,7 @@ import org.junit.Test
 import works.windmill.gym.ui.GymSkin
 
 // Screens read type and colour through the theme's roles. A type size or a hex colour is written only where the roles
-// are defined, and the other rooms' hues only in the onboarding's glimpse palette.
+// are defined.
 class ThemeRolesTests {
     private val android = File(checkNotNull(System.getProperty("windmill.android")))
     private val sources = listOf("app/src/main", "app/src/debug", "platform/src/main", "gym/src/main", "gym/src/debug")
@@ -21,42 +21,30 @@ class ThemeRolesTests {
         "platform/src/main/kotlin/works/windmill/platform/design/WindmillMaterial.kt",
         "gym/src/main/kotlin/works/windmill/gym/ui/GymSkin.kt",
     )
-    private val glimpses = "gym/src/main/kotlin/works/windmill/gym/ui/onboarding/OnboardingGlimpses.kt"
 
     private fun path(file: File) = file.relativeTo(android).invariantSeparatorsPath
 
-    private fun offenders(pattern: Regex, allowed: (String, Int) -> Boolean): List<String> = sources.flatMap { file ->
+    private fun offenders(pattern: Regex, allowed: (String) -> Boolean): List<String> = sources.flatMap { file ->
         file.readLines().mapIndexedNotNull { index, line ->
             "${path(file)}:${index + 1}".takeIf {
-                !line.startsWith("import ") && pattern.containsMatchIn(line) && !allowed(path(file), index)
+                !line.startsWith("import ") && pattern.containsMatchIn(line) && !allowed(path(file))
             }
         }
     }
 
-    // The lines of the glimpse palette class, from its header to its closing brace.
-    private fun glimpsePalette(): IntRange {
-        val lines = File(android, glimpses).readLines()
-        val start = lines.indexOfFirst { it.startsWith("internal class GlimpsePalette(") }
-        return start..(start + lines.drop(start).indexOfFirst { it == "}" })
-    }
-
     @Test fun noScreenWritesATypeSizeOrBuildsAFace() {
         val literal = Regex("""(?<![\w.])(\d+(\.\d+)?|\.\d+)\.(sp|em)\b|WindmillFont\.""")
-        assertEquals(emptyList<String>(), offenders(literal) { file, _ -> file in typeRoles })
+        assertEquals(emptyList<String>(), offenders(literal) { it in typeRoles })
     }
 
-    // A size computed from a role stays in the type files. The glimpses draw their specimens at their own fixed scale,
-    // so their text helper turns its integer sizes into sp.
+    // A size computed from a role stays in the type files.
     @Test fun noScreenTurnsANumberIntoASize() {
         val computed = Regex("""[\w)\]]\.(sp|em)\b""")
-        assertEquals(emptyList<String>(), offenders(computed) { file, _ -> file in typeRoles || file == glimpses })
+        assertEquals(emptyList<String>(), offenders(computed) { it in typeRoles })
     }
 
     @Test fun noScreenWritesAHexColour() {
-        val palette = glimpsePalette()
-        assertEquals(emptyList<String>(), offenders(Regex("""Color\(0x""")) { file, line ->
-            file in colourRoles || file == glimpses && line in palette
-        })
+        assertEquals(emptyList<String>(), offenders(Regex("""Color\(0x""")) { it in colourRoles })
     }
 
     // Gym screens read corners from Material's shape slots and buttons keep Material's own pill. A radius is written where
@@ -69,7 +57,7 @@ class ThemeRolesTests {
             "gym/src/main/kotlin/works/windmill/gym/coach/CoachBubble.kt",
             "gym/src/main/kotlin/works/windmill/gym/GymNavigator.kt",
         )
-        assertEquals(emptyList<String>(), offenders(Regex("""RoundedCornerShape\(""")) { file, _ ->
+        assertEquals(emptyList<String>(), offenders(Regex("""RoundedCornerShape\(""")) { file ->
             !file.startsWith("gym/src/main/") || file in shapeRoles
         })
     }

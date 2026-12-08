@@ -1,7 +1,5 @@
 package works.windmill.platform.design
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
@@ -44,6 +42,10 @@ object WindmillColor {
     val gold400 = Color(0xFFD9B04C)
     val olive400 = Color(0xFF9AA859)
     val olive500 = Color(0xFF7D8C43)
+    val terracotta400 = Color(0xFFD08A5E)
+
+    // The Journal's lamplight.
+    val lamp = WindmillShade(0x986B1E, 0xE0B972)
 
     // Ink for text on a bright accent fill; fixed in both skins.
     val onAccent = Color(0xFF1B1408)
@@ -55,6 +57,9 @@ object WindmillColor {
     val textTertiary = neutral500
     val borderSubtle = neutral200
     val borderDefault = neutral300
+
+    // The lead rim round a stained-glass picture.
+    val pictureRim = WindmillShade(0x211B13, 0x2E2E32)
 }
 
 // The semantic slots the shell's own chrome (the account sheet, the door, the capsule) is painted
@@ -161,7 +166,6 @@ object WindmillRadius {
 }
 
 object WindmillMotion {
-    val easeSoft: Easing = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
     const val fastMs = 150
     const val baseMs = 280
     const val slowMs = 480

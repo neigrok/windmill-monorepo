@@ -433,7 +433,7 @@ class CopyInResourcesTests {
             "Text(\"\$name · \${Readout.date(at)}\")",
             "Modifier.testTag(\"routine sheet\")",
             "val scale by animateFloatAsState(1f, label = \"Delete threshold\")",
-            "val breath by transition.animateFloat(0f,\n    1f, label = \"Crown breath\")",
+            "val scale by animateFloatAsState(1f,\n    label = \"Delete threshold\")",
             "Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.testTag(\"close\"))",
             "telemetry.event(\"gym_set_logged\", mapOf(\"door\" to \"rack\"))",
             "telemetry.failure(\"onboarding_storage\", IOException(\"Onboarding storage unavailable\"))",

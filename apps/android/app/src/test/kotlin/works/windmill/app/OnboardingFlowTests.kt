@@ -9,6 +9,9 @@ import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -61,7 +64,7 @@ class OnboardingFlowTests {
         compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Page 1 of 4").assertIsDisplayed()
         compose.onNodeWithText("Next").performClick()
-        compose.onNodeWithText("Map what you're learning.").assertIsDisplayed()
+        compose.onNodeWithText("Map what you’re learning.").assertIsDisplayed()
         compose.onNodeWithText("On the web").assertIsDisplayed()
         compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("A page a night.").assertIsDisplayed()
@@ -81,7 +84,7 @@ class OnboardingFlowTests {
         compose.assertSignedOutEmptyGymOpensRoutines()
         compose.runOnIdle {
             assertFalse((compose.activity.application as WindmillApplication).onboardingLaunch
-                .firstLaunch(hasAccount = false, deepLink = false))
+                .presents(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)))
         }
         compose.activityRule.scenario.recreate()
         compose.onNodeWithTag("onboarding").assertDoesNotExist()
@@ -124,7 +127,7 @@ class OnboardingFlowTests {
     @Test
     fun systemBackReturnsAPageAndFirstPageDefersToTheActivity() {
         compose.onNodeWithText("Next").performClick()
-        compose.onNodeWithText("Map what you're learning.").assertIsDisplayed()
+        compose.onNodeWithText("Map what you’re learning.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Page 2 of 4").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(compose.activity.onBackPressedDispatcher.hasEnabledCallbacks())
@@ -170,7 +173,7 @@ class OnboardingFlowTests {
         }
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.dispatchOnBackCancelled() }
         compose.onNodeWithContentDescription("Page 2 of 4").assertIsDisplayed()
-        compose.onNodeWithText("Map what you're learning.").assertIsDisplayed()
+        compose.onNodeWithText("Map what you’re learning.").assertIsDisplayed()
     }
 
     @Test
@@ -225,25 +228,24 @@ class OnboardingFlowTests {
     }
 
     @Test
-    fun accessibilityExposesOneGlimpseAndAnAdjustablePageControlInReadingOrder() {
+    fun accessibilityExposesOnePictureAndAnAdjustablePageControlInReadingOrder() {
         compose.onNodeWithContentDescription("Windmill").assertExists()
         compose.onNodeWithText("Next").performClick()
         val expected = listOf(
             compose.onNodeWithText("Skip") to 0f,
             compose.onNodeWithText("ROADMAP") to 1f,
-            compose.onNodeWithText("Map what you're learning.") to 2f,
-            compose.onNodeWithText("Your goal as a skill tree. Each step opens the next, and you watch it grow.") to 3f,
+            compose.onNodeWithText("Map what you’re learning.") to 2f,
+            compose.onNodeWithText("Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.") to 3f,
             compose.onNodeWithText("On the web") to 4f,
-            compose.onNodeWithContentDescription("Example of a skill tree: Learn to sail, three steps open, three locked") to 5f,
+            compose.onNodeWithContentDescription("A picker reaches for ripe fruit on a tree at dusk.") to 5f,
             compose.onNodeWithContentDescription("Page 2 of 4") to 6f,
             compose.onNodeWithText("Next") to 7f,
         )
         expected.forEach { (node, index) ->
             assertEquals(index, node.fetchSemanticsNode().config[SemanticsProperties.TraversalIndex])
         }
-        compose.onNodeWithText("Learn to sail").assertDoesNotExist()
-        val glimpse = compose.onNodeWithContentDescription("Example of a skill tree: Learn to sail, three steps open, three locked").fetchSemanticsNode()
-        assertEquals(emptyList<Any>(), glimpse.children)
+        val picture = compose.onNodeWithContentDescription("A picker reaches for ripe fruit on a tree at dusk.").fetchSemanticsNode()
+        assertEquals(emptyList<Any>(), picture.children)
         compose.onNodeWithContentDescription("Page 2 of 4").performSemanticsAction(SemanticsActions.SetProgress) { it(2f) }
         compose.onNodeWithText("A page a night.").assertIsDisplayed()
         compose.onNodeWithContentDescription("Page 3 of 4").assertIsDisplayed()
@@ -256,29 +258,36 @@ class OnboardingEntryTests {
     @get:Rule val compose = createEmptyComposeRule()
 
     @Test
-    fun mainLauncherIntentIntroducesAFreshDevice() {
+    fun aPlainLaunchPresentsTheIntroductionAndCommitsTheMark() {
         val runtime = RuntimeEnvironment.getApplication() as WindmillApplication
         val prefs = runtime.getSharedPreferences(OnboardingLaunch.preferencesName, 0)
-        assertFalse(prefs.contains("examined"))
+        assertEquals(emptyMap<String, Any>(), prefs.all)
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setClass(runtime, MainActivity::class.java)
         ActivityScenario.launch<MainActivity>(intent).use {
             compose.onNodeWithTag("onboarding").assertIsDisplayed()
             compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
-            assertTrue(prefs.getBoolean("examined", false))
+            assertEquals(mapOf("presented" to true), prefs.all)
         }
     }
 
     @Test
-    fun mainIntentWithoutLauncherCategoryNeverIntroducesAFreshDevice() {
+    fun aDoorOpensWithoutTheIntroductionAndTheNextPlainLaunchPresentsIt() {
         val runtime = RuntimeEnvironment.getApplication() as WindmillApplication
         val prefs = runtime.getSharedPreferences(OnboardingLaunch.preferencesName, 0)
-        assertFalse(prefs.contains("examined"))
-        val intent = Intent(Intent.ACTION_MAIN).setClass(runtime, MainActivity::class.java)
-        ActivityScenario.launch<MainActivity>(intent).use {
-            compose.onNodeWithTag("onboarding").assertDoesNotExist()
-            compose.assertSignedOutEmptyGymOpensRoutines()
-            assertTrue(prefs.getBoolean("examined", false))
+        assertEquals(emptyMap<String, Any>(), prefs.all)
+        for (door in listOf(Intent(Intent.ACTION_VIEW, Uri.parse("windmill://workout")), Intent(Intent.ACTION_MAIN))) {
+            ActivityScenario.launch<MainActivity>(door.setClass(runtime, MainActivity::class.java)).use {
+                compose.onNodeWithTag("onboarding").assertDoesNotExist()
+                compose.assertSignedOutEmptyGymOpensRoutines()
+                assertEquals(emptyMap<String, Any>(), prefs.all)
+            }
+        }
+        val plain = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setClass(runtime, MainActivity::class.java)
+        ActivityScenario.launch<MainActivity>(plain).use {
+            compose.onNodeWithTag("onboarding").assertIsDisplayed()
+            compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
+            assertEquals(mapOf("presented" to true), prefs.all)
         }
     }
 }
@@ -289,7 +298,7 @@ class OnboardingExistingDataTests {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun anExistingWorkoutOnAnotherShelfOpensGymWithoutTheIntroduction() {
+    fun aPhoneHoldingAWorkoutIsPresentedTheIntroductionAndKeepsTheWorkout() {
         val context = RuntimeEnvironment.getApplication()
         context.deleteSharedPreferences(OnboardingLaunch.preferencesName)
         val file = File(context.filesDir, WorkoutControls.fileName)
@@ -297,9 +306,12 @@ class OnboardingExistingDataTests {
         val sets = listOf(TrainingSet("retained-set", "squat", weightKg = 100.0, reps = 5, completedAtMs = 15L))
         WorkoutControls(file, deviceOwner = "other").apply { hold(workout); store(sets.single(), workout.id) }
         val runtime = RuntimeEnvironment.getApplication() as WindmillApplication
-        val introduction = OnboardingLaunch(context, runtime.telemetry).firstLaunch(hasAccount = false, deepLink = false)
-        assertFalse(introduction)
-        compose.runOnUiThread { compose.activity.setContent { Root(runtime, introduction, onIntroductionExit = {}) } }
+        var introduction by mutableStateOf(OnboardingLaunch(context, runtime.telemetry)
+            .presents(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)))
+        assertTrue(introduction)
+        compose.runOnUiThread { compose.activity.setContent { Root(runtime, introduction, onIntroductionExit = { introduction = false }) } }
+        compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
+        compose.onNodeWithText("Skip").performClick()
         compose.onNodeWithTag("onboarding").assertDoesNotExist()
         compose.assertSignedOutEmptyGymOpensRoutines()
         assertEquals(sets, WorkoutControls(file, deviceOwner = "other").sets(workout.id))
@@ -316,19 +328,23 @@ class OnboardingExistingDataTests {
         } }
         compose.onNodeWithText("Next").assertIsDisplayed()
         compose.onNodeWithText("Three ways to grow.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("One account keeps them together. You can start without one.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("A skill tree, a journal and a workout log under one roof. You can start without an account.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("A traveller walks a winding path toward a windmill at sunset.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
-        compose.onNodeWithText("Map what you're learning.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Your goal as a skill tree. Each step opens the next, and you watch it grow.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Map what you’re learning.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("On the web").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("A picker reaches for ripe fruit on a tree at dusk.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
         compose.onNodeWithText("A page a night.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Write a line or a page, in your own words.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("End the day with a line or a page, in your own words.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("On the web").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("A writer at a table, writing by candlelight under the moon.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Next").assertIsDisplayed().performClick()
         compose.onNodeWithText("Log the set.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Two taps a set, and next time your numbers are already there.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("In this app").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("A lifter raises a barbell from the floor at dawn.").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Get started").assertIsDisplayed()
     }
 }

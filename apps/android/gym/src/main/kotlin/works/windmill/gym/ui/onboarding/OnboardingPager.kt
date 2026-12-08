@@ -4,12 +4,15 @@ import works.windmill.platform.R as PlatformR
 import works.windmill.platform.i18n.text
 import works.windmill.platform.i18n.Words
 import works.windmill.gym.ui.overContainer
+import works.windmill.gym.ui.GymLayout
 import works.windmill.gym.ui.GymType
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,14 +27,25 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.*
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
@@ -39,32 +53,57 @@ import kotlinx.coroutines.withContext
 import works.windmill.gym.R
 import works.windmill.gym.ui.gymColors
 import works.windmill.gym.ui.GymTextScale
-import works.windmill.platform.design.LocalWindmillDark
+import works.windmill.platform.design.WindmillColor
 import works.windmill.platform.telemetry.LocalTelemetry
-import androidx.compose.material3.MaterialTheme
 
-private val titles = listOf(R.string.onboarding_title_windmill, R.string.onboarding_title_roadmap,
-    R.string.onboarding_title_journal, R.string.onboarding_title_gym)
-private val bodies = listOf(R.string.onboarding_body_windmill, R.string.onboarding_body_roadmap,
-    R.string.onboarding_body_journal, R.string.onboarding_body_gym)
-private val kickers = listOf(null, R.string.onboarding_kicker_roadmap, R.string.onboarding_kicker_journal, R.string.onboarding_kicker_gym)
-private val locations = listOf(null, R.string.onboarding_roadmap_where,
-    R.string.onboarding_journal_where, R.string.onboarding_gym_where)
-private val examples = listOf(R.string.onboarding_example_windmill, R.string.onboarding_example_roadmap,
-    R.string.onboarding_example_journal, R.string.onboarding_example_gym)
-private val screens = listOf("windmill", "roadmap", "journal", "gym")
+// The introduction's four pages: the name each carries in events, its stained-glass picture and what the picture shows,
+// and its words. The kicker names a room, and the tag says where that room lives.
+enum class OnboardingPage(
+    val screen: String,
+    @DrawableRes val picture: Int,
+    @StringRes val scene: Int,
+    @StringRes val kicker: Int?,
+    @StringRes val title: Int,
+    @StringRes val body: Int,
+    @StringRes val where: Int?,
+) {
+    Windmill("windmill", R.drawable.onboarding_golden_hour, R.string.onboarding_picture_windmill,
+        null, R.string.onboarding_title_windmill, R.string.onboarding_body_windmill, null),
+    Roadmap("roadmap", R.drawable.onboarding_dusk, R.string.onboarding_picture_roadmap,
+        R.string.onboarding_kicker_roadmap, R.string.onboarding_title_roadmap, R.string.onboarding_body_roadmap, R.string.onboarding_roadmap_where),
+    Journal("journal", R.drawable.onboarding_deep_night, R.string.onboarding_picture_journal,
+        R.string.onboarding_kicker_journal, R.string.onboarding_title_journal, R.string.onboarding_body_journal, R.string.onboarding_journal_where),
+    Gym("gym", R.drawable.onboarding_dawn, R.string.onboarding_picture_gym,
+        R.string.onboarding_kicker_gym, R.string.onboarding_title_gym, R.string.onboarding_body_gym, R.string.onboarding_gym_where),
+}
+
+// Where the four pages stand in a pager `height` pixels tall, each page's words `words` pixels tall on a column `column`
+// wide. The picture has one size on every page: what the tallest words leave, 346 dp at most, 150 dp at least and never
+// wider than the column. The picture, the gap and the tallest words make one block, and the height the block leaves free
+// stands 2 : 3 above and below it. At large text the words lead the block and the picture follows them at 260 dp.
+internal data class OnboardingFrame(val density: Float, val height: Int, val column: Int, val words: List<Int>, val wordsLead: Boolean) {
+    val gap = (28 * density).roundToInt()
+    val picture =
+        if (wordsLead) minOf((260 * density).roundToInt(), column)
+        else (height - gap - words.max()).coerceIn((150 * density).roundToInt(), (346 * density).roundToInt()).coerceAtMost(column)
+    val top = (height - picture - gap - words.max()).coerceAtLeast(0) * 2 / 5
+
+    // A page scrolls only when its own words do not fit.
+    fun scrolls(page: OnboardingPage) = top + picture + gap + words[page.ordinal] > height
+}
+
+// A page that scrolls fades this much of its foot into the canvas.
+private val fade = 24.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean? = null,
-    onPageSettled: (Int) -> Unit = {}) {
-    val dark = LocalWindmillDark.current
+    onPageSettled: (OnboardingPage) -> Unit = {}) {
     val colors = MaterialTheme.colorScheme
-    val glimpse = GlimpsePalette(dark)
     val accent = colors.primary
     val telemetry = LocalTelemetry.current
     val state = if (replay) "replay" else "first_launch"
-    val pager = rememberPagerState { 4 }
+    val pager = rememberPagerState { OnboardingPage.entries.size }
     val scope = rememberCoroutineScope()
     val systemReduced = onboardingReducedMotion()
     val reduced = reducedMotion ?: systemReduced
@@ -76,14 +115,14 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
     val currentExit by rememberUpdatedState(onExit)
     val currentPageSettled by rememberUpdatedState(onPageSettled)
     fun exit(outcome: String) {
-        telemetry.event("onboarding_exited", mapOf("state" to state, "screen" to screens[pager.settledPage], "outcome" to outcome))
+        telemetry.event("onboarding_exited", mapOf("state" to state, "screen" to OnboardingPage.entries[pager.settledPage].screen, "outcome" to outcome))
         currentExit()
     }
     fun move(page: Int, action: String) {
         if (pager.isScrollInProgress || page !in 0..3 || page == pager.currentPage) return
         requestedPage = page
         val start = pager.currentPage
-        telemetry.event("onboarding_action", mapOf("state" to state, "screen" to screens[pager.settledPage], "action" to action))
+        telemetry.event("onboarding_action", mapOf("state" to state, "screen" to OnboardingPage.entries[pager.settledPage].screen, "action" to action))
         scope.launch {
             try {
                 if (reduced) pager.scrollToPage(page) else pager.animateScrollToPage(page)
@@ -98,15 +137,15 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
     LaunchedEffect(pager.settledPage, backPreview) {
         if (backPreview) return@LaunchedEffect
         val page = pager.settledPage
-        currentPageSettled(page)
+        currentPageSettled(OnboardingPage.entries[page])
         if (page == viewedPage) return@LaunchedEffect
         if (page != previousPage && requestedPage != page) {
-            telemetry.event("onboarding_action", mapOf("state" to state, "screen" to screens[previousPage], "action" to "swipe"))
+            telemetry.event("onboarding_action", mapOf("state" to state, "screen" to OnboardingPage.entries[previousPage].screen, "action" to "swipe"))
         }
         requestedPage = null
         previousPage = page
         viewedPage = page
-        telemetry.event("onboarding_page_viewed", mapOf("state" to state, "screen" to screens[page]))
+        telemetry.event("onboarding_page_viewed", mapOf("state" to state, "screen" to OnboardingPage.entries[page].screen))
     }
     PredictiveBackHandler(enabled = replay || pager.settledPage > 0 || backPreview) { events ->
         val start = pager.currentPage
@@ -123,7 +162,7 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
                 }
             }
             if (start == 0) exit("back") else {
-                telemetry.event("onboarding_action", mapOf("state" to state, "screen" to screens[start], "action" to "back"))
+                telemetry.event("onboarding_action", mapOf("state" to state, "screen" to OnboardingPage.entries[start].screen, "action" to "back"))
                 if (reduced) pager.scrollToPage(start - 1) else pager.animateScrollToPage(start - 1)
             }
         } catch (cancelled: CancellationException) {
@@ -145,7 +184,7 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
                     Row(Modifier.padding(start = 4.dp).clearAndSetSemantics { contentDescription = brand; traversalIndex = -1f },
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Image(painterResource(R.drawable.onboarding_brand_mark), null, Modifier.size(42.45.dp, 44.dp))
-                    Text(stringResource(R.string.onboarding_brand), color = glimpse.clay, style = GymType.wordmark)
+                    Text(stringResource(R.string.onboarding_brand), color = WindmillColor.terracotta400, style = GymType.wordmark)
                 }
                     }
                 }
@@ -168,49 +207,21 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
             windowInsets = WindowInsets(0, 0, 0, 0),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
         )
-        HorizontalPager(pager, Modifier.weight(1f).fillMaxWidth().semantics { isTraversalGroup = false },
-            key = { it }) { page ->
-            val active = page == pager.settledPage && !pager.isScrollInProgress
-            val scroll = rememberScrollState()
-            Column(Modifier.fillMaxSize().verticalScroll(scroll, enabled = scroll.maxValue > 0)
-                .testTag("onboarding_page_$page")
-                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 16.dp)
-                .semantics { isTraversalGroup = false; if (page != pager.currentPage) hideFromAccessibility() },
-                horizontalAlignment = Alignment.CenterHorizontally) {
-                val example = stringResource(examples[page])
-                val largeType = GymTextScale.stacked
-                Box(Modifier.widthIn(max = 354.dp).fillMaxWidth()
-                    .height(if (largeType) 260.dp else if (page == 0) 320.dp else 340.dp)
-                    .clearAndSetSemantics { contentDescription = example; traversalIndex = 5f }
-                    .testTag("onboarding_glimpse")) {
-                    OnboardingGlimpse(page, active, reduced, Modifier.fillMaxSize())
+        // Every page's words are measured before any page is composed, so the first frame already holds the one picture
+        // size and place they leave.
+        val wordsLead = GymTextScale.stacked
+        SubcomposeLayout(Modifier.weight(1f).fillMaxWidth()) { constraints ->
+            val column = constraints.maxWidth - 2 * GymLayout.gutter.roundToPx()
+            val words = subcompose("words") {
+                OnboardingPage.entries.forEach { PageWords(it, Modifier.clearAndSetSemantics { }) }
+            }.map { it.measure(Constraints.fixedWidth(column)).height }
+            val frame = OnboardingFrame(density, constraints.maxHeight, column, words, wordsLead)
+            val pages = subcompose("pages") {
+                HorizontalPager(pager, Modifier.fillMaxSize().semantics { isTraversalGroup = false }, key = { it }) { index ->
+                    Page(OnboardingPage.entries[index], frame, current = index == pager.currentPage)
                 }
-                Spacer(Modifier.height(28.dp))
-                Column(Modifier.fillMaxWidth().semantics { isTraversalGroup = false }, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    kickers[page]?.let { kicker ->
-                        Row(Modifier.semantics(mergeDescendants = true) { traversalIndex = 1f },
-                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Box(Modifier.size(7.dp).background(when (page) {
-                                1 -> glimpse.clay; 2 -> glimpse.lamp; else -> accent
-                            }, CircleShape))
-                            Text(stringResource(kicker), color = colors.onSurfaceVariant, style = GymType.onboardingKicker)
-                        }
-                    }
-                    Text(stringResource(titles[page]), color = colors.onSurface,
-                        style = GymType.onboardingTitle,
-                        modifier = Modifier.semantics { heading(); traversalIndex = 2f })
-                    Text(stringResource(bodies[page]), color = colors.onSurfaceVariant,
-                        style = GymType.onboardingBody,
-                        modifier = Modifier.semantics { traversalIndex = 3f })
-                    locations[page]?.let { location ->
-                        Text(stringResource(location), color = if (page == 3) accent else colors.onSurfaceVariant,
-                            style = GymType.onboardingChip,
-                            modifier = Modifier.background(if (page == 3) accent.copy(alpha = .12f) else colors.surfaceContainerHighest, CircleShape)
-                                .border(1.dp, if (page == 3) accent else if (dark) colors.outline else colors.outlineVariant, CircleShape)
-                                .padding(horizontal = 10.dp, vertical = 5.dp).semantics { traversalIndex = 4f })
-                    }
-                }
-            }
+            }.single().measure(constraints)
+            layout(pages.width, pages.height) { pages.place(0, 0) }
         }
         val pageLabel = Words.Message(R.string.onboarding_page, listOf(pager.settledPage + 1)).text()
         val previousLabel = stringResource(R.string.onboarding_previous_page)
@@ -238,6 +249,80 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
             colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = colors.onPrimary)) {
             Text(stringResource(if (pager.currentPage < 3) R.string.onboarding_next else if (replay) PlatformR.string.platform_done else R.string.onboarding_start),
                 style = GymType.actionLabel)
+        }
+    }
+}
+
+// One page on the frame: its picture over its words, or its words over its picture where the words lead.
+@Composable
+private fun Page(page: OnboardingPage, frame: OnboardingFrame, current: Boolean) {
+    val scrolls = frame.scrolls(page)
+    val canvas = MaterialTheme.colorScheme.surface
+    Column(Modifier.fillMaxSize()
+        .drawWithContent {
+            drawContent()
+            if (scrolls) drawRect(Brush.verticalGradient(listOf(canvas.copy(alpha = 0f), canvas), size.height - fade.toPx(), size.height),
+                Offset(0f, size.height - fade.toPx()))
+        }
+        .verticalScroll(rememberScrollState(), enabled = scrolls)
+        .testTag("onboarding_page_${page.ordinal}")
+        .padding(horizontal = GymLayout.gutter)
+        .semantics { isTraversalGroup = false; if (!current) hideFromAccessibility() },
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        with(LocalDensity.current) {
+            Spacer(Modifier.height(frame.top.toDp()))
+            if (!frame.wordsLead) {
+                PagePicture(page, frame.picture.toDp())
+                Spacer(Modifier.height(frame.gap.toDp()))
+            }
+            PageWords(page)
+            if (frame.wordsLead) {
+                Spacer(Modifier.height(frame.gap.toDp()))
+                PagePicture(page, frame.picture.toDp())
+            }
+            if (scrolls) Spacer(Modifier.height(fade))
+        }
+    }
+}
+
+// The circle inscribed in the page's square picture, under a lead rim that covers the circle's edge. The picture is still.
+@Composable
+private fun PagePicture(page: OnboardingPage, size: Dp) {
+    Image(ImageBitmap.imageResource(page.picture), stringResource(page.scene),
+        Modifier.size(size).clip(CircleShape).border(3.dp, WindmillColor.pictureRim.color, CircleShape)
+            .semantics { traversalIndex = 5f }.testTag("onboarding_picture"),
+        filterQuality = FilterQuality.High)
+}
+
+// A page's words, centred on the column: the room's kicker beside its dot, the title, the body and where the room lives.
+// The room this phone carries wears the accent on its tag.
+@Composable
+private fun PageWords(page: OnboardingPage, modifier: Modifier = Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Column(modifier.fillMaxWidth().semantics { isTraversalGroup = false }, verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        page.kicker?.let { kicker ->
+            Row(Modifier.semantics(mergeDescendants = true) { traversalIndex = 1f },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(7.dp).background(when (page) {
+                    OnboardingPage.Roadmap -> WindmillColor.terracotta400
+                    OnboardingPage.Journal -> WindmillColor.lamp.color
+                    else -> colors.primary
+                }, CircleShape))
+                Text(stringResource(kicker), color = colors.onSurfaceVariant, style = GymType.onboardingKicker)
+            }
+        }
+        Text(stringResource(page.title), Modifier.fillMaxWidth().semantics { heading(); traversalIndex = 2f },
+            color = colors.onSurface, style = GymType.onboardingTitle)
+        Text(stringResource(page.body), Modifier.fillMaxWidth().semantics { traversalIndex = 3f },
+            color = colors.onSurfaceVariant, style = GymType.onboardingBody)
+        page.where?.let { where ->
+            val here = page == OnboardingPage.Gym
+            Text(stringResource(where), color = if (here) colors.primary else colors.onSurfaceVariant, style = GymType.onboardingChip,
+                modifier = Modifier.semantics { traversalIndex = 4f }
+                    .background(if (here) colors.primaryContainer else colors.surfaceContainerHighest, CircleShape)
+                    .border(1.dp, if (here) colors.primary else colors.outlineVariant, CircleShape)
+                    .padding(horizontal = 11.dp, vertical = 6.dp))
         }
     }
 }
