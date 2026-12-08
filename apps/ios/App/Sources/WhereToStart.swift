@@ -23,11 +23,11 @@ struct WhereToStart: View {
       if let windows {
         VStack(spacing: 0) {
           words(centred: true).padding(.horizontal, Windows.textMargin).padding(.top, windows.above)
-          HStack(spacing: Windows.gap) {
+          ZStack(alignment: .topLeading) {
             ForEach(Windows.rooms, id: \.self) { room in
-              roomButton(room) { window(room, windows) }
+              roomButton(room) { window(room, windows) }.offset(x: windows.lefts[room] ?? 0)
             }
-          }.padding(.horizontal, Windows.margin).padding(.top, Windows.headGap)
+          }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, Windows.headGap)
           signIn.padding(.horizontal, Windows.textMargin).padding(.top, windows.below)
         }.frame(width: screen.size.width, height: screen.size.height, alignment: .top)
           // The windows draw once their words are measured, so their first frame already holds its sizes.
@@ -207,6 +207,10 @@ struct WhereToStart: View {
     let topCuts: [AppModel.Room: CGFloat]
     let above: CGFloat
     let below: CGFloat
+    // Each window's left edge: the first 12 pt from the screen's side, the next two 6 pt past the window before.
+    var lefts: [AppModel.Room: CGFloat] {
+      Dictionary(uniqueKeysWithValues: Self.rooms.enumerated().map { ($1, Self.margin + CGFloat($0) * (window.width + Self.gap)) })
+    }
 
     // The scene of the room's page cut 390 × 1521 for its window. The Roadmap picture keeps a sliver of its source's frame in its top-right corner, which the arch covers: a window picture is only ever drawn under the arch.
     static func picture(_ room: AppModel.Room) -> String {

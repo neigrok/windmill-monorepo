@@ -48,6 +48,15 @@ import UIKit
     #expect(Windows(width: 0, height: 0, head: 0, name: 20, tag: nil, plateWords: 0, foot: 0, accessible: false) == nil)
   }
 
+  // The windows stand in the rooms' order, 12 pt from the screen's sides and 6 pt apart, each as wide as the others.
+  @Test func theWindowsStandTwelveFromTheSidesAndSixApart() throws {
+    typealias Windows = WhereToStart.Windows
+    let seventeen = try #require(Windows(width: 402, height: 778, head: 71, name: 20, tag: 16, plateWords: 67, foot: 52, accessible: false))
+    #expect(seventeen.lefts == [.roadmap: 12, .journal: 140, .gym: 268] && seventeen.window.width == 122)
+    let small = try #require(Windows(width: 375, height: 647, head: 93, name: 20, tag: 16, plateWords: 67, foot: 52, accessible: false))
+    #expect(small.lefts == [.roadmap: 12, .journal: 131, .gym: 250] && small.window.width == 113)
+  }
+
   // A name without an imageset draws an empty window and reports nothing, so each room's 390 × 1521 picture is asked of the app's catalog.
   @Test func theAppCarriesEveryRoomsWindowPicture() {
     #expect(WhereToStart.Windows.rooms.map { UIImage(named: WhereToStart.Windows.picture($0))?.size }
