@@ -29,7 +29,6 @@ nonisolated enum GymPalette {
 nonisolated enum JournalPalette {
   static let canvas = Color("journal/canvas")
   static let card = Color("journal/card")
-  static let line = Color("journal/line")
   static let ink = Color("journal/ink")
   static let inkDim = Color("journal/ink-dim")
   static let inkFaint = Color("journal/ink-faint")

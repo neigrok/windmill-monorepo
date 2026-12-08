@@ -25,7 +25,7 @@ struct WhereToStart: View {
           words(centred: true).padding(.horizontal, Windows.textMargin).padding(.top, windows.above)
           HStack(spacing: Windows.gap) {
             ForEach(Windows.rooms, id: \.self) { room in
-              door(room) { window(room, windows) }
+              roomButton(room) { window(room, windows) }
             }
           }.padding(.horizontal, Windows.margin).padding(.top, Windows.headGap)
           signIn.padding(.horizontal, Windows.textMargin).padding(.top, windows.below)
@@ -40,7 +40,7 @@ struct WhereToStart: View {
               words(centred: false)
               VStack(spacing: 12) {
                 ForEach(Windows.rooms, id: \.self) { room in
-                  door(room) { row(room) }
+                  roomButton(room) { row(room) }
                 }
               }
             }.fixedSize(horizontal: false, vertical: true)
@@ -88,7 +88,7 @@ struct WhereToStart: View {
   }
 
   // A room's button, drawn as its window or its row and read as one element named by the room; where it leads to the web it is a link that reads the tag after the name.
-  func door(_ room: AppModel.Room, @ViewBuilder label: () -> some View) -> some View {
+  func roomButton(_ room: AppModel.Room, @ViewBuilder label: () -> some View) -> some View {
     let web = room == .roadmap && roadmapOnTheWeb
     return Button(action: { model.openFromStart(room) { openURL($0, completion: $1) } }, label: label)
       .buttonStyle(StartPress())

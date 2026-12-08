@@ -728,9 +728,6 @@ and Android disagree.
   26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the Record's *Earlier records*, the
   receipt's *Personal record* and *Performed*, Fix workout and the weigh-in. SwiftUI has no public API for a list
   section's radius. For the designer: whether the boards draw those sections at the system's radius.
-- **`journal/line` has no user on the iPhone.** No view of the iOS app draws `journal/line` (`JournalPalette.line`); the
-  role stays in `Theme/Palettes.swift`, the asset catalogue and [the iOS colour roles](ios/ios-redesign.md). For the
-  designer: keep the role for the room, or retire it from all three and from the Journal file's variables together.
 
 ## Onboarding
 
