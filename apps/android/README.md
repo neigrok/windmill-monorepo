@@ -521,8 +521,10 @@ using the retained-key candidate with a version code above 620:
 6. Request sign-in and reach the check-email state using the owner-designated address. If the
    owner signs in, verify session restoration after force-stop, sync pull, a streaming Coach
    answer and sign-out. Record any signed-in checks not run.
-7. Independently verify that a clean install opens the welcome carousel and, after Skip, the Coach tab
-   with an empty Routines tab. On an emulator with TalkBack,
+7. Independently verify that a clean install opens the introduction and that Skip or Get started
+   opens Coach where the phone can ask Coach signed out (it reached the AI service and holds an
+   installation no account has claimed), and Routines where it cannot (offline, or the service
+   refuses); the Routines tab is empty either way. On an emulator with TalkBack,
    also verify heading navigation reaches Movements, History and Performed.
 8. Across devices, on one account: a conversation started on iOS reads on Android and the reverse, a running turn
    shows as answering on the other device, and a seat change interrupts it. The web's History holds both phones'

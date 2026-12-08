@@ -9,7 +9,7 @@
 - Known flakes, none with a fix commit:
   - `CoachSetupTests.aPhoneDraftMovesIntoTheAccountWhenTheFirstPullCompletesWithoutRecreation`: `CoachSetupTests.kt:178`, run 41267362434.
   - `:sync-engine:testDebugUnitTest` hung under Robolectric. Only `AndroidSqliteTests` and `StorageLayoutTests` run under Robolectric in that module.
-  - `OnboardingFlowTests.mainIntentWithoutLauncherCategoryNeverIntroducesAFreshDevice`: `app/…/OnboardingFlowTests.kt:273`, a 10 s `ComposeTimeoutException` in Release while the gym suites ran alongside.
+  - The `MAIN` launch without the launcher category, a step of `OnboardingEntryTests.aDoorOpensWithoutTheIntroductionAndTheNextPlainLaunchPresentsIt` (`app/…/OnboardingFlowTests.kt`): a 10 s `ComposeTimeoutException` in Release while the gym suites ran alongside.
   - `AccountRouteTests.sameOwnerVerificationChangesKeepRoutesBetweenAccountOpens` (`:264`) and `restoredOverviewKeepsItsRoutesAcrossDelayedStartupAuthentication` (`:222`), both on `StateRestorationTester` + `TemporaryFolder`, with an intermittent `NoSuchFileException` in saved-state restoration.
   - `HeldWeightLifecycleTests.aRefusedReleasedDeleteRestoresTheAuthoritativeRowAndKeepsItsNotice` (`:380`). It was rewritten by 595ddda5 and has not been confirmed since.
   - Backend `TurnServiceTest.cpp:489` `coach_turn_waiting_on_a_phone_holds_no_vendor_slot` segfaulted once in 19 runs.
