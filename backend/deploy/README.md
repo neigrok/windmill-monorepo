@@ -218,8 +218,10 @@ must be public.
   backup must apply the current schema before starting writers and regenerate `sync_meta.epoch`
   as [the engine restore contract](../../docs/foundation/engine.md) requires.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
-  one-shot, a plain `psql` signed in as `windmill_backend`. It removes the retired gym and journal
-  cutover copies while keeping the engine tables and current user data.
+  one-shot, a plain `psql` signed in as `windmill_backend`, which reports an error by its line of
+  `schema.sql` and its SQLSTATE alone, so a failed deploy's log, which prints its last lines, holds no
+  value from a row. It removes the retired gym and journal cutover copies while keeping the engine
+  tables and current user data.
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` writes a custom-format dump of the products database,
@@ -358,8 +360,11 @@ the run says why: `NOTE <unit>: pulls this commit's image, since` this commit ch
 from, the live deployment holds no fingerprint for it (as on the first deploy on a host), pins no
 image for it or records no commit for it, or the image it is pinned to is not on this host. A service
 kept for want of an image at the commit keeps the live fingerprint too, so the next deploy pulls it
-again. A backend whose containers do not start under the promoted files stops the run with `FAIL
-backend containers did not start on the promoted files; .env.bak holds the previous .env`.
+again. A backend whose containers do not start under the promoted files stops the run with the last
+three lines each of `backend-db` and `migrate`, then `FAIL backend containers did not start on the
+promoted files; .env.bak holds the previous .env, and a rollback deploy, not a restore of it, returns
+the backend to an earlier commit`: restored alone, `.env.bak` would run the previous `.env` under the
+promoted compose file and one-shots.
 
 `BACKEND_TAG` names the server's image, its embedder's and the server's Sentry release, which is also
 the MCP handshake's `serverInfo.version`; a kept backend goes on reporting the commit it was built
@@ -589,47 +594,64 @@ alone cannot correct those implementations.
 ## The backend's database role
 
 The server and `migrate` sign in to the backend's database, `windmill`, as `windmill_backend`. The role owns that
-database and every schema, table, sequence, view, routine and type in it, so `migrate` alters whatever it finds; it
-owns nothing else in the cluster. What an extension made stays the superuser's: Postgres gives a trusted extension's
-objects to the bootstrap superuser even when the database's owner creates it, and `citext` itself, where a
-superuser's migration created it, is updated or dropped by the superuser alone. It is no superuser, creates no role or database, neither replicates nor bypasses row
-security, and is a member of no role, so it reads and writes none of the server's files and runs no program from SQL
-(`pg_read_file`, `COPY … TO PROGRAM`), and changes no other role. The ledgers' rules turn it away from
-`windmill_subscriptions` and `windmill_ai` ([below](#the-subscription-database)). `db/schema.sql` asks for nothing
-more: the one extension it creates, `citext`, is trusted, which lets the database's owner create it, and no schema
-back to the [rollback floor](#day-to-day) asks for anything else a superuser holds.
+database and every schema, table, sequence, view, routine, type and extended statistics object in it, so `migrate`
+alters whatever it finds; it owns nothing else in the cluster. What an extension made stays the superuser's: Postgres
+gives a trusted extension's objects to the bootstrap superuser even when the database's owner creates it, and `citext`
+itself, where a superuser's migration created it, is updated or dropped by the superuser alone. It is no superuser,
+creates no role or database, neither replicates nor bypasses row security, and is a member of no role, so it reads and
+writes none of the server's files and runs no program from SQL (`pg_read_file`, `COPY … TO PROGRAM`), and changes no
+other role. The ledgers' rules turn it away from `windmill_subscriptions` and `windmill_ai`
+([below](#the-subscription-database)). `db/schema.sql` asks for nothing more: the one extension it creates, `citext`, is
+trusted, which lets the database's owner create it, and no schema back to the [rollback floor](#day-to-day) asks for
+anything else a superuser holds.
 
 The cluster's superuser, `windmill` (`POSTGRES_USER`), keeps roles, databases and `pg_hba.conf`: the `backend-db`,
 `subscriptions-db` and `ai-db` one-shots, the backups' `pg_dump`, and a restore's `dropdb` and `createdb`. A
 superuser's session in a database the role owns runs the role's operators and functions wherever it compares or
-calls one, so the superuser signs in to the `postgres` database, and the deploy reads the backend's tables as
+calls one, and starts with the settings the role gave that database (`alter database windmill set role = …` makes it
+run as the role), so the superuser signs in to the `postgres` database, and the deploy reads the backend's tables as
 `windmill_backend` once the role exists. Two superuser sessions enter `windmill`: the one-shot's hand-over, below,
 and the backup's `pg_dump`, which empties its own search path and reads no view or foreign table in a table's place
 (`restrict_nonsystem_relation_kind`).
 
-The `backend-db` one-shot runs `deploy/backend-db/provision.sh` on every `docker compose up`, as the superuser.
-`migrate` and `subscriptions-db` wait for it to succeed, and so the server, `ai-db` and both services after them:
+The `backend-db` one-shot runs `deploy/backend-db/provision.sh` as the superuser. Every session it opens pins its
+search path to `pg_catalog` and its role to the one it signed in as:
 
 1. It creates `windmill_backend` where it is missing, gives it `BACKEND_DB_PASSWORD` and the attributes above,
-   revokes every role it is a member of, and makes it the database's owner. That session logs no statement on the
-   server, since one carries the password.
-2. It hands the role everything the superuser owns in the database: schemas, tables, views, sequences, routines and
-   types, never the system's schemas or an extension's members. That session pins its search path to `pg_catalog`
-   and waits at most 10 s for each lock, so a held table fails the run rather than stalls the deploy.
+   revokes every role it is a member of, makes it the database's owner, and clears every setting the role gave the
+   database or itself (`alter database windmill reset all`); nothing in the repository sets one. That session logs no
+   statement on the server, since one carries the password.
+2. It hands the role everything the superuser owns in the database: schemas, tables, views, sequences, routines,
+   types and extended statistics, never the system's schemas or an extension's members. That session waits at most
+   10 s for each lock, so a held table fails the run rather than stalls the deploy. Then it counts what another role
+   still owns there, of every kind of object Postgres gives an owner, and fails the run if anything is left.
 3. It signs in as the role over the network, as the server does.
 
 It ends in one line, `PASS windmill database: owned by windmill_backend, which signs in to it (N objects handed
-over)`, or `FAIL windmill database: <what failed>` on stderr with exit code 1, and then nothing that waits for it
-starts. A run after a run hands over nothing, `(0 objects handed over)`; a deploy whose `migrate` ran as the
-superuser leaves what it created to the next run. `test/deploy/backend_db_test.py` drives the one-shot over the schema
-as a superuser's migration leaves it, over operators and a view the role planted to catch a superuser's session, after
-roles and attributes were granted to the role, with a changed or malformed password, and against a table another
-session holds.
+over)`, or `FAIL windmill database: <what failed>` on stderr with exit code 1; a kind the hand-over does not know
+fails with how many of each are left, `another role still owns some of it, by catalog: pg_collation 1`. A run after a
+run hands over nothing, `(0 objects handed over)`; a deploy whose `migrate` ran as the superuser leaves what it
+created to the next run.
 
-- **Password**: `BACKEND_DB_PASSWORD` is made on the host, never in GitHub. The first deploy that finds none in the
-  live `.env` writes 64 lowercase hex characters from Python's `secrets` module, and every deploy after keeps it, as it
-  keeps `POSTGRES_PASSWORD`. To change it, delete its line from `~/windmill/.env` and deploy: the run makes a new one,
-  `backend-db` gives it to the role, and compose recreates `migrate` and the server with it.
+A deploy runs it on its own once it has promoted the candidate's files, `docker compose run --rm -T backend-db`, before
+it changes any backend container: `up` replaces a container before it runs the one-shots that container waits for, so
+a `backend-db` failing inside `up` would leave no server. A FAIL there stops the deploy with `FAIL backend-db did not
+pass, so no backend container was replaced; the backend serves as it did`, every container running as it was, and the
+next deploy runs it again. Then `up` runs it once more, handing over nothing, and `migrate` and `subscriptions-db`
+wait for it to succeed, and so the server, `ai-db` and both services after them.
+
+`test/deploy/backend_db_test.py` drives the one-shot over the schema as a superuser's migration leaves it, with a
+range, its multirange and extended statistics beside it, over operators and a view the role planted to catch a
+superuser's session, after the role set `role`, `search_path` and a missing preload library on its database, after
+roles and attributes were granted to the role, with a changed or malformed password, against a table another session
+holds, and beside objects of kinds the hand-over does not know.
+
+- **Password**: `BACKEND_DB_PASSWORD` is made on the host, never in GitHub. The first deploy that finds none in the live
+  `.env` writes 64 lowercase hex characters from Python's `secrets` module and, once it promotes that `.env`, prints
+  `NOTE backend: the previous .env held no BACKEND_DB_PASSWORD of 64 lowercase hex characters, so the promoted one
+  holds a new one`, never the password itself; every deploy after keeps it, as it keeps `POSTGRES_PASSWORD`. To change it, delete its line from `~/windmill/.env` and
+  deploy: the run makes a new one, `backend-db` gives it to the role, and compose recreates `migrate` and the server
+  with it.
 - **Check it**: `docker compose exec -T db psql -U windmill_backend windmill -XAtc "select rolsuper, rolcreatedb,
   rolcreaterole from pg_roles where rolname = current_user"` prints `f|f|f`.
 

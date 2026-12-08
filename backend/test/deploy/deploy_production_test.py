@@ -18,6 +18,9 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[2] / "deploy/deploy-production.sh"
 ROADMAP_ROOM = ["docker", "compose", "exec", "-T", "server", "sh", "-c",
                 "if grep -Fzxq ROADMAP_ENGINE_ENABLED=1 /proc/1/environ; then echo on; else echo off; fi"]
+# What backend-db prints when the deploy runs it on its own, before compose replaces any backend container.
+HANDED = "PASS windmill database: owned by windmill_backend, which signs in to it (0 objects handed over)\n"
+BACKEND_DB_RUN = ["compose", "run", "--rm", "-T", "backend-db"]
 PROVISIONED = "PASS windmill_subscriptions database: provisioned, refused to the backend role (rules unchanged)"
 AI_DEPLOYED = ("PASS windmill_ai database: provisioned, refused to the backend role (rules unchanged)\n"
                "PASS AI service: healthy on its pinned image\n")
@@ -122,8 +125,12 @@ def compose(state, arguments):
         return 0, state.get("provisioningLine", PROVISIONED) + "\n"
     if command == SUBSCRIPTIONS_UP[1:]:
         return 1 if state.get("subscriptionsUpFails") else 0, ""
+    if command == BACKEND_DB_RUN[1:]:
+        return (1, "") if state.get("backendDbFails") else (0, HANDED)
     if command == BACKEND_UP[1:] and state.get("backendUpFails"):
         return 1, "Error response from daemon: No such image: caddy:2.8"
+    if command == ["logs", "--no-log-prefix", "--tail", "3", "backend-db", "migrate"]:
+        return 0, state.get("backendLogs", "")
     if command[0] == "up":
         state["promoted"] = True
         if "--force-recreate" in command:
@@ -303,7 +310,7 @@ class DeployProductionTest(unittest.TestCase):
     def test_promotes_the_candidate_keeps_the_database_password_and_recreates_a_changed_caddy(self):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
                                         "docker-compose.yml": "# candidate compose\n",
@@ -312,7 +319,9 @@ class DeployProductionTest(unittest.TestCase):
                                         "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
                                         "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
         state = self.state()
-        self.assertEqual([command for command in state.pop("commands") if command[:2] == ["compose", "up"]], [
+        self.assertEqual([command for command in state.pop("commands") if command[:2] in (["compose", "run"],
+                                                                                          ["compose", "up"])], [
+            BACKEND_DB_RUN,
             BACKEND_UP,
             ["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
             SUBSCRIPTIONS_UP,
@@ -336,10 +345,15 @@ class DeployProductionTest(unittest.TestCase):
         self.state(commands=[])
         third = self.deploy()
         replaced = re.findall(r"^BACKEND_DB_PASSWORD=(.*)$", (self.work / ".env").read_text(), re.MULTILINE)
+        note = ("NOTE backend: the previous .env held no BACKEND_DB_PASSWORD of 64 lowercase hex characters, so the "
+                "promoted one holds a new one\n")
         self.assertEqual((first.returncode, second.returncode, third.returncode), (0, 0, 0))
         self.assertEqual((len(made), re.fullmatch(r"[0-9a-f]{64}", made[0]) is not None, kept, len(replaced),
                           re.fullmatch(r"[0-9a-f]{64}", replaced[0]) is not None, replaced != made),
                          (1, True, made, 1, True, True))
+        self.assertEqual([(result.stdout, result.stderr) for result in (first, second, third)],
+                         [(note + HANDED + PROVISIONED + "\n" + DEPLOYED, ""), (HANDED + PROVISIONED + "\n" + DEPLOYED, ""),
+                          (note + HANDED + PROVISIONED + "\n" + DEPLOYED, "")])
 
     def test_ai_image_is_pinned_before_promotion_and_starts_after_both_prior_services(self):
         result = self.deploy()
@@ -438,7 +452,7 @@ class DeployProductionTest(unittest.TestCase):
                           "changed, so it keeps its image, sha256:" + "c" * 64 + "\n") +
                          ("" if "AI" in changed else
                           "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n"))
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, notes + PROVISIONED + "\n" + DEPLOYED, ""))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, notes + HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\n" + inputs + "DOMAIN_APP=example.test\n" +
                                  self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=" +
                                  ("new" if "BACKEND" in changed else "1" * 40) +
@@ -464,7 +478,7 @@ class DeployProductionTest(unittest.TestCase):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
             "NOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
-            PROVISIONED + "\n" + DEPLOYED, ""))
+            HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=" + older + "\n" + inputs + "DOMAIN_APP=example.test\n" +
                          self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=" + older + "\nSERVER_IMAGE=sha256:" +
                          "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "f" * 64 + "\n")
@@ -491,7 +505,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
                     "NOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" + "c" * 64 +
                     "\nNOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" + "f" * 64 + "\n" +
-                    PROVISIONED + "\n" + DEPLOYED, ""))
+                    HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
                 self.assertEqual(result.replaced, ["NOTE backend: pulls this commit's image, since " + reason + "\n"])
                 self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\n" + inputs + "DOMAIN_APP=example.test\n" +
                                  self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" +
@@ -530,12 +544,48 @@ class DeployProductionTest(unittest.TestCase):
     def test_a_kept_backend_pulls_every_image_not_pinned_and_a_backend_that_does_not_start_fails_the_run(self):
         self.upload_candidate()
         self.fingerprinted_deployment({"AI"})
-        self.state(backendUpFails=True)
+        # What the one-shots last printed says why; migrate names a line of schema.sql and a SQLSTATE, never a value.
+        logs = HANDED + "psql:/app/db/schema.sql:12: ERROR:  42P01\n"
+        self.state(backendUpFails=True, backendLogs=logs)
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stderr), (1, "FAIL backend containers did not start on the promoted "
-                                                                  "files; .env.bak holds the previous .env\n"))
+        self.assertEqual((result.returncode, result.stderr), (1, logs + "FAIL backend containers did not start on the "
+                                                                         "promoted files; .env.bak holds the previous .env, "
+                                                                         "and a rollback deploy, not a restore of it, returns "
+                                                                         "the backend to an earlier commit\n"))
         self.assertEqual([command[6:] for command in self.state()["commands"] if command[5:6] == ["pull"]],
                          [BACKEND_UNPINNED, ["ai"]])
+
+    def test_a_backend_db_that_fails_replaces_no_backend_container_and_the_next_deploy_runs_it_again(self):
+        self.state(backendDbFails=True)
+        failed = self.deploy()
+        commands = self.state()["commands"]
+        promoted = self.files()
+        self.upload_candidate()
+        self.state(backendDbFails=False, commands=[])
+        retried = self.deploy()
+
+        self.assertEqual((failed.returncode, failed.stdout, failed.stderr),
+                         (1, "", "FAIL backend-db did not pass, so no backend container was replaced; the backend serves "
+                                 "as it did\n"))
+        self.assertEqual([command for command in commands if command[:2] in (["compose", "run"], ["compose", "up"])],
+                         [BACKEND_DB_RUN])
+        self.assertEqual(promoted, {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
+                                            "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 +
+                                            "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" +
+                                            "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
+                                    ".env.bak": "IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 +
+                                                "\n",
+                                    "rendered.env": "IMAGE_TAG=new\nPOSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" +
+                                                    self.ai_env,
+                                    "sync-cutover.json": json.dumps({"mode": "automatic", "oldMinimum": "", "newMinimum": "",
+                                                                     "imageId": ""}) + "\n",
+                                    "docker-compose.yml": "# candidate compose\n",
+                                    "backend-db": {"provision.sh": "# candidate backend provisioning\n"},
+                                    "subscriptions-db": {"provision.sh": "# candidate provisioning\n"},
+                                    "ai-db": {"provision.sh": "# candidate AI provisioning\n"},
+                                    "Caddyfile": "# candidate Caddyfile\n", "roadmap-engine.env": "", "maintenance": {}})
+        self.assertEqual((retried.returncode, retried.stdout, retried.stderr),
+                         (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
 
     def approve(self, old, new, image_id=None):
         (self.work / "rendered.env").write_text("IMAGE_TAG=" + "b" * 40 + "\nPOSTGRES_PASSWORD=rendered-secret\nDOMAIN_APP=example.test\n" + self.ai_env)
@@ -595,7 +645,7 @@ class DeployProductionTest(unittest.TestCase):
         self.approve(4, 8)
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
-            PROVISIONED + "\n" + DEPLOYED, ""))
+            HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=" + "b" * 40 +
                          "\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=" + "b" * 40 +
                          "\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n")
@@ -630,7 +680,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(**change)
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
-                                 (1, "", "FAIL running server accepts an excluded sync schema\n"))
+                                 (1, HANDED, "FAIL running server accepts an excluded sync schema\n"))
 
     def test_metadata_generation_matches_every_registry_in_the_compiled_composition(self):
         contract = self.bin.parent / "contract"
@@ -699,7 +749,7 @@ class DeployProductionTest(unittest.TestCase):
         self.state(staleMount=True)
         result = self.deploy()
         self.assertEqual(result.returncode, 1)
-        self.assertNotIn("PASS", result.stdout)
+        self.assertEqual([line for line in result.stdout.splitlines(keepends=True) if "PASS" in line], [HANDED])
         self.assertIn(["compose", "up", "-d", "--no-deps", "--force-recreate", "--pull", "never", "caddy"],
                       self.state()["commands"])
 
@@ -707,7 +757,7 @@ class DeployProductionTest(unittest.TestCase):
         self.state(staleConfig=True)
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, "", "FAIL running Caddy configuration differs from Caddyfile\n"))
+                         (1, HANDED, "FAIL running Caddy configuration differs from Caddyfile\n"))
 
     def test_retrying_the_same_candidate_after_a_kill_recreates_the_caddy_it_left_stale(self):
         self.state(killAt="up")
@@ -745,7 +795,7 @@ class DeployProductionTest(unittest.TestCase):
                    provisioningLine="FAIL windmill_subscriptions database: the role or the database could not be created")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
-            "FAIL windmill_subscriptions database: the role or the database could not be created\n",
+            HANDED + "FAIL windmill_subscriptions database: the role or the database could not be created\n",
             "FAIL subscription database provisioning exited with code 1; the backend is deployed and serving\n"))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 + "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -770,7 +820,7 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_the_subscription_service_is_pinned_before_promotion_and_starts_once_the_backend_and_its_database_pass(self):
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED, ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         commands = self.state()["commands"]
         pin = commands.index(["image", "inspect", "--format", "{{.Id}}", "ghcr.io/neigrok/windmill-monorepo:subscriptions-new"])
         provisioning = commands.index(["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "provisioning-container"])
@@ -796,7 +846,7 @@ class DeployProductionTest(unittest.TestCase):
                            subscriptionsRunningId="sha256:" + "b" * 64)
                 self.state(**state)
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, PROVISIONED + "\n" + AI_DEPLOYED,
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, HANDED + PROVISIONED + "\n" + AI_DEPLOYED,
                                  "FAIL " + failure + "; the backend is deployed and serving\n" + SUBSCRIPTIONS_RED))
                 self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 +
                                                 "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -822,7 +872,7 @@ class DeployProductionTest(unittest.TestCase):
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0,
             "NOTE subscription service: no image could be pulled for this commit, so its running container is kept as "
-            "it is, on " + live + "\n" + PROVISIONED + "\n" + kept + deployed, ""))
+            "it is, on " + live + "\n" + HANDED + PROVISIONED + "\n" + kept + deployed, ""))
         self.assertEqual(self.files(), {".env": "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env + "POSTGRES_PASSWORD=live-secret\nBACKEND_DB_PASSWORD=" + "5" * 64 +
                                         "\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 + "\nSUBSCRIPTIONS_INPUTS=\nSUBSCRIPTIONS_IMAGE=" +
                                         live + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n",
@@ -906,7 +956,7 @@ class DeployProductionTest(unittest.TestCase):
         self.state(healthFailures=1, healthResponses=["302"])
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(sum(command[1:6] == ["exec", "-T", "server", "curl", "--silent"]
                              for command in self.state()["commands"]), 8)
         self.assertFalse(any(command[-1] == "installation-key-present" for command in self.state()["commands"]))
@@ -917,7 +967,7 @@ class DeployProductionTest(unittest.TestCase):
             out.write("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertNotIn("private_key_canary", result.stdout + result.stderr)
         self.assertNotIn("private_key_canary", json.dumps(self.state()["commands"]))
 
@@ -927,7 +977,7 @@ class DeployProductionTest(unittest.TestCase):
         self.state(serverEnvironment={"AI_INSTALLATION_IP_HMAC_KEY": ""})
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, "", "FAIL running server installation network key is unavailable\n"))
+                         (1, HANDED, "FAIL running server installation network key is unavailable\n"))
         self.assertNotIn("private_key_canary", json.dumps(self.state()["commands"]))
 
     def test_anonymous_ai_refuses_missing_key_or_wrong_proxy_without_disclosing_configuration(self):
@@ -939,14 +989,14 @@ class DeployProductionTest(unittest.TestCase):
                 with (self.work / "rendered.env").open("a") as out:
                     out.write(fields)
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "FAIL " + failure + "\n"))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, HANDED, "FAIL " + failure + "\n"))
 
     def test_roadmap_s_switch_is_the_host_s_own_and_every_deploy_keeps_it_and_proves_it_on_the_running_server(self):
         (self.work / "roadmap-engine.env").write_text("ROADMAP_ENGINE_ENABLED=1\n")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, "PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept from roadmap-engine.env\n" +
-                          PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, HANDED + "PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept from "
+                                      "roadmap-engine.env\n" + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(self.files()["roadmap-engine.env"], "ROADMAP_ENGINE_ENABLED=1\n")
         self.assertNotIn("ROADMAP_ENGINE_ENABLED", self.files()[".env"])
         self.assertEqual([command[-2:] for command in self.state()["commands"] if command[-1] == "roadmap-switch"], [["1", "roadmap-switch"]])
@@ -957,7 +1007,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(commands=[], serverEnvironment={"ROADMAP_ENGINE_ENABLED": running})
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
-                                 (1, "", "FAIL running server ROADMAP_ENGINE_ENABLED differs from roadmap-engine.env\n"))
+                                 (1, HANDED, "FAIL running server ROADMAP_ENGINE_ENABLED differs from roadmap-engine.env\n"))
                 self.assertEqual(self.files()["roadmap-engine.env"], switch)
 
     def test_a_database_holding_roadmap_on_the_engine_refuses_a_switch_lost_or_emptied_before_any_change(self):
@@ -1003,7 +1053,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.state(**{"commands": [], "roadmapOnEngine": False, "databaseUnreadable": False, "dbRunning": True,
                               "syncScopes": True, **state})
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED, ""))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
                 started = DATABASE_START if state.get("dbRunning") is False else []
                 self.assertEqual(self.state()["commands"][1:len(started) + 4],
                                  [ROADMAP_READS[0], *started, *ROADMAP_READS[1:3]])
@@ -1029,7 +1079,7 @@ class DeployProductionTest(unittest.TestCase):
                 self.upload_candidate()
                 self.state(**{"commands": [], "composeIgnoresSwitch": False, "socketStatus": "410", **state})
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "FAIL " + reason + "\n"))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, HANDED, "FAIL " + reason + "\n"))
 
     def test_a_deploy_that_keeps_the_backend_runs_every_roadmap_guard_as_one_that_replaces_it(self):
         kept = ("NOTE backend: nothing it is built from changed, so it keeps its image, built at " + "1" * 40 + "\n" +
@@ -1046,12 +1096,13 @@ class DeployProductionTest(unittest.TestCase):
                 self.assert_preflight_refusal("roadmap-engine.floor says roadmap is on the sync engine here, and roadmap-engine.env "
                                               "does not say ROADMAP_ENGINE_ENABLED=1")
         (self.work / "roadmap-engine.env").write_text("ROADMAP_ENGINE_ENABLED=1\n")
-        for state, outcome in (({"socketStatus": "404"}, (1, kept, "FAIL the running server does not retire roadmap's socket "
-                                                                    "while roadmap is on the sync engine\n")),
-                               ({"composeIgnoresSwitch": True}, (1, kept, "FAIL compose does not read roadmap-engine.env into "
-                                                                          "the server\n")),
-                               ({}, (0, kept + "PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept from "
-                                           "roadmap-engine.env\n" + PROVISIONED + "\n" + DEPLOYED, ""))):
+        for state, outcome in (({"socketStatus": "404"}, (1, kept + HANDED, "FAIL the running server does not retire "
+                                                                             "roadmap's socket while roadmap is on the sync "
+                                                                             "engine\n")),
+                               ({"composeIgnoresSwitch": True}, (1, kept + HANDED, "FAIL compose does not read "
+                                                                                   "roadmap-engine.env into the server\n")),
+                               ({}, (0, kept + HANDED + "PASS roadmap: the server runs with ROADMAP_ENGINE_ENABLED=1, kept "
+                                                        "from roadmap-engine.env\n" + PROVISIONED + "\n" + DEPLOYED, ""))):
             with self.subTest(state=state):
                 self.upload_candidate()
                 self.fingerprinted_deployment({"AI"})
@@ -1063,7 +1114,7 @@ class DeployProductionTest(unittest.TestCase):
         (self.work / "roadmap-engine.env").unlink()
         (self.work / "maintenance").rmdir()
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED, ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, HANDED + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual((self.files()["roadmap-engine.env"], self.files()["maintenance"]), ("", {}))
         self.assertEqual([command[-2:] for command in self.state()["commands"] if command[-1] == "roadmap-switch"], [["", "roadmap-switch"]])
         for switch in ("ROADMAP_ENGINE_ENABLED=0\n", "ROADMAP_ENGINE_ENABLED=true\n", "ROADMAP_ENGINE_ENABLED=1\nPRIVATE_DEPLOY_SECRET=1\n"):
@@ -1088,7 +1139,7 @@ class DeployProductionTest(unittest.TestCase):
                            serverImageId="sha256:" + "a" * 64, serverEnvironment={}, unhealthy=False)
                 self.state(**state)
                 result = self.deploy()
-                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "", "FAIL " + failure + "\n"))
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1, HANDED, "FAIL " + failure + "\n"))
                 for secret in ("PRIVATE_DEPLOY_SECRET", "live-secret", "rendered-secret"):
                     self.assertNotIn(secret, result.stdout + result.stderr)
                 self.assertEqual(list(self.temporary.iterdir()), [])

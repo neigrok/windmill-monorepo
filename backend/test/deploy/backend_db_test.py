@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 # The backend-db one-shot (deploy/backend-db) against the production compose's Postgres 16 holding the backend's schema
 # as a superuser migration left it: it hands windmill_backend the database and everything in it, leaves the role no way
-# out of it, never runs what the role planted there, and changes nothing when run again. Each test runs on a volume of
-# its own. Needs Docker with compose.
+# out of it, never runs what the role planted there nor takes the settings it gave the database, fails while anything
+# there is another role's, and changes nothing when run again. Each test runs on a volume of its own. Needs Docker with
+# compose.
 import os
 from pathlib import Path
 import secrets
@@ -120,6 +121,12 @@ class BackendDbTest(unittest.TestCase):
         return result.returncode == 0 and result.stdout.strip() == "windmill_backend"
 
     def test_the_database_and_all_the_superuser_made_in_it_pass_to_the_role_and_a_run_again_changes_nothing(self):
+        # Beside the schema, kinds it does not make: a range with its multirange, and extended statistics.
+        self.sql("windmill", "windmill", """
+            create type public.span as range (subtype = int4, multirange_type_name = public.spans);
+            create table public.pairs (a int, b int);
+            create statistics public.pairs_ab on a, b from public.pairs;
+            """)
         before = self.sql("windmill", "windmill", OWNED)
 
         first = self.provision()
@@ -129,6 +136,7 @@ class BackendDbTest(unittest.TestCase):
         migrated = self.migrate("windmill_backend")
 
         self.assertNotIn("windmill_backend", before)
+        self.assertIn("windmill|pg_statistic_ext|1", before.splitlines())
         self.assertEqual(first[0], 0)
         self.assertRegex(first[1], r"^PASS windmill database: owned by windmill_backend, which signs in to it "
                                    r"\([1-9][0-9]* objects handed over\)\n$")
@@ -204,6 +212,39 @@ class BackendDbTest(unittest.TestCase):
         self.assertEqual(self.sql("windmill", "postgres", ROLE), "f|f|f|f|f|t|0")
         self.assertEqual(self.sql("windmill", "windmill", "select relowner::regrole from pg_class "
                                                           "where oid = 'public.since'::regclass"), "windmill_backend")
+
+    def test_the_settings_the_role_gives_its_database_never_steer_the_superuser_s_session(self):
+        self.assertEqual(self.provision()[0], 0)
+        self.sql("windmill", "windmill", "create table public.since (id int)")
+        # Each takes hold of every session that starts in the database after: the superuser's would run as the role,
+        # resolve names in public, and fail to start for want of a library.
+        self.sql("windmill_backend", "windmill", """
+            alter database windmill set role = 'windmill_backend';
+            alter database windmill set search_path = public;
+            alter role windmill_backend set search_path = public;
+            alter database windmill set local_preload_libraries = 'missing';
+            """)
+
+        outcome = self.provision()
+
+        self.assertEqual(outcome, (0, "PASS windmill database: owned by windmill_backend, which signs in to it "
+                                      "(1 objects handed over)\n", []))
+        self.assertEqual(self.sql("windmill", "postgres", "select count(*) from pg_db_role_setting"), "0")
+        self.assertEqual(self.sql("windmill", "windmill", "select current_user, relowner::regrole from pg_class "
+                                                          "where oid = 'public.since'::regclass"),
+                         "windmill|windmill_backend")
+
+    def test_what_the_hand_over_does_not_know_fails_the_run_by_how_many_of_each_kind_another_role_still_owns(self):
+        self.sql("windmill", "windmill", """
+            create collation public.plain from "C";
+            create text search dictionary public.words (template = simple);
+            create text search configuration public.text (parser = default);
+            """)
+
+        outcome = self.provision()
+
+        self.assertEqual(outcome, (1, "", ["FAIL windmill database: another role still owns some of it, by catalog: "
+                                           "pg_collation 1, pg_ts_config 1, pg_ts_dict 1"]))
 
     def test_whatever_the_role_was_given_is_taken_back_on_the_next_run(self):
         self.assertEqual(self.provision()[0], 0)

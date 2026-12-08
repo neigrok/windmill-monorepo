@@ -134,8 +134,11 @@ prior_pg=$(live POSTGRES_PASSWORD | head -1)
 # kept from it by every deploy after. backend-db sets it on the role on every run (README.md, "The backend's database
 # role").
 backend_password=$(live BACKEND_DB_PASSWORD | head -1)
-[[ "$backend_password" =~ ^[0-9a-f]{64}$ ]] ||
+made_backend_password=
+if [[ ! "$backend_password" =~ ^[0-9a-f]{64}$ ]]; then
   backend_password=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+  made_backend_password=1
+fi
 write_candidate BACKEND_DB_PASSWORD "$backend_password"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
 "${candidate[@]}" config -q
@@ -255,6 +258,9 @@ write_candidate AI_IMAGE "$ai_id"
 # The inspected images and sync minimum are approved before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
+[[ -z "$made_backend_password" ]] ||
+  printf 'NOTE backend: the previous .env held no BACKEND_DB_PASSWORD of 64 lowercase hex characters, %s\n' \
+    'so the promoted one holds a new one'
 mv docker-compose.next.yml docker-compose.yml
 rm -rf backend-db
 mv backend-db.next backend-db
@@ -274,9 +280,18 @@ if docker compose exec -T caddy cat /etc/caddy/Caddyfile > "$verification/Caddyf
    cmp -s Caddyfile "$verification/Caddyfile.before"; then
   caddy_changed=0
 fi
+# backend-db runs on its own first: `up` replaces a container before it runs the one-shots that container waits for, so
+# a backend-db failing inside `up` would leave no server. Failing here, it leaves every backend container running as it
+# was, and the next deploy runs it again. `up` runs it once more, handing over nothing.
+if ! docker compose run --rm -T backend-db; then
+  printf 'FAIL backend-db did not pass, so no backend container was replaced; the backend serves as it did\n' >&2
+  exit 1
+fi
 # The ledger services wait for provisioning and start after backend verification, below.
 if ! docker compose up -d --pull never "${backend[@]}"; then
-  printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env\n' >&2
+  docker compose logs --no-log-prefix --tail 3 backend-db migrate >&2 || true
+  printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env, %s\n' \
+    'and a rollback deploy, not a restore of it, returns the backend to an earlier commit' >&2
   exit 1
 fi
 # A single-file bind mount retains its inode across mv. Recreate to bind the new file.

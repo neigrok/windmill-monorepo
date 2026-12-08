@@ -28,7 +28,8 @@ services:
 
   # The backend's database role, windmill_backend, which owns the windmill database and everything in it and is no
   # superuser (README.md, "The backend's database role"): given BACKEND_DB_PASSWORD and handed what the cluster's
-  # superuser owns there, on every `up`, by backend-db/provision.sh, before the migration and the ledgers' one-shots.
+  # superuser owns there by backend-db/provision.sh, which a deploy runs on its own before it changes any backend
+  # container, and every `up` runs again before the migration and the ledgers' one-shots.
   # The server and the migration sign in as it; the superuser, windmill, provisions roles, databases and pg_hba.conf.
   backend-db:
     image: postgres:16
@@ -57,9 +58,10 @@ services:
         condition: service_completed_successfully
     environment:
       PGCONNECT_TIMEOUT: "10"
-    # BACKEND_DB_PASSWORD is hex, so it sits in the URL unescaped.
+    # BACKEND_DB_PASSWORD is hex, so it sits in the URL unescaped. An error names its line of schema.sql and its SQLSTATE
+    # alone, never a value from a row, since a failed deploy prints the last lines here.
     command: ["psql", "postgresql://windmill_backend:${BACKEND_DB_PASSWORD:-}@db:5432/windmill",
-              "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/app/db/schema.sql"]
+              "-Xq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-f", "/app/db/schema.sql"]
 
   # The subscription service's database, windmill_subscriptions, and its role of the same name
   # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to every other role by
