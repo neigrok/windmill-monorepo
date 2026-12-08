@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # The subscriptions-db one-shot (deploy/subscriptions-db) against the production compose's Postgres 16 holding
 # rows of the backend's: whatever rules or live pg_hba.conf it meets, and wherever a stop or a kill finds it, the
-# backend's role keeps its database. Each test runs on a volume of its own. Needs Docker with compose.
+# backend's role keeps its database and the cluster's superuser its own. Each test runs on a volume of its own. Needs
+# Docker with compose.
 import itertools
 import os
 from pathlib import Path
@@ -33,20 +34,24 @@ class SubscriptionsDbTest(unittest.TestCase):
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
         # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
         (self.project / "roadmap-engine.env").write_text("")
+        shutil.copytree(DEPLOY / "backend-db", self.project / "backend-db")
         shutil.copytree(DEPLOY / "subscriptions-db", self.project / "subscriptions-db")
         self.name = "subscriptions-db-test-" + secrets.token_hex(4)
         self.superuser_password = secrets.token_hex(16)
+        self.backend_password = secrets.token_hex(32)
         self.password = secrets.token_hex(32)
         self.write_env(password="")
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
         self.compose("up", "-d", "--wait", "db")
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-v", "ON_ERROR_STOP=1", "-U", "windmill", "windmill",
+        self.compose("run", "--rm", "-T", "backend-db")
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-v", "ON_ERROR_STOP=1", "-U", "windmill_backend", "windmill",
                      "-c", "create table backend_rows (id int primary key)",
                      "-c", "insert into backend_rows select generate_series(1, 3)")
 
     def write_env(self, password):
         (self.project / ".env").write_text(
-            f"POSTGRES_PASSWORD={self.superuser_password}\nSUBSCRIPTIONS_DB_PASSWORD={password}\n"
+            f"POSTGRES_PASSWORD={self.superuser_password}\nBACKEND_DB_PASSWORD={self.backend_password}\n"
+            f"SUBSCRIPTIONS_DB_PASSWORD={password}\n"
             "DOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n")
 
     def compose(self, *arguments, check=True, environment=None):
@@ -55,14 +60,14 @@ class SubscriptionsDbTest(unittest.TestCase):
                               timeout=180, check=check)
 
     def provision(self):
-        return self.compose("run", "--rm", "-T", "subscriptions-db", check=False)
+        return self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db", check=False)
 
     def add_rule(self, rule):
         rules = self.project / "subscriptions-db/pg_hba.conf"
         rules.write_text(rules.read_text() + rule + "\n")
 
-    # Rules for the ledger that pass every check before the rename and, in force, leave the backend's role its way to
-    # the ledger's database: only the reload shows them wrong.
+    # Rules for the ledger that pass every check before the rename and, in force, leave the superuser and the backend's
+    # role their way to the ledger's database: only the reload shows them wrong.
     def write_rules_that_do_not_hold(self):
         (self.project / "subscriptions-db/pg_hba.conf").write_text(
             "host    windmill_subscriptions    windmill    10.255.255.255/32    reject\n")
@@ -89,7 +94,7 @@ class SubscriptionsDbTest(unittest.TestCase):
             "trap 'if (( BASHPID == $$ )) && [[ $BASH_COMMAND =~ $pattern && \" ${FUNCNAME[*]:-} \" != *\" finish \"* ]]"
             f" && (( ++steps == {step} )); then : > /pause/reached; while :; do sleep 0.1; done; fi' DEBUG\n")
         container = f"{self.name}-stopped-{step}"
-        run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "-T", "--name", container,
+        run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "--no-deps", "-T", "--name", container,
                                 "-v", f"{pause}:/pause", "-e", "BASH_ENV=/pause/hook.sh", "subscriptions-db"],
                                cwd=self.project, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.monotonic() + 30
@@ -113,11 +118,11 @@ class SubscriptionsDbTest(unittest.TestCase):
                 break
             with self.subTest(step=step):
                 self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
-                                 (130, installed, files, ("rejected", "rejected"), ("3", "3")))
+                                 (130, installed, files, (("rejected", "rejected"),) * 2, ("3", "3")))
             self.put_in_force(installed)
 
         self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
-                         (1, installed, files, ("rejected", "rejected"), ("3", "3")))
+                         (1, installed, files, (("rejected", "rejected"),) * 2, ("3", "3")))
 
     def test_a_stop_at_any_step_of_an_install_leaves_the_rules_as_they_were_or_as_installed_and_nothing_beside_them(self):
         self.write_env(self.password)
@@ -154,7 +159,7 @@ class SubscriptionsDbTest(unittest.TestCase):
 
     # Has Postgres read pg_hba.conf from disk again, as a hand reload or a restart would.
     def reload(self):
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill", "-c", "select pg_reload_conf()")
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "postgres", "-c", "select pg_reload_conf()")
 
     def test_a_kill_at_any_step_of_a_change_that_does_not_hold_leaves_the_next_run_to_put_the_rules_it_found_back(self):
         self.write_env(self.password)
@@ -172,11 +177,12 @@ class SubscriptionsDbTest(unittest.TestCase):
                 self.assertEqual((code, retry.returncode, retry.stderr.strip().splitlines()[-1:], self.hba(),
                                   self.files(), self.ledger_to_backend(), self.backend()),
                                  (137, 1, ["FAIL windmill_subscriptions database: the reloaded rules did not hold for the"
-                                           " backend's role, so pg_hba.conf as this run found it is in force"],
-                                  installed, files, ("rejected", "rejected"), ("3", "3")))
+                                           " superuser and the backend's role, so pg_hba.conf as this run found it is"
+                                           " in force"],
+                                  installed, files, (("rejected", "rejected"),) * 2, ("3", "3")))
 
         self.assertEqual((code, self.hba(), self.files(), self.ledger_to_backend(), self.backend()),
-                         (1, installed, files, ("rejected", "rejected"), ("3", "3")))
+                         (1, installed, files, (("rejected", "rejected"),) * 2, ("3", "3")))
 
     def test_a_kill_after_the_rename_of_a_first_install_leaves_the_next_run_to_put_the_rules_it_found_back(self):
         self.write_rules_that_do_not_hold()
@@ -191,7 +197,8 @@ class SubscriptionsDbTest(unittest.TestCase):
         self.assertEqual((reached, code, renamed != before, retry.returncode, retry.stderr.strip().splitlines()[-1:],
                           self.hba(), self.files(), self.backend()),
                          (True, 137, True, 1, ["FAIL windmill_subscriptions database: the reloaded rules did not hold for"
-                                               " the backend's role, so pg_hba.conf as this run found it is in force"],
+                                               " the superuser and the backend's role, so pg_hba.conf as this run found"
+                                               " it is in force"],
                           before, files, ("3", "3")))
 
     def test_a_second_stop_while_the_rules_it_found_go_back_waits_for_them_to_be_in_force(self):
@@ -213,7 +220,7 @@ class SubscriptionsDbTest(unittest.TestCase):
             "  builtin printf \"$@\"\n"
             "}\n")
         container = f"{self.name}-stopped-twice"
-        run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "-T", "--name", container,
+        run = subprocess.Popen(["docker", "compose", "-p", self.name, "run", "--rm", "--no-deps", "-T", "--name", container,
                                 "-v", f"{pause}:/pause", "-e", "BASH_ENV=/pause/hook.sh", "subscriptions-db"],
                                cwd=self.project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         def held_at(reload):
@@ -235,9 +242,9 @@ class SubscriptionsDbTest(unittest.TestCase):
                           self.ledger_to_backend(), self.backend()),
                          (True, True, 130, ["FAIL windmill_subscriptions database: the run ended before the rewritten"
                                             " pg_hba.conf was seen to hold, so pg_hba.conf as this run found it is in"
-                                            " force"], installed, files, ("rejected", "rejected"), ("3", "3")))
+                                            " force"], installed, files, (("rejected", "rejected"),) * 2, ("3", "3")))
 
-    def test_a_kill_at_any_step_never_puts_on_disk_rules_that_would_turn_the_backend_away(self):
+    def test_a_kill_at_any_step_never_puts_on_disk_rules_that_would_turn_the_superuser_away(self):
         self.add_rule("host    all    windmill    all    reject")
         self.write_env(self.password)
         before, files = self.hba(), self.files()
@@ -247,7 +254,7 @@ class SubscriptionsDbTest(unittest.TestCase):
             if not reached:
                 break
             with self.subTest(step=step):
-                self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill", "-c",
+                self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "postgres", "-c",
                              "select pg_reload_conf()")
                 self.assertEqual((code, self.hba(), self.backend()), (137, before, ("3", "3")))
             self.put_in_force(before)
@@ -274,10 +281,12 @@ class SubscriptionsDbTest(unittest.TestCase):
         return outcome(network), outcome(socket)
 
     def backend(self):
-        return self.reach("windmill", "windmill", self.superuser_password, BACKEND_ROWS)
+        return self.reach("windmill_backend", "windmill", self.backend_password, BACKEND_ROWS)
 
+    # How the backend's role and the superuser fare on the ledger's database.
     def ledger_to_backend(self):
-        return self.reach("windmill", "windmill_subscriptions", self.superuser_password)
+        return (self.reach("windmill_backend", "windmill_subscriptions", self.backend_password),
+                self.reach("windmill", "windmill_subscriptions", self.superuser_password))
 
     def test_without_its_password_it_provisions_nothing(self):
         before = self.hba()
@@ -288,9 +297,26 @@ class SubscriptionsDbTest(unittest.TestCase):
             "FAIL windmill_subscriptions database: SUBSCRIPTIONS_DB_PASSWORD is not set"))
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
-        self.assertEqual(self.reach("windmill", "windmill", self.superuser_password,
+        self.assertEqual(self.reach("windmill", "postgres", self.superuser_password,
                                     "select count(*) from pg_roles where rolname = 'windmill_subscriptions'"),
                          ("0", "0"))
+
+    def test_without_the_backend_role_s_password_or_with_another_it_provisions_nothing(self):
+        before = self.hba()
+        for password in ("", secrets.token_hex(32)):
+            with self.subTest(password=bool(password)):
+                self.write_env(self.password)
+                (self.project / ".env").write_text((self.project / ".env").read_text().replace(
+                    "BACKEND_DB_PASSWORD=" + self.backend_password, "BACKEND_DB_PASSWORD=" + password))
+
+                result = self.provision()
+
+                self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1]), (1, "",
+                    "FAIL windmill_subscriptions database: " + (
+                        "the backend's role does not sign in to its database with BACKEND_DB_PASSWORD, so pg_hba.conf is"
+                        " left as it was" if password else "BACKEND_DB_PASSWORD is not set")))
+                self.assertEqual(self.hba(), before)
+                self.assertEqual(self.backend(), ("3", "3"))
 
     def test_twice_with_its_password_it_closes_the_ledger_to_every_role_but_its_own(self):
         self.write_env(self.password)
@@ -307,10 +333,12 @@ class SubscriptionsDbTest(unittest.TestCase):
         self.assertEqual(self.backend(), ("3", "3"))
         self.assertEqual([
             self.reach("windmill", "windmill_subscriptions", self.superuser_password),
+            self.reach("windmill_backend", "windmill_subscriptions", self.backend_password),
             self.reach("windmill_subscriptions", "windmill_subscriptions", self.password, "select current_user"),
             self.reach("windmill_subscriptions", "windmill_subscriptions", "not-its-password"),
             self.reach("windmill_subscriptions", "windmill", self.password),
             self.reach("windmill_subscriptions", "postgres", self.password)], [
+            ("rejected", "rejected"),
             ("rejected", "rejected"),
             ("windmill_subscriptions", "windmill_subscriptions"),
             ("password refused", "password refused"),
@@ -366,20 +394,23 @@ class SubscriptionsDbTest(unittest.TestCase):
     def put_in_force(self, text):
         subprocess.run(["docker", "compose", "-p", self.name, "exec", "-T", "-u", "postgres", "db", "sh", "-c",
                         "cat > " + HBA], cwd=self.project, input=text, text=True, check=True, timeout=60)
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill", "-c", "select pg_reload_conf()")
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "postgres", "-c", "select pg_reload_conf()")
 
-    def test_rules_that_would_turn_the_backend_away_are_never_put_in_force(self):
-        self.add_rule("host    all    windmill    all    reject")
+    def test_rules_that_would_turn_the_superuser_or_the_backend_away_are_never_put_in_force(self):
         before = self.hba()
+        rules = self.project / "subscriptions-db/pg_hba.conf"
+        original = rules.read_text()
         self.write_env(self.password)
+        for role in ("windmill", "windmill_backend"):
+            with self.subTest(role):
+                rules.write_text(original + "host    all    " + role + "    all    reject\n")
 
-        result = self.provision()
+                result = self.provision()
 
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_subscriptions database: the rewritten pg_hba.conf would not admit the backend's role,"
-                      " so it is left as it was", result.stderr.splitlines())
-        self.assertEqual(self.hba(), before)
-        self.assertEqual(self.backend(), ("3", "3"))
+                self.assertEqual((result.returncode, result.stderr.strip().splitlines()[-1:], self.hba(), self.backend()),
+                                 (1, ["FAIL windmill_subscriptions database: the rewritten pg_hba.conf would not admit the"
+                                      " superuser and the backend's role to their own databases, so it is left as it was"],
+                                  before, ("3", "3")))
 
     def test_rules_that_could_turn_the_backend_away_by_keyword_pattern_group_kind_or_address_are_never_put_in_force(self):
         self.write_env(self.password)
@@ -392,7 +423,10 @@ class SubscriptionsDbTest(unittest.TestCase):
                      "host    all         +windmill      all      reject",
                      "hostnossl all       windmill       all      reject",
                      "host    all         windmill       samenet  reject",
-                     "host    windmill    windmill    0.0.0.0/0   reject"):
+                     "host    postgres    windmill    0.0.0.0/0   reject",
+                     "local   samerole    windmill_backend        reject",
+                     "host    all         /_backend$     all      reject",
+                     "host    windmill    windmill_backend 0.0.0.0/0 reject"):
             with self.subTest(rule):
                 rules.write_text(rule + "\n" + original)
 
@@ -400,7 +434,8 @@ class SubscriptionsDbTest(unittest.TestCase):
 
                 self.assertEqual((result.returncode, result.stderr.strip().splitlines()[-1:], self.hba(), self.backend()),
                                  (1, ["FAIL windmill_subscriptions database: the rewritten pg_hba.conf would not admit"
-                                      " the backend's role, so it is left as it was"], before, ("3", "3")))
+                                      " the superuser and the backend's role to their own databases, so it is left as"
+                                      " it was"], before, ("3", "3")))
                 self.put_in_force(before)
 
     def test_rules_that_do_not_hold_once_reloaded_are_taken_back(self):
@@ -411,8 +446,8 @@ class SubscriptionsDbTest(unittest.TestCase):
         result = self.provision()
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_subscriptions database: the reloaded rules did not hold for the backend's role, so"
-                      " pg_hba.conf as this run found it is in force", result.stderr.splitlines())
+        self.assertIn("FAIL windmill_subscriptions database: the reloaded rules did not hold for the superuser and the"
+                      " backend's role, so pg_hba.conf as this run found it is in force", result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 # The ai-db one-shot (the rules in deploy/ai-db, run by deploy/subscriptions-db/provision.sh) against the production
 # compose's Postgres 16 holding rows of the backend's: whatever rules or live pg_hba.conf it meets, and wherever a stop
-# finds it, the backend's role keeps its database. Each test runs on a volume of its own. Needs Docker with compose.
+# finds it, the backend's role keeps its database and the cluster's superuser its own. Each test runs on a volume of its
+# own. Needs Docker with compose.
 import itertools
 import os
 from pathlib import Path
@@ -30,21 +31,25 @@ class AiDbTest(unittest.TestCase):
         # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
         (self.project / "roadmap-engine.env").write_text("")
         shutil.copytree(DEPLOY / "ai-db", self.project / "ai-db")
+        shutil.copytree(DEPLOY / "backend-db", self.project / "backend-db")
         shutil.copytree(DEPLOY / "subscriptions-db", self.project / "subscriptions-db")
         self.name = "ai-db-test-" + secrets.token_hex(4)
         self.superuser_password = secrets.token_hex(16)
+        self.backend_password = secrets.token_hex(32)
         self.password = secrets.token_hex(32)
         self.write_env(password="")
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
         self.compose("up", "-d", "--wait", "db")
-        self.compose("run", "--rm", "-T", "subscriptions-db")
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-v", "ON_ERROR_STOP=1", "-U", "windmill", "windmill",
+        self.compose("run", "--rm", "-T", "backend-db")
+        self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db")
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-v", "ON_ERROR_STOP=1", "-U", "windmill_backend", "windmill",
                      "-c", "create table backend_rows (id int primary key)",
                      "-c", "insert into backend_rows select generate_series(1, 3)")
 
     def write_env(self, password):
         (self.project / ".env").write_text(
-            f"POSTGRES_PASSWORD={self.superuser_password}\nAI_DB_PASSWORD={password}\n"
+            f"POSTGRES_PASSWORD={self.superuser_password}\nBACKEND_DB_PASSWORD={self.backend_password}\n"
+            f"AI_DB_PASSWORD={password}\n"
             "SUBSCRIPTIONS_DB_PASSWORD=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
             "DOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n")
 
@@ -97,7 +102,7 @@ class AiDbTest(unittest.TestCase):
     def put_in_force(self, text):
         subprocess.run(["docker", "compose", "-p", self.name, "exec", "-T", "-u", "postgres", "db", "sh", "-c",
                         "cat > " + HBA], cwd=self.project, input=text, text=True, check=True, timeout=60)
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill", "-c", "select pg_reload_conf()")
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "postgres", "-c", "select pg_reload_conf()")
 
     # What `role` gets on `database` with `password`, from another container as the backend connects and over
     # the db container's socket: its rows' count, or how it was turned away.
@@ -119,7 +124,7 @@ class AiDbTest(unittest.TestCase):
         return outcome(network), outcome(socket)
 
     def backend(self):
-        return self.reach("windmill", "windmill", self.superuser_password, BACKEND_ROWS)
+        return self.reach("windmill_backend", "windmill", self.backend_password, BACKEND_ROWS)
 
     def test_without_its_password_it_provisions_nothing(self):
         before = self.hba()
@@ -130,7 +135,7 @@ class AiDbTest(unittest.TestCase):
             "FAIL windmill_ai database: AI_DB_PASSWORD is not set"))
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
-        self.assertEqual(self.reach("windmill", "windmill", self.superuser_password,
+        self.assertEqual(self.reach("windmill", "postgres", self.superuser_password,
                                     "select count(*) from pg_roles where rolname = 'windmill_ai'"),
                          ("0", "0"))
 
@@ -166,10 +171,12 @@ class AiDbTest(unittest.TestCase):
         self.assertEqual(self.backend(), ("3", "3"))
         self.assertEqual([
             self.reach("windmill", "windmill_ai", self.superuser_password),
+            self.reach("windmill_backend", "windmill_ai", self.backend_password),
             self.reach("windmill_ai", "windmill_ai", self.password, "select current_user"),
             self.reach("windmill_ai", "windmill_ai", "not-its-password"),
             self.reach("windmill_ai", "windmill", self.password),
             self.reach("windmill_ai", "postgres", self.password)], [
+            ("rejected", "rejected"),
             ("rejected", "rejected"),
             ("windmill_ai", "windmill_ai"),
             ("password refused", "password refused"),
@@ -202,21 +209,25 @@ class AiDbTest(unittest.TestCase):
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 
-    def test_rules_that_would_turn_the_backend_away_are_never_put_in_force(self):
-        self.add_rule("host    all    windmill    all    reject")
+    def test_rules_that_would_turn_the_superuser_or_the_backend_away_are_never_put_in_force(self):
         before = self.hba()
+        rules = self.project / "ai-db/pg_hba.conf"
+        original = rules.read_text()
         self.write_env(self.password)
+        for role in ("windmill", "windmill_backend"):
+            with self.subTest(role):
+                rules.write_text(original + "host    all    " + role + "    all    reject\n")
 
-        result = self.provision()
+                result = self.provision()
 
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_ai database: the rewritten pg_hba.conf would not admit the backend's role,"
-                      " so it is left as it was", result.stderr.splitlines())
-        self.assertEqual(self.hba(), before)
-        self.assertEqual(self.backend(), ("3", "3"))
+                self.assertEqual((result.returncode, result.stderr.strip().splitlines()[-1:], self.hba(), self.backend()),
+                                 (1, ["FAIL windmill_ai database: the rewritten pg_hba.conf would not admit the superuser"
+                                      " and the backend's role to their own databases, so it is left as it was"],
+                                  before, ("3", "3")))
 
     def test_rules_that_do_not_hold_once_reloaded_are_taken_back(self):
-        # They pass every check before the rename and, in force, leave the backend's role its way to the ledger.
+        # They pass every check before the rename and, in force, leave the superuser and the backend's role their way to
+        # the ledger.
         (self.project / "ai-db/pg_hba.conf").write_text("host    windmill_ai    windmill    10.255.255.255/32    reject\n")
         before = self.hba()
         self.write_env(self.password)
@@ -224,26 +235,27 @@ class AiDbTest(unittest.TestCase):
         result = self.provision()
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_ai database: the reloaded rules did not hold for the backend's role, so pg_hba.conf"
-                      " as this run found it is in force", result.stderr.splitlines())
+        self.assertIn("FAIL windmill_ai database: the reloaded rules did not hold for the superuser and the backend's role,"
+                      " so pg_hba.conf as this run found it is in force", result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 
     def test_other_roles_are_refused_and_sequential_reprovision_preserves_both_ledgers(self):
         self.write_env(self.password)
         self.assertEqual(self.provision().returncode, 0)
-        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "windmill",
+        self.compose("exec", "-T", "db", "psql", "-XAq", "-U", "windmill", "postgres",
                      "-c", "create role unrelated login password 'unrelated'")
-        self.compose("run", "--rm", "-T", "subscriptions-db")
+        self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db")
         self.assertEqual(self.provision().returncode, 0)
         self.assertEqual([
             self.reach("windmill", "windmill_ai", self.superuser_password),
+            self.reach("windmill_backend", "windmill_ai", self.backend_password),
             self.reach("windmill_subscriptions", "windmill_ai", "a" * 64),
             self.reach("unrelated", "windmill_ai", "unrelated"),
             self.reach("windmill_ai", "windmill_subscriptions", self.password),
             self.reach("windmill_subscriptions", "windmill_subscriptions", "a" * 64),
             self.backend(),
-        ], [("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"),
+        ], [("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"),
             ("rejected", "rejected"), ("1", "1"), ("3", "3")])
         hba = self.hba()
         self.assertEqual((hba.count("# BEGIN windmill_ai"), hba.count("# BEGIN windmill_subscriptions")), (1, 1))
@@ -251,11 +263,11 @@ class AiDbTest(unittest.TestCase):
 
     def test_both_ledgers_written_again_in_either_order_change_nothing(self):
         self.write_env(self.password)
-        first = [self.compose("run", "--rm", "-T", "subscriptions-db", check=False), self.provision()]
+        first = [self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db", check=False), self.provision()]
         written = self.hba()
 
-        again = [self.compose("run", "--rm", "-T", "subscriptions-db", check=False), self.provision(),
-                 self.provision(), self.compose("run", "--rm", "-T", "subscriptions-db", check=False)]
+        again = [self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db", check=False), self.provision(),
+                 self.provision(), self.compose("run", "--rm", "--no-deps", "-T", "subscriptions-db", check=False)]
 
         subscriptions = "PASS windmill_subscriptions database: provisioned, refused to the backend role"
         ai = "PASS windmill_ai database: provisioned, refused to the backend role"
@@ -269,6 +281,8 @@ class AiDbTest(unittest.TestCase):
         self.assertEqual([
             self.reach("windmill", "windmill_ai", self.superuser_password),
             self.reach("windmill", "windmill_subscriptions", self.superuser_password),
+            self.reach("windmill_backend", "windmill_ai", self.backend_password),
+            self.reach("windmill_backend", "windmill_subscriptions", self.backend_password),
             self.reach("windmill_subscriptions", "windmill_ai", "a" * 64),
             self.reach("windmill_ai", "windmill_subscriptions", self.password),
             self.reach("windmill_ai", "windmill", self.password),
@@ -277,7 +291,8 @@ class AiDbTest(unittest.TestCase):
             self.reach("windmill_subscriptions", "windmill_subscriptions", "a" * 64, "select current_user"),
             self.backend(),
         ], [("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"),
-            ("rejected", "rejected"), ("rejected", "rejected"), ("windmill_ai", "windmill_ai"),
+            ("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"), ("rejected", "rejected"),
+            ("windmill_ai", "windmill_ai"),
             ("windmill_subscriptions", "windmill_subscriptions"), ("3", "3")])
 
     def test_a_block_marked_as_another_ledger_stops_the_run_and_changes_nothing(self):
