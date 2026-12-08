@@ -79,6 +79,7 @@ cargo run --locked -p ai-server --bin windmill-ai
 | `AI_CARRY_KEY` | Unpadded base64url encoding of 32 random bytes |
 | `AI_FUNDING_SECRET` | A secret of at least 32 characters for grant operations |
 | `AI_OPERATOR_SECRET` | A different secret of at least 32 characters for inspection and correction |
+| `AI_READER_SECRET` | Optional third secret of at least 32 characters, distinct from the other two, that opens `GET /internal/v1/budgets` alone; empty opens nothing |
 | `AI_ANTHROPIC_KEY` | Optional service-owned text provider key |
 | `AI_OPENAI_KEY` | Optional live transcription key; the deploy renders it from the repository secret `OPENAI_API_KEY` |
 | `AI_ANTHROPIC_URL`, `AI_OPENAI_URL` | Provider endpoints; production defaults are built in |
@@ -293,6 +294,15 @@ admitted still settle. A grant keeps the amount it was funded with.
 Rotate a pass key by pinning the new public key before the issuer signs under it. Keep the old
 public key through its last pass's expiry, then remove it. Production rejects `test-` key IDs and
 every published test-key fingerprint. Treat every production private signing key as spending access.
+
+The reader secret opens `GET /internal/v1/budgets` and no other route: the shared budgets of every
+period the ledger keeps, the provider fuses and the background hour, never a principal, a grant or a
+call. Every other route refuses it as it refuses a wrong secret, `401` `pass_signature`. Rotate it in
+the repository secret `AI_READER_SECRET`, then run Deploy to VPS: the deploy writes the new value
+into the host's `.env`, and compose recreates each container that reads it. The door accepts one
+reader secret at a time, so a read sent with the old value is refused until its sender holds the
+new one; a refused read writes no log line. Empty the repository secret and deploy to revoke it: the
+door then opens to the operator secret alone.
 
 Rotate a provider key only in this service's secrets, then restart on the reviewed configuration.
 An empty provider key leaves its capability unavailable. Transcription has no second provider:

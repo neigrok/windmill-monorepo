@@ -164,10 +164,7 @@ pub fn internal_router(service: Arc<Service>) -> Router {
             "/internal/v1/calls/{id}/correct",
             write(internal::CALL_CORRECT).on(post(internal::correct)),
         )
-        .route(
-            "/internal/v1/budgets",
-            Logged::Read.on(get(internal::budgets)),
-        )
+        .route(internal::BUDGETS, Logged::Read.on(get(internal::budgets)))
         .layer(middleware::from_fn_with_state(service.clone(), request_log))
         .with_state(service)
 }

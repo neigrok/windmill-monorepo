@@ -101,7 +101,9 @@ try:
 except (ValueError, TypeError):
     refuse()
 secrets = [values.get(key, "") for key in ("AI_FUNDING_SECRET", "AI_OPERATOR_SECRET")]
-if any(not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret) for secret in secrets) or len(set([carry, *secrets])) != 3:
+if values.get("AI_READER_SECRET"):
+    secrets.append(values["AI_READER_SECRET"])
+if any(not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret) for secret in secrets) or len(set([carry, *secrets])) != len(secrets) + 1:
     refuse()
 if any("$" in value for key, value in values.items() if key.startswith("AI_")):
     refuse()

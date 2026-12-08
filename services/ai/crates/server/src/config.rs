@@ -1,4 +1,7 @@
-use crate::pass::{Environment, PassVerifier};
+use crate::{
+    doors::internal::Secrets,
+    pass::{Environment, PassVerifier},
+};
 use ai_domain::AUDIO_BYTES_PER_SECOND;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use sentry::types::Dsn;
@@ -64,8 +67,7 @@ pub struct Config {
     pub environment: Environment,
     pub verifier: Arc<PassVerifier>,
     pub carry_key: [u8; 32],
-    pub funding_secret: String,
-    pub operator_secret: String,
+    pub secrets: Secrets,
     pub anthropic_key: Option<String>,
     pub openai_key: Option<String>,
     pub anthropic_url: String,
@@ -121,14 +123,11 @@ impl Config {
                 return Err(name);
             }
         }
-        let funding_secret = required("AI_FUNDING_SECRET")?;
-        let operator_secret = required("AI_OPERATOR_SECRET")?;
-        if funding_secret.len() < 32
-            || operator_secret.len() < 32
-            || funding_secret == operator_secret
-        {
-            return Err("AI_INTERNAL_SECRETS");
-        }
+        let secrets = Secrets::new(
+            required("AI_FUNDING_SECRET")?,
+            required("AI_OPERATOR_SECRET")?,
+            optional("AI_READER_SECRET"),
+        )?;
         let database_url = required("AI_DATABASE_URL")?;
         let database = url::Url::parse(&database_url).map_err(|_| "AI_DATABASE_URL")?;
         if !matches!(database.scheme(), "postgres" | "postgresql")
@@ -150,8 +149,7 @@ impl Config {
             environment,
             verifier,
             carry_key,
-            funding_secret,
-            operator_secret,
+            secrets,
             anthropic_key: optional("AI_ANTHROPIC_KEY"),
             openai_key: optional("AI_OPENAI_KEY"),
             anthropic_url,
