@@ -12,6 +12,10 @@ fi
 
 # Run from ~/windmill. All candidate files are uploaded under separate names so a rejected
 # image/configuration cannot change the live environment or recreate any old container.
+if [[ ! -d backend-db.next ]]; then
+  printf 'FAIL candidate backend-db folder is missing\n' >&2
+  exit 1
+fi
 if [[ ! -d subscriptions-db.next ]]; then
   printf 'FAIL candidate subscriptions-db folder is missing\n' >&2
   exit 1
@@ -44,10 +48,16 @@ if [[ -z "$roadmap_switch" && -f .env ]]; then
       sleep 1
     done
   fi
-  on_engine=$(docker compose exec -T db psql --username=windmill --dbname=windmill -XAtq -v ON_ERROR_STOP=1 \
-    -c "select to_regclass('public.sync_scopes') is not null" 2> /dev/null) || on_engine=unread
+  # It is read as the role the backend signs in as, windmill_backend once backend-db has made it: a superuser session
+  # reading that role's tables would run that role's code. The superuser reads only the catalog, in postgres.
+  reader=$(docker compose exec -T db psql --username=windmill --dbname=postgres -XAtq -v ON_ERROR_STOP=1 \
+    -c "select coalesce((select rolname from pg_roles where rolname = 'windmill_backend'), 'windmill')" 2> /dev/null) ||
+    reader=
+  on_engine=unread
+  [[ -z "$reader" ]] || on_engine=$(docker compose exec -T db psql --username="$reader" --dbname=windmill -XAtq \
+    -v ON_ERROR_STOP=1 -c "select to_regclass('public.sync_scopes') is not null" 2> /dev/null) || on_engine=unread
   if [[ "$on_engine" == t ]]; then
-    on_engine=$(docker compose exec -T db psql --username=windmill --dbname=windmill -XAtq -v ON_ERROR_STOP=1 \
+    on_engine=$(docker compose exec -T db psql --username="$reader" --dbname=windmill -XAtq -v ON_ERROR_STOP=1 \
       -c "select exists (select 1 from sync_scopes where kind <> 'product' or key like 'acct:%/roadmap')" 2> /dev/null) ||
       on_engine=unread
   fi
@@ -122,6 +132,16 @@ write_candidate() {
 cp rendered.env "$candidate_env"
 prior_pg=$(live POSTGRES_PASSWORD | head -1)
 [[ -z "$prior_pg" ]] || write_candidate POSTGRES_PASSWORD "$prior_pg"
+# The backend's database role's password is the host's own: made here by the first deploy that finds none in .env, and
+# kept from it by every deploy after. backend-db sets it on the role on every run (README.md, "The backend's database
+# role").
+backend_password=$(live BACKEND_DB_PASSWORD | head -1)
+made_backend_password=
+if [[ ! "$backend_password" =~ ^[0-9a-f]{64}$ ]]; then
+  backend_password=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
+  made_backend_password=1
+fi
+write_candidate BACKEND_DB_PASSWORD "$backend_password"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
 "${candidate[@]}" config -q
 # The backend starts before either ledger service; their runtime health cannot hold it back.
@@ -240,7 +260,12 @@ write_candidate AI_IMAGE "$ai_id"
 # The inspected images and sync minimum are approved before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
+[[ -z "$made_backend_password" ]] ||
+  printf 'NOTE backend: the previous .env held no BACKEND_DB_PASSWORD of 64 lowercase hex characters, %s\n' \
+    'so the promoted one holds a new one'
 mv docker-compose.next.yml docker-compose.yml
+rm -rf backend-db
+mv backend-db.next backend-db
 rm -rf subscriptions-db
 mv subscriptions-db.next subscriptions-db
 rm -rf ai-db
@@ -257,9 +282,18 @@ if docker compose exec -T caddy cat /etc/caddy/Caddyfile > "$verification/Caddyf
    cmp -s Caddyfile "$verification/Caddyfile.before"; then
   caddy_changed=0
 fi
+# backend-db runs on its own first: `up` replaces a container before it runs the one-shots that container waits for, so
+# a backend-db failing inside `up` would leave no server. Failing here, it leaves every backend container running as it
+# was, and the next deploy runs it again. `up` runs it once more, handing over nothing.
+if ! docker compose run --rm -T backend-db; then
+  printf 'FAIL backend-db did not pass, so no backend container was replaced; the backend serves as it did\n' >&2
+  exit 1
+fi
 # The ledger services wait for provisioning and start after backend verification, below.
 if ! docker compose up -d --pull never "${backend[@]}"; then
-  printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env\n' >&2
+  docker compose logs --no-log-prefix --tail 3 backend-db migrate >&2 || true
+  printf 'FAIL backend containers did not start on the promoted files; .env.bak holds the previous .env, %s\n' \
+    'and a rollback deploy, not a restore of it, returns the backend to an earlier commit' >&2
   exit 1
 fi
 # A single-file bind mount retains its inode across mv. Recreate to bind the new file.

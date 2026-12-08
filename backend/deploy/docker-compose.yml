@@ -1,8 +1,8 @@
-# Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions and AI services run from
-# images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy keeps an
-# image whose inputs it does not change (README.md, "What a deploy replaces"). Caddy terminates TLS
-# and routes public doors.
+# Windmill backend, one VPS. Postgres holds the data, a one-shot provisions the backend's database role, another
+# applies the schema as that role, others provision each service ledger, and the server, embedder, subscriptions and
+# AI services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy
+# keeps an image whose inputs it does not change (README.md, "What a deploy replaces"). Caddy terminates TLS and routes
+# public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except
 # subscription internal doors, which the server alone reaches on internal-doors.
 #
@@ -26,27 +26,53 @@ services:
       timeout: 5s
       retries: 20
 
+  # The backend's database role, windmill_backend, which owns the windmill database and everything in it and is no
+  # superuser (README.md, "The backend's database role"): given BACKEND_DB_PASSWORD and handed what the cluster's
+  # superuser owns there by backend-db/provision.sh, which a deploy runs on its own before it changes any backend
+  # container, and every `up` runs again before the migration and the ledgers' one-shots.
+  # The server and the migration sign in as it; the superuser, windmill, provisions roles, databases and pg_hba.conf.
+  backend-db:
+    image: postgres:16
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: postgres
+      PGCONNECT_TIMEOUT: "10"
+      BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD:-}
+    volumes:
+      - ./backend-db:/backend-db:ro
+    command: ["bash", "/backend-db/provision.sh"]
+
   migrate:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
     restart: "no"
     depends_on:
       db:
         condition: service_healthy
+      backend-db:
+        condition: service_completed_successfully
     environment:
       PGCONNECT_TIMEOUT: "10"
-    command: ["psql", "postgresql://windmill:${POSTGRES_PASSWORD}@db:5432/windmill",
-              "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/app/db/schema.sql"]
+    # BACKEND_DB_PASSWORD is hex, so it sits in the URL unescaped. An error names its line of schema.sql and its SQLSTATE
+    # alone, never a value from a row, since a failed deploy prints the last lines here.
+    command: ["psql", "postgresql://windmill_backend:${BACKEND_DB_PASSWORD:-}@db:5432/windmill",
+              "-Xq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=sqlstate", "-f", "/app/db/schema.sql"]
 
   # The subscription service's database, windmill_subscriptions, and its role of the same name
-  # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to the
-  # backend's role by the rules in subscriptions-db/pg_hba.conf, on every `up`, by subscriptions-db/provision.sh,
-  # the one script that provisions each ledger's database. It rewrites pg_hba.conf, so it mounts the cluster's
-  # volume and runs as the cluster's OS user; it never starts the cluster's Postgres. It puts in place only a
-  # pg_hba.conf that Postgres reads as admitting the backend, and until the reloaded rules are seen to hold, a stop or
-  # a failure puts the file it found back in force, and after a kill the next run does. Its init hands the script the
-  # stop signal, so a stop leaves the rules it found, or the ones it installed once they held, and no file beside
-  # them (README.md, "The subscription database"). The subscription service and ai-db wait on it, the backend never
-  # does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
+  # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to every other role by
+  # the rules in subscriptions-db/pg_hba.conf, on every `up`, by subscriptions-db/provision.sh, the one script that
+  # provisions each ledger's database. It rewrites pg_hba.conf, so it mounts the cluster's volume and runs as the
+  # cluster's OS user; it never starts the cluster's Postgres. It puts in place only a pg_hba.conf that Postgres reads
+  # as admitting the superuser and the backend's role to their own databases, and until the reloaded rules are seen to
+  # hold, a stop or a failure puts the file it found back in force, and after a kill the next run does. Its init hands
+  # the script the stop signal, so a stop leaves the rules it found, or the ones it installed once they held, and no
+  # file beside them (README.md, "The subscription database"). The subscription service and ai-db wait on it, the
+  # backend never does; deploy-production.sh reads its outcome and starts neither of the two unless it exited 0.
   # Unset or empty SUBSCRIPTIONS_DB_PASSWORD → it fails and changes nothing; the deploy refuses to render it empty.
   subscriptions-db:
     image: postgres:16
@@ -56,13 +82,17 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      backend-db:
+        condition: service_completed_successfully
     environment:
-      # psql connects as the backend does, so the checks that the backend still gets in are its own path.
+      # psql connects as the cluster's superuser to the postgres database, and checks that the backend's role still
+      # signs in to its own with BACKEND_DB_PASSWORD, over the network as the server does.
       PGHOST: db
       PGUSER: windmill
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: windmill
+      PGDATABASE: postgres
       PGCONNECT_TIMEOUT: "10"
+      BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD:-}
       SUBSCRIPTIONS_DB_PASSWORD: ${SUBSCRIPTIONS_DB_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -85,8 +115,9 @@ services:
       PGHOST: db
       PGUSER: windmill
       PGPASSWORD: ${POSTGRES_PASSWORD}
-      PGDATABASE: windmill
+      PGDATABASE: postgres
       PGCONNECT_TIMEOUT: "10"
+      BACKEND_DB_PASSWORD: ${BACKEND_DB_PASSWORD:-}
       AI_DB_PASSWORD: ${AI_DB_PASSWORD:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -117,7 +148,7 @@ services:
     environment:
       APPLE_NATIVE_ENABLED: ${APPLE_NATIVE_ENABLED:-0}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
-      DATABASE_URL: postgresql://windmill:${POSTGRES_PASSWORD}@db:5432/windmill
+      DATABASE_URL: postgresql://windmill_backend:${BACKEND_DB_PASSWORD:-}@db:5432/windmill
       PORT: "8080"
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       # Verified Resend sender, and the one key here with no fallback on purpose. Every other empty value

@@ -188,8 +188,9 @@ jobs:
             echo "CF_IPS: fetch failed — falling back to the committed list in docker-compose.yml"
           fi
 
-          # This render overwrites ~/windmill/.env wholesale (only POSTGRES_PASSWORD is preserved), so
-          # refuse before touching the host if anything whose emptiness would break prod is unset.
+          # This render overwrites ~/windmill/.env wholesale (only POSTGRES_PASSWORD and the backend database role's
+          # host-made BACKEND_DB_PASSWORD are kept from it), so refuse before touching the host if anything whose
+          # emptiness would break prod is unset.
           # RESEND_FROM is guarded because its compose fallback `onboarding@resend.dev` is Resend's
           # shared test sender: it delivers to the account owner and to nobody else.
           missing=
@@ -318,9 +319,12 @@ jobs:
 
           # A folder left by a refused candidate would take the next copy inside it, so it goes first.
           $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next'
+          $SSH "$SSH_USER@$SSH_HOST" 'rm -rf ~/windmill/backend-db.next'
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py sync-cutover.json rendered.env \
             "$SSH_USER@$SSH_HOST:windmill/"
+          scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
+            backend/deploy/backend-db "$SSH_USER@$SSH_HOST:windmill/backend-db.next"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/subscriptions-db "$SSH_USER@$SSH_HOST:windmill/subscriptions-db.next"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \

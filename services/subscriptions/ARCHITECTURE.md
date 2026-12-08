@@ -545,10 +545,11 @@ through `app_store`, a dev-dependency.
 
 The ledger lives in a database of its own, `windmill_subscriptions`, in the host's Postgres, owned by a
 role of the same name (spec §9). Where the deploy has provisioned it, rules at the head of the
-cluster's `pg_hba.conf` turn the backend's role, `windmill`, away from it on every path, the cluster's
-own socket included; its own role needs its password on both paths and reaches no other database. A
-`pg_hba.conf` rule binds a superuser, which `windmill` is and which `REVOKE CONNECT` would not stop; what
-a superuser set on reaching the database can still do is listed in the deploy README. The rules are
+cluster's `pg_hba.conf` turn every other role away from it on every path, the cluster's own socket
+included: the backend's role, `windmill_backend`, and the cluster's superuser, `windmill`, among them. Its own
+role needs its password on both paths and reaches no other database. A `pg_hba.conf` rule binds a superuser,
+which `REVOKE CONNECT` would not stop; what a superuser set on reaching the database can still do is listed in
+the deploy README. The rules are
 `backend/deploy/subscriptions-db/pg_hba.conf`; how they, the role and the database are provisioned,
 backed up and restored is in the
 [deploy README](../../backend/deploy/README.md#the-subscription-database).
