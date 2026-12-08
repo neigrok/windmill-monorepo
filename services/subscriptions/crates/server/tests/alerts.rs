@@ -1254,6 +1254,65 @@ fn transfer_binding_and_replay_history_cli_preserve_invariants_and_redact_ids() 
             1
         );
 
+        // 3. Before the app's first release Apple answers production with 401: nothing is replayed, the line says so
+        // without reporting it, and the command fails.
+        let refusing_apple = Router::new().route(
+            "/inApps/v1/notifications/history",
+            post(|| async { StatusCode::UNAUTHORIZED }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refusing_addr = listener.local_addr().unwrap();
+        let refusing_task = tokio::spawn(async move {
+            let _ = axum::serve(listener, refusing_apple).await;
+        });
+        let test_root_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/fixtures/app_store/test-chain/root.cer");
+        let db_url = url.clone();
+        let refused_out = tokio::task::spawn_blocking(move || {
+            Command::new(binary)
+                .args(["replay-history", "production", "--since-hours", "24"])
+                .env("SUBSCRIPTIONS_DATABASE_URL", &db_url)
+                .env("SENTRY_ENVIRONMENT", "test")
+                .env("SUBSCRIPTIONS_APP_STORE_TEST_ROOT", &test_root_path)
+                .env(
+                    "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
+                    format!("http://{refusing_addr}"),
+                )
+                .env("SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID", "issuer-test")
+                .env("SUBSCRIPTIONS_APP_STORE_API_KEY_ID", "KEY1234567")
+                .env("SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY", p8_key())
+                .output()
+                .unwrap()
+        })
+        .await
+        .unwrap();
+        refusing_task.abort();
+
+        let refused_stdout = String::from_utf8(refused_out.stdout).unwrap();
+        assert_eq!(
+            refused_out.status.code(),
+            Some(1),
+            "stderr={:?} stdout={refused_stdout}",
+            String::from_utf8_lossy(&refused_out.stderr)
+        );
+        let mut refused_line: Value = serde_json::from_str(refused_stdout.trim()).unwrap();
+        let fields = refused_line.as_object_mut().unwrap();
+        assert!(fields.remove("timestamp").unwrap().is_string());
+        assert!(fields.remove("duration_ms").unwrap().is_f64());
+        assert_eq!(
+            refused_line,
+            json!({
+                "level": "INFO",
+                "message": "sweep.history",
+                "operation": "sweep.history",
+                "store": "app_store",
+                "environment": "production",
+                "pages": 0,
+                "fetched": 0,
+                "code": "api_unauthorized",
+            })
+        );
+
         ledger.close().await;
     }));
 }

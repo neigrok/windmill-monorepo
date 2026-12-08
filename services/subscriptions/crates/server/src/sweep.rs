@@ -237,8 +237,9 @@ impl InboxSweep {
 }
 
 // The hints claims owe the stores (§4), written through each store's door: the longest owed first, at most a page a
-// pass, but for those waiting after a refusal. A failure every hint would meet now, as an API that does not answer,
-// ends the pass and counts against no hint. Without a key for the store's API nothing is read.
+// pass, but for those waiting after a refusal. A failure every hint of an environment would meet now, as an API that
+// does not answer, counts against no hint and skips that environment's other hints for the pass. Without a key for the
+// store's API nothing is read.
 pub struct StoreHintSweep {
     app_store: AppStoreDoor,
 }
@@ -266,26 +267,27 @@ impl StoreHintSweep {
                 return pass;
             }
         };
+        let mut down = DownEnvironments::default();
         for hint in hints {
-            if stop.is_cancelled() {
+            if stop.is_cancelled() || down.all_down() {
                 break;
             }
             // Only the App Store has a door that writes hints; no other store's subscription binds by claim yet.
-            if hint.lineage.store != Store::AppStore {
+            if hint.lineage.store != Store::AppStore || down.is_down(hint.lineage.environment) {
                 continue;
             }
-            let written = self.app_store.write_store_hint(&hint).await;
-            let ends_the_pass = written.ends_the_pass();
-            match written {
+            match self.app_store.write_store_hint(&hint).await {
                 HintWritten::Written => pass.written += 1,
                 HintWritten::Refused(_) => pass.refused += 1,
                 HintWritten::Abandoned(_) => pass.abandoned += 1,
-                HintWritten::StoreApiUnavailable
-                | HintWritten::WriteFailed(_)
-                | HintWritten::Unrecorded(_) => pass.failed += 1,
-            }
-            if ends_the_pass {
-                break;
+                HintWritten::WriteFailed(_) => {
+                    pass.failed += 1;
+                    down.mark_down(hint.lineage.environment);
+                }
+                HintWritten::StoreApiUnavailable | HintWritten::Unrecorded(_) => {
+                    pass.failed += 1;
+                    break;
+                }
             }
         }
         pass
@@ -519,8 +521,8 @@ impl HourlySweep {
 
     // Step 4 (§7): read Apple's notification history since the persisted per-environment watermark (falling back to
     // the newest inbox row, then 24h when empty, with overlap and bounded to Apple's retention window) and feed every
-    // returned payload through §5.1 verification, inbox insert and apply. Production and Sandbox run independently;
-    // only an invalid shared API key (401) stops the second environment.
+    // returned payload through §5.1 verification, inbox insert and apply. Production and Sandbox run independently,
+    // each through its own host, so a failure of one, a 401 among them, leaves the other's read.
     pub async fn pass_history(&self, stop: &CancellationToken) -> HistoryPass {
         let mut pass = HistoryPass::default();
         if !self.app_store.has_store_api() {
@@ -530,11 +532,8 @@ impl HourlySweep {
             if stop.is_cancelled() {
                 break;
             }
-            let (env_pass, stop_all) = self.pass_history_environment(environment, stop).await;
-            pass.environments.push(env_pass);
-            if stop_all {
-                break;
-            }
+            pass.environments
+                .push(self.pass_history_environment(environment, stop).await);
         }
         pass
     }
@@ -543,7 +542,7 @@ impl HourlySweep {
         &self,
         environment: Environment,
         stop: &CancellationToken,
-    ) -> (EnvironmentHistoryPass, bool) {
+    ) -> EnvironmentHistoryPass {
         let started = Instant::now();
         let mut pass = EnvironmentHistoryPass::new(environment);
         let synced_through = match self
@@ -555,7 +554,7 @@ impl HourlySweep {
             Err(failure) => {
                 pass.unread = Some(failure);
                 pass.log(started.elapsed(), &self.reports, false);
-                return (pass, false);
+                return pass;
             }
         };
 
@@ -577,7 +576,7 @@ impl HourlySweep {
                     Err(failure) => {
                         pass.unread = Some(failure);
                         pass.log(started.elapsed(), &self.reports, false);
-                        return (pass, false);
+                        return pass;
                     }
                 };
                 let (seed, start_date) = match fallback {
@@ -602,7 +601,7 @@ impl HourlySweep {
                 {
                     pass.unread = Some(failure);
                     pass.log(started.elapsed(), &self.reports, false);
-                    return (pass, false);
+                    return pass;
                 }
                 start_date
             }
@@ -621,7 +620,7 @@ impl HourlySweep {
         end_date: i64,
         advance_watermark: bool,
         stop: &CancellationToken,
-    ) -> (EnvironmentHistoryPass, bool) {
+    ) -> EnvironmentHistoryPass {
         let started = Instant::now();
         let mut pass = EnvironmentHistoryPass::new(environment);
         let request = NotificationHistoryRequest {
@@ -635,7 +634,6 @@ impl HourlySweep {
 
         let mut cursor: Option<String> = None;
         let mut seen_cursors: HashSet<String> = HashSet::new();
-        let mut stop_all = false;
         let mut completed_pages = true;
 
         for page_index in 0..self.max_pages {
@@ -643,22 +641,26 @@ impl HourlySweep {
                 completed_pages = false;
                 break;
             }
+            // Without a key nothing is read.
             let Some(result) = self
                 .app_store
                 .notification_history(environment, &request, cursor.as_deref())
                 .await
             else {
                 completed_pages = false;
-                stop_all = true;
                 break;
             };
             let page = match result {
                 Ok(page) => page,
                 Err(failure) => {
-                    pass.failed += 1;
-                    record_report(&mut pass.reported, failure.code(), None);
-                    stop_all = matches!(failure, ApiFailure::Unauthorized);
                     completed_pages = false;
+                    match self.refused_before_release(environment, failure).await {
+                        Ok(unreleased) => pass.unreleased = unreleased,
+                        Err(unread) => pass.unread = Some(unread),
+                    }
+                    if !pass.unreleased {
+                        pass.fail(failure.code(), None);
+                    }
                     break;
                 }
             };
@@ -683,14 +685,12 @@ impl HourlySweep {
                 break;
             }
             let Some(next_token) = page.pagination_token.filter(|token| !token.is_empty()) else {
-                pass.failed += 1;
-                record_report(&mut pass.reported, "api_malformed", None);
+                pass.fail("api_malformed", None);
                 completed_pages = false;
                 break;
             };
             if !seen_cursors.insert(next_token.clone()) {
-                pass.failed += 1;
-                record_report(&mut pass.reported, "pagination_loop", None);
+                pass.fail("pagination_loop", None);
                 completed_pages = false;
                 break;
             }
@@ -717,12 +717,29 @@ impl HourlySweep {
                 )
                 .await
         {
-            pass.failed += 1;
-            record_report(&mut pass.reported, failure.code(), failure.sqlstate());
+            pass.fail(failure.code(), failure.sqlstate());
         }
 
         pass.log(started.elapsed(), &self.reports, !advance_watermark);
-        (pass, stop_all)
+        pass
+    }
+
+    // Apple answers 401 to an app's production API until the app's first release there, while sandbox takes the same
+    // key. A production 401 is that answer while the ledger holds no production subscription; any other 401 means the
+    // key is refused.
+    async fn refused_before_release(
+        &self,
+        environment: Environment,
+        failure: ApiFailure,
+    ) -> Result<bool, StorageError> {
+        if environment != Environment::Production || failure != ApiFailure::Unauthorized {
+            return Ok(false);
+        }
+        let holds_production = self
+            .ledger
+            .holds_subscriptions(Store::AppStore, environment)
+            .await?;
+        Ok(!holds_production)
     }
 }
 
@@ -758,7 +775,7 @@ impl DownEnvironments {
 }
 
 // Records a non-applied pull outcome, updates per-environment API health, and answers whether the whole pass should
-// stop immediately (both environments down, API key unavailable/unauthorized, or ledger unreachable/busy).
+// stop immediately (both environments down, no API key, or the ledger unreachable or busy).
 fn record_pull_failure(
     environment: Environment,
     down: &mut DownEnvironments,
@@ -780,10 +797,6 @@ fn record_pull_failure(
                 PullScope::Environment => {
                     down.mark_down(environment);
                     down.all_down()
-                }
-                PullScope::AllEnvironments => {
-                    down.mark_all_down();
-                    true
                 }
             }
         }
@@ -1018,6 +1031,9 @@ pub struct EnvironmentHistoryPass {
     pub truncated: bool,
     pub reported: Vec<(&'static str, Option<String>)>,
     pub unread: Option<StorageError>,
+    // Production answered 401 while the ledger holds no production subscription: the app has no release there yet,
+    // and its history is not read. The line carries the 401's code, and nothing is reported.
+    pub unreleased: bool,
 }
 
 impl EnvironmentHistoryPass {
@@ -1035,6 +1051,7 @@ impl EnvironmentHistoryPass {
             truncated: false,
             reported: Vec::new(),
             unread: None,
+            unreleased: false,
         }
     }
 
@@ -1059,11 +1076,13 @@ impl EnvironmentHistoryPass {
                 self.refused += 1;
                 record_report(&mut self.reported, code, None);
             }
-            HistoryEntryOutcome::Failed(failure) => {
-                self.failed += 1;
-                record_report(&mut self.reported, failure.code(), failure.sqlstate());
-            }
+            HistoryEntryOutcome::Failed(failure) => self.fail(failure.code(), failure.sqlstate()),
         }
+    }
+
+    fn fail(&mut self, code: &'static str, sqlstate: Option<&str>) {
+        self.failed += 1;
+        record_report(&mut self.reported, code, sqlstate);
     }
 
     fn log(&mut self, elapsed: Duration, reports: &Throttle, log_empty_as_info: bool) {
@@ -1093,7 +1112,8 @@ impl EnvironmentHistoryPass {
             .reported
             .first()
             .map(|(code, _)| *code)
-            .or(self.truncated.then_some("truncated"));
+            .or(self.truncated.then_some("truncated"))
+            .or(self.unreleased.then_some(ApiFailure::Unauthorized.code()));
         let sqlstate = self
             .reported
             .first()
@@ -1127,7 +1147,9 @@ impl EnvironmentHistoryPass {
         match () {
             _ if has_errors => history_line!(error),
             _ if self.truncated || self.awaiting > 0 => history_line!(warn),
-            _ if self.fetched == 0 && !log_empty_as_info => history_line!(debug),
+            _ if self.fetched == 0 && !self.unreleased && !log_empty_as_info => {
+                history_line!(debug)
+            }
             _ => history_line!(info),
         }
     }

@@ -141,6 +141,9 @@ const SELECT_STALE_SUBSCRIPTIONS: &str = concat!(
     " order by verified_at asc nulls first, id asc limit $4"
 );
 
+const SELECT_HOLDS_SUBSCRIPTIONS: &str =
+    "select exists (select from subscriptions where store = $1 and environment = $2)";
+
 // One subscription the hourly sweep will pull from its store (§7 steps 2 and 3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SweepCandidate {
@@ -232,6 +235,19 @@ impl Ledger {
             .fetch_all(&self.pool)
             .await?;
         rows.into_iter().map(SweepCandidate::try_from).collect()
+    }
+
+    // §7 step 4: whether the ledger holds any subscription of `store` in `environment`, in any state.
+    pub async fn holds_subscriptions(
+        &self,
+        store: Store,
+        environment: Environment,
+    ) -> Result<bool, StorageError> {
+        Ok(sqlx::query_scalar(SELECT_HOLDS_SUBSCRIPTIONS)
+            .bind(store.name())
+            .bind(environment.name())
+            .fetch_one(&self.pool)
+            .await?)
     }
 }
 

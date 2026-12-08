@@ -23,7 +23,10 @@ use sentry::protocol::{
 };
 use serde_json::{Value, json};
 use server::store_doors::AppStoreDoor;
-use server::sweep::{HOURLY_MONITOR_SLUG, HourlySweep};
+use server::sweep::{
+    DriftPass, DuePass, EnvironmentHistoryPass, HOURLY_MONITOR_SLUG, HintPass, HistoryPass,
+    HourlyPass, HourlySweep, StoreHintSweep,
+};
 use server::telemetry::{SERVICE_CRATES, json_lines};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
 use storage::{Ledger, Notification};
@@ -343,6 +346,7 @@ type HistoryHandler = Box<
 struct FakeApiState {
     statuses: HashMap<(Environment, String), Result<SignedStatus, ApiFailure>>,
     default_status_error: Option<ApiFailure>,
+    token_failures: HashMap<Environment, ApiFailure>,
     history_handler: Option<HistoryHandler>,
     calls: Vec<String>,
     history_requests: Vec<(Environment, NotificationHistoryRequest, Option<String>)>,
@@ -371,6 +375,14 @@ impl FakeApi {
 
     fn fail_all_statuses(&self, failure: ApiFailure) {
         self.0.lock().unwrap().default_status_error = Some(failure);
+    }
+
+    fn fail_tokens(&self, environment: Environment, failure: ApiFailure) {
+        self.0
+            .lock()
+            .unwrap()
+            .token_failures
+            .insert(environment, failure);
     }
 
     fn on_history(
@@ -419,11 +431,20 @@ impl AppStoreApi for FakeApi {
 
     fn set_app_account_token<'a>(
         &'a self,
-        _environment: Environment,
-        _original_transaction_id: &'a str,
+        environment: Environment,
+        original_transaction_id: &'a str,
         _app_account_token: &'a str,
     ) -> ApiFuture<'a, ()> {
-        Box::pin(async { Ok(()) })
+        let mut state = self.0.lock().unwrap();
+        state.calls.push(format!(
+            "token:{}:{original_transaction_id}",
+            environment.name()
+        ));
+        let result = match state.token_failures.get(&environment) {
+            Some(failure) => Err(*failure),
+            None => Ok(()),
+        };
+        Box::pin(async move { result })
     }
 
     fn transaction_history<'a>(
@@ -1484,11 +1505,11 @@ fn sweep_history_watermark_survives_partial_page_failure_and_live_startup_notifi
 
 #[test]
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
-fn sweep_isolates_api_outages_per_environment_except_unauthorized() {
+fn sweep_isolates_api_outages_per_environment() {
     let t0 = 1_793_491_200_000_i64;
     let t_now = t0 + 30 * DAY_MS;
 
-    let ((due_pass, due_calls, prod_state, history_pass, unauth_pass, unauth_calls), _, _) =
+    let ((due_pass, due_calls, prod_state, history_pass), _, _) =
         captured_sentry(with_empty_database(async |url| {
             let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
             let clock = Clock::at(t0);
@@ -1594,21 +1615,8 @@ fn sweep_isolates_api_outages_per_environment_except_unauthorized() {
             });
             let history_pass = sweep.pass_history(&stop).await;
 
-            // Conversely, 401 Unauthorized on Production stops BOTH environments immediately.
-            api.on_history(|_, _, _| Err(ApiFailure::Unauthorized));
-            api.take_calls();
-            let unauth_pass = sweep.pass_history(&stop).await;
-            let unauth_calls = api.take_calls();
-
             ledger.close().await;
-            (
-                due_pass,
-                due_calls,
-                prod_state,
-                history_pass,
-                unauth_pass,
-                unauth_calls,
-            )
+            (due_pass, due_calls, prod_state, history_pass)
         }));
 
     // Sandbox failed once (and skipped sb-due-2), while Production still ran and settled prod-due-1!
@@ -1632,10 +1640,6 @@ fn sweep_isolates_api_outages_per_environment_except_unauthorized() {
             .ok()
     );
     assert!(history_pass.environment(Environment::Sandbox).unwrap().ok());
-
-    // 401 Unauthorized stopped after Production without calling Sandbox.
-    assert_eq!(unauth_pass.environments.len(), 1);
-    assert_eq!(unauth_calls, ["history:production"]);
 }
 
 #[test]
@@ -1774,5 +1778,545 @@ fn sweep_history_refuses_wrong_environment_payload_without_storing() {
     assert_eq!(
         events[0].tags.get("code").map(String::as_str),
         Some("environment")
+    );
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_reads_sandbox_history_while_production_refuses_the_key_before_release() {
+    let t0 = 1_793_491_200_000_i64;
+    let t_sweep = t0 + DAY_MS;
+
+    let (logs, _guard) = CapturedLogs::start();
+    let ((hourly_pass, calls, inbox_rows, sandbox_lineages), events, check_ins) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t0);
+            let api = FakeApi::new();
+            let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+
+            // A sandbox tester's subscription: the ledger holds no production one.
+            api.set_status(
+                Environment::Sandbox,
+                "9200000000000001",
+                Ok(signed_status(
+                    Environment::Sandbox,
+                    "9200000000000001",
+                    "9200000000000001",
+                    1,
+                    1,
+                    t0,
+                    t0 + 30 * DAY_MS,
+                    t0,
+                )),
+            );
+            app_store
+                .pull_for_sweep(&lineage(Environment::Sandbox, "9200000000000001"))
+                .await;
+            api.take_calls();
+
+            clock.set(t_sweep);
+            let purchase = signed_notification(
+                Environment::Sandbox,
+                "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+                "SUBSCRIBED",
+                Some("INITIAL_BUY"),
+                "9200000000000002",
+                "9200000000000002",
+                1,
+                1,
+                t0 + HOUR_MS,
+                t0 + HOUR_MS + 30 * DAY_MS,
+                t0 + HOUR_MS,
+            );
+            // Apple refuses an unreleased app's production API, and answers the same key in sandbox.
+            api.on_history(move |env, _, _| match env {
+                Environment::Production => Err(ApiFailure::Unauthorized),
+                Environment::Sandbox => Ok(NotificationHistoryPage {
+                    entries: vec![NotificationHistoryEntry {
+                        signed_payload: purchase.clone(),
+                        send_attempts: Vec::new(),
+                    }],
+                    pagination_token: None,
+                    has_more: false,
+                }),
+            });
+            let stop = CancellationToken::new();
+            let hourly_pass = HourlySweep::new(ledger.clone(), app_store)
+                .pass(&stop)
+                .await;
+            let calls = api.take_calls();
+
+            let mut conn = PgConnection::connect(&url).await.unwrap();
+            let inbox_rows: Vec<(String, String, Option<String>)> = sqlx::query_as(
+                "select notification_id, environment, outcome from inbox order by notification_id",
+            )
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+            let sandbox_lineages: Vec<(String, String)> = sqlx::query_as(
+                "select environment, store_subscription_id from subscriptions \
+                 order by store_subscription_id",
+            )
+            .fetch_all(&mut conn)
+            .await
+            .unwrap();
+            ledger.close().await;
+            (hourly_pass, calls, inbox_rows, sandbox_lineages)
+        }));
+
+    assert_eq!(calls, ["history:production", "history:sandbox"]);
+    assert_eq!(
+        inbox_rows,
+        [(
+            "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee".to_owned(),
+            "sandbox".to_owned(),
+            Some("applied".to_owned()),
+        )]
+    );
+    assert_eq!(
+        sandbox_lineages,
+        [
+            ("sandbox".to_owned(), "9200000000000001".to_owned()),
+            ("sandbox".to_owned(), "9200000000000002".to_owned()),
+        ]
+    );
+    let read = |environment, pages, applied| EnvironmentHistoryPass {
+        environment,
+        pages,
+        fetched: applied,
+        applied,
+        settled: 0,
+        duplicates: 0,
+        awaiting: 0,
+        refused: 0,
+        failed: 0,
+        truncated: false,
+        reported: Vec::new(),
+        unread: None,
+        unreleased: false,
+    };
+    assert_eq!(
+        hourly_pass,
+        HourlyPass {
+            skipped: false,
+            due: DuePass::default(),
+            drift: DriftPass::default(),
+            history: HistoryPass {
+                environments: vec![
+                    EnvironmentHistoryPass {
+                        unreleased: true,
+                        ..read(Environment::Production, 0, 0)
+                    },
+                    read(Environment::Sandbox, 1, 1),
+                ],
+            },
+        }
+    );
+    assert!(hourly_pass.ok());
+    assert_eq!(events.len(), 0, "{events:#?}");
+    assert_eq!(
+        check_ins
+            .iter()
+            .map(|check_in| check_in.status)
+            .collect::<Vec<_>>(),
+        [MonitorCheckInStatus::InProgress, MonitorCheckInStatus::Ok]
+    );
+    let history_lines: Vec<Value> = logs
+        .lines("sweep.history")
+        .into_iter()
+        .map(|mut line| {
+            let fields = line.as_object_mut().unwrap();
+            assert!(fields.remove("timestamp").unwrap().is_string());
+            assert!(fields.remove("duration_ms").unwrap().is_f64());
+            line
+        })
+        .collect();
+    assert_eq!(
+        history_lines,
+        [
+            json!({
+                "level": "INFO",
+                "message": "sweep.history",
+                "operation": "sweep.history",
+                "store": "app_store",
+                "environment": "production",
+                "pages": 0,
+                "fetched": 0,
+                "code": "api_unauthorized",
+            }),
+            json!({
+                "level": "INFO",
+                "message": "sweep.history",
+                "operation": "sweep.history",
+                "store": "app_store",
+                "environment": "sandbox",
+                "pages": 1,
+                "fetched": 1,
+                "applied": 1,
+            }),
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_reports_a_sandbox_401_and_a_production_401_once_the_ledger_holds_a_production_subscription()
+ {
+    let t0 = 1_793_491_200_000_i64;
+    let t_sweep = t0 + DAY_MS;
+
+    let ((sandbox_refused, sandbox_calls, production_refused, production_calls), events, check_ins) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t_sweep);
+            let api = FakeApi::new();
+            let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+            let stop = CancellationToken::new();
+
+            // Sandbox refuses the key: the key itself is refused, whatever production holds.
+            api.on_history(|env, _, _| match env {
+                Environment::Production => Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: None,
+                    has_more: false,
+                }),
+                Environment::Sandbox => Err(ApiFailure::Unauthorized),
+            });
+            let sandbox_refused = HourlySweep::new(ledger.clone(), app_store.clone())
+                .pass(&stop)
+                .await;
+            let sandbox_calls = api.take_calls();
+
+            // A production subscription the ledger holds, ended long since: the app is released, and a production
+            // 401 means the key is refused.
+            api.set_status(
+                Environment::Production,
+                "9300000000000001",
+                Ok(signed_status(
+                    Environment::Production,
+                    "9300000000000001",
+                    "9300000000000001",
+                    2,
+                    0,
+                    t0 - 60 * DAY_MS,
+                    t0 - 30 * DAY_MS,
+                    t0,
+                )),
+            );
+            app_store
+                .pull_for_sweep(&lineage(Environment::Production, "9300000000000001"))
+                .await;
+            api.take_calls();
+            api.on_history(|env, _, _| match env {
+                Environment::Production => Err(ApiFailure::Unauthorized),
+                Environment::Sandbox => Ok(NotificationHistoryPage {
+                    entries: Vec::new(),
+                    pagination_token: None,
+                    has_more: false,
+                }),
+            });
+            let production_refused = HourlySweep::new(ledger.clone(), app_store)
+                .pass(&stop)
+                .await;
+            let production_calls = api.take_calls();
+
+            ledger.close().await;
+            (
+                sandbox_refused,
+                sandbox_calls,
+                production_refused,
+                production_calls,
+            )
+        }));
+
+    let read = |environment| EnvironmentHistoryPass {
+        environment,
+        pages: 1,
+        fetched: 0,
+        applied: 0,
+        settled: 0,
+        duplicates: 0,
+        awaiting: 0,
+        refused: 0,
+        failed: 0,
+        truncated: false,
+        reported: Vec::new(),
+        unread: None,
+        unreleased: false,
+    };
+    let refused = |environment| EnvironmentHistoryPass {
+        pages: 0,
+        failed: 1,
+        reported: vec![("api_unauthorized", None)],
+        ..read(environment)
+    };
+    let hourly = |environments| HourlyPass {
+        skipped: false,
+        due: DuePass::default(),
+        drift: DriftPass::default(),
+        history: HistoryPass { environments },
+    };
+    assert_eq!(sandbox_calls, ["history:production", "history:sandbox"]);
+    assert_eq!(
+        sandbox_refused,
+        hourly(vec![
+            read(Environment::Production),
+            refused(Environment::Sandbox)
+        ])
+    );
+    assert!(!sandbox_refused.ok());
+    assert_eq!(production_calls, ["history:production", "history:sandbox"]);
+    assert_eq!(
+        production_refused,
+        hourly(vec![
+            refused(Environment::Production),
+            read(Environment::Sandbox)
+        ])
+    );
+    assert!(!production_refused.ok());
+
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.level,
+                event.message.clone(),
+                event.tags.get("code").cloned()
+            ))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                sentry::Level::Error,
+                Some("sweep.history".to_owned()),
+                Some("api_unauthorized".to_owned())
+            );
+            2
+        ]
+    );
+    assert_eq!(
+        check_ins
+            .iter()
+            .map(|check_in| check_in.status)
+            .collect::<Vec<_>>(),
+        [
+            MonitorCheckInStatus::InProgress,
+            MonitorCheckInStatus::Error,
+            MonitorCheckInStatus::InProgress,
+            MonitorCheckInStatus::Error,
+        ]
+    );
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn sweep_due_pulls_sandbox_subscriptions_after_production_refuses_the_key() {
+    let t0 = 1_793_491_200_000_i64;
+    let t_now = t0 + 30 * DAY_MS;
+
+    let ((due_pass, calls, sandbox_states), events, _) =
+        captured_sentry(with_empty_database(async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t0);
+            let api = FakeApi::new();
+            let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+
+            for (environment, id) in [
+                (Environment::Production, "prod-due"),
+                (Environment::Sandbox, "sb-due-1"),
+                (Environment::Sandbox, "sb-due-2"),
+            ] {
+                api.set_status(
+                    environment,
+                    id,
+                    Ok(signed_status(
+                        environment,
+                        id,
+                        &format!("tx-{id}"),
+                        1,
+                        0,
+                        t0,
+                        t_now - HOUR_MS,
+                        t0,
+                    )),
+                );
+                app_store.pull_for_sweep(&lineage(environment, id)).await;
+            }
+            // The production row is pulled first, so its 401 comes before any sandbox pull.
+            let mut conn = PgConnection::connect(&url).await.unwrap();
+            sqlx::query(
+                "update subscriptions set verified_at = null where environment = 'production'",
+            )
+            .execute(&mut conn)
+            .await
+            .unwrap();
+
+            clock.set(t_now);
+            api.set_status(
+                Environment::Production,
+                "prod-due",
+                Err(ApiFailure::Unauthorized),
+            );
+            for id in ["sb-due-1", "sb-due-2"] {
+                api.set_status(
+                    Environment::Sandbox,
+                    id,
+                    Ok(signed_status(
+                        Environment::Sandbox,
+                        id,
+                        &format!("tx-{id}"),
+                        2,
+                        0,
+                        t0,
+                        t_now - HOUR_MS,
+                        t_now,
+                    )),
+                );
+            }
+            api.take_calls();
+
+            let stop = CancellationToken::new();
+            let due_pass = HourlySweep::new(ledger.clone(), app_store)
+                .pass_due(&stop)
+                .await;
+            let calls = api.take_calls();
+            let mut sandbox_states = Vec::new();
+            for id in ["sb-due-1", "sb-due-2"] {
+                let held = ledger
+                    .lineage(&lineage(Environment::Sandbox, id))
+                    .await
+                    .unwrap();
+                sandbox_states.push(held.subscription.unwrap().status.state);
+            }
+            ledger.close().await;
+            (due_pass, calls, sandbox_states)
+        }));
+
+    assert_eq!(calls[0], "status:production:prod-due");
+    let mut sandbox_calls = calls[1..].to_vec();
+    sandbox_calls.sort();
+    assert_eq!(
+        sandbox_calls,
+        ["status:sandbox:sb-due-1", "status:sandbox:sb-due-2"]
+    );
+    assert_eq!(
+        due_pass,
+        DuePass {
+            checked: 2,
+            updated: 2,
+            unchanged: 0,
+            failed: 1,
+            reported: vec![("api_unauthorized", None)],
+            unread: None,
+        }
+    );
+    assert!(
+        sandbox_states
+            .iter()
+            .all(|state| matches!(state, State::Expired(_))),
+        "{sandbox_states:?}"
+    );
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.level,
+                event.message.clone(),
+                event.tags.get("code").cloned()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            sentry::Level::Error,
+            Some("sweep.due".to_owned()),
+            Some("api_unauthorized".to_owned())
+        )]
+    );
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn hint_sweep_writes_sandbox_hints_after_production_refuses_the_key() {
+    let t0 = 1_793_491_200_000_i64;
+
+    let ((hint_pass, calls, still_owed), events, _) = captured_sentry(with_empty_database(
+        async |url| {
+            let ledger = Ledger::open(&url.parse().unwrap()).await.unwrap();
+            let clock = Clock::at(t0);
+            let api = FakeApi::new();
+            let app_store = door(&ledger, &clock, Some(Arc::new(api.clone())));
+
+            for (environment, id) in [
+                (Environment::Production, "prod-hinted"),
+                (Environment::Sandbox, "sb-hinted"),
+            ] {
+                api.set_status(
+                    environment,
+                    id,
+                    Ok(signed_status(
+                        environment,
+                        id,
+                        &format!("tx-{id}"),
+                        1,
+                        1,
+                        t0,
+                        t0 + 30 * DAY_MS,
+                        t0,
+                    )),
+                );
+                app_store.pull_for_sweep(&lineage(environment, id)).await;
+            }
+            // Each subscription owes the store its account's hint, the production one longest.
+            let mut conn = PgConnection::connect(&url).await.unwrap();
+            sqlx::query(
+                "insert into store_hints (subscription_id, store, environment, store_subscription_id, account_id, \
+                 owed_since) select id, store, environment, store_subscription_id, account_id, \
+                 case when environment = 'production' then 1 else 2 end from subscriptions",
+            )
+            .execute(&mut conn)
+            .await
+            .unwrap();
+            api.fail_tokens(Environment::Production, ApiFailure::Unauthorized);
+            api.take_calls();
+
+            let stop = CancellationToken::new();
+            let hint_pass = StoreHintSweep::new(app_store).pass(&stop).await;
+            let calls = api.take_calls();
+            let still_owed: Vec<String> =
+                sqlx::query_scalar("select store_subscription_id from store_hints")
+                    .fetch_all(&mut conn)
+                    .await
+                    .unwrap();
+            ledger.close().await;
+            (hint_pass, calls, still_owed)
+        },
+    ));
+
+    assert_eq!(
+        calls,
+        ["token:production:prod-hinted", "token:sandbox:sb-hinted"]
+    );
+    assert_eq!(
+        hint_pass,
+        HintPass {
+            written: 1,
+            failed: 1,
+            ..HintPass::default()
+        }
+    );
+    assert_eq!(still_owed, ["prod-hinted"]);
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (
+                event.level,
+                event.message.clone(),
+                event.tags.get("code").cloned()
+            ))
+            .collect::<Vec<_>>(),
+        [(
+            sentry::Level::Error,
+            Some("store.hint".to_owned()),
+            Some("api_unauthorized".to_owned())
+        )]
     );
 }

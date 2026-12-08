@@ -394,7 +394,6 @@ impl PullFailure {
 
     fn scope(&self) -> PullScope {
         match self {
-            PullFailure::Api(ApiFailure::Unauthorized) => PullScope::AllEnvironments,
             PullFailure::Api(failure) if failure.of_the_api() => PullScope::Environment,
             _ => PullScope::Subscription,
         }
@@ -406,10 +405,8 @@ impl PullFailure {
 pub enum PullScope {
     // Only this subscription failed: keep pulling other subscriptions.
     Subscription,
-    // This environment's Apple host failed: skip remaining rows in this environment, keep checking the other.
+    // This environment's API failed as a whole, a 401 among them: skip its remaining rows, keep pulling the other's.
     Environment,
-    // The shared in-app purchase key failed (401): stop pulling in both environments.
-    AllEnvironments,
 }
 
 // What one status pull during the hourly sweep (§7 steps 2 and 3) came to.
@@ -587,7 +584,7 @@ pub enum HintWritten {
     Written,
     // The deployment holds no key for the App Store Server API.
     StoreApiUnavailable,
-    // The API failed as it would for any hint, as when Apple does not answer: the hint is owed as it was.
+    // The API failed as it would for any hint of its environment, as when Apple does not answer; the hint stays owed.
     WriteFailed(ApiFailure),
     // Apple refused this hint: it waits 1, 2, 4 or 8 hours before it is written again.
     Refused(ApiFailure),
@@ -599,16 +596,6 @@ pub enum HintWritten {
 }
 
 impl HintWritten {
-    // Whether the next hint would fail the same way now, so the pass ends here.
-    pub fn ends_the_pass(&self) -> bool {
-        match self {
-            HintWritten::Written | HintWritten::Refused(_) | HintWritten::Abandoned(_) => false,
-            HintWritten::StoreApiUnavailable
-            | HintWritten::WriteFailed(_)
-            | HintWritten::Unrecorded(_) => true,
-        }
-    }
-
     // A refusal that waits is a warning alone; an abandoned hint is an Issue of its own; a failing Apple or ledger
     // reports at most once in a while.
     fn log(&self, environment: Environment, elapsed: Duration, recurring_failures: &Throttle) {

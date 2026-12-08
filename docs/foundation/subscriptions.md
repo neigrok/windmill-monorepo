@@ -575,6 +575,10 @@ One worker. Step 1 runs at start and every minute, the others hourly:
 4. After downtime, read the store's notification history since the newest inbox row and feed what is
    missing through §5.1 step 3 onward.
 
+A failure of a store's API as a whole, a 401 among them, stops only that environment's work for the pass:
+Apple answers 401 to an app's production API until the app's first release there, while sandbox takes the same
+key. A production 401 while the ledger holds no production subscription is that answer, logged and not reported.
+
 ## §8 App Store adapter
 
 - Products: one subscription group, *Windmill One*, holding one monthly auto-renewable product,
@@ -662,7 +666,8 @@ force, never with every one it has held.
   its outcome too: `feed.read` for a page of the feed, `account.read` for an account. A read the
   ledger does not answer reports to Sentry under its name; a refused read is its request's line alone.
 - Unexpected failures report to Sentry under those names. A signature that does not verify is a
-  logged refusal, not an Issue. `drift` reports as a warning.
+  logged refusal, not an Issue, and so is production's 401 before the app's release (§7). `drift` reports
+  as a warning.
 - The backend's follower logs `subscription.follow` per page, `subscription.fund` per funding call and
   `subscription.refund` per close or reopen of a grant, each with its outcome (`ok`, `replay`, `unchanged`
   for a refund of a period no grant funds) or refusal code (`conflict`, reported as a warning). It reports a
