@@ -116,7 +116,7 @@ The tier table holds its values in a section of its own:
 - An exhausted background budget refuses as `subject_exhausted`, a shared one as
   `background_exhausted`, and the hourly ceiling as `paused`.
 - The shared background budgets report their crossings as the free budgets do (§5.7), and the
-  operator's budgets door lists them with the background hour.
+  budgets door (§6.5) lists them with the background hour.
 - The backend's pass door signs that `client` for no outside caller; the backend signs it for itself
   by a path the door cannot reach.
 
@@ -689,9 +689,12 @@ does.
 
 ### §6.5 Internal: the ledger's doors
 
-Reached only on the container network. Funding and operating take different bearer secrets, so
-whatever funds grants cannot correct a call. The backend's grant sweep holds the funding secret and is
-the grant routes' one caller (I-7).
+Reached only on the container network. Each route opens to the bearer secrets its row names and to
+no other. Funding and operating take different secrets, so whatever funds grants cannot correct a
+call. The reader secret, `AI_READER_SECRET`, opens the budgets door alone, so whatever reads the
+shared budgets can neither read a principal's ledger nor move money; it is optional, and unset or
+empty it opens nothing. The backend's grant sweep holds the funding secret and is the grant routes'
+one caller (I-7); the reader secret is for the [analytics service](analytics-service.md) (§3.1).
 
 | Route | Secret | Purpose |
 |---|---|---|
@@ -701,7 +704,7 @@ the grant routes' one caller (I-7).
 | `GET /internal/v1/principals/{kind}/{id}` | operator | The principal's budgets, grants, bindings and calls. |
 | `GET /internal/v1/calls/{id}` | operator | One call by the service's own `id`, with its principal. |
 | `GET /internal/v1/calls?state=&since=&callId=&before=` | operator | The calls that ended in a state since an instant, or that carry a caller's `callId`. |
-| `GET /internal/v1/budgets` | operator | The shared budgets, each provider's fuse and the background hour. |
+| `GET /internal/v1/budgets` | operator or reader | The shared budgets of every period the ledger keeps, each provider's fuse and the background hour. |
 | `POST /internal/v1/calls/{id}/correct` | operator | State what an `assumed` call really cost, up or down. The budgets it was pinned to move by the difference; a call drawn from more than one grant moves it through its legs in order (§5.4). |
 
 Fund takes `{"accountId":"…","plan":"one","period":{"start":0,"end":1}}`, with epoch

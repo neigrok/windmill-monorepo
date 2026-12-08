@@ -2318,6 +2318,17 @@
         "id": 5,
         "kind": "background_day",
         "period": {
+          "start": 1799884800000,
+          "end": 1799971200000
+        },
+        "limit": "3",
+        "spent": "2.75",
+        "held": "0"
+      },
+      {
+        "id": 6,
+        "kind": "background_day",
+        "period": {
           "start": 1799971200000,
           "end": 1800057600000
         },

@@ -15,8 +15,9 @@ const OWE: &str = "insert into store_hints (subscription_id, store, environment,
 // lately or for good. An account's erasure drops every hint owed for it in its own transaction (§6.4).
 const SELECT_OWED: &str = "select h.subscription_id, h.store, h.environment, h.store_subscription_id, h.account_id \
      from store_hints h join subscriptions s on s.id = h.subscription_id and s.account_id = h.account_id \
-     where h.abandoned_at is null and (h.next_attempt_at is null or h.next_attempt_at <= now_millis()) \
-     order by h.owed_since, h.subscription_id limit $1";
+     where h.environment = $1 and h.abandoned_at is null \
+     and (h.next_attempt_at is null or h.next_attempt_at <= now_millis()) \
+     order by h.owed_since, h.subscription_id limit $2";
 macro_rules! stale {
     () => {
         "not exists (select from subscriptions s where s.id = h.subscription_id and s.account_id = h.account_id)"
@@ -61,10 +62,15 @@ pub struct StoreHint {
 }
 
 impl Ledger {
-    // At most `limit` hints owed, the longest owed first: the sweep writes each to its store and clears it. A hint whose
-    // subscription is bound to another account since is not one.
-    pub async fn store_hints(&self, limit: i64) -> Result<Vec<StoreHint>, StorageError> {
+    // At most `limit` hints owed in `environment`, the longest owed first: the sweep writes each to its store and clears
+    // it. A hint whose subscription is bound to another account since is not one.
+    pub async fn store_hints(
+        &self,
+        environment: Environment,
+        limit: i64,
+    ) -> Result<Vec<StoreHint>, StorageError> {
         let rows: Vec<StoreHintRow> = sqlx::query_as(SELECT_OWED)
+            .bind(environment.name())
             .bind(limit)
             .fetch_all(&self.pool)
             .await?;
