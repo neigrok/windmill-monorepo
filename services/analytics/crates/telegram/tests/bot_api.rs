@@ -25,7 +25,7 @@ static_assertions::assert_not_impl_any!(UserId: Debug, Display);
 static_assertions::assert_not_impl_any!(Message: Debug, Display);
 static_assertions::assert_impl_all!(Telegram: Send, Sync);
 
-// Starting the fake installs the log capture first, so no test reaches a callsite without a subscriber.
+// Every thread here holds a TRACE subscriber before its first event, so no callsite's interest is cached as never.
 struct FakeBotApi {
     url: String,
     bot: Arc<Bot>,
@@ -63,6 +63,11 @@ impl FakeBotApi {
             .route("/{bot}/{method}", post(serve))
             .with_state(Arc::clone(&bot));
         std::thread::spawn(move || {
+            let discard = tracing_subscriber::fmt()
+                .with_max_level(tracing::Level::TRACE)
+                .with_writer(io::sink)
+                .finish();
+            let _subscriber = tracing::subscriber::set_default(discard);
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()

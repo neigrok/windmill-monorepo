@@ -121,39 +121,14 @@ impl Refusal {
 }
 
 // Telegram names some refusals only in its description; each is matched here and never echoed.
-const DESCRIBED: [(u16, &str, Refusal); 8] = [
-    (400, "message is not modified", Refusal::Unchanged),
-    (
-        400,
-        "message to edit not found",
-        Refusal::Failed(Failure::MessageGone),
-    ),
-    (
-        400,
-        "message can't be edited",
-        Refusal::Failed(Failure::MessageGone),
-    ),
-    (
-        400,
-        "chat not found",
-        Refusal::Failed(Failure::ChatNotFound),
-    ),
-    (
-        400,
-        "message is too long",
-        Refusal::Failed(Failure::TooLong),
-    ),
-    (400, "can't parse entities", Refusal::Failed(Failure::Parse)),
-    (
-        400,
-        "message text is empty",
-        Refusal::Failed(Failure::Empty),
-    ),
-    (
-        403,
-        "bot was blocked by the user",
-        Refusal::Failed(Failure::Blocked),
-    ),
+const DESCRIBED: [(u16, &str, Failure); 7] = [
+    (400, "message to edit not found", Failure::MessageGone),
+    (400, "message can't be edited", Failure::MessageGone),
+    (400, "chat not found", Failure::ChatNotFound),
+    (400, "message is too long", Failure::TooLong),
+    (400, "can't parse entities", Failure::Parse),
+    (400, "message text is empty", Failure::Empty),
+    (403, "bot was blocked by the user", Failure::Blocked),
 ];
 
 #[derive(Deserialize)]
@@ -500,13 +475,13 @@ impl Telegram {
             return Err(Refusal::Limited(seconds));
         }
         let description = envelope.description.unwrap_or_default();
+        if code == 400 && description.contains("message is not modified") {
+            return Err(Refusal::Unchanged);
+        }
         let described = DESCRIBED
             .iter()
             .find(|(known, phrase, _)| *known == code && description.contains(phrase));
-        Err(
-            described.map_or(Refusal::Failed(Failure::Status(code)), |(_, _, refusal)| {
-                *refusal
-            }),
-        )
+        let failure = described.map_or(Failure::Status(code), |(_, _, failure)| *failure);
+        Err(Refusal::Failed(failure))
     }
 }
