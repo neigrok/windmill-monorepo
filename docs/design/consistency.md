@@ -791,9 +791,11 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
     drawing.
   - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
     no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
-    leaves a picture under three fifths of its height, which would cut a head or a hand. On a 375 pt phone at the
-    largest ordinary size French, Russian and Bengali take the rows. Short of that, the three plates draw their words
-    at one scale, so the names stay one size. For the owner: whether those two cases keep the rows.
+    leaves a picture under three fifths of its height, which would cut a head or a hand. In the build without the
+    Roadmap room, on a 375 pt phone, French, Russian and Bengali take the rows at the largest ordinary size, and
+    Bengali takes them at the default size while the kept-work note stands above Sign in. Where the windows stand, the
+    three plates draw their words at one scale, so the names stay one size. For the owner: whether those two cases
+    keep the rows.
 
 ## Roadmap
 
