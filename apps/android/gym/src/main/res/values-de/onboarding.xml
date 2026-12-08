@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Plane, was du lernst.</string>
     <string name="onboarding_body_roadmap">Dein Ziel als Skilltree. Jeder Schritt öffnet den nächsten, und du siehst deinen Baum wachsen.</string>
     <string name="onboarding_title_journal">Eine Seite pro Abend.</string>
-    <string name="onboarding_body_journal">Schreib eine Zeile oder eine Seite, in deinen eigenen Worten. Nichts wird bewertet oder geteilt.</string>
+    <string name="onboarding_body_journal">Schreib eine Zeile oder eine Seite, in deinen eigenen Worten.</string>
     <string name="onboarding_title_gym">Trag den Satz ein.</string>
     <string name="onboarding_body_gym">Zweimal tippen pro Satz, und beim nächsten Mal stehen deine Zahlen schon da.</string>
     <string name="onboarding_kicker_roadmap">ROADMAP</string>

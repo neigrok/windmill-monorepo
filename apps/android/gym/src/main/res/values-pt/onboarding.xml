@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Mapeie o que você está aprendendo.</string>
     <string name="onboarding_body_roadmap">Seu objetivo como uma árvore de habilidades. Cada etapa libera a próxima, e você vê a árvore crescer.</string>
     <string name="onboarding_title_journal">Uma página por noite.</string>
-    <string name="onboarding_body_journal">Escreva uma linha ou uma página, com suas palavras. Nada recebe nota nem é compartilhado.</string>
+    <string name="onboarding_body_journal">Escreva uma linha ou uma página, com suas palavras.</string>
     <string name="onboarding_title_gym">Registre a série.</string>
     <string name="onboarding_body_gym">Dois toques por série, e na próxima vez seus números já estão lá.</string>
     <string name="onboarding_kicker_roadmap">ROTEIRO</string>

@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Map what you\'re learning.</string>
     <string name="onboarding_body_roadmap">Your goal as a skill tree. Each step opens the next, and you watch it grow.</string>
     <string name="onboarding_title_journal">A page a night.</string>
-    <string name="onboarding_body_journal">Write a line or a page, in your own words. Nothing is graded or shared.</string>
+    <string name="onboarding_body_journal">Write a line or a page, in your own words.</string>
     <string name="onboarding_title_gym">Log the set.</string>
     <string name="onboarding_body_gym">Two taps a set, and next time your numbers are already there.</string>
     <!-- The small capitals over a page's title, naming the product it shows. -->
