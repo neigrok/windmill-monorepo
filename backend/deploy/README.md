@@ -1,7 +1,7 @@
 # Deploying windmill-backend
 
-Backend CI publishes the server, embedder, subscription and AI service images. The deploy workflow runs
-the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
+Backend CI publishes the server, embedder, subscription, AI and analytics service images. The deploy
+workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image

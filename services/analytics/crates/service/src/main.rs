@@ -1,6 +1,7 @@
 use std::io;
 use tokio::signal::unix::{SignalKind, signal};
-use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing::Level;
+use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
 
 // Only the service's own lines are written: a dependency's could carry a URL or a secret (§11).
@@ -34,7 +35,9 @@ async fn main() {
 async fn run() -> Result<(), &'static str> {
     let config = Config::from_environment(|key| std::env::var(key).ok());
     tracing_subscriber::registry()
-        .with(Targets::new().with_targets(SERVICE_CRATES.map(|name| (name, LevelFilter::INFO))))
+        .with(filter_fn(|metadata| {
+            *metadata.level() <= Level::INFO && is_service_target(metadata.target())
+        }))
         .with(
             tracing_subscriber::fmt::layer()
                 .json()
@@ -64,4 +67,38 @@ async fn run() -> Result<(), &'static str> {
         "stopped"
     );
     Ok(())
+}
+
+fn is_service_target(target: &str) -> bool {
+    SERVICE_CRATES.iter().any(|name| {
+        target
+            .strip_prefix(name)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_service_target;
+
+    #[test]
+    fn only_the_service_crates_and_their_modules_are_logged() {
+        let admitted = [
+            "analytics",
+            "analytics::loops",
+            "analytics_sources::ai",
+            "analytics_storage",
+            "analytics_telegram::poll",
+        ];
+        let refused = [
+            "analyticsfoo",
+            "analytics_extra_dep",
+            "analytics_telegramx::send",
+            "reqwest::connect",
+            "tokio::runtime",
+            "",
+        ];
+        assert_eq!(admitted.map(is_service_target), [true; 5]);
+        assert_eq!(refused.map(is_service_target), [false; 6]);
+    }
 }

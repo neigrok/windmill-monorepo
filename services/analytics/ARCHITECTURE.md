@@ -14,10 +14,11 @@ evaluates and sends the owner. The repository's layout and its own dependency ru
 | `analytics-storage` | the service's own database and its migrations | `analytics-domain` |
 | `analytics-service` | the composition root, built as the binary `analytics` | all four |
 
-`check-dependencies.sh` reads `cargo metadata` and fails on any other edge between the crates, normal or
-build; on any dependency of `analytics-domain` outside its tests, so the domain holds no I/O, async runtime,
-serializer or database; and on a path dependency outside this workspace, so no crate is shared with
-`services/ai` or `services/subscriptions`. Every crate inherits `[workspace.lints]`, which forbids `unsafe`
+`check-dependencies.sh` reads `cargo metadata`, `Cargo.toml` and `Cargo.lock`. It fails on any other edge
+between the crates, normal or build; on any dependency of `analytics-domain` outside its tests, so the domain
+pulls in no async runtime, serializer, database or network crate; and, so no crate is shared with
+`services/ai` or `services/subscriptions`, on a path dependency outside this workspace, a local crate in the
+lock that is not a member, a git dependency, and a `[patch]` or `[replace]` table. Every crate inherits `[workspace.lints]`, which forbids `unsafe`
 code.
 
 ## What exists
