@@ -289,8 +289,8 @@ class AiDbTest(unittest.TestCase):
         result = self.provision()
 
         self.assertEqual(result.returncode, 1)
-        self.assertIn("FAIL windmill_ai database: pg_hba.conf holds a block marked as a ledger other than windmill_ai and"
-                      " windmill_subscriptions, so it is left as it was", result.stderr.splitlines())
+        self.assertIn("FAIL windmill_ai database: pg_hba.conf holds a block marked as a ledger other than windmill_ai,"
+                      " windmill_analytics and windmill_subscriptions, so it is left as it was", result.stderr.splitlines())
         self.assertEqual(self.hba(), before)
         self.assertEqual(self.backend(), ("3", "3"))
 

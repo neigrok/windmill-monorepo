@@ -6,7 +6,8 @@ nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Approved by the owner on 2026-12-08, being built, not yet running. The build order and its
+**Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
+password is set, holding its lock and checking in to Sentry; it reads no source and sends nothing yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -326,8 +327,8 @@ is treated as a write credential to a third party.
 
 ## §9 Invariants
 
-- **INV-1.** The service listens on no address another container can reach. Its health check is served
-  on the container's loopback only.
+- **INV-1.** The service listens on no address another container can reach. It opens no listener at all:
+  its health check reads a file the service writes.
 - **INV-2.** It holds no credential that can write to another service or database.
 - **INV-3.** No credential it holds can read a Windmill person's identity or content, and nothing it keeps,
   logs, reports to Sentry or sends names a person: no account id, email, name, token, journal text,

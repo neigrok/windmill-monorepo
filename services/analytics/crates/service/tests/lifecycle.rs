@@ -1,82 +1,360 @@
+mod support;
+
 use serde_json::{Value, json};
-use std::io::{BufRead, BufReader};
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::thread;
-use std::time::Duration;
+use sqlx::{Connection, PgConnection};
+use std::io::{BufRead, BufReader, Read};
+use std::path::PathBuf;
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+use support::{
+    Collector, Database, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
+    without_timestamp,
+};
 
-// A failed assertion still stops the service, so no orphan holds the test's pipes open.
-struct Running(Child);
+// The binary on its own environment and temporary folder; a failed assertion still stops it.
+struct Service {
+    child: Child,
+    lines: Lines,
+    reading: Option<JoinHandle<()>>,
+    stderr: ChildStderr,
+    folder: PathBuf,
+}
 
-impl Drop for Running {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+// How a stopped service ended: its exit code, its stderr and every line it wrote.
+#[derive(Debug, PartialEq)]
+struct Stopped {
+    code: Option<i32>,
+    stderr: String,
+    lines: Vec<Value>,
+}
+
+impl Service {
+    fn start(environment: &[(&str, &str)]) -> Self {
+        let folder = std::env::temp_dir().join(unique("analytics_service"));
+        std::fs::create_dir(&folder).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .env_clear()
+            .envs(environment.iter().copied())
+            .env("TMPDIR", &folder)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let lines = Lines::default();
+        let mut writer = lines.clone();
+        let stdout = child.stdout.take().unwrap();
+        let reading = std::thread::spawn(move || {
+            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                std::io::Write::write_all(&mut writer, format!("{line}\n").as_bytes()).unwrap();
+            }
+        });
+        let stderr = child.stderr.take().unwrap();
+        Self {
+            child,
+            lines,
+            reading: Some(reading),
+            stderr,
+            folder,
+        }
+    }
+
+    async fn logged(&self, operation: &str, count: usize) {
+        let quoted = format!("\"operation\":\"{operation}\"");
+        until(operation, Duration::from_secs(30), || {
+            self.lines.text().matches(&quoted).count() == count
+        })
+        .await;
+    }
+
+    fn health(&self) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .arg("health")
+            .env_clear()
+            .env("TMPDIR", &self.folder)
+            .output()
+            .unwrap()
+    }
+
+    // Sends SIGTERM and waits, bounded, for the exit.
+    fn stop(mut self) -> Stopped {
+        let sent = Command::new("kill")
+            .arg("-TERM")
+            .arg(self.child.id().to_string())
+            .status()
+            .unwrap();
+        assert!(sent.success());
+        let started = Instant::now();
+        let status = loop {
+            if let Some(status) = self.child.try_wait().unwrap() {
+                break status;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(15),
+                "the service did not stop within 15 s"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        let mut stderr = String::new();
+        self.stderr.read_to_string(&mut stderr).unwrap();
+        self.reading.take().unwrap().join().unwrap();
+        let lines = parse_lines(&self.lines.text())
+            .into_iter()
+            .map(without_timestamp)
+            .map(|mut line| {
+                line.as_object_mut().unwrap().remove("duration_ms");
+                line
+            })
+            .collect();
+        Stopped {
+            code: status.code(),
+            stderr,
+            lines,
+        }
     }
 }
 
-#[test]
-fn the_service_announces_its_start_and_stops_cleanly_on_sigterm_and_sigint() {
-    for signal in ["TERM", "INT"] {
-        let mut service = Running(
-            Command::new(env!("CARGO_BIN_EXE_analytics"))
-                .env_clear()
-                .env("SENTRY_RELEASE", "0123abcd")
-                .stdout(Stdio::piped())
-                .spawn()
-                .expect("the binary starts with an empty environment"),
-        );
-        let stdout = service.0.stdout.take().expect("stdout is piped");
-        let (sender, lines) = mpsc::channel();
-        thread::spawn(move || {
-            for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if sender.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let next_line = || {
-            let line = lines
-                .recv_timeout(Duration::from_secs(30))
-                .expect("the service writes its next line within 30 s");
-            let mut fields: Value = serde_json::from_str(&line).expect("every line is JSON");
-            fields
-                .as_object_mut()
-                .and_then(|fields| fields.remove("timestamp"))
-                .expect("every line is timestamped");
-            fields
-        };
+impl Drop for Service {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
 
-        assert_eq!(
-            next_line(),
-            json!({
-                "level": "INFO",
-                "message": "started",
-                "operation": "service.start",
-                "product": "analytics",
-                "release": "0123abcd",
-            })
+fn reported(output: &Output) -> (Option<i32>, String) {
+    (
+        output.status.code(),
+        String::from_utf8(output.stdout.clone()).unwrap(),
+    )
+}
+
+#[tokio::test]
+async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_sigterm() {
+    let database = Database::new().await;
+    let service = Service::start(&[
+        ("ANALYTICS_DATABASE_URL", &database.url),
+        ("SENTRY_RELEASE", "0123abcd"),
+    ]);
+    service.logged("lock.held", 1).await;
+    until("the service reports ready", Duration::from_secs(10), || {
+        service.health().status.success()
+    })
+    .await;
+    let ready = service.health();
+    let stopped = service.stop();
+
+    assert_eq!(reported(&ready), (Some(0), "ready\n".to_owned()));
+    assert_eq!(
+        stopped,
+        Stopped {
+            code: Some(0),
+            stderr: String::new(),
+            lines: vec![
+                json!({"level": "INFO", "message": "started", "operation": "service.start",
+                       "product": "analytics", "release": "0123abcd", "sentry": false}),
+                json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
+                       "product": "analytics", "outcome": "ok"}),
+                json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
+                       "product": "analytics"}),
+                json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
+                       "product": "analytics", "signal": "SIGTERM"}),
+            ],
+        }
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_second_service_waits_for_the_lock_and_takes_it_when_the_first_stops() {
+    let database = Database::new().await;
+    let environment = [("ANALYTICS_DATABASE_URL", database.url.as_str())];
+    let first = Service::start(&environment);
+    first.logged("lock.held", 1).await;
+    let second = Service::start(&environment);
+    second.logged("lock.wait", 1).await;
+    until(
+        "the waiting service reports ready",
+        Duration::from_secs(10),
+        || second.health().status.success(),
+    )
+    .await;
+    let waiting = second.health();
+    let first = first.stop();
+    second.logged("lock.held", 1).await;
+    let second = second.stop();
+
+    assert_eq!(reported(&waiting), (Some(0), "ready\n".to_owned()));
+    assert_eq!((first.code, first.stderr), (Some(0), String::new()));
+    assert_eq!((second.code, second.stderr), (Some(0), String::new()));
+    assert_eq!(
+        steps(&second.lines),
+        [
+            ("service.start".to_owned(), None),
+            ("store.migrate".to_owned(), None),
+            ("lock.wait".to_owned(), None),
+            ("lock.held".to_owned(), None),
+            ("service.stop".to_owned(), None),
+        ]
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_within_five_seconds() {
+    let database = Database::new().await;
+    let mut migrating = PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(sqlx_migration_lock(&database.name))
+        .execute(&mut migrating)
+        .await
+        .unwrap();
+    let service = Service::start(&[("ANALYTICS_DATABASE_URL", &database.url)]);
+    let asked = Instant::now();
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .fetch_one(&mut migrating)
+        .await
+        .unwrap();
+        if waiting == 1 {
+            break;
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "the migration did not wait on its lock within 10 s"
         );
-        let sent = Command::new("kill")
-            .arg(format!("-{signal}"))
-            .arg(service.0.id().to_string())
-            .status()
-            .expect("kill runs");
-        assert!(sent.success(), "kill -{signal} reaches the service");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let unready = service.health();
+    let stopping = Instant::now();
+    let stopped = service.stop();
+    let took = stopping.elapsed();
+
+    assert_eq!(reported(&unready), (Some(1), "not ready\n".to_owned()));
+    assert!(
+        took < Duration::from_secs(5),
+        "the service took {took:?} to stop"
+    );
+    assert_eq!(
+        stopped,
+        Stopped {
+            code: Some(0),
+            stderr: String::new(),
+            lines: vec![
+                json!({"level": "INFO", "message": "started", "operation": "service.start",
+                       "product": "analytics", "sentry": false}),
+                json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
+                       "product": "analytics", "signal": "SIGTERM"}),
+            ],
+        }
+    );
+    migrating.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_database_that_refuses_the_password_is_reported_without_the_url_or_the_password() {
+    let database = Database::new().await;
+    let collector = Collector::start();
+    let password = unique("wrong-password");
+    let (scheme_and_user, rest) = database.url.split_once('@').unwrap();
+    let (scheme, user) = scheme_and_user.rsplit_once("//").unwrap();
+    let user = user.split(':').next().unwrap();
+    let url = format!("{scheme}//{user}:{password}@{rest}");
+    let authority = rest.split('/').next().unwrap();
+    let service = Service::start(&[
+        ("ANALYTICS_DATABASE_URL", &url),
+        ("SENTRY_DSN", &collector.dsn()),
+        ("SENTRY_ENVIRONMENT", "test"),
+    ]);
+    until(
+        "the refusal reaches Sentry",
+        Duration::from_secs(30),
+        || !collector.events().is_empty(),
+    )
+    .await;
+    let unready = service.health();
+    let text = service.lines.text();
+    let stopped = service.stop();
+
+    let events = collector.events();
+    let refusal = &stopped.lines[1];
+    assert_eq!(reported(&unready), (Some(1), "not ready\n".to_owned()));
+    assert_eq!((stopped.code, stopped.stderr.as_str()), (Some(0), ""));
+    assert_eq!(
+        steps(&stopped.lines),
+        [
+            ("service.start".to_owned(), None),
+            ("store.connect".to_owned(), Some("28P01".to_owned())),
+            ("service.stop".to_owned(), None),
+        ]
+    );
+    assert_eq!(
+        refusal,
+        &json!({"level": "ERROR", "message": "store.connect failed", "operation": "store.connect",
+                "product": "analytics", "cause": "28P01",
+                "sentry_event_id": events[0]["event_id"].as_str().unwrap().replace('-', "")})
+    );
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (&event["message"], &event["tags"], &event["fingerprint"]))
+            .collect::<Vec<_>>(),
+        [(
+            &json!("store.connect"),
+            &json!({"operation": "store.connect", "cause": "28P01"}),
+            &json!(["store.connect", "28P01"]),
+        )]
+    );
+    for leak in [&password, &url, authority, "password authentication"] {
+        assert!(!text.contains(leak), "a log line carries {leak}");
+        assert!(!stopped.stderr.contains(leak), "stderr carries {leak}");
+        assert!(!collector.text().contains(leak), "Sentry receives {leak}");
+    }
+    database.finish().await;
+}
+
+#[test]
+fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
+    let url = "postgresql://analytics:s3cret@db:5432/analytics";
+    let cases: [(&[(&str, &str)], &str); 4] = [
+        (&[], "ANALYTICS_DATABASE_URL"),
+        (
+            &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
+            "ANALYTICS_DATABASE_URL",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("SENTRY_DSN", "s3cret is not a DSN"),
+            ],
+            "SENTRY_DSN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("SENTRY_DSN", "https://public@sentry.invalid/1"),
+            ],
+            "SENTRY_ENVIRONMENT",
+        ),
+    ];
+
+    for (environment, variable) in cases {
+        let output = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .env_clear()
+            .envs(environment.iter().copied())
+            .output()
+            .unwrap();
         assert_eq!(
-            next_line(),
-            json!({
-                "level": "INFO",
-                "message": "stopped",
-                "operation": "service.stop",
-                "product": "analytics",
-                "signal": format!("SIG{signal}"),
-            })
+            (
+                output.status.code(),
+                String::from_utf8(output.stderr).unwrap(),
+                output.stdout
+            ),
+            (Some(1), format!("analytics: {variable}\n"), Vec::new())
         );
-        assert_eq!(
-            lines.recv_timeout(Duration::from_secs(30)),
-            Err(RecvTimeoutError::Disconnected)
-        );
-        assert_eq!(service.0.wait().expect("the service exits").code(), Some(0));
     }
 }

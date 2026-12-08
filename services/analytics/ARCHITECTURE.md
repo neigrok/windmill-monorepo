@@ -23,13 +23,49 @@ code.
 
 ## What exists
 
-`analytics-domain`, `analytics-sources` and `analytics-storage` are empty, and the binary does not use
-`analytics-telegram` yet. The binary `analytics` reads its configuration from the environment and
-requires nothing: `SENTRY_RELEASE`, the commit the image was built from, is optional. It writes JSON lines to
-stdout, from its own crates only, at INFO: `service.start` with `product` and `release` once its SIGTERM and
-SIGINT handlers are in place, then `service.stop` with the `signal` it received, and exits 0. It opens no
-listener and no network connection. `crates/service/tests/lifecycle.rs` drives the binary through both
-signals.
+The service reads nothing and sends nothing. `analytics-domain` and `analytics-sources` are empty;
+`analytics-storage` owns the connection to the service's own database, its one migration and the lock;
+`analytics-telegram` is the sink, which the binary does not use yet; `analytics-service` composes storage into
+the binary.
+
+The binary `analytics` reads its configuration from the environment: `ANALYTICS_DATABASE_URL` (required),
+`SENTRY_DSN` with `SENTRY_ENVIRONMENT` (both or neither), and `SENTRY_RELEASE`, the commit the image was built
+from. A value it cannot use stops it at start with `analytics: <the variable's name>` on stderr and exit code 1,
+before it logs or reports anything. It then starts its log and Sentry, installs its SIGTERM and SIGINT
+handlers, migrates its database, giving each attempt 30 s and trying again 5 s after one fails, and runs two
+loops: the lock loop and the cycle loop. From `service.start` on, a SIGTERM or SIGINT ends the process within
+5 s with exit code 0, whether it is connecting, migrating or running its loops; a stop that would take longer
+is cut at 5 s and reported as `service.stop` with cause `timeout`. A loop that ends on its own ends the process
+with exit code 1, for Docker to start it again. [RUNBOOK.md](RUNBOOK.md) lists every line
+it logs and every name it reports to Sentry.
+
+### The lock
+
+One process acts at a time (spec INV-8). The lock loop opens a session of its own, the lock's session, on
+which every statement ends within 2 s: the server cancels it at a 2 s `statement_timeout`, and the service
+gives up on it at the same deadline. On it the loop asks for the PostgreSQL advisory lock
+`7020655987639216483` with `pg_try_advisory_lock`; while another session holds it, the loop logs `lock.wait`
+once and asks again every 5 s, so no session of the service waits on the server for the lock. Holding it, the
+loop proves the session every 5 s by writing the one row of `heartbeat` through it. A statement that fails or
+runs out its deadline means the session, and with it the lock, may be gone: the loop marks the lock not held,
+logs `lock.lost`, reports `store.lock`, drops the session and, 5 s later, connects again and asks for the lock
+again. A loop that holds nothing claims nothing: the cycle checks in only while the lock is held. A session
+the server ends frees the lock at once, and a waiting process takes it at its next ask, within 5 s; the
+process that held it marks the lock not held at most 7 s after its last proof that succeeded, the 5 s to its
+next proof and that proof's 2 s deadline. So two processes count themselves holders for at most 7 s. The
+service's one action is a check-in, which two can send without harm.
+
+### The cycle and health
+
+The cycle loop ticks once a minute. Each tick it writes the health file, `analytics-health` in the
+temporary directory, holding a deadline two ticks ahead, then, while the lock is held and every registered
+loop made progress within its bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. The lock
+loop is registered with a bound of 7 s, the 5 s between proofs and a proof's 2 s deadline; a loop past its
+bound turns the check-in into a `cycle.stalled` line naming it. `analytics health`, the image's
+`HEALTHCHECK`, answers `ready` while the file's deadline is ahead and exits 1 with `not ready` otherwise. So
+the container is healthy once it has migrated and while the cycle loop ticks, whether it holds the lock or
+waits for it: waiting is how a second process is meant to behave, and the Cron Monitor is what says that no
+process acts. The service opens no listener of any kind (spec INV-1).
 
 ### The Telegram sink
 
@@ -57,8 +93,12 @@ Bot API with an in-process fake on loopback.
 
 ## Image and CI
 
-`Dockerfile` builds the binary with the Rust release `rust-toolchain.toml` pins and runs it on slim Debian as
-the user `analytics` (uid 10003), exposing no port. `.github/workflows/analytics.yml` runs the dependency
-rule, formatting, Clippy with warnings denied and the tests, then builds the image and runs it read-only,
-without capabilities, through a SIGTERM. Backend CI calls that workflow and, on main, publishes
-`analytics-<sha>` and `analytics-latest` once every check passes; no deploy runs the image.
+`Dockerfile` builds the binary with the Rust release `rust-toolchain.toml` pins and runs it on slim Debian,
+with the system's CA certificates for Sentry's TLS, as the user `analytics` (uid 10003), exposing no port.
+`.github/workflows/analytics.yml` runs the dependency rule, formatting, Clippy with warnings denied and the
+tests against a Postgres 16 service; runs `backend/test/deploy/analytics_db_test.py`, which provisions
+`windmill_analytics` beside the other ledgers; then builds the image and runs it read-only, without
+capabilities, against a database of its own, until it holds the lock, turns healthy and stops on SIGTERM.
+Backend CI calls that workflow and, on main, publishes `analytics-<sha>` and `analytics-latest` once every
+check passes. The deploy runs it as a unit of its own while `ANALYTICS_DB_PASSWORD` is set
+([deploy README](../../backend/deploy/README.md#the-analytics-service)).
