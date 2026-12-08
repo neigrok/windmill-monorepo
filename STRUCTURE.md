@@ -133,7 +133,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   provider call, is implemented under `services/ai`; its [architecture](services/ai/ARCHITECTURE.md) names the
   running boundaries. Existing feature callers remain in the backend until their integrations move.
   [The analytics service](docs/foundation/analytics-service.md), which reads the other services and sends
-  the owner business alerts and reports through Telegram, is designed and not built.
+  the owner business alerts and reports through Telegram, is approved and not yet built.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
