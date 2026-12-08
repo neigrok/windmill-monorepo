@@ -5,10 +5,10 @@ workflow runs the stack on one VPS under `docker compose`. That second workflow 
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
-commit SHA. The server, migration, subscription and AI services are pinned to the inspected Docker
-content IDs before promotion. The backend, the subscription service and the AI service each get a new
-image only from a commit that changes what it is built from; a commit that changes only a service
-replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
+commit SHA. The server, migration, subscription, AI and analytics services are pinned to the inspected Docker
+content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
+backend and each service get a new image only from a commit that changes what it is built from; a commit that changes
+only a service replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
 Every candidate carries `sync-compatibility.json`, generated from the same composed registries as its
 binary. A missing manifest or unreadable live hello stops deployment before migration, environment
 promotion or container replacement. Any change to the minimum accepted schema needs the manual
@@ -49,9 +49,10 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  │       │          ─▶  /srv/windmill-web (the rsynced SPA, file_server)     │
  │       │              subscriptions :8083 (internal-doors: server only)    │
  │       │              ai :8085 (internal; this network only)               │
+ │       │              analytics (no listener; its own database alone)      │
  │       │              embedder :8081  (journal echo vectors; model mount)  │
  │       │              migrate (one-shot: applies db/schema.sql)            │
- │       │              subscriptions-db, then ai-db (one-shot ledgers)     │
+ │       │              subscriptions-db, ai-db, analytics-db (one-shots)    │
  │       │              db     :5432   postgres 16  (volume: pgdata)         │
  └───────┴──────────────────────────────────────────────────────────────────┘
    only :80/:443 are exposed, and only to Cloudflare's ranges
@@ -65,10 +66,10 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Build + test + publish the images (on push to `main`) | `/.github/workflows/backend.yml` |
 | The AI service image and its own checks | `/services/ai/Dockerfile`, `/.github/workflows/ai.yml` |
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
-| The analytics service's image and its own checks; no deploy runs it yet | `/services/analytics/Dockerfile`, `/.github/workflows/analytics.yml` |
+| The analytics service's image and its own checks | `/services/analytics/Dockerfile`, `/.github/workflows/analytics.yml` |
 | Deploy to the VPS (automatic on a green Backend CI/CD; renders `~/windmill/.env`) | `/.github/workflows/deploy.yml` |
 | VPS runtime topology | `deploy/docker-compose.yml` |
-| Promote the candidate files, prove Caddy loaded them, verify both ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
+| Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
@@ -76,8 +77,9 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
-| The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script both ledger one-shots run | `deploy/subscriptions-db/` |
+| The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script every ledger one-shot runs | `deploy/subscriptions-db/` |
 | The AI ledger's `pg_hba.conf` rules, provisioned by the `ai-db` one-shot after subscription provisioning; shipped as `ai-db.next` and promoted with the compose file | `deploy/ai-db/` |
+| The analytics database's `pg_hba.conf` rules, provisioned by the `analytics-db` one-shot after AI provisioning; shipped as `analytics-db.next` and promoted with the compose file | `deploy/analytics-db/` |
 | Env keys the deploy renders | `deploy/.env.example` |
 
 ## One-time VPS bootstrap
@@ -132,6 +134,7 @@ there before dispatching again.
 | `AI_CARRY_KEY` | 32 random bytes encoded as unpadded base64url |
 | `AI_FUNDING_SECRET`, `AI_OPERATOR_SECRET` | Distinct 32–256 character bearer secrets; ASCII letters, digits, `_`, `-`. The funding secret also reaches the server, whose grant sweep funds each paid period's grant on the AI service's internal listener ([The AI service](#the-ai-service)) |
 | `SUBSCRIPTIONS_DB_PASSWORD` | The subscription database role's password, 64 lowercase hex characters ([below](#the-subscription-database)) |
+| `ANALYTICS_DB_PASSWORD` | Optional: the analytics database role's password, 64 lowercase hex characters; empty leaves the analytics service undeployed ([below](#the-analytics-service)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 
 **Variables** — same page → Variables:
@@ -174,11 +177,13 @@ must be public.
   upgrade. The runtime receipt names the checks that passed. Last, the `subscriptions-db` one-shot must
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
   image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning
-  and its service must pass ([below](#the-ai-service)); a failure of either turns the run red once both have had
-  their turn, ending on `FAIL deploy: … did not pass`. Credentials and failed command output are never
+  and its service must pass ([below](#the-ai-service)), and then, while `ANALYTICS_DB_PASSWORD` is set, analytics
+  provisioning and its service ([below](#the-analytics-service)); a failure of any turns the run red once each has had
+  its turn, ending on `FAIL deploy: … did not pass`. Credentials and failed command output are never
   dumped. This proves configuration reached PID 1 and the selected
   image serves HTTP; output-cap enforcement requires a binary that supports that setting.
-- **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`).
+- **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`,
+  `analytics`).
 - **Status**: `docker compose ps`.
 - **Rollback**: dispatch the deploy workflow with `image_tag` set to the chosen commit SHA. Each unit
   whose inputs at that commit differ from the live deployment's goes back to that commit's image, and
@@ -327,28 +332,74 @@ owner has reconciled the interval after the backup with provider accounting: a b
 recover missing calls or their charges, and restoring an older fuse total is not evidence of new
 spending capacity. Reopening admission is a separate decision after that accounting gap is settled.
 
+## The analytics service
+
+The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) reads nothing and sends
+nothing yet: it migrates its own database, holds its lock and checks in to the Sentry Cron Monitor `analytics-cycle`
+while it holds it. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
+characters from `openssl rand -hex 32`; the render refuses any other non-empty value, naming the variable and never its
+value, and `deploy-production.sh` refuses again before any change with `FAIL analytics service configuration is
+invalid`.
+
+While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
+one line where it would start them: `NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not
+provisioned and the service is not started`. Every other unit deploys as it does with the secret set. A container that
+an earlier deploy started keeps running as it is, on the password it was given, until it is stopped by hand
+(`docker compose stop analytics`).
+
+With the secret set, the deploy pins `analytics-<sha>` before promotion as it pins the AI service, by the same rules
+([What a deploy replaces](#what-a-deploy-replaces)). A commit with no `analytics-<sha>`, as one from before Backend CI
+published it, keeps the image the live deployment pins while that is on the host; where none is, the deploy refuses
+before any change with `FAIL no analytics service image could be pulled for this commit, and none runs here to keep`.
+Once the AI service has had its turn, and only when `ai-db` exited 0, it runs `analytics-db`, which provisions
+`windmill_analytics` and its role of the same name with `provision.sh` and the rules in
+`deploy/analytics-db/pg_hba.conf`, through the steps [The subscription database](#the-subscription-database) lists:
+the backend's role and every other ledger's role are refused the database, and its role every other database, over the
+network and the socket. Its block stands between `windmill_ai`'s and `windmill_subscriptions`'. The one-shot ends in
+`PASS windmill_analytics database: …` or `FAIL windmill_analytics database: <what failed>`. Then the deploy starts
+`analytics` and waits up to 60 s for it to turn healthy on its pinned image: `PASS analytics service: healthy on its
+pinned image`, or `… its running container kept, not recreated, …` when compose left it in place. A running container
+on another image is replaced after `NOTE analytics service: its running container runs another image, so compose
+replaces it, waiting up to 10 s for it to stop`; on SIGTERM the service gives its loops 5 s to end and releases its
+lock. When `ai-db` did not exit 0, the run prints `FAIL analytics database provisioning waits on the AI database's,
+which did not succeed`. Any analytics failure turns the run red, while the backend and the other services stay
+deployed.
+
+The container runs on the compose network `default` alone, never on `internal-doors`, with no host port and no
+listener of any kind. It has a read-only root, a 1 MiB memory-backed `/tmp` where it keeps its health file, no Linux
+capabilities, no privilege escalation, core dumps disabled and a memory limit set from a measurement
+([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its environment is its database URL, built from
+`ANALYTICS_DB_PASSWORD`, and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`; its image carries its own release.
+
+- **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
+  ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
+  `analytics-cycle` check-in is what says that no process acts.
+- **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
+  password, `ANALYTICS_DB_PASSWORD` in `.env`.
+- **Backup**: `gym-backup.yml` does not dump `windmill_analytics`; it holds nothing yet but the lock's heartbeat.
+
 ## What a deploy replaces
 
 Backend CI builds every image again for each commit it runs on, and no two builds share a content ID,
-so the deploy decides what to replace from what each image is built from. Three units deploy apart:
+so the deploy decides what to replace from what each image is built from. Four units deploy apart:
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
 | backend | the server's, which `migrate` runs too, and `embedder-<sha>`; every other image its services run, `postgres:16` and `caddy:2` among them, is pulled on every deploy | `backend/` but `deploy/` and `test/deploy/`, though `deploy/sync_compatibility.py` counts; `services/embedder/`; `packages/api-contract/`, which `backend/Dockerfile` copies whole |
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
-| analytics service, published and not yet deployed | `analytics-<sha>` | `services/analytics/` |
+| analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
 `deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the
 commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS` and `ANALYTICS_INPUTS`: the
 sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
-the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`) is still on the host,
+the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`) is still on the host,
 which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
 commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`; nothing
 pinned is pulled for it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps
-its image, built at <sha>`, or `NOTE subscription service: …` and `NOTE AI service: …, sha256:…`. A
-kept backend still pulls every image of its services that no content ID pins (its embedder's at
+its image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …` and `NOTE analytics service:
+…, sha256:…`. A kept backend still pulls every image of its services that no content ID pins (its embedder's at
 `BACKEND_TAG`, the database's, Caddy's and the one-shots'), so a compose file that names another one
 finds it. Every other unit is pulled at the commit and pinned to the content ID it was pulled as, and
 the run says why: `NOTE <unit>: pulls this commit's image, since` this commit changes what it is built
@@ -362,12 +413,14 @@ backend containers did not start on the promoted files; .env.bak holds the previ
 the MCP handshake's `serverInfo.version`; a kept backend goes on reporting the commit it was built
 from. Each service's image carries its own release.
 
-Every deploy still runs `docker compose up` for every service, and every check in this runbook.
+Every deploy still runs `docker compose up` for every service it deploys, and every check in this runbook.
 Compose recreates a container whose resolved configuration changed, on the image it is pinned to:
 a secret or variable a kept unit reads that changed in GitHub, or a change to its own definition in
 `docker-compose.yml`, recreates that unit's container, which the run then verifies like any other; one
-it does not read leaves it running. The one-shots `migrate`, `subscriptions-db` and `ai-db` run again,
-and Caddy follows the rule below.
+it does not read leaves it running. The one-shots `migrate`, `subscriptions-db` and `ai-db` run again, and
+`analytics-db` while `ANALYTICS_DB_PASSWORD` is set, and Caddy follows the rule below. An empty
+`ANALYTICS_DB_PASSWORD` leaves the analytics unit out of all of this: no pin, no pull, no `up`
+([The analytics service](#the-analytics-service)).
 
 A rollback fingerprints the commit it names, so it returns each unit whose inputs there differ from
 the live ones to that commit's image ([Rollback](#day-to-day)).
@@ -633,17 +686,17 @@ The subscription service keeps its ledger in `windmill_subscriptions`, a databas
 cluster, owned by a role of the same name. The `subscriptions-db` one-shot provisions the database on
 every `docker compose up`, so on every deploy and against the existing volume, as `migrate` applies the
 schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
-role's password and its rules; `ai-db` runs the same script for `windmill_ai`. The script lives in the
-folder both one-shots mount, among the two the deploy ships and promotes with the compose file, so no
-third folder has to travel with them. Its `psql` connects as the backend does, as `windmill` over the
-network to the backend's database.
+role's password and its rules; `ai-db` runs the same script for `windmill_ai`, and `analytics-db` for
+`windmill_analytics`. The script lives in the folder every ledger one-shot mounts, among those the deploy ships
+and promotes with the compose file, so no folder of its own has to travel with them. Its `psql` connects as the
+backend does, as `windmill` over the network to the backend's database.
 
 1. It puts the rules in `deploy/subscriptions-db/pg_hba.conf` between lines starting
    `# BEGIN windmill_subscriptions` and `# END windmill_subscriptions` that each run replaces. The
-   ledgers' blocks (this one and `ai-db`'s `windmill_ai`) lead the cluster's `pg_hba.conf` in the order
-   of their names, so `windmill_ai` stands first and either one-shot, run again with its rules as they
-   are, writes the file it found. A live file holding a ledger block with no end, or a block marked as
-   any ledger but the two, stops the run with the file as it was. The rewrite is written beside the live
+   ledgers' blocks (this one, `ai-db`'s `windmill_ai` and `analytics-db`'s `windmill_analytics`) lead the
+   cluster's `pg_hba.conf` in the order of their names, so `windmill_ai` stands first and any of the
+   one-shots, run again with its rules as they are, writes the file it found. A live file holding a ledger
+   block with no end, or a block marked as any ledger but the three, stops the run with the file as it was. The rewrite is written beside the live
    file and read by a Postgres the one-shot starts in its own `/tmp`, never the cluster's, with the
    rewrite as its `hba_file`; that Postgres's `pg_hba_file_rules` is what the checks below read, so
    comments, continued lines and included files count as they do for a connection. Every rule ahead
@@ -671,9 +724,9 @@ network to the backend's database.
    `windmill_subscriptions`, the role both the backend's database and `windmill_ai`, and `windmill_ai`,
    once its block stands in the file, `windmill_subscriptions`; and that `windmill` still reaches its own
    database. The one-shot has no path to the cluster's socket, so the socket's rules are the ones step 1
-   read from Postgres's own parse. For `ai-db` the same checks cover `windmill` and
-   `windmill_subscriptions` on `windmill_ai`, and `windmill_ai` on the backend's database and
-   `windmill_subscriptions`.
+   read from Postgres's own parse. Every ledger's one-shot runs the same checks for its own: `windmill`
+   is refused its database, its role the backend's database and every other ledger's, and the role of
+   every other ledger whose block stands in the file its database.
 
 It ends in one line, `PASS windmill_subscriptions database: …` with `rules installed` or `rules
 unchanged`, or `FAIL windmill_subscriptions database: <what failed>` on stderr with exit code 1. A
@@ -682,7 +735,7 @@ waits on it, so it never holds up the backend. `deploy-production.sh` reads its 
 is verified and prints that line; a FAIL turns the deploy run red, while the backend it deployed stays up
 and serving.
 
-Both one-shots run under an init (`init: true`), which hands the script the stop signal `docker stop`
+Every ledger one-shot runs under an init (`init: true`), which hands the script the stop signal `docker stop`
 sends, SIGINT for the Postgres image. Stopped anywhere, the script leaves in force the rules it found, or
 the ones it installed once they were seen to hold, and nothing of its own in the data directory. A stop
 that finds a rewrite in place has it put the file it found back; from then on it ignores every further
@@ -766,8 +819,8 @@ docker compose kill -s HUP db
 docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
 ```
 
-Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions` and
-`windmill_ai`.
+Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions`,
+`windmill_ai` and `windmill_analytics`.
 
 ### Run it locally
 
