@@ -35,14 +35,17 @@ struct WhereToStart: View {
       } else {
         ScrollView {
           VStack(spacing: 0) {
-            words(centred: false)
-            VStack(spacing: 12) {
-              ForEach(Windows.rooms, id: \.self) { room in
-                door(room) { row(room) }
+            // The words, the rows and Sign in keep their own heights, so no text shrinks to widen the space between them.
+            VStack(spacing: Windows.headGap) {
+              words(centred: false)
+              VStack(spacing: 12) {
+                ForEach(Windows.rooms, id: \.self) { room in
+                  door(room) { row(room) }
+                }
               }
-            }.padding(.top, Windows.headGap)
+            }.fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: Windows.leastBelow)
-            signIn.padding(.horizontal, Windows.textMargin - RoomSpace.inset)
+            signIn.padding(.horizontal, Windows.textMargin - RoomSpace.inset).fixedSize(horizontal: false, vertical: true)
           }.padding(RoomSpace.inset).frame(minHeight: screen.size.height)
         }.scrollBounceBehavior(.basedOnSize)
       }
@@ -55,7 +58,8 @@ struct WhereToStart: View {
           ForEach(Windows.rooms, id: \.self) { plate($0) }
         }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plateWords = $0 }
         signIn.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
-      }.padding(.horizontal, Windows.textMargin).hidden().accessibilityHidden(true).allowsHitTesting(false)
+      }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, Windows.textMargin).hidden().accessibilityHidden(true)
+        .allowsHitTesting(false)
     }
     .background(ShellPalette.canvas.ignoresSafeArea())
   }
