@@ -23,6 +23,8 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
      "A writer at a table, writing by candlelight under the moon.",
      "A lifter raises a barbell from the floor at dawn."][rawValue]
   }
+  // The lead rim of every first-run picture: these roundels, and the windows and rows of Where to start?.
+  static let rim = Color("onboarding/rim")
 
   // Where a page's room lives, as its tag says it: the app in hand wears the brand, the web the neutral capsule.
   nonisolated enum Location {
@@ -200,7 +202,7 @@ struct OnboardingScreen: View {
   func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
     Image(item.picture, label: Text(item.scene)).resizable().interpolation(.high)
       .clipShape(Circle())
-      .overlay(Circle().strokeBorder(Color("onboarding/rim"), lineWidth: 3))
+      .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: 3))
       .frame(width: size, height: size)
       .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
   }

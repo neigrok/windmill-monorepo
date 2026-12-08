@@ -146,7 +146,7 @@ final class AppModel {
       }
     }
   }
-  // The rooms this build carries, in the order the room menu and Where to start? list them.
+  // The rooms this build carries, in the order the room menu lists them.
   var rooms: [Room] { Room.allCases.filter { $0 != .roadmap || roadmap != nil } }
   enum Appearance: String, CaseIterable {
     case light, dark, system
@@ -320,6 +320,15 @@ final class AppModel {
   func dismissUpdateFailure() { updateOpenFailed = false }
 
   func openJournal() { openRoom(.journal) }
+  // A room chosen on Where to start?. A build without the Roadmap room opens the roadmap on the web and stays on the screen.
+  func openFromStart(_ room: Room, web openURL: OpenURLAction) {
+    guard room == .roadmap, roadmap == nil else { return openRoom(room) }
+    choose("open_roadmap_web", screen: "welcome")
+    let origin = runtime?.settings.baseURL ?? URL(string: "https://windmill.works")!
+    openURL(origin.appending(path: "roadmap")) { [telemetry] accepted in
+      if !accepted { telemetry.failure("open_roadmap_web", kind: "unexpected") }
+    }
+  }
   func openYou() { journal.done(); sheet = .you }
   func openWindmillOneBuySheet() {
     guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }

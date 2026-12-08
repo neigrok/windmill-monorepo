@@ -2,7 +2,7 @@
 
 Status: ✅ Ready for dev. The owner approved every board on 2026-11-21, and the boards redrawn to what the room reads on
 2026-11-23; 01.7, the quests, is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built, in Debug builds alone: the room's
-row in the room menu, its door on *Where to start?*, the Board with its swipes to Complete and to Delete, their
+row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
 *Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
 its matches in their groups and *New Step “…”* where none matches, the Sort and filter menu with its order, its kind
 filters and *Select Steps*, a narrowed Board and a branch said in the first row with *Clear*, several steps selected with
@@ -113,8 +113,9 @@ One `NavigationStack`, no `TabView`.
 - **A roadmap gone into** is pushed on the same stack: Back · its title and progress · a `…` `Menu` of its
   own verbs, the same *Guide*, *Kinds* and *Activity* `ControlGroup` over *Export* (07.11b).
 
-`AppModel.Room` gains `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* gains a
-Roadmap door, third after Journal and Gym: ✅ Ready for dev in the Shell file ([`326:7899`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=326-7899)).
+`AppModel.Room` gains `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* draws the Roadmap
+window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)): it opens the room
+where the build carries it, and elsewhere its plate says *On the web* and it opens the roadmap on the web.
 
 ## Coach is on the open screen
 

@@ -24073,7 +24073,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сохранённые изменения вернутся, когда ты войдёшь в тот же аккаунт."
+            "value" : "Сохранённые изменения вернутся, когда ты войдёшь в тот же аккаунт."
           }
         }
       }
@@ -40540,52 +40540,6 @@
         }
       }
     },
-    "Log today’s sets" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আজকের সেটগুলো লগ করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heutige Sätze eintragen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registra las series de hoy"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noter les séries du jour"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Catat set hari ini"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Registre as séries de hoje"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Записывай сегодняшние подходы"
-          }
-        }
-      }
-    },
     "Logged %@ kg × %lld · %@." : {
       "localizations" : {
         "bn" : {
@@ -56312,52 +56266,6 @@
         }
       }
     },
-    "See what’s up next" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "এরপর কী আছে দেখুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sieh, was als Nächstes kommt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ver qué está disponible"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Voir ce qui est à faire"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lihat apa yang berikutnya"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Veja o que vem a seguir"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Посмотреть, что на очереди"
-          }
-        }
-      }
-    },
     "Select" : {
       "localizations" : {
         "bn" : {
@@ -70638,52 +70546,6 @@
         }
       }
     },
-    "WINDMILL" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "WINDMILL"
-          }
-        }
-      }
-    },
     "Wait for the account change to finish." : {
       "localizations" : {
         "bn" : {
@@ -72443,52 +72305,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Написать сегодня"
-          }
-        }
-      }
-    },
-    "Write tonight’s page" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আজ রাতের পাতা লিখুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Seite von heute Abend schreiben"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escribe la página de esta noche"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Écrire la page de ce soir"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tulis halaman malam ini"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escrever a página de hoje à noite"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Написать сегодняшнюю страницу"
           }
         }
       }
@@ -74647,7 +74463,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Твой дневник и тренировки — без аккаунта."
+            "value" : "Твой дневник и тренировки — без аккаунта."
           }
         }
       }
@@ -75153,7 +74969,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Твоя карта, дневник и тренировки — без аккаунта."
+            "value" : "Твоя карта, дневник и тренировки — без аккаунта."
           }
         }
       }
