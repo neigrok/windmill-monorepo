@@ -700,8 +700,7 @@ force, never with every one it has held.
 
 ## §11 Rulings
 
-The owner's rulings. R-1 to R-7 and R-9 to R-11 are settled; R-8 is open, and its row holds what this
-document assumes until it is ruled.
+The owner's rulings, R-1 to R-11, all settled.
 
 | | Question | Ruling |
 |---|---|---|
