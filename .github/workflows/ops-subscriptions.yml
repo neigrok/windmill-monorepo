@@ -1,0 +1,66 @@
+# By hand only: asks Apple for a test notification in one environment, through the subscription service's own key
+# (`subscriptions test-notification`, RUNBOOK.md), then shows whether the notification door took it. The repository is
+# public, so only allowlisted fields of the service's log lines are printed: never a payload, id, token or span.
+name: Ops · subscriptions
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: App Store environment to ask for a test notification
+        required: true
+        default: sandbox
+        type: choice
+        options: [sandbox, production]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vps-ops
+  cancel-in-progress: false
+
+jobs:
+  test-notification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Request a test notification and read the door's lines
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          STORE_ENVIRONMENT: ${{ inputs.environment }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
+          trap 'rm -f deploy_key' EXIT
+          ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
+            "STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
+          set -u
+          cd ~/windmill
+          allowlisted() {
+            python3 -c '
+          import json, sys
+          keep = ("timestamp", "level", "operation", "store", "environment", "outcome", "code",
+                  "send_attempt_result", "attempts", "answered", "redelivered", "events", "duration_ms")
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  continue
+              if entry.get("operation") in ("store.test_notification", "store.notification", "sweep.inbox"):
+                  print(json.dumps({key: entry[key] for key in keep if key in entry}))
+          '
+          }
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          echo "== test notification ($STORE_ENVIRONMENT)"
+          docker compose exec -T subscriptions subscriptions test-notification "$STORE_ENVIRONMENT" 2>&1 | allowlisted
+          status=${PIPESTATUS[0]}
+          sleep 5
+          echo "== the service's lines since the request"
+          docker compose logs --since "$since" --no-log-prefix subscriptions 2>&1 | allowlisted
+          echo "== exit $status"
+          exit "$status"
+          REMOTE
