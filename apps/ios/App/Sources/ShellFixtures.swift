@@ -6,7 +6,9 @@ enum OnboardingFixture {
   static func prepare(_ board: String, model: AppModel) -> Bool {
     #if DEBUG && targetEnvironment(simulator)
     guard board.hasPrefix("onboarding-") else { return false }
-    model.welcome = true
+    // `onboarding-holding` already holds a journal page; every other onboarding board is a phone holding nothing.
+    if board == "onboarding-holding" { model.openJournal(); model.journal.type("A page on this phone."); model.journal.done() }
+    else { model.welcome = true }
     return true
     #else
     return false

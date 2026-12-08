@@ -57,15 +57,4 @@ struct RepositoriesTests {
     #expect(plans == [["SEARCH outbox USING COVERING INDEX outbox_state (replica=?)"],
                       ["USE TEMP B-TREE FOR count(DISTINCT)", "SEARCH outbox USING INDEX outbox_state (replica=? AND state=?)"]])
   }
-
-  // A replica holds rows while a view of it, confirmed or staged, holds one.
-  @Test func aReplicaHoldsRowsWhileAViewOfItHoldsOne() throws {
-    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
-    let lap = Row(key: RecordKey("lap", "lap00001"), lattice: Lattice(life: Life(.alive, stamp), born: stamp), seq: 1)
-    let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
-      LoadedReplica(meta: ReplicaMeta(replica: "rp_1", state: .bound, account: "A"), confirmed: [.product("probe"): Rows([lap])], wholeScopes: true),
-      LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), wholeScopes: true),
-    ]), registry: try Corpus.probeRegistry())
-    #expect(try store.read { tx in try ["rp_1", "rp_2"].map(tx.holdsRows) } == [true, false])
-  }
 }

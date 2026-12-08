@@ -174,7 +174,6 @@ final class AppRuntime {
   let installation: AiInstallation
   let subscriptionStore: any SubscriptionStore
   let subscriptionTransport: any SubscriptionTransport
-  let hadInstallHistory: Bool
   let connectivity: (any Connectivity)?
   var revoking = false
   var lastRevocationAttempt = Date.distantPast
@@ -207,9 +206,6 @@ final class AppRuntime {
       subscriptionStore = NoopSubscriptionStore()
       subscriptionTransport = UnconfiguredSubscriptionTransport()
     }
-    // Engine launch can prune credentials; preserve the phone's history before it mutates anything.
-    hadInstallHistory = FileManager.default.fileExists(atPath: storageDirectory.path) ||
-      !tokens.accounts().isEmpty || !revocations.accounts().isEmpty
     let storage = try ProtectedStorage(directory: storageDirectory, telemetry: telemetry)
     do {
       store = try Store(path: storage.databasePath, registry: SyncSchema.registry, crashPoints: RoadmapFixture.faults(settings),
@@ -276,7 +272,6 @@ final class AppRuntime {
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: "works.windmill.tests.ai-installation." + UUID().uuidString), telemetry: telemetry)
     self.subscriptionStore = subscriptionStore
     self.subscriptionTransport = subscriptionTransport
-    hadInstallHistory = true
     lifecycle = AppLifecycle(engine: engine, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())
   }

@@ -571,14 +571,17 @@ Paused Apple linking validates the verified account id before bearer attachment.
 HTTP 404 as already removed, alongside 204.
 
 The four-page introduction records each viewed page, Skip and completion; opening About Windmill
-records replay before the sheet's page views. Its labels contain no picture text or user content.
+records replay before the sheet's page views. `first_launch` is the first plain launch of an install,
+whatever the phone already holds, so a reinstall is counted again; a launch through a link, a user activity
+or a quick action records none of them and leaves the introduction to the next plain launch.
+Its labels contain no picture text or user content.
 It crosses no boundary and reports no failure. Its pictures and rim are bundled assets, which
 `OnboardingLaunchTests` asks of the app's catalog; a page draws nothing until every page's words
 are measured, and the onboarding UI tests wait on its title.
 Account recovery runs independently of introduction gating and scene changes. Interrupted recovery
 stays retryable and emits no outcome; a failed initial restore emits `auth_restore: failed`, and a later
 successful retry emits its restored outcome. Retries are single-flight with a jittered 1–30 second
-exponential cooldown. Install history is captured before engine credential cleanup and is never telemetry.
+exponential cooldown.
 No page counts, record IDs, dates, text, scale values or account identity are included in properties.
 The wire schema is `{sessionKey, platform: "ios", events: [{id, name, clientMs, props}]}`.
 UUID event IDs and the session key persist across relaunch and retries.

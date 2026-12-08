@@ -98,7 +98,7 @@ struct WindmillApp: App {
         try await OfflineFixture.prepare(created)
         await CoachFixture.prepare(created.gym, signIn: true)
         if settings.board == nil && settings.scenario == nil || onboardingFixture {
-          introduction = try OnboardingLaunch.shouldPresent(model: created, deepLink: launchLink || launchDelegate.deepLink)
+          introduction = OnboardingLaunch.shouldPresent(preferences: created.preferences, deepLink: launchLink || launchDelegate.deepLink)
         }
         if workoutLink { created.openActivityWorkout() }
         if let roadmapLink { created.open(roadmapLink: roadmapLink) }

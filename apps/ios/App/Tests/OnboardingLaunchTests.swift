@@ -5,65 +5,80 @@ import DomainKit
 import DomainKitTesting
 import JournalDomain
 import SyncCore
+import SyncEngine
+import SyncIOS
 import SyncModelServer
 import SyncSchema
 import SyncAPI
 @testable import Windmill
 
 @Suite @MainActor struct OnboardingLaunchTests {
-  func model(account: String? = nil) throws -> AppModel {
-    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: account,
+  func model() throws -> AppModel {
+    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                           deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     return try AppModel(runner: harness.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
   }
 
-  @Test func firstColdLaunchIsConsumedBeforeExitOrProcessDeath() throws {
-    let first = try model()
-    #expect(try OnboardingLaunch.shouldPresent(model: first, deepLink: false))
-    #expect(first.preferences.bool(forKey: OnboardingLaunch.shownKey))
-    let relaunched = try AppModel(runner: first.runner, preferences: first.preferences)
-    #expect(try !OnboardingLaunch.shouldPresent(model: relaunched, deepLink: false))
+  // The first plain launch presents and is marked before it returns, so an exit or a crash halfway never replays it.
+  @Test func theFirstPlainLaunchPresentsOnceAndIsMarkedBeforeItReturns() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
   }
 
-  @Test func deepLinkConsumesFirstLaunchWithoutShowing() throws {
-    let first = try model()
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: true))
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
+  // A launch through a link, a user activity or a quick action presents nothing and leaves the mark unset, so the next plain
+  // launch presents; once marked, no launch does.
+  @Test func aLaunchThroughADoorLeavesTheIntroductionToTheNextPlainLaunch() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: true))
+    #expect(preferences.object(forKey: OnboardingLaunch.shownKey) == nil)
+    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: true))
   }
 
-  @Test func roomHistoryWithNoWritingNeverShows() throws {
+  // What an earlier install can leave for the next: Keychain keeps a session and a signed-out one past removing the app, and
+  // storage can stand without preferences.
+  enum Left: CaseIterable { case nothing, session, signedOutSession, storage }
+
+  // The app's own runtime opens over what was left, and the introduction presents over a phone signed out on Where to start?.
+  @Test(arguments: Left.allCases) func aFreshInstallPresentsWhateverAnEarlierInstallLeft(_ left: Left) throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let service = "works.windmill.install-tests.\(UUID())"
+    let tokens = KeychainTokenStore(service: service)
+    let revocations = KeychainTokenStore(service: service + ".signed-out-sessions")
+    let preferences = UserDefaults(suiteName: service)!
+    // Simulator disposal clears the temporary DBs after the engine hub releases SQLite asynchronously.
+    defer {
+      for account in tokens.accounts() { try? tokens.delete(for: account) }
+      for account in revocations.accounts() { try? revocations.delete(for: account) }
+      preferences.removePersistentDomain(forName: service)
+    }
+    switch left {
+    case .nothing: break
+    case .session: try tokens.save(SessionToken("retained-session"), for: "prior-account")
+    case .signedOutSession: try revocations.save(SessionToken("queued-revocation"), for: "prior-session")
+    case .storage: try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    #expect([tokens.accounts(), revocations.accounts()] == [left == .session ? ["prior-account"] : [], left == .signedOutSession ? ["prior-session"] : []])
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: service)
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    #expect(OnboardingLaunch.shouldPresent(preferences: model.preferences, deepLink: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
+    #expect(try runtime.account() == nil)
+    #expect(model.account == nil && model.welcome)
+  }
+
+  // A phone that already holds a page and a last room presents too, over the room it would open without the introduction.
+  @Test func aPhoneHoldingAPageStillPresentsOverItsRoom() throws {
     let first = try model()
     first.openJournal()
-    first.preferences.removeObject(forKey: OnboardingLaunch.shownKey)
-    #expect(first.journal.document.body.isEmpty)
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
-  }
-
-  @Test func savedRoomNeverShowsEvenWithoutOldPreference() throws {
-    let first = try model()
     first.journal.type("A line already here."); #expect(first.journal.save())
-    first.preferences.removeObject(forKey: "journalOpened")
-    first.welcome = true
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
-  }
-
-  @Test func draftAndFailedReadNeverHideExistingWork() throws {
-    let first = try model()
-    first.journal.type("An unfinished line.")
-    first.journal.saveTask?.cancel()
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
-    let unreadable = try model()
-    unreadable.journal.readFailed = true
-    #expect(try !OnboardingLaunch.shouldPresent(model: unreadable, deepLink: false))
-  }
-
-  @Test func signedInAndPostSignOutRetainDeviceFlag() throws {
-    let first = try model(account: "account-a")
-    first.account = "account-a"
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
-    first.account = nil; first.welcome = true
-    #expect(try !OnboardingLaunch.shouldPresent(model: first, deepLink: false))
+    let relaunched = try AppModel(runner: first.runner, preferences: first.preferences)
+    #expect(OnboardingLaunch.shouldPresent(preferences: relaunched.preferences, deepLink: false))
+    #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)
   }
 
   // A tag wears what it says, whichever page it stands on: In this app takes the brand, On the web the neutral capsule.

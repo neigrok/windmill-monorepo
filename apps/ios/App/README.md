@@ -37,6 +37,9 @@ supports subject/email matches, spent/unknown tickets, code reuse and a concurre
 race in `AppleLinkingTests`. All writes and reads use the existing auth diagnostics with bounded
 labels; no fixture secret enters telemetry.
 `-board <PNG stem>` isolates a fixed-date fixture using the real journal actions and engine.
+A launch with a board or a scenario presents no introduction, except the launch that seeds a board named `onboarding-…`, which
+decides it as a launch without a board does: `onboarding-fresh` is a phone holding nothing, `onboarding-holding` one that
+already holds a journal page.
 On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each time a UI test posts the Darwin notification
 `works.windmill.fixture.log-set`, as a set logged outside the app lands under a sheet open over the workout.
 `-scenario <name>` isolates a launch's storage under that name.
@@ -1057,8 +1060,11 @@ is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
-exists, with the current room checked; the separate account button opens You. The last room persists across launches. A
-fresh phone gets a door for each of those rooms after the introduction on Where to start?. Its quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
+exists, with the current room checked; the separate account button opens You. The last room persists across launches. The
+introduction opens the first plain launch of every install, whatever the phone holds, and is marked shown as it opens
+(`OnboardingLaunch.shouldPresent`); a launch through a link, a user activity or a quick action opens that door instead and
+leaves the introduction to the next plain launch. After it a phone holding nothing gets a door for each of those rooms on
+Where to start?, and a phone holding work opens its room. Where to start?'s quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
 sign-in, *Bringing it back* (02c) counts each room's visible records as they land against the totals the account's
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds

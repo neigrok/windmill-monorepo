@@ -17,9 +17,9 @@ import XCTest
     "A lifter raises a barbell from the floor at dawn."
   ]
 
-  static func launch(arguments: [String] = []) -> OnboardingPages {
+  static func launch(board: String = "onboarding-fresh", arguments: [String] = []) -> OnboardingPages {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "onboarding-fresh"] + arguments
+    app.launchArguments = ["-model-server", "-board", board] + arguments
     app.launch()
     return OnboardingPages(app: app)
   }

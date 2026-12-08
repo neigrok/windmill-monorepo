@@ -775,6 +775,13 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   and the iPhone's words; tracked on the dogfood node `android-onboarding-round-pictures`. For the
   designer: the Design System library's iOS `Onboarding / Glimpse` components (`210:73`, `210:2`,
   `210:28`, `210:56`) have no iPhone screen left to draw.
+- **9j · Who the introduction opens for (owner, 2026-12-08).** The iPhone opens it on the first
+  plain launch of every install, whatever the phone holds, and shows a phone holding work its room
+  after it; a launch through a link, a user activity or a quick action opens that door and leaves
+  the introduction to the next plain launch (`OnboardingLaunch.shouldPresent` in
+  `Onboarding.swift`). Android opens it only on the launcher's first launch of a new install that
+  holds no account and no gym data, and any first launch uses it up (`OnboardingLaunch.kt`). For the
+  owner: whether Android takes the iPhone's rule.
 
 ## Roadmap
 

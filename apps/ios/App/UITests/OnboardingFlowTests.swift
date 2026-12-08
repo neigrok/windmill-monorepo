@@ -57,4 +57,28 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     XCTAssertEqual(editor.value as? String, "")
   }
+
+  // A phone that already holds a page reads the introduction on its first plain launch too, and leaving it opens the
+  // journal on that page, with no Where to start? between.
+  func testAPhoneHoldingAPageReadsTheIntroductionThenOpensItsJournal() {
+    let pages = OnboardingPages.launch(board: "onboarding-holding"), app = pages.app
+    pages.assertPage(0)
+    XCTAssertFalse(app.textViews["journal-editor"].exists)
+    app.buttons["onboarding-exit"].tap()
+    let editor = app.textViews["journal-editor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    XCTAssertEqual(editor.value as? String, "A page on this phone.")
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+    XCTAssertFalse(app.buttons["open-journal"].exists)
+  }
+
+  // A first launch through a link opens the link's door, the Gym room for a workout's, with no introduction over it.
+  func testAFirstLaunchThroughALinkOpensItsDoorWithNoIntroduction() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30))
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+    XCTAssertFalse(app.buttons["open-journal"].exists)
+  }
 }

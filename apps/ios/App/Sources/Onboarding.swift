@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import SyncEngine
-import SyncStore
 
 nonisolated enum OnboardingPage: Int, CaseIterable {
   case windmill, roadmap, journal, gym
@@ -55,29 +54,14 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   }
 }
 
-// Device history is checked before the model enters the view tree.
+// The introduction opens the first plain launch of every install and is marked shown as it does, so an exit halfway never
+// replays it. A launch through a link, a user activity or a quick action opens that door and leaves the mark for the next
+// plain launch. The mark is all the rule reads: whoever is on the phone, whatever it holds, sees the introduction once.
 enum OnboardingLaunch {
   static let shownKey = "windmillIntroductionShown"
-  static func shouldPresent(model: AppModel, deepLink: Bool) throws -> Bool {
-    guard !model.preferences.bool(forKey: shownKey) else { return false }
-    defer { model.preferences.set(true, forKey: shownKey) }
-    guard !deepLink, model.account == nil, !model.journal.readFailed, model.welcome,
-          !model.journal.dirty, model.journal.room?.stance == .empty, model.journal.room?.days.isEmpty == true,
-          !model.preferences.bool(forKey: "journalOpened"),
-          model.preferences.string(forKey: "lastRoom") == nil, !model.gym.hasData, !model.gym.readFailed,
-          !model.preferences.bool(forKey: "keepDismissed") else { return false }
-    if let runtime = model.runtime {
-      guard !runtime.hadInstallHistory, runtime.tokens.accounts().isEmpty, runtime.revocations.accounts().isEmpty else { return false }
-      // One anon replica that holds no entry, no row and no device row, each asked of the store without reading one.
-      return try runtime.storageRead { tx in
-        guard let device = try tx.deviceMeta() else { throw StoreError.noDevice }
-        let replicas = try tx.replicaIDs()
-        guard device.meta.pendingSignIn == nil, replicas.count == 1, try tx.meta(of: replicas[0])?.state == .anon,
-              try tx.outboxTally(of: replicas[0]).isEmpty, try !tx.holdsRows(replicas[0]),
-              let held = try tx.replica(replicas[0], entries: .init(), journal: .unread) else { return false }
-        return held.deviceRows.values.allSatisfy { $0.isEmpty }
-      }
-    }
+  static func shouldPresent(preferences: UserDefaults, deepLink: Bool) -> Bool {
+    guard !deepLink, !preferences.bool(forKey: shownKey) else { return false }
+    preferences.set(true, forKey: shownKey)
     return true
   }
 }
