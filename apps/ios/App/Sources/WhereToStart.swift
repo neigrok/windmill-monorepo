@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Where to start?, the screen after the introduction: every room as an arched window over the kept-work note and Sign in, or as a scrolling row where the windows can't hold the words.
+// Where to start?, the screen after the introduction: every room as an arched window over the kept-work note and Sign in, or, where the windows can't hold the words, as a row of a column that scrolls above Sign in.
 struct WhereToStart: View {
   let model: AppModel
   @Environment(\.dynamicTypeSize) var typeSize
@@ -28,26 +28,36 @@ struct WhereToStart: View {
               roomButton(room) { window(room, windows) }.offset(x: windows.lefts[room] ?? 0)
             }
           }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, Windows.headGap)
-          signIn.padding(.horizontal, Windows.textMargin).padding(.top, windows.below)
+          VStack(spacing: Windows.noteGap) {
+            note
+            signIn
+          }.padding(.horizontal, Windows.textMargin).padding(.top, windows.below)
         }.frame(width: screen.size.width, height: screen.size.height, alignment: .top)
           // The windows draw once their words are measured, so their first frame already holds its sizes.
           .opacity(head > 0 && plateWords > 0 ? 1 : 0)
       } else {
-        ScrollView {
-          VStack(spacing: 0) {
-            // The words, the rows and Sign in keep their own heights, so no text shrinks to widen the space between them.
-            VStack(spacing: Windows.headGap) {
-              words(centred: false)
-              VStack(spacing: 12) {
-                ForEach(Windows.rooms, id: \.self) { room in
-                  roomButton(room) { row(room) }
+        VStack(spacing: 0) {
+          GeometryReader { column in
+            ScrollView {
+              VStack(spacing: 0) {
+                // The words and the rows keep their own heights, so no text shrinks to widen the space above the note.
+                VStack(spacing: Windows.headGap) {
+                  words(centred: false)
+                  VStack(spacing: 12) {
+                    ForEach(Windows.rooms, id: \.self) { room in
+                      roomButton(room) { row(room) }
+                    }
+                  }
+                }.fixedSize(horizontal: false, vertical: true)
+                if model.keptWork {
+                  Spacer(minLength: Windows.leastBelow)
+                  note.padding(.horizontal, Windows.textMargin - RoomSpace.inset).fixedSize(horizontal: false, vertical: true)
                 }
-              }
-            }.fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Windows.leastBelow)
-            signIn.padding(.horizontal, Windows.textMargin - RoomSpace.inset).fixedSize(horizontal: false, vertical: true)
-          }.padding(RoomSpace.inset).frame(minHeight: screen.size.height)
-        }.scrollBounceBehavior(.basedOnSize)
+              }.padding(.horizontal, RoomSpace.inset).frame(minHeight: max(0, column.size.height - 2 * RoomSpace.inset), alignment: .top)
+            }.scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.top)).modifier(SoftEdge(.bottom))
+          }
+          signIn.padding(.horizontal, Windows.textMargin).padding(.bottom, Windows.foot)
+        }
       }
     }
     // What the windows are sized from, measured in either layout: the centred words, the widest plate's words, the note with Sign in.
@@ -57,7 +67,10 @@ struct WhereToStart: View {
         ZStack {
           ForEach(Windows.rooms, id: \.self) { plate($0) }
         }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plateWords = $0 }
-        signIn.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
+        VStack(spacing: Windows.noteGap) {
+          note
+          signIn
+        }.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { foot = $0 }
       }.fixedSize(horizontal: false, vertical: true).padding(.horizontal, Windows.textMargin).hidden().accessibilityHidden(true)
         .allowsHitTesting(false)
     }
@@ -154,23 +167,25 @@ struct WhereToStart: View {
     }
   }
 
-  // The kept-work note and the system's glass Sign in, the last things on the screen.
-  var signIn: some View {
-    let note: LocalizedStringResource = "Changes you kept will return when you sign in to the same account."
-    return VStack(spacing: 0) {
-      if model.keptWork {
-        BalancedLines {
-          Text(note).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
-          BalancedLines.widestWord(of: note)
-        }.font(ShellType.meta).padding(.bottom, 12)
-      }
-      if model.canSignIn {
-        Button {
-          model.choose("keep", screen: "welcome"); model.sheet = .keep
-        } label: {
-          Text("Sign in").font(ShellType.action).frame(maxWidth: .infinity)
-        }.buttonStyle(RoomSecondaryStyle(room: .shell)).buttonBorderShape(.capsule).controlSize(.large)
-      }
+  // The kept-work note: the last line of the rows' column, and in the windows the line above Sign in.
+  @ViewBuilder var note: some View {
+    let words: LocalizedStringResource = "Changes you kept will return when you sign in to the same account."
+    if model.keptWork {
+      BalancedLines {
+        Text(words).foregroundStyle(ShellPalette.inkDim).multilineTextAlignment(.center)
+        BalancedLines.widestWord(of: words)
+      }.font(ShellType.meta)
+    }
+  }
+
+  // The system's glass Sign in, the last thing on the screen: under the windows, and pinned at the foot under the rows' column.
+  @ViewBuilder var signIn: some View {
+    if model.canSignIn {
+      Button {
+        model.choose("keep", screen: "welcome"); model.sheet = .keep
+      } label: {
+        Text("Sign in").font(ShellType.action).frame(maxWidth: .infinity)
+      }.buttonStyle(RoomSecondaryStyle(room: .shell)).buttonBorderShape(.capsule).controlSize(.large)
     }
   }
 
@@ -186,6 +201,7 @@ struct WhereToStart: View {
     static let headGap: CGFloat = 28
     static let leastBelow: CGFloat = 20
     static let foot: CGFloat = 16
+    static let noteGap: CGFloat = 12
     static let plateTop: CGFloat = 10
     static let plateBottom: CGFloat = 12
     static let plateSide: CGFloat = 6

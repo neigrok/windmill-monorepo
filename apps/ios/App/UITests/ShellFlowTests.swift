@@ -90,8 +90,8 @@ import XCTest
     }
   }
 
-  // Sign in stands under the windows, as wide as the screen less its 24 pt margins, and opens the account sheet; at an accessibility text size the rooms are rows down the screen and Sign in ends their column.
-  func testSignInStandsUnderTheWindowsAndEndsTheRowsAtAnAccessibilityTextSize() {
+  // Sign in stands under the windows, as wide as the screen less its 24 pt margins, and opens the account sheet; at an accessibility text size the rooms are rows in a column that scrolls, and Sign in stands whole at the foot of the screen, where the column's end comes to rest above it.
+  func testSignInStandsUnderTheWindowsAndAtTheFootOfTheScreenUnderTheRows() {
     let app = launch("shell-anonymous")
     let rooms = ["open-roadmap", "open-journal", "open-gym"].map { app.buttons[$0] }
     let signIn = app.buttons["Sign in"]
@@ -102,7 +102,7 @@ import XCTest
     signIn.tap()
     XCTAssertTrue(app.staticTexts["Pick up where you left off"].waitForExistence(timeout: 10))
     app.terminate()
-    app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL"]
+    app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
     app.launch()
     XCTAssertTrue(rooms[0].waitForExistence(timeout: 30))
     XCTAssertEqual(rooms.map(\.label), ["Roadmap", "Journal", "Gym"])
@@ -110,7 +110,15 @@ import XCTest
     XCTAssertTrue(frames[0].maxY < frames[1].minY && frames[1].maxY < frames[2].minY)
     XCTAssertEqual(frames.map(\.minX), [16, 16, 16])
     XCTAssertEqual(frames.map(\.width), [app.frame.width - 32, app.frame.width - 32, app.frame.width - 32])
-    XCTAssertTrue(frames[2].maxY < signIn.frame.minY)
+    let pinned = signIn.frame
+    XCTAssertEqual(pinned.minX, 24, accuracy: 0.5)
+    XCTAssertEqual(pinned.width, app.frame.width - 48, accuracy: 0.5)
+    XCTAssertTrue(pinned.maxY < app.frame.maxY - 16 && signIn.isHittable)
+    XCTAssertTrue(frames[2].maxY > pinned.minY)
+    app.swipeUp()
+    app.swipeUp()
+    XCTAssertEqual(signIn.frame, pinned)
+    XCTAssertTrue(rooms[2].frame.maxY < pinned.minY)
     signIn.tap()
     XCTAssertTrue(app.staticTexts["Pick up where you left off"].waitForExistence(timeout: 10))
   }
