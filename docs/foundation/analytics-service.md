@@ -94,9 +94,10 @@ The analytics service computes neither (P-3).
 
 The door opens to two secrets. The operator secret also opens a principal's ledger and corrects a
 call's charge, so this service never holds it. The reader secret, `AI_READER_SECRET`, the AI service's
-third beside funding and operating, opens `GET /internal/v1/budgets` alone: the AI service refuses it
-on every other route, a route added later included, and its tests show it refused on each (INV-2,
-INV-3; [AI service](ai-service.md) §6.5). The `shared` example holds a budget row from a past period
+third beside funding and operating, opens `GET /internal/v1/budgets` alone: only that door's own
+credential reads it, and only on that route, so every route that asks for a credential refuses it, a
+later one included; the AI service's tests probe each route mounted today (INV-2, INV-3;
+[AI service](ai-service.md) §6.5). The `shared` example holds a budget row from a past period
 beside the current one of its kind, so the adapter's choice of row is checked in CI.
 
 ### §3.2 The backend's database

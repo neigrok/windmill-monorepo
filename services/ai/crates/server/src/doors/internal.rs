@@ -1,6 +1,5 @@
 use crate::{
     Service,
-    config::MAX_INTERNAL_BODY,
     doors::{WriteOutcome, bearer, body, query},
     ledger::database,
     pass::PassRefusal,
@@ -27,6 +26,7 @@ pub const GRANT_CLOSE: &str = "grant.close";
 pub const GRANT_REOPEN: &str = "grant.reopen";
 pub const CALL_CORRECT: &str = "call.correct";
 pub const BUDGETS: &str = "/internal/v1/budgets";
+const MAX_INTERNAL_BODY: usize = 64 * 1024;
 
 pub struct Secrets {
     funding: String,

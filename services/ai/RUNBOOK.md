@@ -297,7 +297,7 @@ every published test-key fingerprint. Treat every production private signing key
 
 The reader secret opens `GET /internal/v1/budgets` and no other route: the shared budgets of every
 period the ledger keeps, the provider fuses and the background hour, never a principal, a grant or a
-call. Every other route refuses it as it refuses a wrong secret, `401` `pass_signature`. Rotate it in
+call. Every other route treats it as a wrong secret; the internal doors answer `401` `pass_signature`. Rotate it in
 the repository secret `AI_READER_SECRET`, then run Deploy to VPS: the deploy writes the new value
 into the host's `.env`, and compose recreates each container that reads it. The door accepts one
 reader secret at a time, so a read sent with the old value is refused until its sender holds the
