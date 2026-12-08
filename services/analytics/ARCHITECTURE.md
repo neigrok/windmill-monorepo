@@ -23,12 +23,28 @@ code.
 
 ## What exists
 
-The four library crates are empty. The binary `analytics` reads its configuration from the environment and
+`analytics-domain`, `analytics-sources` and `analytics-storage` are empty, and the binary does not use
+`analytics-telegram` yet. The binary `analytics` reads its configuration from the environment and
 requires nothing: `SENTRY_RELEASE`, the commit the image was built from, is optional. It writes JSON lines to
 stdout, from its own crates only, at INFO: `service.start` with `product` and `release` once its SIGTERM and
 SIGINT handlers are in place, then `service.stop` with the `signal` it received, and exits 0. It opens no
 listener and no network connection. `crates/service/tests/lifecycle.rs` drives the binary through both
 signals.
+
+### The Telegram sink
+
+`analytics-telegram` is the service's only sink (spec §8). `Telegram::new` takes the Bot API's base URL
+(`Telegram::API` in production, a fake in tests), the bot token, the chat and the owner. The token lives only
+inside the request URLs, and no URL, token, chat or owner id can be printed. `Message` is built from escaped
+text and a closed set of tags (bold, italic, code, a line break), plus an optional Acknowledge button carrying
+an alert's id, so no caller can put raw HTML on the wire. `send` and `edit` leave the chat at most once a
+second and wait out a `429`'s `retry_after`; an unchanged edit is success. `poll` deletes any webhook on its
+first call, then long-polls `getUpdates` for callbacks only, from the offset the caller stores. It answers
+each callback from the owner in the owner's chat and surfaces it as an `Acknowledgement`, and counts every
+other update by a closed reason. Every failure is one cause: `timeout`, `connect`, `status_<code>` or
+`decode`. The client logs `sink.send`, `sink.edit` and `telegram.update` with their outcome or cause and
+duration, never content. `crates/telegram/tests/bot_api.rs` plays the Bot API with an in-process fake on
+loopback.
 
 ## Image and CI
 
