@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -360,9 +361,10 @@ class OnboardingPagerTests {
         val textSize = mutableFloatStateOf(1f)
         compose.setContent {
             val activity = LocalContext.current
+            val configuration = LocalConfiguration.current
             val density = LocalDensity.current
             val spoken = remember(language.value) {
-                activity.createConfigurationContext(Configuration(activity.resources.configuration).apply { setLocale(language.value) })
+                activity.createConfigurationContext(Configuration(configuration).apply { setLocale(language.value) })
             }
             CompositionLocalProvider(LocalContext provides spoken, LocalDensity provides Density(density.density, textSize.floatValue),
                 LocalTelemetry provides telemetry) {
