@@ -10,6 +10,7 @@ struct WhereToStart: View {
   @ScaledMetric(relativeTo: .caption) var tagLine = 16.0
   @State var head = CGFloat.zero
   @State var plateWords = CGFloat.zero
+  @State var rowWords = CGFloat.zero
   @State var foot = CGFloat.zero
 
   // A build without the Roadmap room still draws its window, which leads to the roadmap on the web and says so.
@@ -36,6 +37,7 @@ struct WhereToStart: View {
           // The windows draw once their words are measured, so their first frame already holds its sizes.
           .opacity(head > 0 && plateWords > 0 ? 1 : 0)
       } else {
+        let rows = Rows(width: screen.size.width, words: rowWords)
         VStack(spacing: 0) {
           GeometryReader { column in
             ScrollView {
@@ -43,9 +45,9 @@ struct WhereToStart: View {
                 // The words and the rows keep their own heights, so no text shrinks to widen the space above the note.
                 VStack(spacing: Windows.headGap) {
                   words(centred: false)
-                  VStack(spacing: 12) {
+                  VStack(spacing: Rows.gap) {
                     ForEach(Windows.rooms, id: \.self) { room in
-                      roomButton(room) { row(room) }
+                      roomButton(room) { row(room, rows) }
                     }
                   }
                 }.fixedSize(horizontal: false, vertical: true)
@@ -57,16 +59,19 @@ struct WhereToStart: View {
             }.scrollBounceBehavior(.basedOnSize).modifier(SoftEdge(.top)).modifier(SoftEdge(.bottom))
           }
           signIn.padding(.horizontal, Windows.textMargin).padding(.bottom, Windows.foot)
-        }
+        }.opacity(rowWords > 0 ? 1 : 0)
       }
     }
-    // What the windows are sized from, measured in either layout: the centred words, the widest plate's words, the note with Sign in.
+    // What both layouts are sized from, measured in either: the centred words, the widest plate's and the widest row's words, the note with Sign in.
     .background {
       VStack(spacing: 0) {
         words(centred: true).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { head = $0 }
         ZStack {
           ForEach(Windows.rooms, id: \.self) { plate($0) }
         }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { plateWords = $0 }
+        ZStack {
+          ForEach(Windows.rooms, id: \.self) { rowLabel($0) }
+        }.onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rowWords = $0 }
         VStack(spacing: Windows.noteGap) {
           note
           signIn
@@ -138,8 +143,8 @@ struct WhereToStart: View {
     }.lineLimit(1).fixedSize()
   }
 
-  // A row: the introduction's round picture of the room beside its name, and under the name the tag where it leads to the web.
-  func row(_ room: AppModel.Room) -> some View {
+  // A row: the introduction's round picture of the room beside its words, drawn at the rows' one scale.
+  func row(_ room: AppModel.Room, _ rows: Rows) -> some View {
     let page: OnboardingPage = switch room {
     case .roadmap: .roadmap
     case .journal: .journal
@@ -147,24 +152,21 @@ struct WhereToStart: View {
     }
     return HStack(spacing: RoomSpace.inset) {
       Image(decorative: page.picture).resizable().interpolation(.high).clipShape(Circle())
-        .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: Windows.rim)).frame(width: 72, height: 72)
-      VStack(alignment: .leading, spacing: 0) {
-        rowWords(Text(room.title).font(ShellType.action).foregroundStyle(ShellPalette.ink))
-        if room == .roadmap && roadmapOnTheWeb {
-          rowWords(Text(OnboardingPage.Location.web.label).font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim))
-        }
-      }.multilineTextAlignment(.leading)
-    }.padding(RoomSpace.inset).frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: Windows.rim)).frame(width: Rows.picture, height: Rows.picture)
+      Shrunk(to: rows.wordScale) { rowLabel(room).scaleEffect(rows.wordScale, anchor: .topLeading) }
+    }.padding(RoomSpace.inset).frame(maxWidth: .infinity, minHeight: Rows.leastHeight, alignment: .leading)
       .background(ShellPalette.card, in: .card).overlay(RoundedRectangle.card.strokeBorder(ShellPalette.line, lineWidth: 1))
       .contentShape(.card)
   }
 
-  // A row's name or tag: whole on one line where shrinking to four fifths holds it, so no word of it breaks, else on two lines.
-  func rowWords(_ words: Text) -> some View {
-    ViewThatFits(in: .horizontal) {
-      ShrinkingLine(least: Windows.leastWordScale) { words.lineLimit(1).minimumScaleFactor(Windows.leastWordScale - 0.05) }
-      words.lineLimit(2).minimumScaleFactor(Windows.leastWordScale)
-    }
+  // A row's words at their own size, each whole on one line: the room's name, and under it the tag where it leads to the web.
+  func rowLabel(_ room: AppModel.Room) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      Text(room.title).font(ShellType.action).foregroundStyle(ShellPalette.ink)
+      if room == .roadmap && roadmapOnTheWeb {
+        Text(OnboardingPage.Location.web.label).font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim)
+      }
+    }.lineLimit(1).fixedSize()
   }
 
   // The kept-work note: the last line of the rows' column, and in the windows the line above Sign in.
@@ -239,6 +241,22 @@ struct WhereToStart: View {
   }
 }
 
+extension WhereToStart {
+  // The rows as one screen draws them at one text size: each 16 pt inside the column's 16 pt sides, the round picture, 16 pt, the words.
+  struct Rows: Equatable {
+    static let picture: CGFloat = 72
+    static let gap: CGFloat = 12
+    static let leastHeight: CGFloat = 96
+    // The share of their size every row's words are drawn at, so the widest stands whole on one line beside its picture and the three names stay one size.
+    let wordScale: CGFloat
+
+    init(width: CGFloat, words: CGFloat) {
+      let wordRoom = width - 5 * RoomSpace.inset - Self.picture
+      wordScale = wordRoom > 0 && words > wordRoom ? wordRoom / words : 1
+    }
+  }
+}
+
 extension WhereToStart.Windows {
   // Top to bottom inside the safe area: a space, the title and line (`head`), 28 pt, the windows, whose plates hold the `name` and `tag` line boxes, a space, the note and Sign in (`foot`), 16 pt; the two spaces share what is left, 16 pt above and 20 pt below at least.
   init?(width: CGFloat, height: CGFloat, head: CGFloat, name: CGFloat, tag: CGFloat?, plateWords: CGFloat, foot: CGFloat,
@@ -261,19 +279,18 @@ extension WhereToStart.Windows {
   }
 }
 
-// One line of text that asks ViewThatFits for the least share of its width it is offered at; the line may shrink a little further, since smaller type is set looser.
-struct ShrinkingLine: Layout {
-  let least: CGFloat
+// The room of a view drawn at a share of its size from its top leading corner: that share of the size the view asks for.
+struct Shrunk: Layout {
+  let scale: CGFloat
+  init(to scale: CGFloat) { self.scale = scale }
 
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-    guard let line = subviews.first else { return .zero }
-    guard proposal.width == nil else { return line.sizeThatFits(proposal) }
-    let whole = line.sizeThatFits(.unspecified)
-    return CGSize(width: whole.width * least, height: whole.height)
+    let whole = subviews.first?.sizeThatFits(.unspecified) ?? .zero
+    return CGSize(width: whole.width * scale, height: whole.height * scale)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    subviews.first?.place(at: bounds.origin, proposal: .unspecified)
   }
 }
 

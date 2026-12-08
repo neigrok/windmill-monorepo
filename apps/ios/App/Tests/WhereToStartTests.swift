@@ -57,6 +57,15 @@ import UIKit
     #expect(small.lefts == [.roadmap: 12, .journal: 131, .gym: 250] && small.window.width == 113)
   }
 
+  // The rows' words take one scale: their own size where the widest stands in the room beside the picture, 223 pt of a 375 pt screen and 250 pt of a 402 pt one, else the share of it that stands the widest there whole.
+  @Test func theRowsWordsShrinkTogetherUntilTheWidestStandsWhole() {
+    typealias Rows = WhereToStart.Rows
+    #expect(Rows(width: 375, words: 120) == Rows(width: 375, words: 223) && Rows(width: 375, words: 223).wordScale == 1)
+    #expect(Rows(width: 375, words: 446).wordScale == 0.5)
+    #expect(Rows(width: 402, words: 250).wordScale == 1 && Rows(width: 402, words: 312.5).wordScale == 0.8)
+    #expect(Rows(width: 0, words: 100).wordScale == 1)
+  }
+
   // A name without an imageset draws an empty window and reports nothing, so each room's 390 × 1521 picture is asked of the app's catalog.
   @Test func theAppCarriesEveryRoomsWindowPicture() {
     #expect(WhereToStart.Windows.rooms.map { UIImage(named: WhereToStart.Windows.picture($0))?.size }

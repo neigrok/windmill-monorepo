@@ -1077,13 +1077,17 @@ the introduction a phone holding work opens its room, and a phone holding nothin
 [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which draws every room as an arched
 stained-glass window, Roadmap, Journal and Gym from the left, each one button named by its room. Journal's and Gym's
 open their rooms. Roadmap's opens its room where the build carries it; elsewhere its plate says *On the web*, it is a
-link, and it opens `/roadmap` at the server's origin in the browser (`AppModel.openFromStart`). `WhereToStart.Windows`
-sizes the windows from the screen and the measured words: a picture box gives up height to the words, cut top and
-bottom by each picture's own share, and the three plates draw their words at one scale, the one that stands the widest
-inside its plate. Where the windows can't hold the words — at the accessibility text sizes, where that scale would fall
-under four fifths, or where the screen leaves a picture under three fifths of its height — a scrolling row a room
-stands in, with the introduction's round picture of the room. The
-kept-work note and Sign in, the system's glass button, end the screen; Sign in opens the account sheet as *Pick up
+link, and it opens `/roadmap` at the server's origin in the browser (`AppModel.openFromStart`), one open for one tap:
+until the system refuses the open or the app is in the background or active again, a further tap does nothing. `WhereToStart.Windows`
+sizes the windows from the screen and the measured words: each stands by its left edge, 12 pt from the screen's sides
+and 6 pt apart; a picture box gives up height to the words, cut top and bottom by each picture's own share; and the
+three plates draw their words at one scale, the one that stands the widest inside its plate. Under the windows the
+kept-work note and Sign in, the system's glass button, end the screen. Where the windows can't hold the words — at the
+accessibility text sizes, where that scale would fall under four fifths, or where the screen leaves a picture under
+three fifths of its height — each room is a row of a scrolling column, the introduction's round picture of the room
+beside its name, and the rows draw their words at one scale too, the one that stands the widest whole on one line
+(`WhereToStart.Rows`). Sign in then stands whole at the foot of the screen; the column ends in the kept-work note and
+fades into the canvas above Sign in and at the status bar (`SoftEdge`). Sign in opens the account sheet as *Pick up
 where you left off* (02b). After that
 sign-in, *Bringing it back* (02c) counts each room's visible records as they land against the totals the account's
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
