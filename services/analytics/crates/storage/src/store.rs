@@ -22,7 +22,8 @@ impl Store {
     }
 
     pub async fn connect(&self) -> Result<Session, StoreError> {
-        let connection = bounded(CONNECT_DEADLINE, PgConnection::connect_with(&self.options)).await?;
+        let connection =
+            bounded(CONNECT_DEADLINE, PgConnection::connect_with(&self.options)).await?;
         Ok(Session { connection })
     }
 }
@@ -33,7 +34,10 @@ pub struct Session {
 
 impl Session {
     pub async fn migrate(&mut self) -> Result<(), StoreError> {
-        sqlx::migrate!().run(&mut self.connection).await?;
+        // `run` takes any `Acquire`, whose bound makes its future not Send; sqlx keeps `run_direct` public for this.
+        sqlx::migrate!()
+            .run_direct(None, &mut self.connection, false)
+            .await?;
         Ok(())
     }
 

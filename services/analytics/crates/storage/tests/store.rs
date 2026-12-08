@@ -1,5 +1,6 @@
 use analytics_storage::{Lock, LockAttempt, Store, StoreError, Waiting};
 use sqlx::{Connection, PgConnection};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 struct Database {
@@ -12,8 +13,13 @@ impl Database {
     async fn new() -> Self {
         let source = std::env::var("ANALYTICS_TEST_DATABASE_URL")
             .expect("storage tests need a disposable PostgreSQL in ANALYTICS_TEST_DATABASE_URL");
-        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
-        let name = format!("analytics_store_{}_{nanos}", std::process::id());
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("analytics_store_{}_{nanos}_{next}", std::process::id());
         let mut admin = PgConnection::connect(&source).await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
             .execute(&mut admin)
@@ -155,7 +161,10 @@ async fn a_lock_whose_session_was_ended_fails_its_beat_and_frees_the_lock() {
     let next = held(&store).await;
 
     assert_eq!(ended, [true]);
-    assert_eq!(lost.map_err(|error| error.cause().to_owned()), Err("57P01".to_owned()));
+    assert_eq!(
+        lost.map_err(|error| error.cause().to_owned()),
+        Err("57P01".to_owned())
+    );
     next.release().await;
     admin.close().await.unwrap();
     database.finish().await;
