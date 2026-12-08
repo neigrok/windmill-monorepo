@@ -23,20 +23,31 @@ import SyncAPI
   // The first plain launch presents and is marked before it returns, so an exit or a crash halfway never replays it.
   @Test func theFirstPlainLaunchPresentsOnceAndIsMarkedBeforeItReturns() {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
+    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
   }
 
-  // A launch through a link, a user activity or a quick action presents nothing and leaves the mark unset, so the next plain
-  // launch presents; once marked, no launch does.
+  // A launch through a door presents nothing and leaves the mark unset, so the next plain launch presents; once marked, no
+  // launch does.
   @Test func aLaunchThroughADoorLeavesTheIntroductionToTheNextPlainLaunch() {
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: true))
-    #expect(preferences.object(forKey: OnboardingLaunch.shownKey) == nil)
-    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
-    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, deepLink: true))
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: true))
+    #expect(preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
+    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: true))
+  }
+
+  // A phone that updated can carry `windmillIntroductionShown`, which does not say the introduction was presented. It is not
+  // read: that phone presents once and takes the mark of a presentation beside it.
+  @Test func aPhoneThatUpdatedCarryingTheUnreadMarkStillPresents() {
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    preferences.set(true, forKey: "windmillIntroductionShown")
+    #expect(OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
+    #expect(preferences.dictionaryRepresentation().filter { $0.key.hasPrefix("windmillIntroduction") } as? [String: Bool]
+            == ["windmillIntroductionShown": true, "windmillIntroductionPresented": true])
+    #expect(!OnboardingLaunch.shouldPresent(preferences: preferences, throughDoor: false))
   }
 
   // What an earlier install can leave for the next: Keychain keeps a session and a signed-out one past removing the app, and
@@ -65,8 +76,8 @@ import SyncAPI
     #expect([tokens.accounts(), revocations.accounts()] == [left == .session ? ["prior-account"] : [], left == .signedOutSession ? ["prior-session"] : []])
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: service)
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
-    #expect(OnboardingLaunch.shouldPresent(preferences: model.preferences, deepLink: false))
-    #expect(preferences.bool(forKey: OnboardingLaunch.shownKey))
+    #expect(OnboardingLaunch.shouldPresent(preferences: model.preferences, throughDoor: false))
+    #expect(preferences.bool(forKey: OnboardingLaunch.presentedKey))
     #expect(try runtime.account() == nil)
     #expect(model.account == nil && model.welcome)
   }
@@ -77,7 +88,7 @@ import SyncAPI
     first.openJournal()
     first.journal.type("A line already here."); #expect(first.journal.save())
     let relaunched = try AppModel(runner: first.runner, preferences: first.preferences)
-    #expect(OnboardingLaunch.shouldPresent(preferences: relaunched.preferences, deepLink: false))
+    #expect(OnboardingLaunch.shouldPresent(preferences: relaunched.preferences, throughDoor: false))
     #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)
   }
 

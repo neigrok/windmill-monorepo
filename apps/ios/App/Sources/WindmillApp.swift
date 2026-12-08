@@ -7,13 +7,12 @@ struct WindmillApp: App {
   @State var model: AppModel?
   @State var failure: String?
   @State var introduction = false
-  @State var launchLink = false
   @State var workoutLink = false
   // A roadmap's address on the site that came before the model was ready, which it follows once it is.
   @State var roadmapLink: URL?
   // The locale every view formats in, read again when the phone's region or clock changes.
   @State var locale = Locale.app
-  @UIApplicationDelegateAdaptor(OnboardingLaunchDelegate.self) var launchDelegate
+  @UIApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
   let settings: AppSettings
   let telemetry: AppTelemetry
   let suite: String?
@@ -58,12 +57,13 @@ struct WindmillApp: App {
       WindowChrome(tint: windowTint, style: OnboardingFixture.appearance.map(UIUserInterfaceStyle.init)
         ?? (model?.appearance ?? AppModel.Appearance(preferences: preferences)).style)
     }
+    // A door that opens while the introduction is up closes it.
     .onOpenURL { url in
-      launchLink = true; introduction = false
+      introduction = false
       if url.scheme == "windmill", url.host == "workout" { workoutLink = true; model?.openActivityWorkout() }
     }
     .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
-      launchLink = true; introduction = false
+      introduction = false
       guard let url = activity.webpageURL else { return }
       if let model { model.open(roadmapLink: url) } else { roadmapLink = url }
     }
@@ -98,7 +98,7 @@ struct WindmillApp: App {
         try await OfflineFixture.prepare(created)
         await CoachFixture.prepare(created.gym, signIn: true)
         if settings.board == nil && settings.scenario == nil || onboardingFixture {
-          introduction = OnboardingLaunch.shouldPresent(preferences: created.preferences, deepLink: launchLink || launchDelegate.deepLink)
+          introduction = OnboardingLaunch.shouldPresent(preferences: created.preferences, throughDoor: QuickActionSceneDelegate.connectedThroughDoor)
         }
         if workoutLink { created.openActivityWorkout() }
         if let roadmapLink { created.open(roadmapLink: roadmapLink) }

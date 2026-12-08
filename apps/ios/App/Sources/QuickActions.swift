@@ -75,8 +75,31 @@ enum QuickAction: Equatable {
   }
 }
 
-// A quick action chosen while Windmill runs reaches the scene; one that launched it arrives with the scene's connection.
+// Every scene takes the delegate below.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+  func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                   options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+    configuration.delegateClass = QuickActionSceneDelegate.self
+    return configuration
+  }
+}
+
+// What launched Windmill arrives with the scene's connection, on every cold launch and before the first screen: a link, a
+// user activity or one of Windmill's quick actions is a door the person chose. A launch through one is known from here, since
+// a link's own callback can come after the launch has decided what to open. The quick action itself waits for the first
+// screen. A quick action chosen while Windmill runs reaches the scene.
 @MainActor final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+  static var connectedThroughDoor = false
+  static func connectsThroughDoor(links: Int, activities: Int, quickAction: QuickAction?) -> Bool {
+    links > 0 || activities > 0 || quickAction != nil
+  }
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    let action = options.shortcutItem.flatMap(QuickAction.init)
+    Self.connectedThroughDoor = Self.connectsThroughDoor(links: options.urlContexts.count, activities: options.userActivities.count,
+                                                         quickAction: action)
+    if let action { QuickActionHandler.perform(action) }
+  }
   func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                    completionHandler: @escaping (Bool) -> Void) {
     guard let action = QuickAction(shortcutItem) else { completionHandler(false); return }

@@ -54,31 +54,16 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   }
 }
 
-// The introduction opens the first plain launch of every install and is marked shown as it does, so an exit halfway never
-// replays it. A launch through a link, a user activity or a quick action opens that door and leaves the mark for the next
-// plain launch. The mark is all the rule reads: whoever is on the phone, whatever it holds, sees the introduction once.
+// The introduction opens the first plain launch on which this install has not presented it, whoever is on the phone and
+// whatever it holds. The mark is set as the introduction is presented and at no other time, so an exit halfway never
+// replays it and a launch through a door, which opens that door, leaves it to the next plain launch. The mark and the door
+// are all the rule reads.
 enum OnboardingLaunch {
-  static let shownKey = "windmillIntroductionShown"
-  static func shouldPresent(preferences: UserDefaults, deepLink: Bool) -> Bool {
-    guard !deepLink, !preferences.bool(forKey: shownKey) else { return false }
-    preferences.set(true, forKey: shownKey)
+  static let presentedKey = "windmillIntroductionPresented"
+  static func shouldPresent(preferences: UserDefaults, throughDoor: Bool) -> Bool {
+    guard !throughDoor, !preferences.bool(forKey: presentedKey) else { return false }
+    preferences.set(true, forKey: presentedKey)
     return true
-  }
-}
-
-final class OnboardingLaunchDelegate: NSObject, UIApplicationDelegate {
-  var deepLink = false
-  func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-    deepLink = options?[.url] != nil || options?[.userActivityDictionary] != nil
-    return true
-  }
-  // A quick action that launches Windmill is a door the person chose, so it opens past the introduction.
-  func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
-                   options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-    if let item = options.shortcutItem, let action = QuickAction(item) { deepLink = true; QuickActionHandler.perform(action) }
-    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
-    configuration.delegateClass = QuickActionSceneDelegate.self
-    return configuration
   }
 }
 

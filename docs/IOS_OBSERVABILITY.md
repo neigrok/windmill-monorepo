@@ -571,9 +571,12 @@ Paused Apple linking validates the verified account id before bearer attachment.
 HTTP 404 as already removed, alongside 204.
 
 The four-page introduction records each viewed page, Skip and completion; opening About Windmill
-records replay before the sheet's page views. `first_launch` is the first plain launch of an install,
-whatever the phone already holds, so a reinstall is counted again; a launch through a link, a user activity
-or a quick action records none of them and leaves the introduction to the next plain launch.
+records replay before the sheet's page views. `first_launch` is every presentation at a launch: the first
+plain launch on which the install has not presented the introduction, whatever the phone already holds. A
+reinstall is counted again, and an install that updated is counted once on its next plain launch, since the
+`windmillIntroductionShown` it can carry does not say the introduction was presented and is not read. A
+launch through a link, a user activity or a quick action records none of them and leaves the introduction
+to the next plain launch.
 Its labels contain no picture text or user content.
 It crosses no boundary and reports no failure. Its pictures and rim are bundled assets, which
 `OnboardingLaunchTests` asks of the app's catalog; a page draws nothing until every page's words

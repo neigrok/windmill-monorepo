@@ -64,6 +64,17 @@ import SyncAPI
     #expect(recorder.entries.withLock { $0 }.filter { $0.name == "quick_action" }.map(\.properties) == [["item": "write"]])
   }
 
+  // A scene that connects with a link, a user activity or one of Windmill's quick actions connects through a door; a plain
+  // launch and a shortcut that is not ours connect through none.
+  @Test func aLinkAUserActivityOrOneOfWindmillsQuickActionsConnectsThroughADoor() {
+    let connections: [(Int, Int, QuickAction?)] = [
+      (0, 0, nil), (1, 0, nil), (0, 1, nil), (0, 0, QuickAction(QuickAction.write.shortcut)),
+      (0, 0, QuickAction(UIApplicationShortcutItem(type: "elsewhere", localizedTitle: "Write tonight"))),
+    ]
+    #expect(connections.map { QuickActionSceneDelegate.connectsThroughDoor(links: $0, activities: $1, quickAction: $2) }
+            == [false, true, true, true, false])
+  }
+
   // A quick action chosen while Windmill runs reaches the scene's delegate, which hands it to the model; another shortcut is not ours.
   @Test func theSceneDelegateHandsItsQuickActionToTheModel() throws {
     let recorder = TelemetryRecorder(), (_, app) = try model(recorder)

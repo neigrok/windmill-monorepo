@@ -1061,10 +1061,12 @@ An echo sheet up when an account sheet is asked for steps aside first (`AppModel
 presenter holds one sheet.
 The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
 exists, with the current room checked; the separate account button opens You. The last room persists across launches. The
-introduction opens the first plain launch of every install, whatever the phone holds, and is marked shown as it opens
-(`OnboardingLaunch.shouldPresent`); a launch through a link, a user activity or a quick action opens that door instead and
-leaves the introduction to the next plain launch. After it a phone holding nothing gets a door for each of those rooms on
-Where to start?, and a phone holding work opens its room. Where to start?'s quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
+introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
+marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch.shouldPresent`). The `windmillIntroductionShown` an
+updated install can carry does not say the introduction was presented and is not read, so that install presents once. A launch
+through a link, a user activity or a quick action is known from what UIKit hands the connecting scene
+(`QuickActionSceneDelegate`); it opens that door instead and leaves the introduction to the next plain launch. After it
+a phone holding nothing gets a door for each of those rooms on Where to start?, and a phone holding work opens its room. Where to start?'s quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
 sign-in, *Bringing it back* (02c) counts each room's visible records as they land against the totals the account's
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds
