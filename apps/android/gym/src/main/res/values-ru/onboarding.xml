@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Нанеси на карту то, что изучаешь.</string>
     <string name="onboarding_body_roadmap">Твоя цель в виде дерева навыков. Каждый шаг открывает следующий, и ты видишь, как оно растёт.</string>
     <string name="onboarding_title_journal">По странице каждый вечер.</string>
-    <string name="onboarding_body_journal">Напиши строчку или страницу своими словами. Ничего не оценивается и никому не показывается.</string>
+    <string name="onboarding_body_journal">Напиши строчку или страницу своими словами.</string>
     <string name="onboarding_title_gym">Запиши подход.</string>
     <string name="onboarding_body_gym">Два нажатия на подход — и в следующий раз твои цифры уже на месте.</string>
     <string name="onboarding_kicker_roadmap">КАРТА</string>

@@ -764,7 +764,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   product glimpse per page with its words leading from the left (`OnboardingGlimpses.kt`), and its
   first three bodies read *One account keeps them together. You can start without one.*, *Your goal
   as a skill tree. Each step opens the next, and you watch it grow.* and *Write a line or a page,
-  in your own words. Nothing is graded or shared.*; the iPhone's read *A skill tree, a journal and
+  in your own words.*; the iPhone's read *A skill tree, a journal and
   a workout log under one roof. You can start without an account.*, *Plant a goal as a tree of
   steps. Each one you finish opens the next, and you watch it grow.* and *End the day with a line
   or a page, in your own words. Nothing is graded or shared.* The iPhone's Roadmap title takes the

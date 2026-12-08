@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">যা শিখছেন, তার মানচিত্র আঁকুন।</string>
     <string name="onboarding_body_roadmap">আপনার লক্ষ্য, একটি স্কিল ট্রি হিসেবে। প্রতিটি ধাপ পরেরটি খুলে দেয়, আর আপনি দেখেন সেটি বেড়ে উঠছে।</string>
     <string name="onboarding_title_journal">প্রতি রাতে একটি পাতা।</string>
-    <string name="onboarding_body_journal">এক লাইন বা এক পাতা লিখুন, নিজের ভাষায়। কিছুতেই নম্বর দেওয়া হয় না, কিছুই শেয়ার করা হয় না।</string>
+    <string name="onboarding_body_journal">এক লাইন বা এক পাতা লিখুন, নিজের ভাষায়।</string>
     <string name="onboarding_title_gym">সেটটি লগ করুন।</string>
     <string name="onboarding_body_gym">প্রতি সেটে দুটি ট্যাপ, আর পরের বার আপনার সংখ্যাগুলো আগে থেকেই বসানো থাকে।</string>
     <string name="onboarding_kicker_roadmap">রোডম্যাপ</string>

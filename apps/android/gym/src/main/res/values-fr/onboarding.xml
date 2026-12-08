@@ -10,7 +10,7 @@
     <string name="onboarding_title_roadmap">Cartographie ce que tu apprends.</string>
     <string name="onboarding_body_roadmap">Ton objectif en arbre de compétences. Chaque étape ouvre la suivante, et tu le vois grandir.</string>
     <string name="onboarding_title_journal">Une page par soir.</string>
-    <string name="onboarding_body_journal">Écris une ligne ou une page, avec tes propres mots. Rien n’est évalué ni partagé.</string>
+    <string name="onboarding_body_journal">Écris une ligne ou une page, avec tes propres mots.</string>
     <string name="onboarding_title_gym">Note la série.</string>
     <string name="onboarding_body_gym">Deux appuis par série, et la prochaine fois tes chiffres sont déjà là.</string>
     <string name="onboarding_kicker_roadmap">PARCOURS</string>
