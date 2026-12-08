@@ -30,9 +30,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -56,8 +58,7 @@ import works.windmill.gym.ui.GymTextScale
 import works.windmill.platform.design.WindmillColor
 import works.windmill.platform.telemetry.LocalTelemetry
 
-// The introduction's four pages: the name each carries in events, its stained-glass picture and what the picture shows,
-// and its words. The kicker names a room, and the tag says where that room lives.
+// The introduction's four pages: each one's name in events, stained-glass picture and scene, room kicker, words and where its room lives.
 enum class OnboardingPage(
     val screen: String,
     @DrawableRes val picture: Int,
@@ -77,10 +78,7 @@ enum class OnboardingPage(
         R.string.onboarding_kicker_gym, R.string.onboarding_title_gym, R.string.onboarding_body_gym, R.string.onboarding_gym_where),
 }
 
-// Where the four pages stand in a pager `height` pixels tall, each page's words `words` pixels tall on a column `column`
-// wide. The picture has one size on every page: what the tallest words leave, 346 dp at most, 150 dp at least and never
-// wider than the column. The picture, the gap and the tallest words make one block, and the height the block leaves free
-// stands 2 : 3 above and below it. At large text the words lead the block and the picture follows them at 260 dp.
+// Where the four pages stand, in pixels: one picture size on every page, set by the tallest words, with the free height 2 : 3 above and below it.
 internal data class OnboardingFrame(val density: Float, val height: Int, val column: Int, val words: List<Int>, val wordsLead: Boolean) {
     val gap = (28 * density).roundToInt()
     val picture =
@@ -92,7 +90,7 @@ internal data class OnboardingFrame(val density: Float, val height: Int, val col
     fun scrolls(page: OnboardingPage) = top + picture + gap + words[page.ordinal] > height
 }
 
-// A page that scrolls fades this much of its foot into the canvas.
+// A page that scrolls fades this much of its foot into the canvas, and as much of its head once it is scrolled that far.
 private val fade = 24.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,7 +112,10 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
     var opened by rememberSaveable { mutableStateOf(false) }
     val currentExit by rememberUpdatedState(onExit)
     val currentPageSettled by rememberUpdatedState(onPageSettled)
+    var exited by remember { mutableStateOf(false) }
     fun exit(outcome: String) {
+        if (exited) return
+        exited = true
         telemetry.event("onboarding_exited", mapOf("state" to state, "screen" to OnboardingPage.entries[pager.settledPage].screen, "outcome" to outcome))
         currentExit()
     }
@@ -181,11 +182,21 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
                     val brand = stringResource(R.string.onboarding_brand)
                     val density = LocalDensity.current
                     CompositionLocalProvider(LocalDensity provides Density(density.density, 1f)) {
-                    Row(Modifier.padding(start = 4.dp).clearAndSetSemantics { contentDescription = brand; traversalIndex = -1f },
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Image(painterResource(R.drawable.onboarding_brand_mark), null, Modifier.size(42.45.dp, 44.dp))
-                    Text(stringResource(R.string.onboarding_brand), color = WindmillColor.terracotta400, style = GymType.wordmark)
-                }
+                        // The word stands whole beside the mark, or the mark stands alone where the bar has no room for the word.
+                        Layout({
+                            Image(painterResource(R.drawable.onboarding_brand_mark), null, Modifier.size(42.45.dp, 44.dp))
+                            Text(brand, color = WindmillColor.terracotta.color, style = GymType.wordmark, maxLines = 1, softWrap = false)
+                        }, Modifier.padding(start = 4.dp).clearAndSetSemantics { contentDescription = brand; traversalIndex = -1f }) { (mark, word), room ->
+                            val markSet = mark.measure(Constraints())
+                            val wordSet = word.measure(Constraints())
+                            val wordStart = markSet.width + 10.dp.roundToPx()
+                            val whole = wordStart + wordSet.width <= room.maxWidth
+                            val height = maxOf(markSet.height, wordSet.height)
+                            layout(if (whole) wordStart + wordSet.width else markSet.width, height) {
+                                markSet.placeRelative(0, Alignment.CenterVertically.align(markSet.height, height))
+                                if (whole) wordSet.placeRelative(wordStart, Alignment.CenterVertically.align(wordSet.height, height))
+                            }
+                        }
                     }
                 }
             },
@@ -207,8 +218,7 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
             windowInsets = WindowInsets(0, 0, 0, 0),
             colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.surface),
         )
-        // Every page's words are measured before any page is composed, so the first frame already holds the one picture
-        // size and place they leave.
+        // Every page's words are measured before any page is composed, so the first frame holds the one picture size they leave.
         val wordsLead = GymTextScale.stacked
         SubcomposeLayout(Modifier.weight(1f).fillMaxWidth()) { constraints ->
             val column = constraints.maxWidth - 2 * GymLayout.gutter.roundToPx()
@@ -257,14 +267,19 @@ fun OnboardingPager(replay: Boolean, onExit: () -> Unit, reducedMotion: Boolean?
 @Composable
 private fun Page(page: OnboardingPage, frame: OnboardingFrame, current: Boolean) {
     val scrolls = frame.scrolls(page)
+    val scroll = rememberScrollState()
     val canvas = MaterialTheme.colorScheme.surface
     Column(Modifier.fillMaxSize()
         .drawWithContent {
             drawContent()
-            if (scrolls) drawRect(Brush.verticalGradient(listOf(canvas.copy(alpha = 0f), canvas), size.height - fade.toPx(), size.height),
-                Offset(0f, size.height - fade.toPx()))
+            if (scrolls) {
+                val head = minOf(scroll.value.toFloat(), fade.toPx())
+                if (head > 0f) drawRect(Brush.verticalGradient(listOf(canvas, canvas.copy(alpha = 0f)), 0f, head), size = Size(size.width, head))
+                drawRect(Brush.verticalGradient(listOf(canvas.copy(alpha = 0f), canvas), size.height - fade.toPx(), size.height),
+                    Offset(0f, size.height - fade.toPx()))
+            }
         }
-        .verticalScroll(rememberScrollState(), enabled = scrolls)
+        .verticalScroll(scroll, enabled = scrolls)
         .testTag("onboarding_page_${page.ordinal}")
         .padding(horizontal = GymLayout.gutter)
         .semantics { isTraversalGroup = false; if (!current) hideFromAccessibility() },
@@ -294,18 +309,18 @@ private fun PagePicture(page: OnboardingPage, size: Dp) {
         filterQuality = FilterQuality.High)
 }
 
-// A page's words, centred on the column: the room's kicker beside its dot, the title, the body and where the room lives.
-// The room this phone carries wears the accent on its tag.
+// A page's words, centred on the column; the kicker's dot grows with the text, and the room this phone carries wears the accent on its tag.
 @Composable
 private fun PageWords(page: OnboardingPage, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
+    val textScale = LocalDensity.current.fontScale
     Column(modifier.fillMaxWidth().semantics { isTraversalGroup = false }, verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         page.kicker?.let { kicker ->
             Row(Modifier.semantics(mergeDescendants = true) { traversalIndex = 1f },
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(7.dp).background(when (page) {
-                    OnboardingPage.Roadmap -> WindmillColor.terracotta400
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp * textScale)) {
+                Box(Modifier.size(7.dp * textScale).testTag("onboarding_kicker_dot").background(when (page) {
+                    OnboardingPage.Roadmap -> WindmillColor.terracotta.color
                     OnboardingPage.Journal -> WindmillColor.lamp.color
                     else -> colors.primary
                 }, CircleShape))

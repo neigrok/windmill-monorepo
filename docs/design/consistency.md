@@ -737,7 +737,7 @@ and Android disagree.
 Drawings: Shell iOS section
 [Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037) and
 Shell Android section
-[A-R1…A-R4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=605-3425). The
+[A1…A4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=605-3425). The
 four-screen introduction was decided on 2026-10-04 — direction A · Three rooms, iOS page 4 leads to
 Where to start?, About Windmill in You and the account sheet, and the four screens are the accepted
 exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`):
@@ -748,9 +748,6 @@ words centred beneath in balanced lines.
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9f · Android's glimpse boards.** Shell · Android A4 (`2:10131`, Daylight `2:10203`) is titled
-  🚀 In production and draws the gym glimpse; Android builds the round pictures of A-R1…A-R4
-  (`605:3425`) and draws no glimpse. For the designer: archive the glimpse boards.
 - **9g · Where each product lives.** The iOS app tags Journal and Gym *In this app* and Roadmap
   *On the web* (`Onboarding.swift`); Android tags Roadmap and Journal *On the web* and Gym
   *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the
@@ -760,16 +757,16 @@ words centred beneath in balanced lines.
   At the standard sizes the picture keeps the lead at one size on all four pages, the size the
   tallest page's words leave, from 346 pt down to a 150 pt floor before any page scrolls; a page
   that scrolls fades its bottom edge under the dots. Android does the same in dp, with the words
-  leading from font scale 1.5 (`OnboardingPager.kt`).
+  leading from font scale 1.5; a scrolled page fades its top edge too, the kicker's dot grows with
+  the text, and the mark stands alone where the top bar cannot hold the word beside Skip
+  (`OnboardingPager.kt`).
 - **9i · The two phones' pictures and words.** Android's Journal body is one sentence, *End the
   day with a line or a page, in your own words.* (`gym/src/main/res/values/onboarding.xml`); the
   iPhone's adds *Nothing is graded or shared.* (`Onboarding.swift`). In Indonesian both phones'
   Roadmap title reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan
-  apa yang sedang kamu pelajari*. Shell · Android A-R1…A-R4 draw the title in ExtraBold and, in
-  Light, the wordmark and the Roadmap dot in `#BC6C42`; Android sets the title in Bold and both in
-  `#D08A5E` in either mode (`GymType.kt`, `OnboardingPager.kt`). For the owner: which of the two
-  moves. For the designer: the Design System library's iOS `Onboarding / Glimpse` components
-  (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
+  apa yang sedang kamu pelajari*. For the designer: the Design System library's iOS
+  `Onboarding / Glimpse` components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen
+  left to draw.
 
 ## Roadmap
 

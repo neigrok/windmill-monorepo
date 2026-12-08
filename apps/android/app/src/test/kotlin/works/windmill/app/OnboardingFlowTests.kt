@@ -195,6 +195,8 @@ class OnboardingFlowTests {
             compose.onNodeWithContentDescription("Your account").performClick()
             compose.onNodeWithText("About Windmill").performClick()
             compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
+            val prefs = compose.activity.getSharedPreferences(OnboardingLaunch.preferencesName, 0)
+            assertEquals(mapOf("presented" to true), prefs.all)
             compose.runOnIdle {
                 androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
                     compose.activity, Intent(Intent.ACTION_VIEW, Uri.parse("windmill://workout"))
@@ -203,6 +205,7 @@ class OnboardingFlowTests {
             compose.onNodeWithTag("onboarding").assertDoesNotExist()
             compose.onNodeWithText("You").assertDoesNotExist()
             compose.assertSignedOutEmptyGymOpensRoutines()
+            assertEquals(mapOf("presented" to true), prefs.all)
         } finally {
             compose.runOnUiThread { compose.activity.intent = originalIntent }
         }
@@ -471,5 +474,50 @@ class OnboardingLifecycleTests {
         androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnStop(controller.get())
         controller.destroy()
         assertEquals(listOf(mapOf("state" to "first_launch", "screen" to "journal", "outcome" to "closed")), exits)
+    }
+
+    @Test
+    fun aDoorDuringTheIntroductionClosesItClearsTheMarkAndTheNextPlainLaunchPresentsItAgain() {
+        val controller = activity()
+        val prefs = controller.get().getSharedPreferences(OnboardingLaunch.preferencesName, 0)
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithContentDescription("Page 2 of 4").assertIsDisplayed()
+        assertEquals(mapOf("presented" to true), prefs.all)
+        compose.runOnIdle {
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnNewIntent(
+                controller.get(), Intent(Intent.ACTION_VIEW, Uri.parse("windmill://workout"))
+                    .setClass(controller.get(), MainActivity::class.java))
+        }
+        compose.onNodeWithTag("onboarding").assertDoesNotExist()
+        compose.assertSignedOutEmptyGymOpensRoutines()
+        assertEquals(emptyMap<String, Any>(), prefs.all)
+        assertEquals(listOf(mapOf("state" to "first_launch", "screen" to "roadmap", "outcome" to "closed")), exits)
+        controller.pause().stop().destroy()
+        val again = activity()
+        try {
+            compose.onNodeWithTag("onboarding").assertIsDisplayed()
+            compose.onNodeWithText("Three ways to grow.").assertIsDisplayed()
+            assertEquals(mapOf("presented" to true), prefs.all)
+        } finally {
+            again.pause().stop().destroy()
+        }
+    }
+
+    @Test
+    fun finishingWithTheReplayOpenReportsItsScreenOnceEvenWithRepeatedStops() {
+        val controller = activity()
+        compose.onNodeWithText("Skip").performClick()
+        compose.onNodeWithContentDescription("Your account").performClick()
+        compose.onNodeWithText("About Windmill").performClick()
+        compose.onNodeWithText("Next").performClick()
+        compose.onNodeWithContentDescription("Page 2 of 4").assertIsDisplayed()
+        controller.get().finish()
+        controller.pause().stop()
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().callActivityOnStop(controller.get())
+        controller.destroy()
+        assertEquals(listOf(
+            mapOf("state" to "first_launch", "screen" to "windmill", "outcome" to "skipped"),
+            mapOf("state" to "replay", "screen" to "roadmap", "outcome" to "closed"),
+        ), exits)
     }
 }

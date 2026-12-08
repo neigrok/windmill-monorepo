@@ -26,13 +26,12 @@ import works.windmill.platform.telemetry.Telemetry
 @Config(sdk = [34], application = Application::class)
 class OnboardingLaunchTests {
     private lateinit var context: Context
-    private val failures = mutableListOf<String>()
+    private val failures = mutableListOf<Pair<String, Throwable>>()
     private val telemetry = object : Telemetry {
         override fun event(name: String, properties: Map<String, String>) = Unit
         override fun failure(operation: String, error: Throwable, properties: Map<String, String>) {
             assertEquals(emptyMap<String, String>(), properties)
-            assertTrue(error is IOException)
-            failures += operation
+            failures += operation to error
         }
     }
 
@@ -54,7 +53,7 @@ class OnboardingLaunchTests {
         assertEquals(mapOf("presented" to true), mark())
         assertFalse(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -63,7 +62,7 @@ class OnboardingLaunchTests {
         val launch = OnboardingLaunch(context, telemetry)
         assertEquals(listOf(false, false), listOf(launch.presents(plain()), launch.presents(plain())))
         assertEquals(mapOf("presented" to true), mark())
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -72,7 +71,7 @@ class OnboardingLaunchTests {
         assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("examined" to true, "presented" to true), mark())
         assertFalse(OnboardingLaunch(context, telemetry).presents(plain()))
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -80,7 +79,7 @@ class OnboardingLaunchTests {
         context.getSharedPreferences("works.windmill.session", Context.MODE_PRIVATE).edit().putString("user", "u.owner").commit()
         assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -91,7 +90,7 @@ class OnboardingLaunchTests {
         context.getSharedPreferences("workout-notifications", Context.MODE_PRIVATE).edit().putBoolean("asked", true).commit()
         assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -102,7 +101,7 @@ class OnboardingLaunchTests {
         shadowOf(context.packageManager).installPackage(install)
         assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -120,7 +119,20 @@ class OnboardingLaunchTests {
         assertTrue(launch.presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
         assertEquals(listOf(false, false, false, false), doors.map { launch.presents(it) })
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
+    }
+
+    @Test
+    fun anIntroductionADoorClosedIsPresentedAgainAtTheNextPlainLaunch() {
+        context.getSharedPreferences(OnboardingLaunch.preferencesName, Context.MODE_PRIVATE).edit().putBoolean("examined", true).commit()
+        val launch = OnboardingLaunch(context, telemetry)
+        assertTrue(launch.presents(plain()))
+        assertEquals(mapOf("examined" to true, "presented" to true), mark())
+        launch.closedByADoor()
+        assertEquals(mapOf("examined" to true), mark())
+        assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
+        assertEquals(mapOf("examined" to true, "presented" to true), mark())
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -129,7 +141,7 @@ class OnboardingLaunchTests {
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw IOException()
         }
         assertFalse(OnboardingLaunch(unavailable, telemetry).presents(Intent(Intent.ACTION_VIEW, Uri.parse("windmill://workout"))))
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
@@ -140,20 +152,21 @@ class OnboardingLaunchTests {
         assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
         assertEquals(mapOf("presented" to true), mark())
         assertFalse(OnboardingLaunch(context, telemetry).presents(plain()))
-        assertEquals(emptyList<String>(), failures)
+        assertEquals(emptyList<Pair<String, Throwable>>(), failures)
     }
 
     @Test
-    fun aMarkThatCannotBeReadPresentsNothingAndReportsTheStorageBoundary() {
+    fun preferencesThatCannotBeOpenedPresentNothingAndReportTheExceptionCaught() {
+        val refusal = IllegalStateException()
         val unavailable = object : ContextWrapper(context) {
-            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw IOException()
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw refusal
         }
         assertFalse(OnboardingLaunch(unavailable, telemetry).presents(plain()))
-        assertEquals(listOf("onboarding_storage"), failures)
+        assertEquals(listOf<Pair<String, Throwable>>("onboarding_storage" to refusal), failures)
     }
 
     @Test
-    fun aMarkThatCannotBeCommittedPresentsNothingAndReportsTheStorageBoundary() {
+    fun aMarkThatIsNotSavedPresentsNothingAndReportsItsOwnException() {
         val prefs = context.getSharedPreferences(OnboardingLaunch.preferencesName, Context.MODE_PRIVATE)
         val unavailable = object : ContextWrapper(context) {
             override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = object : SharedPreferences by prefs {
@@ -167,7 +180,33 @@ class OnboardingLaunchTests {
             }
         }
         assertFalse(OnboardingLaunch(unavailable, telemetry).presents(plain()))
-        assertEquals(listOf("onboarding_storage"), failures)
+        assertEquals(listOf("onboarding_storage" to OnboardingMarkUnsaved::class), failures.map { it.first to it.second::class })
         assertEquals(emptyMap<String, Any>(), mark())
+    }
+
+    @Test
+    fun aMarkThatCannotBeClearedStaysAndReportsTheExceptionCaughtOrItsOwn() {
+        assertTrue(OnboardingLaunch(context, telemetry).presents(plain()))
+        val refusal = IllegalStateException()
+        val closed = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = throw refusal
+        }
+        val prefs = context.getSharedPreferences(OnboardingLaunch.preferencesName, Context.MODE_PRIVATE)
+        val unsaved = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences = object : SharedPreferences by prefs {
+                override fun edit(): SharedPreferences.Editor {
+                    val editor = prefs.edit()
+                    return object : SharedPreferences.Editor by editor {
+                        override fun remove(key: String?): SharedPreferences.Editor = this
+                        override fun commit(): Boolean = false
+                    }
+                }
+            }
+        }
+        OnboardingLaunch(closed, telemetry).closedByADoor()
+        assertEquals(listOf<Pair<String, Throwable>>("onboarding_storage" to refusal), failures)
+        OnboardingLaunch(unsaved, telemetry).closedByADoor()
+        assertEquals(listOf("onboarding_storage" to OnboardingMarkUnsaved::class), failures.drop(1).map { it.first to it.second::class })
+        assertEquals(mapOf("presented" to true), mark())
     }
 }

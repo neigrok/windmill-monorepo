@@ -150,8 +150,8 @@ The gym palette owns native error and on-error roles separately from refusal tex
 verdigris for the app and onboarding, gold-700 for record text and the approved warm record wash.
 Unused hover and pressed accent fields are absent; native state layers belong to the shared-part
 implementation. The routine picker uses the approved surface role and the live-link Revoke action
-uses the accent. All 35 focused palette/account/onboarding/planning/sharing tests pass with zero skips;
-four capture-tool tests pass. Native colour acceptance covers all four recipes in Dark and Daylight.
+uses the accent. Four capture-tool tests pass. Native colour acceptance covers all four recipes in
+Dark and Daylight.
 The final picker body uses #161C1D / #F8F6F4; the live-link Revoke action uses the accent.
 The combined Name/Equipment/Targets form and retained picker return are recorded under task 18.
 

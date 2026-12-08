@@ -73,6 +73,7 @@ import works.windmill.platform.i18n.text
 class MainActivity : ComponentActivity() {
     private var introduction by mutableStateOf(false)
     private var introductionPage = OnboardingPage.Windmill
+    private var replayPage: OnboardingPage? = null
     private var launchRevision by mutableIntStateOf(0)
     private var tileLaunchRevision by mutableIntStateOf(0)
 
@@ -95,7 +96,7 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(LocalWindmillDark provides dark) {
                 Root(runtime, introduction, onIntroductionExit = { introduction = false },
                     launchRevision = launchRevision, tileLaunchRevision = tileLaunchRevision,
-                    onIntroductionPage = { introductionPage = it })
+                    onIntroductionPage = { introductionPage = it }, onReplayPage = { replayPage = it })
             }
         }
     }
@@ -110,8 +111,11 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.opensADoor) {
-            if (introduction) (application as WindmillApplication).telemetry.event("onboarding_exited",
-                mapOf("state" to "first_launch", "screen" to introductionPage.screen, "outcome" to "closed"))
+            if (introduction) {
+                (application as WindmillApplication).onboardingLaunch.closedByADoor()
+                (application as WindmillApplication).telemetry.event("onboarding_exited",
+                    mapOf("state" to "first_launch", "screen" to introductionPage.screen, "outcome" to "closed"))
+            }
             introduction = false
             launchRevision++
         }
@@ -129,6 +133,11 @@ class MainActivity : ComponentActivity() {
             introduction = false
             (application as WindmillApplication).telemetry.event("onboarding_exited",
                 mapOf("state" to "first_launch", "screen" to introductionPage.screen, "outcome" to "closed"))
+        }
+        if (isFinishing) replayPage?.let { page ->
+            replayPage = null
+            (application as WindmillApplication).telemetry.event("onboarding_exited",
+                mapOf("state" to "replay", "screen" to page.screen, "outcome" to "closed"))
         }
         (application as WindmillApplication).telemetry.event("app_backgrounded")
         super.onStop()
@@ -182,7 +191,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntroductionExit: () -> Unit,
-    launchRevision: Int = 0, tileLaunchRevision: Int = 0, onIntroductionPage: (OnboardingPage) -> Unit = {}) {
+    launchRevision: Int = 0, tileLaunchRevision: Int = 0, onIntroductionPage: (OnboardingPage) -> Unit = {},
+    onReplayPage: (OnboardingPage?) -> Unit = {}) {
     val auth = runtime.auth
     LaunchedEffect(Unit) { if (auth.handoffRevision == 0L) auth.restore() }
     val scope = rememberCoroutineScope()
@@ -224,6 +234,7 @@ internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntrodu
             runtime.telemetry.event("onboarding_exited", mapOf("state" to "replay",
                 "screen" to aboutPage.screen, "outcome" to "closed"))
             about = false
+            onReplayPage(null)
         }
     }
     val shell = remember {
@@ -274,8 +285,8 @@ internal fun Root(runtime: WindmillApplication, introduction: Boolean, onIntrodu
                                 TextButton(onClick = shell.openSignIn) { Text(stringResource(PlatformR.string.platform_sign_in)) }
                             }
                         }
-                        if (about) OnboardingPager(replay = true, onExit = { about = false; youUp = true },
-                            onPageSettled = { aboutPage = it })
+                        if (about) OnboardingPager(replay = true, onExit = { about = false; youUp = true; onReplayPage(null) },
+                            onPageSettled = { aboutPage = it; onReplayPage(it) })
                     }
                     if (runtime.accountDeletion.visible) DeleteAccount(runtime.accountDeletion) { done -> youUp = !done; signIn = false }
                     if (youUp && !about && !runtime.accountDeletion.visible && runtime.engineSession.decision == null) YouSheet(auth, onDismiss = { auth.status.user?.id?.let(signInAttempts::complete) ?: signInAttempts.cancel(); youUp = false },

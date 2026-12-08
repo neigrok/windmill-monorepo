@@ -6,8 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import works.windmill.gym.ui.GymSkin
 
-// Screens read type and colour through the theme's roles. A type size or a hex colour is written only where the roles
-// are defined.
+// Screens read type and colour through the theme's roles: a type size or a hex colour is written only where the roles are defined.
 class ThemeRolesTests {
     private val android = File(checkNotNull(System.getProperty("windmill.android")))
     private val sources = listOf("app/src/main", "app/src/debug", "platform/src/main", "gym/src/main", "gym/src/debug")

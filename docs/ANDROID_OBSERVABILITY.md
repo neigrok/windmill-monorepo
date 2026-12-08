@@ -173,7 +173,7 @@ type also occurs during network loss. Failures of the telemetry pipeline itself 
 | `gym_sign_in_decision` | gym | Answering the sign-in decision fails |
 | `http_request` | platform | A request that names no operation fails unexpectedly |
 | `onboarding_motion_settings` | gym | Reading or watching the system animation setting fails |
-| `onboarding_storage` | app | The introduction's mark, `presented`, cannot be read or saved |
+| `onboarding_storage` | app | The introduction's preferences cannot be opened, or its mark, `presented`, cannot be saved or, when a door closes the introduction, cleared. The exception caught is the one reported; a save or a clearing that returns false reports `OnboardingMarkUnsaved`. A damaged preferences file reads as no mark and reports nothing, so the introduction is presented again |
 | `session_decode` | platform | The saved session cannot be decoded |
 | `session_key` | platform | The Keystore key for the session cannot be created or read |
 | `session_migrate` | platform | Sealing or persisting a session saved by an older build fails; reported once per process, with the plaintext retained but unused |
@@ -245,7 +245,7 @@ the rest in `gym/telemetry/GymEvents.kt`, owns the `onboarding_` prefix, and the
 | `gym_sign_out` | gym | `state`: `shown`; `action`: `keep`, `discard`, `cancel`; `outcome`: `completed`, `failed`. Keep and Discard send their outcome signed out, under the phone's device id, so it cannot be joined to `shown` per user. A sign-out nobody was asked about (an expired session, account deletion) sends none |
 | `onboarding_action` | gym | `state`: `first_launch`, `replay`; `screen`: `windmill`, `roadmap`, `journal`, `gym`; `action`: `next`, `back`, `swipe`, `adjust` |
 | `onboarding_exited` | gym, app | `state`: `first_launch`, `replay`; `screen`: `windmill`, `roadmap`, `journal`, `gym`; `outcome`: `skipped`, `completed`, `back`, `closed` |
-| `onboarding_opened` | gym | `state`: `first_launch` (presented at launch: the first plain launch of an install that does not hold the `presented` mark, so an install updated from a version without the mark counts once too), `replay` (opened from About Windmill). The other `onboarding_` events carry the same `state` |
+| `onboarding_opened` | gym | `state`: `first_launch` (presented at launch: a plain launch of an install that does not hold the `presented` mark, so an install updated from a version without the mark counts once too, and an install whose introduction a door closed counts again when it is presented again), `replay` (opened from About Windmill). The other `onboarding_` events carry the same `state`. An opening has no `onboarding_exited` when the process is reclaimed while the introduction is up |
 | `onboarding_page_viewed` | gym | `state`: `first_launch`, `replay`; `screen`: `windmill`, `roadmap`, `journal`, `gym` |
 | `sync_connectivity` | app | `state`: `online`, `offline`, as the default network's own callback reports it: offline once that network is lost |
 | `sync_engine` | app | A sync engine result other than success: `operation` (the engine operation), `outcome`: `refused`, `failure`, `timeout`; `failure_kind` (the engine's code); `status` |

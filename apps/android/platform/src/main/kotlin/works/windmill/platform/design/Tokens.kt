@@ -42,7 +42,9 @@ object WindmillColor {
     val gold400 = Color(0xFFD9B04C)
     val olive400 = Color(0xFF9AA859)
     val olive500 = Color(0xFF7D8C43)
-    val terracotta400 = Color(0xFFD08A5E)
+
+    // The brand's terracotta: the wordmark and the Roadmap's dot.
+    val terracotta = WindmillShade(0xBC6C42, 0xD08A5E)
 
     // The Journal's lamplight.
     val lamp = WindmillShade(0x986B1E, 0xE0B972)

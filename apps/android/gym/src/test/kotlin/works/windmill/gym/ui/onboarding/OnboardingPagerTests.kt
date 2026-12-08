@@ -28,8 +28,12 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -40,9 +44,14 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.toSize
+import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -352,6 +361,143 @@ class OnboardingPagerTests {
         }
         assertTrue("the foot is the canvas ($foot)", foot.all { it < .03f })
         assertTrue("the picture shows over the fade ($overTheFade)", overTheFade.any { it > .2f })
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h480dp-xhdpi")
+    fun aScrolledPageFadesItsHeadAsDeepAsItIsScrolledUpTo24DpAndAnUnscrolledPageShowsItWhole() {
+        lateinit var view: View
+        compose.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalTelemetry provides telemetry) {
+                GymMaterial { OnboardingPager(replay = false, onExit = {}, reducedMotion = true) }
+            }
+        }
+        compose.onNodeWithText("Next").performClick()
+        val page = compose.onNodeWithTag("onboarding_page_1", useUnmergedTree = true)
+        val viewport = page.fetchSemanticsNode().boundsInRoot
+        val picture = compose.onNodeWithContentDescription("A picker reaches for ripe fruit on a tree at dusk.").fetchSemanticsNode()
+        val range = page.fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].maxValue()
+        assertEquals("the picture stands at the page's head", viewport.top, picture.positionInRoot.y)
+        assertTrue("the page scrolls past its fade ($range)", range >= 80f)
+        val top = viewport.top.toInt()
+        val fade = (24 * compose.density.density).toInt()
+        val canvas = GymSkin.Instrument.canvas
+        fun apart(pixel: Int, other: Color): Float = Color(pixel).let { maxOf(abs(it.red - other.red), abs(it.green - other.green), abs(it.blue - other.blue)) }
+        fun row(y: Int): List<Int> = compose.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            (4..6).map { bitmap.getPixel((viewport.left + viewport.width * it / 10).toInt(), y) }.also { bitmap.recycle() }
+        }
+
+        val rimAtTheHead = row(top + 2)[1]
+        val pictureAtRest = row(top + 16)
+        val deeperAtRest = row(top + 80 + fade + 4)
+        assertEquals("an unscrolled page draws the rim at its head as it draws it at the picture's foot",
+            row(top + picture.size.height - 3)[1], rimAtTheHead)
+        assertTrue("the rim stands off the canvas", apart(rimAtTheHead, canvas) > .05f)
+        assertTrue("the picture stands off the canvas ($pictureAtRest, $deeperAtRest)",
+            (pictureAtRest + deeperAtRest).all { apart(it, canvas) > .05f })
+
+        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 8f) }
+        val underAShallowFade = row(top + 8).zip(pictureAtRest) { now, rest -> apart(now, Color(rest)) }
+        assertTrue("a page scrolled 8 px fades no deeper than 8 px ($underAShallowFade)", underAShallowFade.all { it < .02f })
+
+        page.performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 72f) }
+        val head = row(top).map { apart(it, canvas) }
+        val underTheFade = row(top + fade + 4).zip(deeperAtRest) { now, rest -> apart(now, Color(rest)) }
+        assertTrue("the head is the canvas ($head)", head.all { it < .03f })
+        assertTrue("the picture shows whole under the 24 dp fade ($underTheFade)", underTheFade.all { it < .02f })
+    }
+
+    @Test
+    fun theKickersDotAndItsGapGrowWithTheText() {
+        val textSize = mutableFloatStateOf(1f)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, textSize.floatValue), LocalTelemetry provides telemetry) {
+                GymMaterial { OnboardingPager(replay = false, onExit = {}, reducedMotion = true) }
+            }
+        }
+        compose.onNodeWithText("Next").performClick()
+        val onThePage = hasAnyAncestor(hasTestTag("onboarding_page_1"))
+        val dotAndGap = listOf(1f, 2f).map { size ->
+            compose.runOnIdle { textSize.floatValue = size }
+            val dot = compose.onNode(hasTestTag("onboarding_kicker_dot") and onThePage, useUnmergedTree = true).fetchSemanticsNode()
+            val kicker = compose.onNode(hasText("ROADMAP") and onThePage, useUnmergedTree = true).fetchSemanticsNode()
+            dot.size.toSize() to kicker.positionInRoot.x - dot.positionInRoot.x - dot.size.width
+        }
+        val density = compose.density.density
+        assertEquals(listOf(Size(7 * density, 7 * density) to 8 * density, Size(14 * density, 14 * density) to 16 * density), dotAndGap)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp-xhdpi")
+    fun theBarSetsTheWordWholeBesideTheMarkOrTheMarkAloneWhereSkipLeavesNoRoom() {
+        val textSize = mutableFloatStateOf(1f)
+        compose.setContent {
+            val activity = LocalContext.current
+            val configuration = LocalConfiguration.current
+            val density = LocalDensity.current
+            val german = remember { activity.createConfigurationContext(Configuration(configuration).apply { setLocale(Locale.GERMAN) }) }
+            CompositionLocalProvider(LocalContext provides german, LocalDensity provides Density(density.density, textSize.floatValue),
+                LocalTelemetry provides telemetry) {
+                GymMaterial { OnboardingPager(replay = false, onExit = {}, reducedMotion = true) }
+            }
+        }
+        val density = compose.density.density
+        val mark = Size((42.45f * density).roundToInt().toFloat(), 44 * density)
+        val word = compose.onNodeWithText("Windmill", useUnmergedTree = true).assertIsDisplayed()
+        val lines = mutableListOf<TextLayoutResult>()
+        word.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(lines) }
+        assertEquals(1, lines.single().lineCount)
+        assertEquals(Size(mark.width + 10 * density + word.fetchSemanticsNode().size.width, mark.height),
+            compose.onNodeWithContentDescription("Windmill").assertIsDisplayed().fetchSemanticsNode().size.toSize())
+
+        compose.runOnIdle { textSize.floatValue = 2f }
+        compose.onNodeWithText("Überspringen").assertIsDisplayed()
+        assertEquals(mark, compose.onNodeWithContentDescription("Windmill").assertIsDisplayed().fetchSemanticsNode().size.toSize())
+        assertEquals(emptyList<Rect>(), compose.onAllNodesWithText("Windmill", useUnmergedTree = true).fetchSemanticsNodes()
+            .filter { it.layoutInfo.isPlaced }.map { it.boundsInRoot })
+    }
+
+    @Test
+    fun everyTitleAndBodyStandsCentredInBalancedLinesAndIsNeverHyphenated() {
+        compose.setContent {
+            CompositionLocalProvider(LocalTelemetry provides telemetry) {
+                GymMaterial { OnboardingPager(replay = false, onExit = {}, reducedMotion = true) }
+            }
+        }
+        val set = OnboardingPage.entries.flatMap { page ->
+            if (page.ordinal > 0) compose.onNodeWithText("Next").performClick()
+            listOf(page.title, page.body).map { words ->
+                val layouts = mutableListOf<TextLayoutResult>()
+                compose.onNodeWithText(compose.activity.getString(words)).performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+                layouts.single().layoutInput.style.let { Triple(it.textAlign, it.lineBreak, it.hyphens) }
+            }
+        }
+        assertEquals(List(8) { Triple(TextAlign.Center, LineBreak.Heading, Hyphens.None) }, set)
+    }
+
+    @Test
+    fun twoActivationsInOneFrameExitOnce() {
+        var exits = 0
+        compose.setContent {
+            CompositionLocalProvider(LocalTelemetry provides telemetry) {
+                GymMaterial { OnboardingPager(replay = false, onExit = { exits++ }, reducedMotion = true) }
+            }
+        }
+        compose.onNodeWithContentDescription("Page 1 of 4").assertIsDisplayed()
+        val skip = compose.onNodeWithText("Skip").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        compose.runOnUiThread { repeat(2) { skip() } }
+        compose.runOnIdle {
+            assertEquals(listOf(
+                "onboarding_opened" to mapOf("state" to "first_launch"),
+                "onboarding_page_viewed" to mapOf("state" to "first_launch", "screen" to "windmill"),
+                "onboarding_exited" to mapOf("state" to "first_launch", "screen" to "windmill", "outcome" to "skipped"),
+            ), events)
+            assertEquals(1, exits)
+        }
     }
 
     @Test
