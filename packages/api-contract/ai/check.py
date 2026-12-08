@@ -381,9 +381,11 @@ def check(fixture):
     fields(fixture['shared']['backgroundHour'], 'spent held limit')
     for value in fixture['shared']['backgroundHour'].values():
         money(value)
-    for value in fixture['shared']['budgets']:
+    shared = fixture['shared']['budgets']
+    for value in shared:
         budget(value)
         require(value['kind'] in {'free_month', 'free_day', 'background_month', 'background_day'}, 'shared budget kind differs')
+    require(any(past['kind'] == current['kind'] and past['period']['end'] <= current['period']['start'] for past in shared for current in shared), 'no shared budget from a past period')
     for value in fixture['shared']['fuses']:
         fields(value, 'provider spent limit paused')
         require(value['provider'] in {'anthropic', 'openai'}, 'unknown fuse provider')
@@ -404,6 +406,7 @@ def negative_probes(fixture):
         ('background call from a device', lambda f: f['internalCalls']['background'].update(client='web')),
         ('account budget listed as shared', lambda f: f['shared']['budgets'][1].update(kind='background_account_month')),
         ('floating background hour', lambda f: f['shared']['backgroundHour'].update(spent=0.4)),
+        ('shared budgets of the current periods alone', lambda f: f['shared']['budgets'].pop(2)),
         ('missing charged', lambda f: f['textTerminals']['completed']['data'].pop('charged')),
         ('floating money', lambda f: f['calls'][2].update(charged=0.001)),
         ('boolean money', lambda f: f['internalCalls']['settled'].update(charged=False)),

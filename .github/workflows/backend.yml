@@ -1,7 +1,7 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions and AI images share one package and commit identity.
-# Both Rust services run their own reusable CI workflows; every check gates all published images.
+# The backend, embedder, subscriptions, AI and analytics images share one package and commit identity.
+# Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
   push:
@@ -11,6 +11,7 @@ on:
       - 'services/embedder/**'
       - 'services/subscriptions/**'
       - 'services/ai/**'
+      - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/sync/*.registry.json'
       - 'packages/api-contract/sync/composition.json'
@@ -31,10 +32,12 @@ on:
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
+      - '.github/workflows/analytics.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
       - '!services/ai/**/*.md'
+      - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or a contract
   # file the backend's tests read.
@@ -44,6 +47,7 @@ on:
       - 'services/embedder/**'
       - 'services/subscriptions/**'
       - 'services/ai/**'
+      - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/sync/*.registry.json'
       - 'packages/api-contract/sync/composition.json'
@@ -67,10 +71,12 @@ on:
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
+      - '.github/workflows/analytics.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
       - '!services/ai/**/*.md'
+      - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   workflow_dispatch:
     inputs:
@@ -495,8 +501,11 @@ jobs:
   ai:
     uses: ./.github/workflows/ai.yml
 
+  analytics:
+    uses: ./.github/workflows/analytics.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai, analytics]
     if: github.event_name != 'pull_request' && !inputs.verify_live_anonymous_coach
     runs-on: ubuntu-latest
     permissions:
@@ -557,3 +566,13 @@ jobs:
             ${{ env.IMAGE }}:ai-latest
           cache-from: type=gha,scope=ai
           cache-to: type=gha,mode=max,scope=ai
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/analytics
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:analytics-${{ github.sha }}
+            ${{ env.IMAGE }}:analytics-latest
+          cache-from: type=gha,scope=analytics
+          cache-to: type=gha,mode=max,scope=analytics

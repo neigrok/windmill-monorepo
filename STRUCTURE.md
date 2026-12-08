@@ -48,6 +48,8 @@ services/
                             domain, providers, storage, server; test-only pass signer
   subscriptions/            Rust workspace of the Windmill One subscription service: the crates domain,
                             app_store, storage and server, and the test-only App Store payload signer
+  analytics/                Rust workspace of the analytics service: the crates domain, sources, telegram,
+                            storage and service, which builds the binary analytics
 tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
@@ -80,7 +82,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 
 | Workflow | Responsibility |
 |---|---|
-| `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require both ledger services' checks before publishing server, embedder, subscriptions and AI images |
+| `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require each Rust service's checks before publishing server, embedder, subscriptions, AI and analytics images |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.1 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
@@ -88,6 +90,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
+| `analytics.yml` | on a change to the analytics service or to what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it through a SIGTERM |
 | `tools.yml` | run the Lift importer suite |
 | `contract.yml` | check the sync corpus is what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
 | `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes, and Journal Talk's stories match theirs, the pause rule, the AI wire's live messages and the mark's registry row |
@@ -133,7 +136,8 @@ contents. Native acceptance and a same-key update check precede publication. See
   provider call, is implemented under `services/ai`; its [architecture](services/ai/ARCHITECTURE.md) names the
   running boundaries. Existing feature callers remain in the backend until their integrations move.
   [The analytics service](docs/foundation/analytics-service.md), which reads the other services and sends
-  the owner business alerts and reports through Telegram, is designed and not built.
+  the owner business alerts and reports through Telegram, is being built; what exists is in its
+  [ARCHITECTURE.md](services/analytics/ARCHITECTURE.md).
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose

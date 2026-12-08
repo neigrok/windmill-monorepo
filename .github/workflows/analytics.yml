@@ -1,0 +1,79 @@
+name: Analytics CI
+
+# Runs on what the service reads too (analytics-service.md §10.3); Backend CI publishes its image once every job passes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/analytics/**'
+      - 'packages/api-contract/ai/**'
+      - 'backend/db/schema.sql'
+      - '.github/workflows/analytics.yml'
+      - '!services/analytics/**/*.md'
+      - '!packages/api-contract/ai/**/*.md'
+  pull_request:
+    paths:
+      - 'services/analytics/**'
+      - 'packages/api-contract/ai/**'
+      - 'backend/db/schema.sql'
+      - '.github/workflows/analytics.yml'
+      - '!services/analytics/**/*.md'
+      - '!packages/api-contract/ai/**/*.md'
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-analytics-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/analytics
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/analytics
+      - name: Dependency boundaries
+        run: ./check-dependencies.sh
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Tests
+        run: cargo test --locked
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/analytics
+          load: true
+          tags: windmill-analytics:ci
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          cache-from: type=gha,scope=analytics
+          cache-to: type=gha,scope=analytics,mode=max
+      - name: The image starts read-only and without capabilities, and stops cleanly on SIGTERM
+        run: |
+          trap 'docker logs analytics; docker rm -f analytics > /dev/null' EXIT
+          docker run -d --name analytics --read-only --cap-drop ALL --security-opt no-new-privileges windmill-analytics:ci
+          timeout 30s bash -c 'until docker logs analytics | grep -qF "\"operation\":\"service.start\""; do sleep 1; done'
+          docker stop --timeout 10 analytics
+          test "$(docker inspect -f '{{.State.ExitCode}}' analytics)" = 0
+          docker logs analytics | grep -qF '"operation":"service.stop"'

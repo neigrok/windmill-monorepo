@@ -242,7 +242,7 @@ fn run_replay_history(environment: Environment, window: ReplayWindow) -> ExitCod
             ReplayWindow::Range { from_ms, to_ms } => (from_ms, to_ms),
         };
         let sweep = HourlySweep::new(ledger.clone(), app_store);
-        let (pass, _) = sweep
+        let pass = sweep
             .replay_history_window(
                 environment,
                 start_date,
@@ -252,7 +252,8 @@ fn run_replay_history(environment: Environment, window: ReplayWindow) -> ExitCod
             )
             .await;
         ledger.close().await;
-        if pass.ok() {
+        // A window Apple would not serve, as production's before the app's release, was not replayed.
+        if pass.ok() && !pass.unreleased {
             ExitCode::SUCCESS
         } else {
             ExitCode::FAILURE

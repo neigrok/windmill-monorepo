@@ -6,8 +6,8 @@ nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed, not built, and waiting for the owner's approval. The build order and its owner
-gates are the roadmap tree **Analytics service · business reports and alerts**
+**Status:** Approved by the owner on 2026-12-08, being built, not yet running. The build order and its
+owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
 ([AI service](ai-service.md) §5.7, R-2), and the backend's own AI ledger, while it has callers,
@@ -71,7 +71,7 @@ pools that every free person and anonymous phone shares are about to run out bef
 
 | Source | Read through | Credential | Read every |
 |---|---|---|---|
-| `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | a new bearer secret, `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
+| `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | the bearer secret `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
 | `backend` | functions in the schema `analytics_reader` of the `windmill` database | a new role, `windmill_analytics_reader`, that may only call them | `BACKEND_READ_EVERY` |
 
 ### §3.1 The AI service
@@ -92,11 +92,13 @@ limit known, and no rule fires on it.
 The `limit` is the limit in force (ai-service.md §5.1), and the period's `end` is when the pool resets.
 The analytics service computes neither (P-3).
 
-The door's only secret today, the operator secret, also opens a principal's ledger and corrects a
-call's charge. The AI service gains a third secret beside funding and operating: `AI_READER_SECRET`,
-accepted on `GET /internal/v1/budgets` and refused on every other route. A test MUST show it refused on
-each other route, so a route added later stays closed to it (INV-2, INV-3). The AI service's fixtures
-gain a budget row from a past period, so the adapter's choice of row is checked in CI.
+The door opens to two secrets. The operator secret also opens a principal's ledger and corrects a
+call's charge, so this service never holds it. The reader secret, `AI_READER_SECRET`, the AI service's
+third beside funding and operating, opens `GET /internal/v1/budgets` alone: only that door's own
+credential reads it, and only on that route, so every route that asks for a credential refuses it, a
+later one included; the AI service's tests probe each route mounted today (INV-2, INV-3;
+[AI service](ai-service.md) §6.5). The `shared` example holds a budget row from a past period
+beside the current one of its kind, so the adapter's choice of row is checked in CI.
 
 ### §3.2 The backend's database
 
@@ -213,7 +215,7 @@ names each source that was stale and for how long (INV-6). No Telegram alert is 
 
 ### §5.3 The first catalog
 
-The owner chooses the catalog (R-4). The recommended first one, each an entry in `config/rules.toml`:
+The owner chose the catalog (R-4). Each rule is an entry in `config/rules.toml`:
 
 | Id | Kind | Subject | Severity | Why the owner needs it |
 |---|---|---|---|---|
@@ -271,7 +273,7 @@ that opened and resolved meanwhile is sent once, as resolved, saying the highest
 
 A report is built once for its period, kept with the numbers it showed, and sent like an alert, once.
 The daily report is sent at `REPORT_AT` in the owner's time zone (`ANALYTICS_TIME_ZONE`, a deployment
-variable). Its contents are the owner's to choose (R-6); recommended:
+secret, so the owner's zone never appears in a public workflow's log). It holds (R-6):
 
 - **AI money**, by UTC day, the AI service's periods: for each shared pool, what the last complete day
   used of its limit and how much of the month is spent; whether a fuse opened and for how long; the
@@ -366,8 +368,8 @@ changes committed; the sender, the report clock and the Telegram poller run on l
   memory limit set from a measurement. A deploy treats it as a unit of its own, as it does the AI
   service.
 - **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
-  given to `ai`) and the three Telegram values. Empty Telegram values leave the service running with
-  nothing sent; an empty reader credential leaves that source stale.
+  given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. Empty Telegram values leave the
+  service running with nothing sent; an empty reader credential leaves that source stale.
 
 ### §10.3 What keeps the coupling honest
 
@@ -436,8 +438,8 @@ The service follows AGENTS.md, Observability.
 | R-1 | Where an alert goes | A Telegram bot, to the owner alone. Other sinks are added as rulings of their own. (owner, 2026-12-07) |
 | R-2 | What the service watches | Business parameters only. Logging, error handling and alerts on health are infrastructure. (owner, 2026-12-07) |
 | R-3 | Which way the dependency points | The service depends on every source and nothing depends on it; it reads the other services rather than being told. (owner, 2026-12-07) |
-| R-4 | Which conditions alert | Proposed: §5.3. Open. |
-| R-5 | Whether an alert repeats | Proposed: a critical alert repeats every 30 min until acknowledged; a warning is sent once. Open. |
-| R-6 | What the daily report holds, and when | Proposed: §7, at 09:00 in the owner's time zone. Open. |
-| R-7 | The AI service's own threshold reports | Proposed: once the pool alerts are live in production, the AI service stops reporting threshold crossings to Sentry and drops its crossing tables and their outbox, and ai-service.md R-2 says the analytics service hears them. The fuse's Sentry warning stays, as the AI service's evidence of a spend spike. Open. |
-| R-8 | Whether a stale source alerts through Telegram | Proposed: no. A source that cannot be read is a technical failure: it reports to Sentry and infrastructure hears it; the report names it (§5.2). Open. |
+| R-4 | Which conditions alert | The catalog in §5.3. (owner, 2026-12-08) |
+| R-5 | Whether an alert repeats | A critical alert repeats every 30 min until acknowledged; a warning is sent once. (owner, 2026-12-08) |
+| R-6 | What the daily report holds, and when | The four sections of §7, daily at 09:00 in the owner's time zone. (owner, 2026-12-08) |
+| R-7 | The AI service's own threshold reports | Once the pool alerts are live in production, the AI service stops reporting threshold crossings to Sentry and drops its crossing tables and their outbox, and ai-service.md R-2 says the analytics service hears them. The fuse's Sentry warning stays, as the AI service's evidence of a spend spike. (owner, 2026-12-08) |
+| R-8 | Whether a stale source alerts through Telegram | No. A source that cannot be read is a technical failure: it reports to Sentry and infrastructure hears it; the report names it (§5.2). (owner, 2026-12-08) |
