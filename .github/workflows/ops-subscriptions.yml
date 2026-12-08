@@ -39,28 +39,43 @@ jobs:
           ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
             "STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
           set -u
-          cd ~/windmill
+          # The script reaches bash on stdin, and `docker compose exec` reads stdin even with -T, so main runs with
+          # stdin from /dev/null, as in gym-backup.yml.
+          main() {
+            cd ~/windmill || exit 1
+            since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+            echo "== test notification ($STORE_ENVIRONMENT)"
+            docker compose exec -T subscriptions subscriptions test-notification "$STORE_ENVIRONMENT" 2>&1 | allowlisted
+            status=${PIPESTATUS[0]}
+            sleep 5
+            echo "== the service's lines since the request"
+            docker compose logs --since "$since" --no-log-prefix subscriptions 2>&1 | allowlisted
+            echo "== exit $status"
+            exit "$status"
+          }
+          # Prints the allowlisted fields of the service's lines for these operations, and a configuration refusal's
+          # variable name; says so when nothing passed, as when the CLI or docker fails before the service writes a line.
           allowlisted() {
             python3 -c '
           import json, sys
-          keep = ("timestamp", "level", "operation", "store", "environment", "outcome", "code",
-                  "send_attempt_result", "attempts", "answered", "redelivered", "events", "duration_ms")
+          keep = ("timestamp", "level", "operation", "store", "environment", "outcome", "code", "variable",
+                  "send_attempt_result", "attempts", "answered", "redelivered", "events", "duration_ms",
+                  "rows", "applied", "settled", "awaiting", "duplicate", "failed", "refused", "without_door")
+          operations = ("store.test_notification", "store.notification", "sweep.inbox")
+          printed = 0
           for line in sys.stdin:
               try:
                   entry = json.loads(line)
               except ValueError:
                   continue
-              if entry.get("operation") in ("store.test_notification", "store.notification", "sweep.inbox"):
+              if not isinstance(entry, dict):
+                  continue
+              if entry.get("operation") in operations or "variable" in entry:
                   print(json.dumps({key: entry[key] for key in keep if key in entry}))
+                  printed += 1
+          if printed == 0:
+              print("(no line passed the allowlist: read docker compose logs subscriptions on the host)")
           '
           }
-          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          echo "== test notification ($STORE_ENVIRONMENT)"
-          docker compose exec -T subscriptions subscriptions test-notification "$STORE_ENVIRONMENT" 2>&1 | allowlisted
-          status=${PIPESTATUS[0]}
-          sleep 5
-          echo "== the service's lines since the request"
-          docker compose logs --since "$since" --no-log-prefix subscriptions 2>&1 | allowlisted
-          echo "== exit $status"
-          exit "$status"
+          main < /dev/null
           REMOTE
