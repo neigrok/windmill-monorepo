@@ -90,7 +90,7 @@ struct WhereToStart: View {
   // A room's button, drawn as its window or its row and read as one element named by the room; where it leads to the web it is a link that reads the tag after the name.
   func door(_ room: AppModel.Room, @ViewBuilder label: () -> some View) -> some View {
     let web = room == .roadmap && roadmapOnTheWeb
-    return Button(action: { model.openFromStart(room, web: openURL) }, label: label)
+    return Button(action: { model.openFromStart(room) { openURL($0, completion: $1) } }, label: label)
       .buttonStyle(StartPress())
       .accessibilityLabel(room.title).accessibilityValue(web ? String(localized: OnboardingPage.Location.web.label) : "")
       .accessibilityAddTraits(web ? .isLink : []).accessibilityRemoveTraits(web ? .isButton : [])
