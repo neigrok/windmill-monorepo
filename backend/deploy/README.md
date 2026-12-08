@@ -50,6 +50,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  │       │              subscriptions :8083 (internal-doors: server only)    │
  │       │              ai :8085 (internal; this network only)               │
  │       │              embedder :8081  (journal echo vectors; model mount)  │
+ │       │              backend-db (one-shot: the backend's database role)   │
  │       │              migrate (one-shot: applies db/schema.sql)            │
  │       │              subscriptions-db, then ai-db (one-shot ledgers)     │
  │       │              db     :5432   postgres 16  (volume: pgdata)         │
@@ -75,6 +76,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
+| The backend's database role, `windmill_backend`, and its hold on the `windmill` database (the `backend-db` one-shot; shipped as `backend-db.next` and promoted with the compose file) | `deploy/backend-db/` |
 | The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script both ledger one-shots run | `deploy/subscriptions-db/` |
 | The AI ledger's `pg_hba.conf` rules, provisioned by the `ai-db` one-shot after subscription provisioning; shipped as `ai-db.next` and promoted with the compose file | `deploy/ai-db/` |
 | Env keys the deploy renders | `deploy/.env.example` |
@@ -158,9 +160,10 @@ must be public.
 
 - **Deploy**: automatic on every green Backend CI/CD run on `main`; Actions → Deploy to VPS → Run
   workflow is the by-hand path. It rewrites `~/windmill/.env` wholesale from GitHub secrets +
-  variables — only `POSTGRES_PASSWORD` is preserved from the host, beside the commit and image pins of
-  each unit it keeps ([What a deploy replaces](#what-a-deploy-replaces)) — and refuses before touching the
-  box if `DOMAIN_APP`, `DOMAIN_API`, `ACME_EMAIL`, `POSTGRES_PASSWORD`, `SUBSCRIPTIONS_DB_PASSWORD` or
+  variables — only `POSTGRES_PASSWORD` and `BACKEND_DB_PASSWORD`, which the host makes itself
+  ([The backend's database role](#the-backends-database-role)), are preserved from the host, beside the
+  commit and image pins of each unit it keeps ([What a deploy replaces](#what-a-deploy-replaces)) — and
+  refuses before touching the box if `DOMAIN_APP`, `DOMAIN_API`, `ACME_EMAIL`, `POSTGRES_PASSWORD`, `SUBSCRIPTIONS_DB_PASSWORD` or
   `RESEND_FROM`, `AI_DB_PASSWORD`, `AI_CARRY_KEY`, `AI_FUNDING_SECRET` or `AI_OPERATOR_SECRET` is unset.
   `CF_IPS` is configured nowhere: the job fetches Cloudflare's live edge list, falls back to the
   committed default in `deploy/docker-compose.yml`, and refuses on the same guard if both come back
@@ -200,7 +203,8 @@ must be public.
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
   with that commit or a newer one ([services/ai/RUNBOOK.md](../../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only), and `migrate` applies the
-  selected image's own `db/schema.sql`.
+  selected image's own `db/schema.sql`, as `windmill_backend` like every other run
+  ([The backend's database role](#the-backends-database-role)).
   A lower minimum is a compatibility change too and requires exact manual acknowledgement. That
   acknowledgement does not make old binaries safe for data written under newer rules.
 - **Rollback floor**: the oldest image that is safe to run is `c0b57e16f`, the first commit whose
@@ -214,8 +218,8 @@ must be public.
   backup must apply the current schema before starting writers and regenerate `sync_meta.epoch`
   as [the engine restore contract](../../docs/foundation/engine.md) requires.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
-  one-shot, a plain `psql`. It removes the retired gym and journal cutover copies while keeping
-  the engine tables and current user data.
+  one-shot, a plain `psql` signed in as `windmill_backend`. It removes the retired gym and journal
+  cutover copies while keeping the engine tables and current user data.
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
 - **Backup**: the dispatch-only `gym-backup.yml` writes a custom-format dump of the products database,
@@ -226,7 +230,10 @@ must be public.
   database backup or backup rotation; this workflow keeps each dump until it is removed manually.
   The cutover evidence purge does not touch this directory. Host-managed cron jobs and provider
   backup policies must be checked on the host and with the provider.
-- **DB shell**: `docker compose exec db psql -U windmill windmill`.
+- **DB shell**: `docker compose exec db psql -U windmill_backend windmill`, as the role that owns everything
+  there. The cluster's superuser, `windmill`, is for roles, databases and `pg_hba.conf`, from the `postgres`
+  database: `docker compose exec db psql -U windmill postgres`
+  ([The backend's database role](#the-backends-database-role)).
 - **Disk**: every deploy prunes images no container uses and the Docker build cache before it pulls,
   so the host keeps the live images plus the candidate; volumes are never pruned. Actions → Ops · VPS
   disk → `report` prints `df`, Docker usage, image and container sizes and `~/windmill` by folder;
@@ -252,7 +259,8 @@ one-shot runs after `subscriptions-db`, giving the shared HBA file one writer at
 same script with `AI_DB_PASSWORD` and the rules in `deploy/ai-db/pg_hba.conf`, through the same steps
 ([The subscription database](#the-subscription-database)): the two blocks lead the file, `windmill_ai`
 first, so a deploy that changes neither set of rules prints `rules unchanged` for both. Its rules admit
-only that role to its ledger, reject every other role (including the backend's superuser), and deny its
+only that role to its ledger, reject every other role (the backend's role and the cluster's superuser
+among them), and deny its
 role access to all other databases. Both TCP and local socket paths use these rules. It ends in
 `PASS windmill_ai database: …` or `FAIL windmill_ai database: <what failed>`. The AI process migrates
 its ledger on startup.
@@ -361,8 +369,8 @@ Every deploy still runs `docker compose up` for every service, and every check i
 Compose recreates a container whose resolved configuration changed, on the image it is pinned to:
 a secret or variable a kept unit reads that changed in GitHub, or a change to its own definition in
 `docker-compose.yml`, recreates that unit's container, which the run then verifies like any other; one
-it does not read leaves it running. The one-shots `migrate`, `subscriptions-db` and `ai-db` run again,
-and Caddy follows the rule below.
+it does not read leaves it running. The one-shots `backend-db`, `migrate`, `subscriptions-db` and `ai-db`
+run again, and Caddy follows the rule below.
 
 A rollback fingerprints the commit it names, so it returns each unit whose inputs there differ from
 the live ones to that commit's image ([Rollback](#day-to-day)).
@@ -521,21 +529,24 @@ openssl rand -hex 16 > "$RESTORE_DIR/new-epoch"
 docker compose stop caddy
 docker compose stop server migrate
 docker compose exec -T db dropdb -U windmill windmill
-docker compose exec -T db createdb -U windmill -O windmill windmill
-docker compose exec -T db pg_restore -U windmill -d windmill \
+docker compose exec -T db createdb -U windmill -O windmill_backend windmill
+docker compose exec -T db pg_restore -U windmill_backend -d windmill \
   --single-transaction --exit-on-error --no-owner --no-acl < "$RESTORE_DUMP"
 docker compose run --rm migrate
-docker compose exec -T db psql -U windmill -d windmill -XAt \
+docker compose exec -T db psql -U windmill_backend -d windmill -XAt \
   -v ON_ERROR_STOP=1 -c 'select epoch from sync_meta' > "$RESTORE_DIR/old-epoch"
 docker compose run --rm --no-deps -T server windmill_rotate_sync_epoch \
   "$(cat "$RESTORE_DIR/old-epoch")" "$(cat "$RESTORE_DIR/new-epoch")" \
   >> "$RESTORE_DIR/epoch.log" 2>&1
 cat "$RESTORE_DIR/epoch.log"
-test "$(docker compose exec -T db psql -U windmill -d windmill -XAt \
+test "$(docker compose exec -T db psql -U windmill_backend -d windmill -XAt \
   -v ON_ERROR_STOP=1 -c 'select epoch from sync_meta')" = "$(cat "$RESTORE_DIR/new-epoch")"
 docker compose up -d server
 docker compose up -d caddy
 ```
+
+The dump is restored as `windmill_backend`, never as the superuser: whatever runs while it is restored, an index's
+expression or a constraint's function, runs as the role that restores it, and everything restored is the role's.
 
 Keep the restore directory as the receipt. If rotation times out, is interrupted or its answer is
 lost, retry **only the tool command** with those same two saved epochs. It locks `sync_meta` and
@@ -574,6 +585,53 @@ These guarantees require both the updated server and updated clients. Older clie
 dependent delete before replaying its source; older servers can acknowledge an absent delete
 without preserving its death or lack a successful command's durable replay receipt. Epoch rotation
 alone cannot correct those implementations.
+
+## The backend's database role
+
+The server and `migrate` sign in to the backend's database, `windmill`, as `windmill_backend`. The role owns that
+database and every schema, table, sequence, view, routine and type in it, so `migrate` alters whatever it finds; it
+owns nothing else in the cluster. What an extension made stays the superuser's: Postgres gives a trusted extension's
+objects to the bootstrap superuser even when the database's owner creates it, and `citext` itself, where a
+superuser's migration created it, is updated or dropped by the superuser alone. It is no superuser, creates no role or database, neither replicates nor bypasses row
+security, and is a member of no role, so it reads and writes none of the server's files and runs no program from SQL
+(`pg_read_file`, `COPY … TO PROGRAM`), and changes no other role. The ledgers' rules turn it away from
+`windmill_subscriptions` and `windmill_ai` ([below](#the-subscription-database)). `db/schema.sql` asks for nothing
+more: the one extension it creates, `citext`, is trusted, which lets the database's owner create it, and no schema
+back to the [rollback floor](#day-to-day) asks for anything else a superuser holds.
+
+The cluster's superuser, `windmill` (`POSTGRES_USER`), keeps roles, databases and `pg_hba.conf`: the `backend-db`,
+`subscriptions-db` and `ai-db` one-shots, the backups' `pg_dump`, and a restore's `dropdb` and `createdb`. A
+superuser's session in a database the role owns runs the role's operators and functions wherever it compares or
+calls one, so the superuser signs in to the `postgres` database, and the deploy reads the backend's tables as
+`windmill_backend` once the role exists. Two superuser sessions enter `windmill`: the one-shot's hand-over, below,
+and the backup's `pg_dump`, which empties its own search path and reads no view or foreign table in a table's place
+(`restrict_nonsystem_relation_kind`).
+
+The `backend-db` one-shot runs `deploy/backend-db/provision.sh` on every `docker compose up`, as the superuser.
+`migrate` and `subscriptions-db` wait for it to succeed, and so the server, `ai-db` and both services after them:
+
+1. It creates `windmill_backend` where it is missing, gives it `BACKEND_DB_PASSWORD` and the attributes above,
+   revokes every role it is a member of, and makes it the database's owner. That session logs no statement on the
+   server, since one carries the password.
+2. It hands the role everything the superuser owns in the database: schemas, tables, views, sequences, routines and
+   types, never the system's schemas or an extension's members. That session pins its search path to `pg_catalog`
+   and waits at most 10 s for each lock, so a held table fails the run rather than stalls the deploy.
+3. It signs in as the role over the network, as the server does.
+
+It ends in one line, `PASS windmill database: owned by windmill_backend, which signs in to it (N objects handed
+over)`, or `FAIL windmill database: <what failed>` on stderr with exit code 1, and then nothing that waits for it
+starts. A run after a run hands over nothing, `(0 objects handed over)`; a deploy whose `migrate` ran as the
+superuser leaves what it created to the next run. `test/deploy/backend_db_test.py` drives the one-shot over the schema
+as a superuser's migration leaves it, over operators and a view the role planted to catch a superuser's session, after
+roles and attributes were granted to the role, with a changed or malformed password, and against a table another
+session holds.
+
+- **Password**: `BACKEND_DB_PASSWORD` is made on the host, never in GitHub. The first deploy that finds none in the
+  live `.env` writes 64 lowercase hex characters from Python's `secrets` module, and every deploy after keeps it, as it
+  keeps `POSTGRES_PASSWORD`. To change it, delete its line from `~/windmill/.env` and deploy: the run makes a new one,
+  `backend-db` gives it to the role, and compose recreates `migrate` and the server with it.
+- **Check it**: `docker compose exec -T db psql -U windmill_backend windmill -XAtc "select rolsuper, rolcreatedb,
+  rolcreaterole from pg_roles where rolname = current_user"` prints `f|f|f`.
 
 ## The subscription service
 
@@ -630,8 +688,10 @@ every `docker compose up`, so on every deploy and against the existing volume, a
 schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
 role's password and its rules; `ai-db` runs the same script for `windmill_ai`. The script lives in the
 folder both one-shots mount, among the two the deploy ships and promotes with the compose file, so no
-third folder has to travel with them. Its `psql` connects as the backend does, as `windmill` over the
-network to the backend's database.
+third folder has to travel with them. Its `psql` connects over the network as the cluster's superuser,
+`windmill`, to the `postgres` database; it signs in as `windmill_backend`, with `BACKEND_DB_PASSWORD`, only to check
+that the role still reaches its own. Before anything else it checks that both reach their own databases, and a
+missing or wrong `BACKEND_DB_PASSWORD` is a FAIL that changes nothing.
 
 1. It puts the rules in `deploy/subscriptions-db/pg_hba.conf` between lines starting
    `# BEGIN windmill_subscriptions` and `# END windmill_subscriptions` that each run replaces. The
@@ -647,13 +707,13 @@ network to the backend's database.
    pattern. A rule that does not stops the run and leaves the file as it was, in force or not, for that
    rule to be removed by hand; a run over such a file never reports `rules unchanged`. A rewrite that
    does not parse never replaces the live file, nor one in which, over the network or the socket, a rule
-   that may apply to `windmill` on its database stands before one that surely admits it: a rule of any
-   connection type, keyword, group, pattern or address that rejects, or admits by anything but `trust` or
-   a password, counts against it. The one-shot then holds a session of `windmill` open. A rewrite that
-   differs from the live file replaces it in one rename, with the file it found kept whole beside it as
+   that may apply to `windmill` on `postgres`, or to `windmill_backend` on `windmill`, stands before one that
+   surely admits it: a rule of any connection type, keyword, group, pattern or address that rejects, or admits by
+   anything but `trust` or a password, counts against it. The one-shot then holds a session of `windmill` open. A
+   rewrite that differs from the live file replaces it in one rename, with the file it found kept whole beside it as
    `pg_hba.conf.previous`; one equal to it leaves it as it is, and the run prints `rules unchanged`.
-   Either way it reloads Postgres through the held session and waits until `windmill` is refused
-   `windmill_subscriptions` while a fresh connection of `windmill` still reaches its own database, so a
+   Either way it reloads Postgres through the held session and waits until `windmill` and `windmill_backend` are
+   refused `windmill_subscriptions` while fresh connections of both still reach their own databases, so a
    PASS means the file on disk is the one in force and it holds. When either does not hold, it puts the
    file it found back and reloads through the held session, or a fresh one should that have gone. One run
    at a time rewrites the file, under a lock on the data directory. To write the file it mounts the
@@ -662,12 +722,12 @@ network to the backend's database.
    `SUBSCRIPTIONS_DB_PASSWORD`, makes the role the database's owner and revokes the database from
    `PUBLIC`. A changed secret is the role's password from the next deploy on. That session logs no
    statement on the server, since one carries the password.
-3. It signs in as the role, checks over the network that `windmill` is refused
-   `windmill_subscriptions`, the role both the backend's database and `windmill_ai`, and `windmill_ai`,
-   once its block stands in the file, `windmill_subscriptions`; and that `windmill` still reaches its own
-   database. The one-shot has no path to the cluster's socket, so the socket's rules are the ones step 1
-   read from Postgres's own parse. For `ai-db` the same checks cover `windmill` and
-   `windmill_subscriptions` on `windmill_ai`, and `windmill_ai` on the backend's database and
+3. It signs in as the role, checks over the network that `windmill` and `windmill_backend` are refused
+   `windmill_subscriptions`, the role `postgres`, the backend's database and `windmill_ai`, and `windmill_ai`,
+   once its block stands in the file, `windmill_subscriptions`; and that `windmill` and `windmill_backend` still
+   reach their own databases. The one-shot has no path to the cluster's socket, so the socket's rules are the
+   ones step 1 read from Postgres's own parse. For `ai-db` the same checks cover `windmill`, `windmill_backend`
+   and `windmill_subscriptions` on `windmill_ai`, and `windmill_ai` on `postgres`, the backend's database and
    `windmill_subscriptions`.
 
 It ends in one line, `PASS windmill_subscriptions database: …` with `rules installed` or `rules
@@ -699,16 +759,15 @@ openssl rand -hex 32
 The render refuses to deploy while the secret is missing or holds anything else, naming the variable and
 never its value. The first deploy with it prints `PASS … (rules installed)` and each one after it
 `PASS … (rules unchanged)`; on the host `docker compose exec -T db psql -U windmill windmill_subscriptions
--c 'select 1'` fails with `pg_hba.conf rejects connection`.
+-c 'select 1'` fails with `pg_hba.conf rejects connection`, and so does the same line with `-U windmill_backend`.
 
-- **What the rules hold**: a `pg_hba.conf` rule binds `windmill` although it is the cluster's
-  superuser, so no connection as the backend's role reaches the database, from its container or over
-  the cluster's own socket. The role `windmill_subscriptions` needs its password on both paths and
-  reaches no other database. The rules cannot stop that superuser from reaching the database another
-  way when it sets out to: by changing the role's password, by creating a role of its own, granting it
-  the database and connecting as it with `dblink` or `postgres_fdw` over the socket, which trusts every
-  other role, or by reading the cluster's files or running a program from SQL. Only a backend that
-  does not run as a superuser closes that.
+- **What the rules hold**: no role but `windmill_subscriptions` reaches the database, from any container or over
+  the cluster's own socket; a `pg_hba.conf` rule binds `windmill` too, although it is the cluster's superuser. The
+  role `windmill_subscriptions` needs its password on both paths and reaches no other database. The backend's
+  role, `windmill_backend`, holds nothing that would take it around the rules: no superuser, no role of its making,
+  no server files or programs ([The backend's database role](#the-backends-database-role)). The superuser could
+  still reach the database another way when it sets out to, by changing the role's password or creating a role
+  of its own; its password reaches the one-shots and the backups, never the server.
 - **DB shell**: `docker compose exec db psql -U windmill_subscriptions windmill_subscriptions`, which asks
   for the role's password, `SUBSCRIPTIONS_DB_PASSWORD` in `.env`.
 - **Backup**: wherever `windmill_subscriptions` exists, `gym-backup.yml` dumps it as its own role, with the
@@ -742,9 +801,10 @@ prints the new epoch, and the service, started again, logs `ledger open` with it
 
 ### Let the backend in again
 
-Should `pg_hba.conf` ever turn `windmill` away from its own database, `psql` as `windmill` cannot repair
-it, over the network or the socket. Write the file the image's `initdb` wrote from a container mounting
-the volume, as the cluster's OS user, then have Postgres read it again. From `~/windmill`:
+Should `pg_hba.conf` ever turn `windmill` away from the `postgres` database or `windmill_backend` away from
+`windmill`, neither repairs it from `psql`, over the network or the socket. Write the file the image's
+`initdb` wrote from a container mounting the volume, as the cluster's OS user, then have Postgres read it
+again. From `~/windmill`:
 
 ```sh
 docker compose run --rm --no-deps -T --entrypoint sh subscriptions-db -ec '
@@ -758,7 +818,8 @@ host    replication     all             ::1/128                 trust
 host    all             all             all                     scram-sha-256
 HBA'
 docker compose kill -s HUP db
-docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
+docker compose exec -T db psql -U windmill postgres -XAtc 'select 1'
+docker compose exec -T db psql -U windmill_backend windmill -XAtc 'select 1'
 ```
 
 Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions` and
@@ -779,25 +840,28 @@ place of the published `subscriptions-<sha>`. From the repository root, with Doc
   : > backend/deploy/roadmap-engine.env
   trap 'rehearse down -v; rm -f "$REHEARSAL_ENV" backend/deploy/roadmap-engine.env' EXIT
   docker build -t windmill-subscriptions:local services/subscriptions
-  printf 'POSTGRES_PASSWORD=%s\nSUBSCRIPTIONS_DB_PASSWORD=%s\nSUBSCRIPTIONS_IMAGE=%s\nSENTRY_ENVIRONMENT=local\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n' \
-    "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" windmill-subscriptions:local > "$REHEARSAL_ENV"
+  printf 'POSTGRES_PASSWORD=%s\nBACKEND_DB_PASSWORD=%s\nSUBSCRIPTIONS_DB_PASSWORD=%s\nSUBSCRIPTIONS_IMAGE=%s\nSENTRY_ENVIRONMENT=local\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n' \
+    "$(openssl rand -hex 16)" "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" windmill-subscriptions:local > "$REHEARSAL_ENV"
   rehearse up -d --wait subscriptions
   rehearse logs subscriptions-db subscriptions
   rehearse exec -T subscriptions curl -s subscriptions-internal:8083/health
-  if rehearse exec -T db psql -U windmill windmill_subscriptions -c 'select 1'; then
-    echo 'FAIL the backend role reached windmill_subscriptions'
-    exit 1
-  fi
+  for role in windmill windmill_backend; do
+    if rehearse exec -T db psql -U "$role" windmill_subscriptions -c 'select 1'; then
+      echo "FAIL $role reached windmill_subscriptions"
+      exit 1
+    fi
+  done
 )
 ```
 
-`up` starts only `db`, `subscriptions-db` and the service: a fresh volume, the rules installed, the
-service migrating the empty ledger and answering `{"status":"ready"}`. The `psql` line is refused
-with `pg_hba.conf rejects connection`, and the stack and its volume are removed however the run ends.
+`up` starts only `db`, `backend-db`, `subscriptions-db` and the service: a fresh volume, the backend's role
+made, the rules installed, the service migrating the empty ledger and answering `{"status":"ready"}`. Both
+`psql` lines are refused with `pg_hba.conf rejects connection`, and the stack and its volume are removed however
+the run ends.
 `test/deploy/subscriptions_db_test.py`, which Backend CI runs, drives the one-shot without its
-password, over rules and live files that would lock the backend out, stopped or killed at each step that
-touches `pg_hba.conf` and run again after each kill, and stopped a second time while it puts the file it
-found back.
+password or the backend's, over rules and live files that would lock the superuser or the backend's role
+out, stopped or killed at each step that touches `pg_hba.conf` and run again after each kill, and stopped a
+second time while it puts the file it found back.
 
 ## Resum the scope digests
 
@@ -989,7 +1053,7 @@ While both ledgers fund a paid period, the GitHub variable `AI_ONE_PERIOD_USD`, 
 grants stand:
 
 ```sh
-docker compose exec db psql -U windmill windmill -c \
+docker compose exec db psql -U windmill_backend windmill -c \
   "SELECT answer, owed_since_ms IS NOT NULL AS owed, count(*) FROM period_grants GROUP BY 1, 2"
 ```
 
@@ -1046,7 +1110,7 @@ describe), `out-of-order`, `epoch-changed` or `behind` (pages that do not chain)
 token the service does not take). Where the copy stands:
 
 ```sh
-docker compose exec db psql -U windmill windmill -c "SELECT epoch, seq FROM subscription_feed_cursor"
+docker compose exec db psql -U windmill_backend windmill -c "SELECT epoch, seq FROM subscription_feed_cursor"
 ```
 
 ## Frontend

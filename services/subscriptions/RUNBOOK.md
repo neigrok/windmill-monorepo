@@ -17,8 +17,8 @@ tickets, chat or logs.
   network `internal-doors`, shared only with `server`. Never publish `:8083` to the host or route it
   through Caddy. Every `/internal/v1/*` route requires `Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN`.
 - **Database `windmill_subscriptions`**: owned by role `windmill_subscriptions`. `pg_hba.conf` rejects
-  the backend's `windmill` role; connect as `windmill_subscriptions` with `SUBSCRIPTIONS_DB_PASSWORD`
-  from `~/windmill/.env`.
+  every other role, the backend's `windmill_backend` and the cluster's superuser `windmill` among them;
+  connect as `windmill_subscriptions` with `SUBSCRIPTIONS_DB_PASSWORD` from `~/windmill/.env`.
 
 Check service health and live logs:
 
@@ -58,9 +58,9 @@ An account with no bound subscriptions answers empty entitlement blocks and `"su
 Check what the backend's entitlement copy and feed cursor hold (read-only, no PII):
 
 ```sh
-docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+docker compose exec -T db psql -U windmill_backend -d windmill -X -v ON_ERROR_STOP=1 \
   -c "SELECT epoch, seq FROM subscription_feed_cursor;"
-docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+docker compose exec -T db psql -U windmill_backend -d windmill -X -v ON_ERROR_STOP=1 \
   -v acct="$ACCOUNT_ID" \
   -c "SELECT seq, production_access_until, sandbox_access_until FROM account_entitlements WHERE account_id = :'acct';"
 ```
@@ -267,7 +267,7 @@ Replacing production ledger data requires the owner's approval. Pause deployment
    - Confirm the backend cursor moved onto the new epoch:
 
      ```sh
-     docker compose exec -T db psql -U windmill -d windmill -X -v ON_ERROR_STOP=1 \
+     docker compose exec -T db psql -U windmill_backend -d windmill -X -v ON_ERROR_STOP=1 \
        -c "SELECT epoch, seq FROM subscription_feed_cursor;"
      ```
 

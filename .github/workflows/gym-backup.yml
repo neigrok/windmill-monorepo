@@ -42,10 +42,10 @@ jobs:
               > "backups/products-$stamp.dump.partial"
             keep products "$(docker compose exec -T db printenv POSTGRES_DB)"
             # The subscription ledger is dumped wherever it exists, as its own role and with its password:
-            # pg_hba.conf turns the backend's role away from it, and asks that role for a password even over
-            # the socket.
-            # The superuser reads the catalog from postgres: in the backend's database, which windmill_backend owns, its
-            # session would run that role's operators.
+            # pg_hba.conf turns every other role away from it, the superuser among them, and asks that role for a
+            # password even over the socket. The superuser reads the catalog from postgres: a session of it on the
+            # default search path in the backend's database, which windmill_backend owns, would run that role's
+            # operators. pg_dump, above, empties its own search path.
             ledger=$(docker compose exec -T db sh -ec 'psql -XAtq --username="$POSTGRES_USER" --dbname=postgres' \
               <<< "select 1 from pg_database where datname = 'windmill_subscriptions'")
             if [ "$ledger" = 1 ]; then
