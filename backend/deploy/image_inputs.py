@@ -23,7 +23,6 @@ UNITS = {
     },
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},
     "AI_INPUTS": {"services/ai/": True, RECIPE: True},
-    # Backend CI publishes this unit's image; no deploy runs it.
     "ANALYTICS_INPUTS": {"services/analytics/": True, RECIPE: True},
 }
 

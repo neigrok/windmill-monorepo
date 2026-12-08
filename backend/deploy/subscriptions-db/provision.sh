@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # One ledger's database: the database named by the first argument, owned by a role of the same name that signs in with
 # the password in the variable named by the second, and closed to the backend's role by the pg_hba.conf rules in the
-# file named by the third. The compose one-shots subscriptions-db and ai-db run it for windmill_subscriptions and
-# windmill_ai on every `up`, before anything uses the database, under an init that hands it the stop signal, as the
-# cluster's OS user with the cluster's volume mounted, so it can rewrite pg_hba.conf. Every step can run again.
+# file named by the third. The compose one-shots subscriptions-db, ai-db and analytics-db run it for
+# windmill_subscriptions, windmill_ai and windmill_analytics on every `up`, before anything uses the database, under an
+# init that hands it the stop signal, as the cluster's OS user with the cluster's volume mounted, so it can rewrite
+# pg_hba.conf. Every step can run again.
 #
 # psql reaches the cluster as the backend does: PGHOST, PGUSER (the backend's role, the cluster's superuser),
 # PGPASSWORD and PGDATABASE (the backend's database) are the backend's.
@@ -44,9 +45,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap '' PIPE
 
-ledgers=(windmill_ai windmill_subscriptions)
-printf -v named '%s and ' "${ledgers[@]}"
-named=${named% and }
+ledgers=(windmill_ai windmill_analytics windmill_subscriptions)
+printf -v named '%s, ' "${ledgers[@]:0:${#ledgers[@]}-1}"
+named="${named%, } and ${ledgers[${#ledgers[@]}-1]}"
 if [[ $# -ne 3 || " ${ledgers[*]} " != *" $1 "* || ! "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
   printf 'FAIL ledger database: provision.sh takes one of %s, the variable holding its password and its rules\n' \
     "$named" >&2
@@ -101,7 +102,7 @@ take_back() {
 
 # 1. The rules go in first, so the database never exists without them. Each ledger's rules stand between markers of
 #    their own, and the ledgers' blocks lead pg_hba.conf, where the first matching line decides, in the order of their
-#    names: every run for either ledger writes the same file, so a run that changes no rule leaves it as it is. The
+#    names: every run for any ledger writes the same file, so a run that changes no rule leaves it as it is. The
 #    rewrite is read by a Postgres of this one-shot's own, never the cluster's, before it may replace the live file:
 #    it must parse, its first rule that may apply to the backend's role on the backend's database must surely apply
 #    and admit it, and what stands ahead of this ledger's block must admit nothing to the ledger's database or role.

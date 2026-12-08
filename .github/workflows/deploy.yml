@@ -86,6 +86,9 @@ jobs:
           AI_ANTHROPIC_KEY: ${{ secrets.AI_ANTHROPIC_KEY }}
           # The repository's OpenAI key serves the AI service's live transcription, which Talk writes through.
           AI_OPENAI_KEY: ${{ secrets.OPENAI_API_KEY }}
+          # The password of windmill_analytics, the analytics service's database role: the analytics-db one-shot sets it and
+          # the service signs in with it. Empty ⇒ the deploy neither provisions nor starts the service (backend/deploy/README.md).
+          ANALYTICS_DB_PASSWORD: ${{ secrets.ANALYTICS_DB_PASSWORD }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
@@ -208,6 +211,10 @@ jobs:
             echo "Refusing to render — SUBSCRIPTIONS_DB_PASSWORD must be 64 lowercase hex characters (openssl rand -hex 32)."
             exit 1
           fi
+          if [[ -n "$ANALYTICS_DB_PASSWORD" && ! "$ANALYTICS_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "Refusing to render — ANALYTICS_DB_PASSWORD must be empty or 64 lowercase hex characters (openssl rand -hex 32)."
+            exit 1
+          fi
           # A bearer secret is written to .env as it is, so it holds nothing compose would read as markup.
           if [[ -n "$SUBSCRIPTIONS_INTERNAL_TOKEN" && ! "$SUBSCRIPTIONS_INTERNAL_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
             echo "Refusing to render — SUBSCRIPTIONS_INTERNAL_TOKEN must be empty or 64 lowercase hex characters (openssl rand -hex 32)."
@@ -271,7 +278,8 @@ jobs:
             printf 'IMAGE_TAG=%s\n' "${IMAGE_TAG:-latest}"
             # What each unit is built from at that commit; deploy-production.sh keeps a unit this leaves unchanged.
             python3 backend/deploy/image_inputs.py "$IMAGE_TAG"
-            for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD AI_PASS_KEYS AI_CARRY_KEY \
+            for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD ANALYTICS_DB_PASSWORD \
+                       AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \
@@ -317,7 +325,7 @@ jobs:
           fi
 
           # A folder left by a refused candidate would take the next copy inside it, so it goes first.
-          $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next'
+          $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next ~/windmill/analytics-db.next'
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py sync-cutover.json rendered.env \
             "$SSH_USER@$SSH_HOST:windmill/"
@@ -325,6 +333,8 @@ jobs:
             backend/deploy/subscriptions-db "$SSH_USER@$SSH_HOST:windmill/subscriptions-db.next"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/ai-db "$SSH_USER@$SSH_HOST:windmill/ai-db.next"
+          scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
+            backend/deploy/analytics-db "$SSH_USER@$SSH_HOST:windmill/analytics-db.next"
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/docker-compose.yml "$SSH_USER@$SSH_HOST:windmill/docker-compose.next.yml"
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \

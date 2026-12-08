@@ -19,7 +19,7 @@ class AiInfrastructureTest(unittest.TestCase):
         guard = textwrap.dedent(workflow[start:workflow.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         environment = {**os.environ, **{key: "configured" for key in
             ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD", "RESEND_FROM", "CF_IPS")},
-            "SUBSCRIPTIONS_DB_PASSWORD": "a" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "",
+            "SUBSCRIPTIONS_DB_PASSWORD": "a" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "", "ANALYTICS_DB_PASSWORD": "",
             "AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}",
             "AI_CARRY_KEY": "A" * 43, "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32}
         for key in ("AI_DB_PASSWORD", "AI_CARRY_KEY", "AI_FUNDING_SECRET", "AI_OPERATOR_SECRET"):
@@ -117,7 +117,8 @@ class AiInfrastructureTest(unittest.TestCase):
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
+        compose = re.split(r"\n  (?! )",
+                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         config = (root / "services/ai/crates/server/src/config.rs").read_text()
         grace = int(re.search(r"stop_grace_period: (\d+)s", compose)[1])
         drain = int(re.search(r"pub const DRAIN: Duration = Duration::from_secs\((\d+)\)", config)[1])
@@ -135,7 +136,8 @@ class AiInfrastructureTest(unittest.TestCase):
 
     def test_the_containers_memory_limit_stands_against_the_bounds_it_was_measured_at(self):
         root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
+        compose = re.split(r"\n  (?! )",
+                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         bounds = {}
         for source, names in (("services/ai/crates/server/src/config.rs",
                                ("ARRIVING_BYTES", "ARRIVING_SHARE", "LINGER_TOTAL", "LINGER_PER_PRINCIPAL",

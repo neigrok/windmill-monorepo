@@ -20,6 +20,10 @@ if [[ ! -d ai-db.next ]]; then
   printf 'FAIL candidate ai-db folder is missing\n' >&2
   exit 1
 fi
+if [[ ! -d analytics-db.next ]]; then
+  printf 'FAIL candidate analytics-db folder is missing\n' >&2
+  exit 1
+fi
 # Roadmap's switch onto the sync engine is the host's own (README.md, "Roadmap's switch onto the sync engine"): no
 # deploy renders or changes roadmap-engine.env, so none can turn roadmap back to its own sync. Compose reads it into
 # the server; once nothing below refuses, a missing one is created empty, which keeps roadmap's scopes withheld.
@@ -108,6 +112,13 @@ if any(not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", secret) for secret in secrets)
 if any("$" in value for key, value in values.items() if key.startswith("AI_")):
     refuse()
 PYAI
+# The analytics service runs only while its database's password is set (README.md, "The analytics service"), and the
+# password sits in its database URL unescaped.
+analytics_password=$(sed -n 's/^ANALYTICS_DB_PASSWORD=//p' rendered.env)
+if [[ -n "$analytics_password" && ! "$analytics_password" =~ ^[0-9a-f]{64}$ ]]; then
+  printf 'FAIL analytics service configuration is invalid\n' >&2
+  exit 1
+fi
 candidate_env=.env.next
 verification=$(mktemp -d)
 trap 'rm -f "$candidate_env"; rm -rf "$verification"' EXIT
@@ -124,11 +135,15 @@ prior_pg=$(live POSTGRES_PASSWORD | head -1)
 [[ -z "$prior_pg" ]] || write_candidate POSTGRES_PASSWORD "$prior_pg"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
 "${candidate[@]}" config -q
-# The backend starts before either ledger service; their runtime health cannot hold it back.
+# The backend starts before the services beside it and the one-shots of their databases; their runtime health cannot
+# hold it back.
 services=$("${candidate[@]}" config --services)
 backend=()
 while read -r service; do
-  [[ "$service" == subscriptions || "$service" == ai || "$service" == ai-db ]] || backend+=("$service")
+  case "$service" in
+    subscriptions | ai | ai-db | analytics | analytics-db) ;;
+    *) backend+=("$service") ;;
+  esac
 done <<< "$services"
 # Images no container uses come back from their registry on demand; pruning them before the pull keeps the
 # disk to the live images plus the candidate. Volumes are never pruned.
@@ -212,30 +227,39 @@ else
 fi
 write_candidate SUBSCRIPTIONS_IMAGE "$subscriptions_id"
 
-ai_replaced=$(replacement AI_INPUTS AI_IMAGE)
-[[ -z "$ai_replaced" ]] || printf "NOTE AI service: pulls this commit's image, since %s\n" "$ai_replaced"
-if [[ -z "$ai_replaced" ]]; then
-  ai_id=$(live AI_IMAGE)
-  printf 'NOTE AI service: nothing it is built from changed, so it keeps its image, %s\n' "$ai_id"
-elif "${candidate[@]}" pull ai; then
-  ai_image=$("${candidate[@]}" config --format json |
-    python3 -c 'import json, sys; print(json.load(sys.stdin)["services"]["ai"]["image"])')
-  ai_id=$(docker image inspect --format '{{.Id}}' "$ai_image")
-  if [[ ! "$ai_id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
-    printf 'FAIL candidate AI image has no immutable content ID\n' >&2
-    exit 1
+# The AI and analytics services are pinned the same way, but one that changed and has no image for this commit keeps the
+# image the live deployment pins it to, while that is still on this host.
+pin() {
+  local name=$1 service=$2 inputs=$3 pinned=$4 replaced image id
+  replaced=$(replacement "$inputs" "$pinned")
+  [[ -z "$replaced" ]] || printf "NOTE %s service: pulls this commit's image, since %s\n" "$name" "$replaced"
+  if [[ -z "$replaced" ]]; then
+    id=$(live "$pinned")
+    printf 'NOTE %s service: nothing it is built from changed, so it keeps its image, %s\n' "$name" "$id"
+  elif "${candidate[@]}" pull "$service"; then
+    image=$("${candidate[@]}" config --format json |
+      python3 -c 'import json, sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$service")
+    id=$(docker image inspect --format '{{.Id}}' "$image")
+    if [[ ! "$id" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+      printf 'FAIL candidate %s image has no immutable content ID\n' "$name" >&2
+      exit 1
+    fi
+  else
+    id=$(live "$pinned")
+    if [[ ! "$id" =~ ^sha256:[a-f0-9]{64}$ ]] ||
+       ! docker image inspect --format '{{.Id}}' "$id" > /dev/null 2>&1; then
+      printf 'FAIL no %s service image could be pulled for this commit, and none runs here to keep\n' "$name" >&2
+      exit 1
+    fi
+    printf 'NOTE %s service: no image could be pulled for this commit, so it keeps the one it runs, %s\n' "$name" "$id"
+    write_candidate "$inputs" "$(live "$inputs")"
   fi
-else
-  ai_id=$(live AI_IMAGE)
-  if [[ ! "$ai_id" =~ ^sha256:[a-f0-9]{64}$ ]] ||
-     ! docker image inspect --format '{{.Id}}' "$ai_id" > /dev/null 2>&1; then
-    printf 'FAIL no AI service image could be pulled for this commit, and none runs here to keep\n' >&2
-    exit 1
-  fi
-  printf 'NOTE AI service: no image could be pulled for this commit, so it keeps the one it runs, %s\n' "$ai_id"
-  write_candidate AI_INPUTS "$(live AI_INPUTS)"
+  write_candidate "$pinned" "$id"
+}
+pin AI ai AI_INPUTS AI_IMAGE
+if [[ -n "$analytics_password" ]]; then
+  pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
 fi
-write_candidate AI_IMAGE "$ai_id"
 
 # The inspected images and sync minimum are approved before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
@@ -245,6 +269,8 @@ rm -rf subscriptions-db
 mv subscriptions-db.next subscriptions-db
 rm -rf ai-db
 mv ai-db.next ai-db
+rm -rf analytics-db
+mv analytics-db.next analytics-db
 if cmp -s Caddyfile.next Caddyfile; then
   rm Caddyfile.next
 else
@@ -358,7 +384,7 @@ if [[ -n "$roadmap_switch" ]]; then
 fi
 # The subscription database's one-shot ran with `up`, and nothing there waits on it, so its outcome is read
 # here, once the backend is verified. A FAIL turns this run red while the backend stays deployed and serving,
-# and leaves the subscription and AI services as they were.
+# and leaves the services beside it as they were.
 provisioning=$(docker compose ps -aq subscriptions-db)
 if [[ -z "$provisioning" ]]; then
   printf 'FAIL subscription database provisioning did not run; the backend is deployed and serving\n' >&2
@@ -382,8 +408,8 @@ case "$outcome" in
     exit 1 ;;
 esac
 # Each service after the backend starts on its own: one that fails ends its own step and leaves the next to start, and
-# a failure of either turns the run red once both have had their turn. Neither is rolled back, and the backend stays
-# deployed and serving.
+# a failure of any turns the run red once all have had their turn. None is rolled back, and the backend stays deployed
+# and serving.
 # The subscription service starts on the database its provisioning has just passed, or a kept one goes on as it runs.
 start_subscriptions() {
   if [[ -n "$kept_subscriptions" ]]; then
@@ -415,70 +441,88 @@ start_subscriptions() {
     printf 'PASS subscription service: healthy on its pinned image\n'
   fi
 }
-# The AI database's one-shot rewrites HBA, so it starts only once subscriptions-db has exited 0. The read above holds it
-# to that: under --no-deps compose does not wait on ai-db's depends_on. It never waits on the subscription service.
-# Compose leaves a running AI container whose image and configuration are unchanged; one it replaces waits out the old
-# process's 720-second grace first, with nothing printed meanwhile.
-start_ai() {
-  if ! docker compose up -d --no-deps --pull never ai-db; then
-    printf 'FAIL AI database provisioning did not start; the backend is deployed and serving\n' >&2
+# A service with a database of its own starts once the one-shot that provisions it has exited 0: under --no-deps compose
+# does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
+# ai-db after subscriptions-db, read above, and analytics-db after ai-db. None waits on another service. Compose leaves
+# a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
+# first, `replacing` says how long, with nothing printed meanwhile.
+start_beside() {
+  local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome running container health
+  if ! docker compose up -d --no-deps --pull never "$provisioning"; then
+    printf 'FAIL %s database provisioning did not start; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
-  ai_provision=$(docker compose ps -aq ai-db)
-  if [[ -z "$ai_provision" ]]; then
-    printf 'FAIL AI database provisioning did not run; the backend is deployed and serving\n' >&2
+  provision=$(docker compose ps -aq "$provisioning")
+  if [[ -z "$provision" ]]; then
+    printf 'FAIL %s database provisioning did not run; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
   for ((attempt=0; attempt<60; attempt++)); do
-    outcome=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$ai_provision")
+    outcome=$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$provision")
     [[ "$outcome" == exited* ]] && break
     sleep 1
   done
-  docker compose logs --no-log-prefix --tail 1 ai-db
+  docker compose logs --no-log-prefix --tail 1 "$provisioning"
   if [[ "$outcome" != 'exited 0' ]]; then
-    printf 'FAIL AI database provisioning did not succeed; the backend is deployed and serving\n' >&2
+    printf 'FAIL %s database provisioning did not succeed; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
-  ai_running=$(docker compose ps -q ai 2> /dev/null || true)
-  if [[ -n "$ai_running" && "$(docker inspect --format '{{.Image}}' "$ai_running")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
-    printf 'NOTE AI service: its running container runs another image, so compose replaces it, waiting up to 720 s for it to drain\n'
+  running=$(docker compose ps -q "$service" 2> /dev/null || true)
+  if [[ -n "$running" && "$(docker inspect --format '{{.Image}}' "$running")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
+    printf 'NOTE %s service: its running container runs another image, so compose replaces it, %s\n' "$name" "$replacing"
   fi
-  if ! docker compose up -d --no-deps --pull never ai; then
-    printf 'FAIL AI service did not start; the backend is deployed and serving\n' >&2
+  if ! docker compose up -d --no-deps --pull never "$service"; then
+    printf 'FAIL %s service did not start; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
-  ai_container=$(docker compose ps -aq ai)
+  container=$(docker compose ps -aq "$service")
   for ((attempt=0; attempt<60; attempt++)); do
-    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$ai_container")
+    health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")
     [[ "$health" == healthy || "$health" == unhealthy ]] && break
     sleep 1
   done
   if [[ "$health" != healthy ]]; then
-    printf 'FAIL AI service was %s after %s s; the backend is deployed and serving\n' "$health" "$attempt" >&2
+    printf 'FAIL %s service was %s after %s s; the backend is deployed and serving\n' "$name" "$health" "$attempt" >&2
     return 1
   fi
-  if [[ "$(docker inspect --format '{{.Image}}' "$ai_container")" != "$(sed -n 's/^AI_IMAGE=//p' .env)" ]]; then
-    printf 'FAIL running AI service image differs from intended image; the backend is deployed and serving\n' >&2
+  if [[ "$(docker inspect --format '{{.Image}}' "$container")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
+    printf 'FAIL running %s service image differs from intended image; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
-  if [[ -n "$ai_running" && "$ai_running" == "$ai_container" ]]; then
-    printf 'PASS AI service: its running container kept, not recreated, healthy on its pinned image\n'
+  if [[ -n "$running" && "$running" == "$container" ]]; then
+    printf 'PASS %s service: its running container kept, not recreated, healthy on its pinned image\n' "$name"
   else
-    printf 'PASS AI service: healthy on its pinned image\n'
+    printf 'PASS %s service: healthy on its pinned image\n' "$name"
   fi
+}
+start_analytics() {
+  if [[ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq ai-db)")" != 'exited 0' ]]; then
+    printf "FAIL analytics database provisioning waits on the AI database's, which did not succeed; the backend is deployed and serving\n" >&2
+    return 1
+  fi
+  start_beside analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop'
 }
 # Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
 # any command that fails in it ends that step.
 set +e
 (set -e; start_subscriptions)
 subscriptions_status=$?
-(set -e; start_ai)
+(set -e; start_beside AI ai ai-db AI_IMAGE 'waiting up to 720 s for it to drain')
 ai_status=$?
+analytics_status=0
+if [[ -n "$analytics_password" ]]; then
+  (set -e; start_analytics)
+  analytics_status=$?
+else
+  printf 'NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not started\n'
+fi
 set -e
 failed=
 [[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
-[[ $ai_status -eq 0 ]] || failed="${failed:+$failed and }the AI service"
+[[ $ai_status -eq 0 ]] || failed="${failed:+$failed, }the AI service"
+[[ $analytics_status -eq 0 ]] || failed="${failed:+$failed, }the analytics service"
 if [[ -n "$failed" ]]; then
+  [[ "$failed" != *', '* ]] || failed="${failed%, *} and ${failed##*, }"
   printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
   exit 1
 fi

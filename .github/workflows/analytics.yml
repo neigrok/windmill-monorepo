@@ -9,6 +9,9 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
       - '.github/workflows/analytics.yml'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -17,6 +20,9 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
       - '.github/workflows/analytics.yml'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -65,6 +71,14 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Tests
         run: cargo test --locked
+
+  database-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: The analytics database admits its own role alone, and the backend and the other ledgers keep theirs
+        run: python3 ../../backend/test/deploy/analytics_db_test.py -v
 
   image:
     runs-on: ubuntu-latest
