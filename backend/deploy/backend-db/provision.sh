@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The backend's database, windmill, and its owner, windmill_backend, the role the server and the migration sign in as
 # with BACKEND_DB_PASSWORD. The compose one-shot backend-db runs it on every `up`, before the migration, as the
-# cluster's superuser through PGHOST, PGUSER, PGPASSWORD and PGDATABASE, the postgres database. Every step can run again.
+# cluster's superuser through PGHOST, PGUSER, PGPASSWORD and PGDATABASE, the postgres database. Every step can run
+# again.
 #
 # A superuser session in a database the role owns runs the role's operators and functions wherever it compares or calls
 # one. So the superuser enters windmill only in step 2, with its search path pinned to pg_catalog, reading the catalog

@@ -187,8 +187,8 @@ jobs:
           fi
 
           # This render overwrites ~/windmill/.env wholesale (only POSTGRES_PASSWORD and the backend database role's
-          # host-made BACKEND_DB_PASSWORD are kept from it), so
-          # refuse before touching the host if anything whose emptiness would break prod is unset.
+          # host-made BACKEND_DB_PASSWORD are kept from it), so refuse before touching the host if anything whose
+          # emptiness would break prod is unset.
           # RESEND_FROM is guarded because its compose fallback `onboarding@resend.dev` is Resend's
           # shared test sender: it delivers to the account owner and to nobody else.
           missing=
