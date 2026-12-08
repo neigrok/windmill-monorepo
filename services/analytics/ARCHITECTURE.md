@@ -23,9 +23,10 @@ code.
 
 ## What exists
 
-The service reads nothing and sends nothing. `analytics-domain`, `analytics-sources` and `analytics-telegram`
-are empty; `analytics-storage` owns the connection to the service's own database, its one migration and the
-lock; `analytics-service` composes them.
+The service reads nothing and sends nothing. `analytics-domain` and `analytics-sources` are empty;
+`analytics-storage` owns the connection to the service's own database, its one migration and the lock;
+`analytics-telegram` is the sink, which the binary does not use yet; `analytics-service` composes storage into
+the binary.
 
 The binary `analytics` reads its configuration from the environment: `ANALYTICS_DATABASE_URL` (required),
 `SENTRY_DSN` with `SENTRY_ENVIRONMENT` (both or neither), and `SENTRY_RELEASE`, the commit the image was built
@@ -60,6 +61,30 @@ file's deadline is ahead and exits 1 with `not ready` otherwise. So the containe
 migrated and while the cycle loop ticks, whether it holds the lock or waits for it: waiting is how a second
 process is meant to behave, and the Cron Monitor is what says that no process acts. The service opens no
 listener of any kind (spec INV-1).
+
+### The Telegram sink
+
+`analytics-telegram` is the service's only sink (spec §8). `Telegram::new` takes the Bot API's base URL
+(`Telegram::API` in production, a fake in tests), the bot token, the chat and the owner, and refuses with one
+cause: `api_url`, `token`, or `tls` when the HTTP client cannot be built (on Linux, no CA bundle). The token
+lives only inside the request URLs, and no URL, token, chat or owner id can be printed. `Message` is built from
+escaped text and a closed set of tags (bold, italic, code, a line break), plus an optional Acknowledge button
+carrying an alert's id, so no caller can put raw HTML on the wire.
+
+`send` and `edit` refuse a message without visible text as `empty`, without a request. They leave the chat at
+most once a second. A `429`'s `retry_after` holds the chat: a hold of up to 5 s is waited out, and while the
+chat is held longer they refuse at once with `status_429`, so the sender's backoff owns the wait. An unchanged
+edit is success. `poll` deletes any webhook before its first `getUpdates` and again after a `409`, then
+long-polls for callbacks only, from the offset the caller stores. The next offset is one past the highest
+update id received, even when ids restart lower after a quiet week. It answers each callback from the owner
+in the owner's chat and surfaces it as an `Acknowledgement`, and counts every other update by a closed reason.
+
+Every failure is one cause: `timeout`, `connect`, `decode` (Telegram's JSON or its shape), `message_gone`,
+`chat_not_found`, `too_long`, `parse`, `empty`, `blocked`, or `status_<code>` for any other refusal. Telegram's
+description is matched, never echoed. The client logs `sink.send`, `sink.edit`, `telegram.poll` (a failure,
+with the step that failed) and `telegram.update` with their outcome or cause and duration, plus
+`retry_after_s` on the line that received a `429`; never content. `crates/telegram/tests/bot_api.rs` plays the
+Bot API with an in-process fake on loopback.
 
 ## Image and CI
 

@@ -214,7 +214,7 @@ Task 17 supplies the Routines list/navigation contract while preserving the exis
 - [49](49-coach-choices-kept-draft.md) — A draft written signed out waits as Draft kept on this phone
 - [50](50-routine-history-yours.md) — The routine editor's History, and *· yours* on a movement the lifter made
 - [51](51-connected-log-notes-signed-out.md) — Connected log follows iOS, names ChatGPT or Claude and says it saves notes; Notes signed out
-- [52](52-onboarding-gym-glimpse.md) — Onboarding Gym glimpse uses the approved compact headerless rack
+- [52](52-onboarding-gym-glimpse.md) — **Superseded.** Onboarding Gym glimpse uses the approved compact headerless rack
 - [53](53-predictive-back-and-motion.md) — Predictive back and navigation motion: pushed screens follow the gesture, sheets keep the stock preview
 - [54](54-nav-labels-and-top-bar.md) — Navigation labels stay whole at large text; the top app bar tints on scroll
 - [55](55-sheets-above-the-keyboard.md) — Sheets stay below the status bar when the keyboard opens
