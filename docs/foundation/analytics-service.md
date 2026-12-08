@@ -71,7 +71,7 @@ pools that every free person and anonymous phone shares are about to run out bef
 
 | Source | Read through | Credential | Read every |
 |---|---|---|---|
-| `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | a new bearer secret, `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
+| `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | the bearer secret `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
 | `backend` | functions in the schema `analytics_reader` of the `windmill` database | a new role, `windmill_analytics_reader`, that may only call them | `BACKEND_READ_EVERY` |
 
 ### §3.1 The AI service
@@ -92,11 +92,13 @@ limit known, and no rule fires on it.
 The `limit` is the limit in force (ai-service.md §5.1), and the period's `end` is when the pool resets.
 The analytics service computes neither (P-3).
 
-The door's only secret today, the operator secret, also opens a principal's ledger and corrects a
-call's charge. The AI service gains a third secret beside funding and operating: `AI_READER_SECRET`,
-accepted on `GET /internal/v1/budgets` and refused on every other route. A test MUST show it refused on
-each other route, so a route added later stays closed to it (INV-2, INV-3). The AI service's fixtures
-gain a budget row from a past period, so the adapter's choice of row is checked in CI.
+The door opens to two secrets. The operator secret also opens a principal's ledger and corrects a
+call's charge, so this service never holds it. The reader secret, `AI_READER_SECRET`, the AI service's
+third beside funding and operating, opens `GET /internal/v1/budgets` alone: only that door's own
+credential reads it, and only on that route, so every route that asks for a credential refuses it, a
+later one included; the AI service's tests probe each route mounted today (INV-2, INV-3;
+[AI service](ai-service.md) §6.5). The `shared` example holds a budget row from a past period
+beside the current one of its kind, so the adapter's choice of row is checked in CI.
 
 ### §3.2 The backend's database
 

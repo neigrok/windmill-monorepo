@@ -238,7 +238,8 @@ class DeployProductionTest(unittest.TestCase):
         (self.work / "roadmap-engine.env").write_text("")
         (self.work / "maintenance").mkdir()
         self.ai_env = ("AI_DB_PASSWORD=" + "c" * 64 + "\nAI_PASS_KEYS={}\nAI_CARRY_KEY=" + "A" * 43 +
-                       "\nAI_FUNDING_SECRET=" + "f" * 32 + "\nAI_OPERATOR_SECRET=" + "o" * 32 + "\n")
+                       "\nAI_FUNDING_SECRET=" + "f" * 32 + "\nAI_OPERATOR_SECRET=" + "o" * 32 +
+                       "\nAI_READER_SECRET=\n")
         self.upload_candidate()
         self.state_path = root / "docker-state.json"
         self.state_path.write_text(json.dumps({"commands": [], "caddyMount": "# live Caddyfile\n",
@@ -309,6 +310,12 @@ class DeployProductionTest(unittest.TestCase):
                                  "caddyActive": {"file": "# candidate Caddyfile\n"}, "promoted": True})
         self.assertEqual(list(self.temporary.iterdir()), [])
 
+    def test_a_reader_secret_of_its_own_passes_the_ai_preflight(self):
+        path = self.work / "rendered.env"
+        path.write_text(path.read_text().replace("AI_READER_SECRET=\n", "AI_READER_SECRET=" + "r" * 32 + "\n"))
+        result = self.deploy()
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_ai_image_is_pinned_before_promotion_and_starts_after_both_prior_services(self):
         result = self.deploy()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -325,6 +332,11 @@ class DeployProductionTest(unittest.TestCase):
             self.upload_candidate()
             path = self.work / "rendered.env"
             path.write_text("\n".join(line for line in path.read_text().splitlines() if not line.startswith(key + "=")) + "\n")
+            self.assert_preflight_refusal("AI service configuration is missing or invalid")
+        for reader in ("o" * 32, "A" * 43, "r" * 31):
+            self.upload_candidate()
+            path = self.work / "rendered.env"
+            path.write_text(path.read_text().replace("AI_READER_SECRET=\n", "AI_READER_SECRET=" + reader + "\n"))
             self.assert_preflight_refusal("AI service configuration is missing or invalid")
         self.upload_candidate()
         self.state(aiImageMissing=True)

@@ -275,7 +275,10 @@ The infrastructure check asserts this ordering. The container may hold 1280 MiB;
 happens when the service reaches it, is in [the AI runbook](../../services/ai/RUNBOOK.md#memory-limit). The deploy waits for graceful replacement and then
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
 provider. The optional `AI_ANTHROPIC_KEY` reaches only this container. `AI_OPENAI_KEY` is rendered from the
-repository secret `OPENAI_API_KEY`; the backend holds no OpenAI key.
+repository secret `OPENAI_API_KEY`; the backend holds no OpenAI key. The optional repository secret
+`AI_READER_SECRET` reaches only this container too and opens the internal listener's budgets door and nothing else
+([ai-service.md](../../docs/foundation/ai-service.md) §6.5); empty, it opens nothing. The render refuses one that is
+not 32–256 letters, digits, `_` or `-`, or that repeats the carry key or another internal secret.
 Existing backend provider credentials remain while their feature callers have not migrated.
 
 The new required secrets must be configured before this deployment path runs. Generate each database
