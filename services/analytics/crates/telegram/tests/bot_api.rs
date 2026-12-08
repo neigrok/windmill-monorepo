@@ -23,6 +23,7 @@ static_assertions::assert_not_impl_any!(Telegram: Debug, Display);
 static_assertions::assert_not_impl_any!(ChatId: Debug, Display);
 static_assertions::assert_not_impl_any!(UserId: Debug, Display);
 static_assertions::assert_not_impl_any!(Message: Debug, Display);
+static_assertions::assert_impl_all!(Telegram: Send, Sync);
 
 struct FakeBotApi {
     url: String,
@@ -74,7 +75,7 @@ impl FakeBotApi {
             &self.url,
             BotToken::new(self.bot.token.clone()),
             ChatId(-1001234),
-            UserId(4242),
+            UserId(424242424),
         )
         .unwrap()
     }
@@ -97,7 +98,9 @@ impl FakeBotApi {
     fn requests(&self) -> Vec<(String, Value)> {
         let state = self.bot.state.lock().unwrap();
         let requests = state.requests.iter();
-        requests.map(|(method, body, _)| (method.clone(), body.clone())).collect()
+        requests
+            .map(|(method, body, _)| (method.clone(), body.clone()))
+            .collect()
     }
 
     fn gaps(&self) -> Vec<Duration> {
@@ -113,7 +116,10 @@ impl FakeBotApi {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("the fake Bot API saw {} requests within 5 s, not {count}", self.requests().len());
+        panic!(
+            "the fake Bot API saw {} requests within 5 s, not {count}",
+            self.requests().len()
+        );
     }
 }
 
@@ -126,11 +132,15 @@ impl Bot {
         loop {
             let pending = {
                 let mut state = self.state.lock().unwrap();
-                state.updates.retain(|update| update["update_id"].as_i64() >= Some(offset));
+                state
+                    .updates
+                    .retain(|update| update["update_id"].as_i64() >= Some(offset));
                 state.updates.clone()
             };
             if !pending.is_empty()
-                || tokio::time::timeout_at(deadline, pushed.changed()).await.is_err()
+                || tokio::time::timeout_at(deadline, pushed.changed())
+                    .await
+                    .is_err()
             {
                 return Value::Array(pending);
             }
@@ -149,7 +159,9 @@ async fn serve(
     }
     let scripted = {
         let mut state = bot.state.lock().unwrap();
-        state.requests.push((method.clone(), body.clone(), Instant::now()));
+        state
+            .requests
+            .push((method.clone(), body.clone(), Instant::now()));
         state.replies.get_mut(&method).and_then(VecDeque::pop_front)
     };
     if let Some((status, text, delay)) = scripted {
@@ -383,13 +395,18 @@ async fn messages_to_the_chat_leave_one_second_apart_across_send_and_edit() {
         (first.is_ok(), edited, second.is_ok()),
         (true, Ok(()), true)
     );
-    let mut methods: Vec<String> = fake.requests().into_iter().map(|(method, _)| method).collect();
+    let mut methods: Vec<String> = fake
+        .requests()
+        .into_iter()
+        .map(|(method, _)| method)
+        .collect();
     methods.sort();
     assert_eq!(methods, ["editMessageText", "sendMessage", "sendMessage"]);
     let gaps = fake.gaps();
     assert_eq!(gaps.len(), 2);
     assert!(
-        gaps.iter().all(|gap| *gap >= Duration::from_millis(950) && *gap < Duration::from_millis(1800)),
+        gaps.iter()
+            .all(|gap| *gap >= Duration::from_millis(950) && *gap < Duration::from_millis(1800)),
         "{gaps:?}"
     );
 }
@@ -428,7 +445,11 @@ async fn a_revoked_token_a_server_error_and_a_malformed_body_map_to_their_causes
         401,
         r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#,
     );
-    fake.reply("sendMessage", 502, "<html><body>502 Bad Gateway</body></html>");
+    fake.reply(
+        "sendMessage",
+        502,
+        "<html><body>502 Bad Gateway</body></html>",
+    );
     fake.reply("sendMessage", 200, r#"{"ok":true,"result":"#);
     fake.reply("sendMessage", 200, r#"{"ok":true,"result":{"date":1}}"#);
 
@@ -448,9 +469,7 @@ async fn a_revoked_token_a_server_error_and_a_malformed_body_map_to_their_causes
     );
     let causes: Vec<String> = failures.iter().map(ToString::to_string).collect();
     assert_eq!(causes, ["status_401", "status_502", "decode", "decode"]);
-    let failed = |cause: &str| {
-        json!({"level": "WARN", "target": "analytics_telegram::client", "message": "failed", "operation": "sink.send", "product": "analytics", "loud": false, "outcome": "failed", "cause": cause})
-    };
+    let failed = |cause: &str| json!({"level": "WARN", "target": "analytics_telegram::client", "message": "failed", "operation": "sink.send", "product": "analytics", "loud": false, "outcome": "failed", "cause": cause});
     assert_eq!(
         captured.lines(),
         vec![
@@ -474,7 +493,9 @@ async fn a_request_that_outlasts_its_timeout_fails_as_timeout() {
     );
     let started = Instant::now();
 
-    let sent = telegram.send(&Message::new().text("slow"), Sound::Off).await;
+    let sent = telegram
+        .send(&Message::new().text("slow"), Sound::Off)
+        .await;
 
     assert_eq!(sent, Err(Failure::Timeout));
     let elapsed = started.elapsed();
@@ -497,7 +518,7 @@ async fn a_failed_request_shows_its_token_nowhere() {
         &format!("http://{closed}"),
         BotToken::new("123456:fake-token_ABC".into()),
         ChatId(-1001234),
-        UserId(4242),
+        UserId(424242424),
     )
     .unwrap();
     fake.reply(
@@ -537,10 +558,10 @@ async fn a_failed_request_shows_its_token_nowhere() {
         ]
     );
     let logs = captured.text();
-    assert_eq!(captured.lines().len(), 4);
     for secret in ["123456:fake-token_ABC", "fake-token_ABC", "/bot123456"] {
         assert!(!logs.contains(secret), "the logs hold {secret}:\n{logs}");
     }
+    assert_eq!(captured.lines().len(), 4);
 }
 
 #[tokio::test]
@@ -584,7 +605,9 @@ async fn the_first_poll_deletes_the_webhook_and_a_failed_delete_is_tried_again()
 
     let refused = telegram.poll(Offset(0)).await;
     let first = telegram.poll(Offset(0)).await;
-    fake.push(json!({"update_id": 2, "my_chat_member": {"chat": {"id": -1001234, "type": "group"}}}));
+    fake.push(
+        json!({"update_id": 2, "my_chat_member": {"chat": {"id": -1001234, "type": "group"}}}),
+    );
     let second = telegram.poll(Offset(2)).await;
 
     assert_eq!(refused, Err(Failure::Status(502)));
@@ -625,17 +648,23 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
     let (captured, _guard) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
-    fake.push(callback(10, "q-owner", 4242, -1001234, "7"));
+    fake.push(callback(10, "q-owner", 424242424, -1001234, "7"));
     fake.push(callback(11, "q-stranger", 987654321, -1001234, "8"));
-    fake.push(callback(12, "q-elsewhere", 4242, -100777666555, "9"));
+    fake.push(callback(12, "q-elsewhere", 424242424, -100777666555, "9"));
     fake.push(json!({"update_id": 13, "message": {
         "message_id": 9, "date": 1,
         "from": {"id": 987654321, "is_bot": false, "first_name": "Mallory", "username": "mallory_the_stranger"},
         "chat": {"id": -1001234, "type": "group", "title": "Somewhere Group"},
         "text": "secret journal words"
     }}));
-    fake.push(callback(14, "q-words", 4242, -1001234, "drop table alerts"));
-    fake.push(callback(15, "q-signed", 4242, -1001234, "+7"));
+    fake.push(callback(
+        14,
+        "q-words",
+        424242424,
+        -1001234,
+        "drop table alerts",
+    ));
+    fake.push(callback(15, "q-signed", 424242424, -1001234, "+7"));
     fake.push(json!({"update_id": 16, "callback_query": {"id": "q-shapeless", "data": "7"}}));
 
     let polled = telegram.poll(Offset(0)).await;
@@ -672,9 +701,7 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
             ),
         ]
     );
-    let ignored = |reason: &str| {
-        json!({"level": "INFO", "target": "analytics_telegram::client", "message": "ignored", "operation": "telegram.update", "product": "analytics", "door": "telegram", "outcome": "ignored", "reason": reason})
-    };
+    let ignored = |reason: &str| json!({"level": "INFO", "target": "analytics_telegram::client", "message": "ignored", "operation": "telegram.update", "product": "analytics", "door": "telegram", "outcome": "ignored", "reason": reason});
     assert_eq!(
         captured.lines(),
         vec![
@@ -689,7 +716,7 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
     );
     let logs = captured.text();
     for private in [
-        "4242",
+        "424242424",
         "1001234",
         "987654321",
         "100777666555",
@@ -721,8 +748,8 @@ async fn a_repeated_callback_is_surfaced_again_even_after_a_failed_answer() {
         400,
         r#"{"ok":false,"error_code":400,"description":"Bad Request: query is too old and response timeout expired or query ID is invalid"}"#,
     );
-    fake.push(callback(20, "q-first", 4242, -1001234, "7"));
-    fake.push(callback(21, "q-again", 4242, -1001234, "7"));
+    fake.push(callback(20, "q-first", 424242424, -1001234, "7"));
+    fake.push(callback(21, "q-again", 424242424, -1001234, "7"));
 
     let polled = telegram.poll(Offset(20)).await;
 
@@ -768,7 +795,7 @@ async fn a_repeated_callback_is_surfaced_again_even_after_a_failed_answer() {
 #[tokio::test]
 async fn a_restart_mid_poll_resumes_from_the_stored_offset_without_loss_or_replay() {
     let fake = FakeBotApi::start();
-    fake.push(callback(10, "q10", 4242, -1001234, "7"));
+    fake.push(callback(10, "q10", 424242424, -1001234, "7"));
     fake.push(json!({"update_id": 11, "message": {"message_id": 3, "date": 1, "chat": {"id": -1001234, "type": "group"}, "text": "hello"}}));
     let before = fake.telegram();
 
@@ -778,8 +805,8 @@ async fn a_restart_mid_poll_resumes_from_the_stored_offset_without_loss_or_repla
     fake.wait_for_requests(4).await;
     in_flight.abort();
     assert!(in_flight.await.unwrap_err().is_cancelled());
-    fake.push(callback(12, "q12", 4242, -1001234, "8"));
-    fake.push(callback(13, "q13", 4242, -1001234, "9"));
+    fake.push(callback(12, "q12", 424242424, -1001234, "8"));
+    fake.push(callback(13, "q13", 424242424, -1001234, "9"));
     let resumed = fake.telegram().poll(stored).await;
 
     let pressed = |alert: u64| Acknowledgement {

@@ -164,18 +164,17 @@ impl Telegram {
         owner: UserId,
     ) -> Result<Self, InvalidConfiguration> {
         let api = Url::parse(api).map_err(|_| InvalidConfiguration)?;
-        let plain_token = !token.0.is_empty()
-            && token.0.bytes().all(|byte| {
-                byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-')
-            });
+        let BotToken(token) = token;
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-');
         if !matches!(api.scheme(), "http" | "https")
             || api.query().is_some()
             || api.fragment().is_some()
-            || !plain_token
+            || token.is_empty()
+            || !token.bytes().all(plain)
         {
             return Err(InvalidConfiguration);
         }
-        let bot = format!("{}/bot{}/", api.as_str().trim_end_matches('/'), token.0);
+        let bot = format!("{}/bot{token}/", api.as_str().trim_end_matches('/'));
         let endpoint =
             |method: &str| Url::parse(&format!("{bot}{method}")).map_err(|_| InvalidConfiguration);
         let http = Client::builder()
@@ -217,11 +216,26 @@ impl Telegram {
         let loud = sound == Sound::On;
         match sent {
             Ok(sent) => {
-                tracing::info!(operation = "sink.send", product = "analytics", loud, outcome = "sent", duration_ms, "sent");
+                tracing::info!(
+                    operation = "sink.send",
+                    product = "analytics",
+                    loud,
+                    outcome = "sent",
+                    duration_ms,
+                    "sent"
+                );
                 Ok(MessageId(sent.message_id))
             }
             Err(failure) => {
-                tracing::warn!(operation = "sink.send", product = "analytics", loud, outcome = "failed", cause = %failure, duration_ms, "failed");
+                tracing::warn!(
+                    operation = "sink.send",
+                    product = "analytics",
+                    loud,
+                    outcome = "failed",
+                    cause = failure.to_string(),
+                    duration_ms,
+                    "failed"
+                );
                 Err(failure)
             }
         }
@@ -240,11 +254,24 @@ impl Telegram {
             Ok(_) => "edited",
             Err(Refusal::Unchanged) => "unchanged",
             Err(Refusal::Failed(failure)) => {
-                tracing::warn!(operation = "sink.edit", product = "analytics", outcome = "failed", cause = %failure, duration_ms, "failed");
+                tracing::warn!(
+                    operation = "sink.edit",
+                    product = "analytics",
+                    outcome = "failed",
+                    cause = failure.to_string(),
+                    duration_ms,
+                    "failed"
+                );
                 return Err(failure);
             }
         };
-        tracing::info!(operation = "sink.edit", product = "analytics", outcome, duration_ms, "edited");
+        tracing::info!(
+            operation = "sink.edit",
+            product = "analytics",
+            outcome,
+            duration_ms,
+            "edited"
+        );
         Ok(())
     }
 
@@ -264,7 +291,11 @@ impl Telegram {
             "allowed_updates": ["callback_query"],
         });
         let batch = self
-            .call::<Vec<Update>>(&self.endpoints.get_updates, body, POLL_TIMEOUT + REQUEST_TIMEOUT)
+            .call::<Vec<Update>>(
+                &self.endpoints.get_updates,
+                body,
+                POLL_TIMEOUT + REQUEST_TIMEOUT,
+            )
             .await
             .map_err(Refusal::into_failure)?;
         let mut updates = Updates {
@@ -277,8 +308,15 @@ impl Telegram {
             let callback = match update.judge(self.chat, self.owner) {
                 Ok(callback) => callback,
                 Err(reason) => {
-                    let duration_ms = started.elapsed().as_millis() as u64;
-                    tracing::info!(operation = "telegram.update", product = "analytics", door = "telegram", outcome = "ignored", reason = reason.label(), duration_ms, "ignored");
+                    tracing::info!(
+                        operation = "telegram.update",
+                        product = "analytics",
+                        door = "telegram",
+                        outcome = "ignored",
+                        reason = reason.label(),
+                        duration_ms = started.elapsed().as_millis() as u64,
+                        "ignored"
+                    );
                     updates.ignored.push(reason);
                     continue;
                 }
@@ -289,16 +327,27 @@ impl Telegram {
                     json!({"callback_query_id": callback.query}),
                     REQUEST_TIMEOUT,
                 )
-                .await
-                .map_err(Refusal::into_failure);
+                .await;
             let duration_ms = started.elapsed().as_millis() as u64;
-            match answered {
-                Ok(_) => {
-                    tracing::info!(operation = "telegram.update", product = "analytics", door = "telegram", outcome = "accepted", answer = "answered", duration_ms, "accepted");
-                }
-                Err(failure) => {
-                    tracing::warn!(operation = "telegram.update", product = "analytics", door = "telegram", outcome = "accepted", answer = %failure, duration_ms, "accepted");
-                }
+            match answered.map_err(Refusal::into_failure) {
+                Ok(_) => tracing::info!(
+                    operation = "telegram.update",
+                    product = "analytics",
+                    door = "telegram",
+                    outcome = "accepted",
+                    answer = "answered",
+                    duration_ms,
+                    "accepted"
+                ),
+                Err(failure) => tracing::warn!(
+                    operation = "telegram.update",
+                    product = "analytics",
+                    door = "telegram",
+                    outcome = "accepted",
+                    answer = failure.to_string(),
+                    duration_ms,
+                    "accepted"
+                ),
             }
             updates.acknowledgements.push(callback.acknowledgement);
         }
@@ -330,7 +379,10 @@ impl Telegram {
             }
             return Err(Refusal::Failed(Failure::Status(status.as_u16())));
         };
-        if let Some(seconds) = envelope.parameters.and_then(|parameters| parameters.retry_after) {
+        if let Some(seconds) = envelope
+            .parameters
+            .and_then(|parameters| parameters.retry_after)
+        {
             self.pace.hold(Duration::from_secs(seconds));
         }
         if envelope.ok {

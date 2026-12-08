@@ -49,7 +49,7 @@ impl Ignored {
     }
 }
 
-// A callback is read on its own, so one Telegram cannot parse is ignored instead of stalling the offset.
+// A callback is parsed on its own, so a malformed one is ignored as bad data instead of failing the batch.
 #[derive(Deserialize)]
 pub(crate) struct Update {
     update_id: i64,
