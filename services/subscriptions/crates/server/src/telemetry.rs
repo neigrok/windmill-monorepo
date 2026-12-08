@@ -3,6 +3,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use domain::Environment;
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
 use sentry::protocol::{
@@ -107,47 +108,87 @@ pub fn report_failure(operation: &'static str, code: &'static str, sqlstate: Opt
     );
 }
 
-// One Issue per operation and code, at `level`, answering the event's id for the caller's own line, absent while
-// Sentry is off. No message travels: a failure's text can quote what it was handed.
+// What one Issue gathers, and so what `Throttle` counts by: an operation, the code it met and, for work done in one
+// store environment, that environment, so production's failures and sandbox's are two Issues.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Issue {
+    operation: &'static str,
+    code: &'static str,
+    store_environment: Option<Environment>,
+}
+
+impl Issue {
+    // Reports at `level`, answering the event's id for the caller's own line, absent while Sentry is off. No message
+    // travels: a failure's text can quote what it was handed. Extras are bounded metadata, such as counts or ages,
+    // never identifiers or payloads. Sentry's own `environment` is the deployment's, so the store's is its own tag.
+    fn report(
+        self,
+        level: sentry::Level,
+        sqlstate: Option<&str>,
+        extras: &[(&'static str, sentry::protocol::Value)],
+    ) -> Option<String> {
+        let Issue {
+            operation,
+            code,
+            store_environment,
+        } = self;
+        let event_id = sentry::with_scope(
+            |scope| {
+                scope.set_tag("operation", operation);
+                scope.set_tag("code", code);
+                if let Some(environment) = store_environment {
+                    scope.set_tag("store_environment", environment.name());
+                }
+                if let Some(sqlstate) = sqlstate {
+                    scope.set_tag("sqlstate", sqlstate);
+                }
+                for (key, value) in extras {
+                    scope.set_extra(key, value.clone());
+                }
+                match store_environment {
+                    Some(environment) => {
+                        scope.set_fingerprint(Some(&[operation, code, environment.name()]))
+                    }
+                    None => scope.set_fingerprint(Some(&[operation, code])),
+                }
+            },
+            || sentry::capture_message(operation, level),
+        );
+        (!event_id.is_nil()).then(|| event_id.simple().to_string())
+    }
+}
+
+// One Issue per operation and code, at `level`.
 pub fn report(
     level: sentry::Level,
     operation: &'static str,
     code: &'static str,
     sqlstate: Option<&str>,
 ) -> Option<String> {
-    report_with_extras(level, operation, code, sqlstate, &[])
+    report_in(None, level, operation, code, sqlstate)
 }
 
-// Same as `report`, attaching bounded extra metadata (such as counts or ages; never identifiers or payloads).
-pub fn report_with_extras(
+// One Issue per operation, code and store environment, for work done in one environment.
+pub fn report_in(
+    store_environment: Option<Environment>,
     level: sentry::Level,
     operation: &'static str,
     code: &'static str,
     sqlstate: Option<&str>,
-    extras: &[(&'static str, sentry::protocol::Value)],
 ) -> Option<String> {
-    let event_id = sentry::with_scope(
-        |scope| {
-            scope.set_tag("operation", operation);
-            scope.set_tag("code", code);
-            if let Some(sqlstate) = sqlstate {
-                scope.set_tag("sqlstate", sqlstate);
-            }
-            for (key, value) in extras {
-                scope.set_extra(key, value.clone());
-            }
-            scope.set_fingerprint(Some(&[operation, code]));
-        },
-        || sentry::capture_message(operation, level),
-    );
-    (!event_id.is_nil()).then(|| event_id.simple().to_string())
+    let issue = Issue {
+        operation,
+        code,
+        store_environment,
+    };
+    issue.report(level, sqlstate, &[])
 }
 
-// At most one report of each operation and code per interval: what something outside the service can make happen as
-// often as it likes, such as a store's refused statement, reaches Sentry without spending its quota.
+// At most one report of each Issue per interval: what something outside the service can make happen as often as it
+// likes, such as a store's refused statement, reaches Sentry without spending its quota.
 pub struct Throttle {
     every: Duration,
-    last_reported: Mutex<HashMap<(&'static str, &'static str), Instant>>,
+    last_reported: Mutex<HashMap<Issue, Instant>>,
 }
 
 impl Throttle {
@@ -166,8 +207,25 @@ impl Throttle {
         code: &'static str,
         sqlstate: Option<&str>,
     ) -> Option<String> {
-        self.try_report_with_extras(level, operation, code, sqlstate, &[])
-            .flatten()
+        self.report_in(None, level, operation, code, sqlstate)
+    }
+
+    // Reports as `report_in` does, unless the same operation, code and store environment was reported within the
+    // interval.
+    pub fn report_in(
+        &self,
+        store_environment: Option<Environment>,
+        level: sentry::Level,
+        operation: &'static str,
+        code: &'static str,
+        sqlstate: Option<&str>,
+    ) -> Option<String> {
+        let issue = Issue {
+            operation,
+            code,
+            store_environment,
+        };
+        self.try_report(issue, level, sqlstate, &[]).flatten()
     }
 
     // Reports with bounded extra metadata when due, returning `Some(sentry_event_id)` on a due trigger
@@ -180,6 +238,21 @@ impl Throttle {
         sqlstate: Option<&str>,
         extras: &[(&'static str, sentry::protocol::Value)],
     ) -> Option<Option<String>> {
+        let issue = Issue {
+            operation,
+            code,
+            store_environment: None,
+        };
+        self.try_report(issue, level, sqlstate, extras)
+    }
+
+    fn try_report(
+        &self,
+        issue: Issue,
+        level: sentry::Level,
+        sqlstate: Option<&str>,
+        extras: &[(&'static str, sentry::protocol::Value)],
+    ) -> Option<Option<String>> {
         let now = Instant::now();
         let due = {
             let mut last_reported = self
@@ -187,14 +260,14 @@ impl Throttle {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let due = last_reported
-                .get(&(operation, code))
+                .get(&issue)
                 .is_none_or(|last| now.duration_since(*last) >= self.every);
             if due {
-                last_reported.insert((operation, code), now);
+                last_reported.insert(issue, now);
             }
             due
         };
-        due.then(|| report_with_extras(level, operation, code, sqlstate, extras))
+        due.then(|| issue.report(level, sqlstate, extras))
     }
 }
 

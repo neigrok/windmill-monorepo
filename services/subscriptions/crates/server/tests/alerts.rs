@@ -981,9 +981,14 @@ fn drift_detection_fires_sentry_warning() {
     assert_eq!(event.message.as_deref(), Some("sweep.drift"));
     assert_eq!(event.tags["operation"], "sweep.drift");
     assert_eq!(event.tags["code"], "drift");
+    assert_eq!(event.tags["store_environment"], "production");
     assert_eq!(
         event.fingerprint,
-        vec!["sweep.drift".to_owned(), "drift".to_owned()]
+        vec![
+            "sweep.drift".to_owned(),
+            "drift".to_owned(),
+            "production".to_owned()
+        ]
     );
     let serialized = serde_json::to_string(event).unwrap();
     assert!(!serialized.contains("orig-drift-secret"));
@@ -1130,7 +1135,7 @@ fn transfer_binding_and_replay_history_cli_preserve_invariants_and_redact_ids() 
         assert_eq!(new_account["subscriptions"][0]["boundBy"], "claim");
 
         // Verify store_hints now owes ACCOUNT_B.
-        let hints = ledger.store_hints(10).await.unwrap();
+        let hints = ledger.store_hints(Environment::Sandbox, 10).await.unwrap();
         assert_eq!(hints.len(), 1);
         assert_eq!(hints[0].account_id.as_str(), ACCOUNT_B);
 

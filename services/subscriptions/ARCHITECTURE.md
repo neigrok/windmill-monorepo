@@ -613,7 +613,7 @@ redacted (spec §10).
 | `settle(kept, code)` | Settles a notification that states nothing to apply with the code of what it was; a settled notification keeps its first outcome |
 | `postpone(kept, by_millis)` | Leaves a kept notification unsettled and out of `unsettled` for that long: one that waits on what no retry brings sooner, such as its subscription's status. A redelivery still hands it back |
 | `unsettled(limit)` | The kept notifications not yet settled and not waiting after a failed attempt or a postponement, the longest kept first: what the sweep applies (§7 step 1) |
-| `store_hints(limit)`, `clear_store_hint(hint)` | The account hints owed to the stores, the longest owed first: each whose subscription is bound to its account. Clearing one once its store took it; a hint owed since to another account stays |
+| `store_hints(environment, limit)`, `clear_store_hint(hint)` | The account hints owed to the stores in one environment, the longest owed first: each whose subscription is bound to its account. Clearing one once its store took it; a hint owed since to another account stays |
 | `forget_stale_store_hints()` | Drops every hint no longer owed, its subscription bound to another account since, and answers how many |
 | `count_store_hint_refusal(hint)` | Counts a refusal by the store a retry cannot change: the hint waits 1, 2, 4 and 8 hours, and the fifth settles it abandoned, which it answers |
 | `erase_account(account)` | The erasure of §6.4, in one transaction: below. It answers an `Erasure`: whether this call recorded the account first, `erased_at`, each lineage it changed with its events' seqs, and how many owed hints it dropped. An erasure repeated changes nothing and answers the first `erased_at` |
@@ -1064,8 +1064,9 @@ the oldest unsettled row is at least 15 minutes old, it emits one throttled Sent
 1. **Drops** every hint no longer owed (`Ledger::forget_stale_store_hints`): its subscription is bound to
    another account since. An account's erasure drops its hints itself ([Writing](#writing)). No account's id
    reaches a store for a subscription it does not hold.
-2. **Reads** `Ledger::store_hints` 100 at a time, the longest owed first, but for hints waiting after a
-   refusal or abandoned.
+2. **Reads** `Ledger::store_hints` 100 at a time for each environment, the longest owed first, but for hints
+   waiting after a refusal or abandoned. Each environment has its own page, so hints one environment's API
+   keeps failing never crowd out the other's.
 3. **Writes** each as the lineage's app account token (Set App Account Token), and clears it once Apple took
    it (`Ledger::clear_store_hint`).
 
@@ -1095,9 +1096,9 @@ Each hint written writes one `store.hint` line: `operation`, `store`, `environme
 | `forgotten` | none; `hints` counts the hints a pass dropped | `info` | no |
 | `refused` | the `ApiFailure`'s: Apple refused this hint, which waits | `warn` | no |
 | `abandoned` | the `ApiFailure`'s: the fifth refusal | `error` | yes, once for each hint |
-| `write_failed` | the `ApiFailure`'s: the API failed as a whole | `error` | yes, at most once in ten minutes for each code |
+| `write_failed` | the `ApiFailure`'s: the API failed as a whole | `error` | yes, at most once in ten minutes for each code in each environment |
 | `unrecorded` | the `StorageError`'s: the ledger did not record what Apple answered | `error` | yes, the same |
-| `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, the same |
+| `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, at most once in ten minutes for each code |
 
 `HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Without an App Store API key it skips
 cleanly without calling Apple, logging errors or emitting a cron check-in. When the API key is configured, each pass
@@ -1122,7 +1123,7 @@ key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is a
   older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
   a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
   `environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
-  static operation `sweep.drift` (throttled per 10 minutes). Writes one summary `sweep.drift` line (`store`,
+  static operation `sweep.drift` (throttled per 10 minutes in each store environment). Writes one summary `sweep.drift` line (`store`,
   `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
   corrects drift without technical failures still finishes the cron check-in as `Ok`.
 - **Step 4 (`sweep.history`).** For `Production` then `Sandbox` independently, reads `Ledger::history_synced_through`
@@ -1134,11 +1135,12 @@ key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is a
   `AppStoreDoor::ingest_history_notification`: full signature and chain verification against the pinned root and
   requested environment (without the public door's 8-day age cap, since payloads come directly from Apple's
   authenticated history endpoint), followed by §5.1 steps 3 and 4 (`Ledger::receive` + apply/settle). A 401 from
-  Production while `Ledger::holds_subscriptions` finds no production subscription is Apple's answer to an app not
-  yet released: the pass marks the environment `unreleased`, its line carries `code` `api_unauthorized` at `info`,
-  nothing is reported, and the pass stays ok, so the Cron Monitor checks in `Ok`; no page is read, so Production's
-  watermark holds and its first read after the release covers the time since. A 401 from Sandbox, or from
-  Production once the ledger holds a production subscription, is a failure reported as any other. Already-settled
+  Production before Apple served any page of the pass, while `Ledger::holds_subscriptions` finds no production
+  subscription, is taken for Apple's answer to an app not yet released: the pass marks the environment
+  `unreleased`, its line carries `code` `api_unauthorized` at `info`, nothing is reported, and the pass stays ok,
+  so the Cron Monitor checks in `Ok`; no page is read, so Production's watermark holds and its first read after
+  the release covers the time since. A 401 from Sandbox, or from Production after a page or once the ledger holds
+  a production subscription, is a failure reported as any other. Already-settled
   deliveries are duplicate no-ops. Advances `history_watermarks` to `now` only when all pages complete cleanly
   (`!truncated && !cancelled && failed == 0 && unread.is_none()`), so live deliveries on startup, partial-page
   failures, cancellations or truncation never advance past missed notifications. Hitting the page cap logs a warning,
@@ -1210,9 +1212,15 @@ reports, each logged with the event's `sentry_event_id` (absent while Sentry is 
 - `telemetry::report` reports an unexpected failure of a named operation (spec §10), at `error`, or at
   `warning` for what is worth knowing of without being one. Its message is the operation, such as
   `ledger.open`; its tags are `operation`, `code` and, from the database, `sqlstate`; one Issue gathers
-  each operation and code. It answers the event's id, which the caller's own line carries, as the
-  door's `store.notification` line does. A `telemetry::Throttle` reports each operation and code at
-  most once an interval, for what can recur as often as something outside the service likes.
+  each operation and code. `telemetry::report_in` reports a failure of work done in one store
+  environment: its `store_environment` tag names the environment (Sentry's own `environment` is the
+  deployment's), and one Issue gathers each operation, code and store environment, so production's
+  failures and sandbox's are two. The hourly steps and the hint sweep report so whatever they meet
+  pulling a subscription, reading an environment's history or writing a hint; a ledger read across
+  both environments, such as a page of due subscriptions, reports without one. Each answers the
+  event's id, which the caller's own line carries, as the door's `store.notification` line does. A
+  `telemetry::Throttle` reports each Issue at most once an interval, for what can recur as often as
+  something outside the service likes.
   `telemetry::report_failure` reports and writes `<operation> failed` at `error`, for `ledger.open`,
   `feed.read` and `account.read`; an erasure the ledger did not answer is reported under `account.unbind` and
   its code, its own line carrying the event's id.

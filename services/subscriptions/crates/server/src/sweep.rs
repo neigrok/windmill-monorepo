@@ -236,10 +236,10 @@ impl InboxSweep {
     }
 }
 
-// The hints claims owe the stores (§4), written through each store's door: the longest owed first, at most a page a
-// pass, but for those waiting after a refusal. A failure every hint of an environment would meet now, as an API that
-// does not answer, counts against no hint and skips that environment's other hints for the pass. Without a key for the
-// store's API nothing is read.
+// The hints claims owe the stores (§4), written through each store's door: the longest owed first, at most a page of
+// each environment's a pass, but for those waiting after a refusal. A failure every hint of an environment would meet
+// now, as an API that does not answer, counts against no hint and skips that environment's other hints for the pass.
+// Without a key for the store's API nothing is read.
 pub struct StoreHintSweep {
     app_store: AppStoreDoor,
 }
@@ -478,7 +478,8 @@ impl HourlySweep {
                         pass.checked += 1;
                         if events > 0 {
                             pass.drifted += 1;
-                            let event_id = self.reports.report(
+                            let event_id = self.reports.report_in(
+                                Some(candidate.lineage.environment),
                                 sentry::Level::Warning,
                                 DRIFT_OPERATION,
                                 "drift",
@@ -654,7 +655,7 @@ impl HourlySweep {
                 Ok(page) => page,
                 Err(failure) => {
                     completed_pages = false;
-                    match self.refused_before_release(environment, failure).await {
+                    match self.refused_before_release(&pass, failure).await {
                         Ok(unreleased) => pass.unreleased = unreleased,
                         Err(unread) => pass.unread = Some(unread),
                     }
@@ -725,19 +726,22 @@ impl HourlySweep {
     }
 
     // Apple answers 401 to an app's production API until the app's first release there, while sandbox takes the same
-    // key. A production 401 is that answer while the ledger holds no production subscription; any other 401 means the
-    // key is refused.
+    // key. A production 401 is that answer when Apple served no page of the pass and the ledger holds no production
+    // subscription; any other 401 means the key is refused.
     async fn refused_before_release(
         &self,
-        environment: Environment,
+        pass: &EnvironmentHistoryPass,
         failure: ApiFailure,
     ) -> Result<bool, StorageError> {
-        if environment != Environment::Production || failure != ApiFailure::Unauthorized {
+        if pass.environment != Environment::Production
+            || pass.pages > 0
+            || failure != ApiFailure::Unauthorized
+        {
             return Ok(false);
         }
         let holds_production = self
             .ledger
-            .holds_subscriptions(Store::AppStore, environment)
+            .holds_subscriptions(Store::AppStore, pass.environment)
             .await?;
         Ok(!holds_production)
     }
@@ -780,7 +784,7 @@ fn record_pull_failure(
     environment: Environment,
     down: &mut DownEnvironments,
     failed: &mut usize,
-    reported: &mut Vec<(&'static str, Option<String>)>,
+    reported: &mut Vec<Reported>,
     outcome: SweepPull,
 ) -> bool {
     match outcome {
@@ -791,7 +795,7 @@ fn record_pull_failure(
         }
         SweepPull::PullFailed { code, scope } => {
             *failed += 1;
-            record_report(reported, code, None);
+            record_report(reported, Some(environment), code, None);
             match scope {
                 PullScope::Subscription => false,
                 PullScope::Environment => {
@@ -806,39 +810,83 @@ fn record_pull_failure(
                 StorageError::Unreachable | StorageError::Busy | StorageError::Refused { .. }
             );
             *failed += 1;
-            record_report(reported, failure.code(), failure.sqlstate());
+            record_report(
+                reported,
+                Some(environment),
+                failure.code(),
+                failure.sqlstate(),
+            );
             ends_the_pass
         }
         SweepPull::Refused(code) => {
             *failed += 1;
-            record_report(reported, code, None);
+            record_report(reported, Some(environment), code, None);
             false
         }
     }
 }
 
+// A failure a pass reports, the first of its code in its store environment: with the ledger's SQLSTATE when the
+// ledger failed, and the environment whose work failed when it was one environment's, so each environment's failures
+// are Issues of their own.
+#[derive(Debug, PartialEq)]
+pub struct Reported {
+    pub environment: Option<Environment>,
+    pub code: &'static str,
+    pub sqlstate: Option<String>,
+}
+
 fn record_report(
-    reported: &mut Vec<(&'static str, Option<String>)>,
+    reported: &mut Vec<Reported>,
+    environment: Option<Environment>,
     code: &'static str,
     sqlstate: Option<&str>,
 ) {
-    if !reported.iter().any(|(met, _)| *met == code) {
-        reported.push((code, sqlstate.map(str::to_owned)));
+    if !reported
+        .iter()
+        .any(|met| met.code == code && met.environment == environment)
+    {
+        reported.push(Reported {
+            environment,
+            code,
+            sqlstate: sqlstate.map(str::to_owned),
+        });
     }
 }
 
+// Reports what the pass met, the ledger failure that left it unread first, as met in `environment` when the whole
+// pass is one environment's.
 fn report_errors(
     operation: &'static str,
+    environment: Option<Environment>,
     unread: Option<&StorageError>,
-    reported: &mut Vec<(&'static str, Option<String>)>,
+    reported: &mut Vec<Reported>,
     reports: &Throttle,
 ) -> Option<String> {
     if let Some(unread) = unread {
-        reported.insert(0, (unread.code(), unread.sqlstate().map(str::to_owned)));
+        reported.insert(
+            0,
+            Reported {
+                environment,
+                code: unread.code(),
+                sqlstate: unread.sqlstate().map(str::to_owned),
+            },
+        );
     }
     let mut sentry_event_id = None;
-    for (code, sqlstate) in reported.iter() {
-        let event_id = reports.report(sentry::Level::Error, operation, code, sqlstate.as_deref());
+    for Reported {
+        environment,
+        code,
+        sqlstate,
+    } in reported.iter()
+    {
+        let event_id = reports.report_in(
+            *environment,
+            sentry::Level::Error,
+            operation,
+            code,
+            sqlstate.as_deref(),
+        );
         sentry_event_id = sentry_event_id.or(event_id);
     }
     sentry_event_id
@@ -881,7 +929,7 @@ pub struct DuePass {
     pub updated: usize,
     pub unchanged: usize,
     pub failed: usize,
-    pub reported: Vec<(&'static str, Option<String>)>,
+    pub reported: Vec<Reported>,
     pub unread: Option<StorageError>,
 }
 
@@ -893,6 +941,7 @@ impl DuePass {
     fn log(&mut self, elapsed: Duration, reports: &Throttle) {
         let sentry_event_id = report_errors(
             DUE_OPERATION,
+            None,
             self.unread.as_ref(),
             &mut self.reported,
             reports,
@@ -903,11 +952,11 @@ impl DuePass {
             nonzero(self.unchanged),
             nonzero(self.failed),
         );
-        let code = self.reported.first().map(|(code, _)| *code);
+        let code = self.reported.first().map(|reported| reported.code);
         let sqlstate = self
             .reported
             .first()
-            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+            .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
         let store = Store::AppStore.name();
         macro_rules! due_line {
@@ -942,7 +991,7 @@ pub struct DriftPass {
     pub drifted: usize,
     pub unchanged: usize,
     pub failed: usize,
-    pub reported: Vec<(&'static str, Option<String>)>,
+    pub reported: Vec<Reported>,
     pub unread: Option<StorageError>,
 }
 
@@ -954,6 +1003,7 @@ impl DriftPass {
     fn log(&mut self, elapsed: Duration, reports: &Throttle, drift_event_id: Option<String>) {
         let sentry_event_id = report_errors(
             DRIFT_OPERATION,
+            None,
             self.unread.as_ref(),
             &mut self.reported,
             reports,
@@ -965,11 +1015,11 @@ impl DriftPass {
             nonzero(self.unchanged),
             nonzero(self.failed),
         );
-        let code = self.reported.first().map(|(code, _)| *code);
+        let code = self.reported.first().map(|reported| reported.code);
         let sqlstate = self
             .reported
             .first()
-            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+            .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
         let store = Store::AppStore.name();
         macro_rules! drift_line {
@@ -1029,10 +1079,10 @@ pub struct EnvironmentHistoryPass {
     pub refused: usize,
     pub failed: usize,
     pub truncated: bool,
-    pub reported: Vec<(&'static str, Option<String>)>,
+    pub reported: Vec<Reported>,
     pub unread: Option<StorageError>,
-    // Production answered 401 while the ledger holds no production subscription: the app has no release there yet,
-    // and its history is not read. The line carries the 401's code, and nothing is reported.
+    // Production answered 401 before serving any page, while the ledger holds no production subscription: the app has
+    // no release there yet, and its history is not read. The line carries the 401's code, and nothing is reported.
     pub unreleased: bool,
 }
 
@@ -1067,14 +1117,19 @@ impl EnvironmentHistoryPass {
             HistoryEntryOutcome::AwaitsStatus(awaiting) => {
                 self.awaiting += 1;
                 if matches!(awaiting, Awaiting::LatestUnconfirmed) {
-                    record_report(&mut self.reported, awaiting.code(), None);
+                    record_report(
+                        &mut self.reported,
+                        Some(self.environment),
+                        awaiting.code(),
+                        None,
+                    );
                 }
             }
             HistoryEntryOutcome::Refused(code)
             | HistoryEntryOutcome::Unsupported(code)
             | HistoryEntryOutcome::Unverifiable(code) => {
                 self.refused += 1;
-                record_report(&mut self.reported, code, None);
+                record_report(&mut self.reported, Some(self.environment), code, None);
             }
             HistoryEntryOutcome::Failed(failure) => self.fail(failure.code(), failure.sqlstate()),
         }
@@ -1082,12 +1137,13 @@ impl EnvironmentHistoryPass {
 
     fn fail(&mut self, code: &'static str, sqlstate: Option<&str>) {
         self.failed += 1;
-        record_report(&mut self.reported, code, sqlstate);
+        record_report(&mut self.reported, Some(self.environment), code, sqlstate);
     }
 
     fn log(&mut self, elapsed: Duration, reports: &Throttle, log_empty_as_info: bool) {
         let error_event_id = report_errors(
             HISTORY_OPERATION,
+            Some(self.environment),
             self.unread.as_ref(),
             &mut self.reported,
             reports,
@@ -1095,7 +1151,15 @@ impl EnvironmentHistoryPass {
         let has_errors = !self.reported.is_empty();
         let truncated_event_id = self
             .truncated
-            .then(|| reports.report(sentry::Level::Warning, HISTORY_OPERATION, "truncated", None))
+            .then(|| {
+                reports.report_in(
+                    Some(self.environment),
+                    sentry::Level::Warning,
+                    HISTORY_OPERATION,
+                    "truncated",
+                    None,
+                )
+            })
             .flatten();
         let sentry_event_id = error_event_id.or(truncated_event_id);
         let nonzero = |count: usize| (count > 0).then_some(count);
@@ -1111,13 +1175,13 @@ impl EnvironmentHistoryPass {
         let code = self
             .reported
             .first()
-            .map(|(code, _)| *code)
+            .map(|reported| reported.code)
             .or(self.truncated.then_some("truncated"))
             .or(self.unreleased.then_some(ApiFailure::Unauthorized.code()));
         let sqlstate = self
             .reported
             .first()
-            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+            .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
         let store = Store::AppStore.name();
         let environment = self.environment.name();
@@ -1168,7 +1232,7 @@ pub struct Pass {
     // Postponed: notifications of a store no door of this build serves.
     pub without_door: usize,
     // The first code of each kind the pass reports, in the order met.
-    pub reported: Vec<(&'static str, Option<String>)>,
+    pub reported: Vec<Reported>,
     pub unread: Option<StorageError>,
     // Set when unsettled inbox rows exceed the row-count or age backlog threshold after this pass.
     pub backlog: Option<InboxBacklog>,
@@ -1178,7 +1242,7 @@ impl Pass {
     fn count(&mut self, outcome: KeptOutcome) {
         let reported = outcome.reported();
         if let (true, Some(code)) = (reported, outcome.code()) {
-            record_report(&mut self.reported, code, outcome.sqlstate());
+            record_report(&mut self.reported, None, code, outcome.sqlstate());
         }
         match outcome {
             KeptOutcome::Applied { .. } => self.applied += 1,
@@ -1203,6 +1267,7 @@ impl Pass {
     fn log(&mut self, elapsed: Duration, reports: &Throttle) {
         let sentry_event_id = report_errors(
             INBOX_OPERATION,
+            None,
             self.unread.as_ref(),
             &mut self.reported,
             reports,
@@ -1218,11 +1283,11 @@ impl Pass {
             nonzero(self.refused),
             nonzero(self.without_door),
         );
-        let code = self.reported.first().map(|(code, _)| *code);
+        let code = self.reported.first().map(|reported| reported.code);
         let sqlstate = self
             .reported
             .first()
-            .and_then(|(_, sqlstate)| sqlstate.as_deref());
+            .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
         // tracing fixes a line's level at the call, so the line is written once, placed below.
         macro_rules! pass_line {

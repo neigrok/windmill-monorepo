@@ -333,12 +333,17 @@ impl AppStoreDoor {
     }
 
     // The hints the sweep writes this pass: every hint no longer owed is dropped first, its subscription bound to
-    // another account since (§4), then at most `limit` of the rest are read, the longest owed first. Each is logged as
-    // a `store.hint` line, and a ledger that does not answer is reported once in a while.
+    // another account since (§4), then at most `limit` of each environment's rest are read, the longest owed first, so
+    // hints one environment's API keeps failing never crowd out the other's. Each is logged as a `store.hint` line, and
+    // a ledger that does not answer is reported once in a while.
     pub async fn store_hints_due(&self, limit: i64) -> Result<Vec<StoreHint>, StorageError> {
         let read = async {
             let forgotten = self.ledger.forget_stale_store_hints().await?;
-            let due = self.ledger.store_hints(limit).await?;
+            let mut due = self
+                .ledger
+                .store_hints(Environment::Production, limit)
+                .await?;
+            due.extend(self.ledger.store_hints(Environment::Sandbox, limit).await?);
             Ok::<_, StorageError>((forgotten, due))
         };
         match read.await {
@@ -600,7 +605,6 @@ impl HintWritten {
     // reports at most once in a while.
     fn log(&self, environment: Environment, elapsed: Duration, recurring_failures: &Throttle) {
         let store = Store::AppStore.name();
-        let environment = environment.name();
         let duration_ms = (elapsed.as_secs_f64() * 100_000.0).round() / 100.0;
         let (outcome, code, sqlstate) = match self {
             HintWritten::Written => ("written", None, None),
@@ -614,10 +618,16 @@ impl HintWritten {
         };
         let sentry_event_id = match (self, code) {
             (HintWritten::Abandoned(_), Some(code)) => {
-                telemetry::report(sentry::Level::Error, HINT, code, None)
+                telemetry::report_in(Some(environment), sentry::Level::Error, HINT, code, None)
             }
             (HintWritten::WriteFailed(_) | HintWritten::Unrecorded(_), Some(code)) => {
-                recurring_failures.report(sentry::Level::Error, HINT, code, sqlstate)
+                recurring_failures.report_in(
+                    Some(environment),
+                    sentry::Level::Error,
+                    HINT,
+                    code,
+                    sqlstate,
+                )
             }
             _ => None,
         };
@@ -627,7 +637,7 @@ impl HintWritten {
                 tracing::$level!(
                     operation = HINT,
                     store,
-                    environment,
+                    environment = environment.name(),
                     outcome,
                     code,
                     sqlstate,

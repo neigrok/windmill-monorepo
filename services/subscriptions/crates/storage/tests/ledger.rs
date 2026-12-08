@@ -260,7 +260,10 @@ async fn writes_behind_a_stalled_store_hint_row_each_answer_busy_within_five_sec
             })
             .await
             .unwrap();
-        let owed = ledger.store_hints(10).await.unwrap();
+        let owed = ledger
+            .store_hints(Environment::Production, 10)
+            .await
+            .unwrap();
         assert_eq!(owed.len(), 1);
         let mut control = PgConnection::connect(&url).await.unwrap();
         let mut holder = PgConnection::connect(&url).await.unwrap();
