@@ -46,6 +46,8 @@ impl From<sqlx::Error> for StoreError {
         match error {
             Error::Configuration(_) | Error::InvalidArgument(_) => Self::Configuration,
             Error::Io(_) | Error::Tls(_) => Self::Connection,
+            // A statement the server cancelled, which for the service's sessions is their statement_timeout.
+            Error::Database(error) if error.code().as_deref() == Some("57014") => Self::Timeout,
             Error::Database(error) => error
                 .code()
                 .and_then(|code| Sqlstate::new(&code))

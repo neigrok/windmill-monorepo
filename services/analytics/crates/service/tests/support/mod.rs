@@ -56,6 +56,22 @@ impl Database {
     }
 }
 
+// The advisory lock sqlx's Postgres migrator takes on a database: 0x3d32ad9e times the CRC-32 of the database's name.
+pub fn sqlx_migration_lock(database: &str) -> i64 {
+    let mut crc = !0u32;
+    for byte in database.bytes() {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    0x3d32_ad9e * i64::from(!crc)
+}
+
 pub async fn execute(connection: &mut PgConnection, sql: String) {
     sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(connection)

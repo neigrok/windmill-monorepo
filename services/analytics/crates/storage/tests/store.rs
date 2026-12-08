@@ -1,7 +1,7 @@
-use analytics_storage::{Lock, LockAttempt, Store, StoreError, Waiting};
+use analytics_storage::{Lock, LockAttempt, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 struct Database {
     name: String,
@@ -49,23 +49,44 @@ impl Database {
     }
 }
 
+const DEADLINE: Duration = Duration::from_secs(2);
+
 async fn held(store: &Store) -> Lock {
-    match store.connect().await.unwrap().try_lock().await.unwrap() {
+    match store
+        .connect(DEADLINE)
+        .await
+        .unwrap()
+        .try_lock()
+        .await
+        .unwrap()
+    {
         LockAttempt::Held(lock) => lock,
         LockAttempt::Busy(_) => panic!("the lock is free"),
     }
 }
 
-async fn busy(store: &Store) -> Waiting {
-    match store.connect().await.unwrap().try_lock().await.unwrap() {
+async fn busy(session: Session) -> Session {
+    match session.try_lock().await.unwrap() {
         LockAttempt::Held(_) => panic!("another session holds the lock"),
-        LockAttempt::Busy(waiting) => waiting,
+        LockAttempt::Busy(session) => session,
     }
+}
+
+// The lock and its waiters in `database`, as the server counts them: (granted, waiting).
+async fn advisory_locks(admin: &mut PgConnection, database: &Database) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE granted), count(*) FILTER (WHERE NOT granted) FROM pg_locks \
+         WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = $1)",
+    )
+    .bind(&database.name)
+    .fetch_one(admin)
+    .await
+    .unwrap()
 }
 
 async fn migrated(database: &Database) -> Store {
     let store = Store::new(&database.url).unwrap();
-    let mut session = store.connect().await.unwrap();
+    let mut session = store.connect(DEADLINE).await.unwrap();
     session.migrate().await.unwrap();
     session.close().await;
     store
@@ -114,31 +135,95 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
 }
 
 #[tokio::test]
-async fn a_second_session_waits_for_the_lock_and_takes_it_when_the_first_ends() {
+async fn a_second_session_is_refused_the_lock_without_waiting_on_the_server_and_takes_it_once_the_first_ends()
+ {
     let database = Database::new().await;
     let store = migrated(&database).await;
     let mut first = held(&store).await;
     first.beat().await.unwrap();
 
-    let mut taking = Box::pin(busy(&store).await.wait());
-    let still_waiting = tokio::time::timeout(Duration::from_millis(500), &mut taking).await;
-    first.release().await;
-    let mut second = tokio::time::timeout(Duration::from_secs(10), taking)
-        .await
-        .expect("the waiting session takes the lock once the first ends")
-        .unwrap();
-    second.beat().await.unwrap();
-
     let mut admin = database.admin().await;
+    let second = busy(store.connect(DEADLINE).await.unwrap()).await;
+    let second = busy(second).await;
+    let while_refused = advisory_locks(&mut admin, &database).await;
+    first.release().await;
+    let released = Instant::now();
+    let mut asking = second;
+    let mut second = loop {
+        match asking.try_lock().await.unwrap() {
+            LockAttempt::Held(lock) => break lock,
+            LockAttempt::Busy(session) => asking = session,
+        }
+        assert!(
+            released.elapsed() < Duration::from_secs(2),
+            "the lock stays taken after the first session ends"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    second.beat().await.unwrap();
     let beats: i64 = sqlx::query_scalar("SELECT count(*) FROM heartbeat")
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    assert!(still_waiting.is_err());
+    let after = advisory_locks(&mut admin, &database).await;
+
+    assert_eq!(while_refused, (1, 0));
     assert_eq!(beats, 1);
+    assert_eq!(after, (1, 0));
     second.release().await;
     admin.close().await.unwrap();
     database.finish().await;
+}
+
+#[tokio::test]
+async fn a_migration_that_cannot_take_its_own_lock_ends_at_its_deadline_and_leaves_nothing_waiting()
+{
+    let database = Database::new().await;
+    let store = Store::new(&database.url).unwrap();
+    let mut admin = database.admin().await;
+    let mut migrating = database.admin().await;
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(sqlx_migration_lock(&database.name))
+        .execute(&mut migrating)
+        .await
+        .unwrap();
+
+    let mut session = store.connect(Duration::from_millis(300)).await.unwrap();
+    let started = Instant::now();
+    let migrated = session.migrate().await;
+    let took = started.elapsed();
+    session.close().await;
+    let mut left = advisory_locks(&mut admin, &database).await;
+    while left != (1, 0) && started.elapsed() < Duration::from_secs(2) {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        left = advisory_locks(&mut admin, &database).await;
+    }
+
+    assert_eq!(migrated, Err(StoreError::Timeout));
+    assert!(
+        took < Duration::from_secs(2),
+        "the migration ended after {took:?}"
+    );
+    assert_eq!(left, (1, 0));
+    migrating.close().await.unwrap();
+    admin.close().await.unwrap();
+    database.finish().await;
+}
+
+// The advisory lock sqlx's Postgres migrator takes on a database: 0x3d32ad9e times the CRC-32 of the database's name.
+fn sqlx_migration_lock(database: &str) -> i64 {
+    let mut crc = !0u32;
+    for byte in database.bytes() {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    0x3d32_ad9e * i64::from(!crc)
 }
 
 #[tokio::test]

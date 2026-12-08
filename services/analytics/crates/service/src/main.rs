@@ -1,5 +1,6 @@
 use analytics_service::cycle::Health;
-use analytics_service::{Config, Pace, telemetry};
+use analytics_service::telemetry::{self, Failure};
+use analytics_service::{Config, Pace, SHUTDOWN};
 use analytics_storage::Store;
 use std::io;
 use std::process::exit;
@@ -63,7 +64,10 @@ async fn run() -> Result<(), &'static str> {
         _ = &mut service => return Err("loop_ended"),
     };
     stop.cancel();
-    let _ = service.await;
+    if tokio::time::timeout(SHUTDOWN, service).await.is_err() {
+        telemetry::report_failure(Failure::ServiceStop, "timeout");
+        return Ok(());
+    }
     tracing::info!(
         operation = "service.stop",
         product = "analytics",

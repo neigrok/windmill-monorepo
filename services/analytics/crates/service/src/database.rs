@@ -6,20 +6,24 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
-// Applies the migrations, trying again each `pace.retry` until they apply; false when stopped first.
+// Applies the migrations within `pace.migration`, trying again each `pace.retry` until they apply; false once stopped.
 pub async fn migrate(store: &Store, pace: Pace, stop: &CancellationToken) -> bool {
     loop {
         let started = Instant::now();
-        let migrated = match store.connect().await {
-            Err(error) => Err((Failure::StoreConnect, error)),
-            Ok(mut session) => {
+        let migrated = stop
+            .run_until_cancelled(async {
+                let mut session = store
+                    .connect(pace.migration)
+                    .await
+                    .map_err(|error| (Failure::StoreConnect, error))?;
                 let migrated = session.migrate().await;
                 session.close().await;
                 migrated.map_err(|error| (Failure::StoreMigrate, error))
-            }
-        };
+            })
+            .await;
         match migrated {
-            Ok(()) => {
+            None => return false,
+            Some(Ok(())) => {
                 tracing::info!(
                     operation = "store.migrate",
                     product = "analytics",
@@ -29,7 +33,7 @@ pub async fn migrate(store: &Store, pace: Pace, stop: &CancellationToken) -> boo
                 );
                 return true;
             }
-            Err((failure, error)) => telemetry::report_failure(failure, error.cause()),
+            Some(Err((failure, error))) => telemetry::report_failure(failure, error.cause()),
         }
         if !rest(pace.retry, stop).await {
             return false;
@@ -46,10 +50,10 @@ pub async fn hold_lock(
     stop: CancellationToken,
 ) {
     loop {
-        match take(&store, &stop).await {
-            Ok(None) => return,
-            Err((failure, error)) => telemetry::report_failure(failure, error.cause()),
-            Ok(Some(mut lock)) => {
+        match take(&store, pace, &stop).await {
+            None => return,
+            Some(Err((failure, error))) => telemetry::report_failure(failure, error.cause()),
+            Some(Ok(mut lock)) => {
                 tracing::info!(
                     operation = "lock.held",
                     product = "analytics",
@@ -75,31 +79,37 @@ pub async fn hold_lock(
     }
 }
 
+// Asks for the lock on a session of its own each `pace.probe` until it is free, so no statement of it ever waits on the
+// server; None once stopped.
 async fn take(
     store: &Store,
+    pace: Pace,
     stop: &CancellationToken,
-) -> Result<Option<Lock>, (Failure, StoreError)> {
-    let session = store
-        .connect()
-        .await
-        .map_err(|error| (Failure::StoreConnect, error))?;
-    let attempt = session
-        .try_lock()
-        .await
-        .map_err(|error| (Failure::StoreLock, error))?;
-    let waiting = match attempt {
-        LockAttempt::Held(lock) => return Ok(Some(lock)),
-        LockAttempt::Busy(waiting) => waiting,
-    };
-    tracing::info!(
-        operation = "lock.wait",
-        product = "analytics",
-        "another process holds the lock"
-    );
-    tokio::select! {
-        _ = stop.cancelled() => Ok(None),
-        taken = waiting.wait() => taken.map(Some).map_err(|error| (Failure::StoreLock, error)),
-    }
+) -> Option<Result<Lock, (Failure, StoreError)>> {
+    stop.run_until_cancelled(async {
+        let mut session = store
+            .connect(pace.statement)
+            .await
+            .map_err(|error| (Failure::StoreConnect, error))?;
+        let mut waiting = false;
+        loop {
+            match session.try_lock().await {
+                Err(error) => return Err((Failure::StoreLock, error)),
+                Ok(LockAttempt::Held(lock)) => return Ok(lock),
+                Ok(LockAttempt::Busy(busy)) => session = busy,
+            }
+            if !waiting {
+                tracing::info!(
+                    operation = "lock.wait",
+                    product = "analytics",
+                    "another process holds the lock"
+                );
+                waiting = true;
+            }
+            tokio::time::sleep(pace.probe).await;
+        }
+    })
+    .await
 }
 
 // Beats the heartbeat on the lock's session until a beat fails, which it returns, or `stop`.
@@ -111,8 +121,10 @@ async fn prove(
     stop: &CancellationToken,
 ) -> Option<StoreError> {
     loop {
-        if let Err(error) = lock.beat().await {
-            return Some(error);
+        match stop.run_until_cancelled(lock.beat()).await {
+            None => return None,
+            Some(Err(error)) => return Some(error),
+            Some(Ok(())) => {}
         }
         progress.made();
         held.send_replace(true);

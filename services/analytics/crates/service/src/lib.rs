@@ -11,8 +11,8 @@ use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
-// How long the loops have to end once stopped; Docker kills 10 s after SIGTERM.
-const SHUTDOWN: Duration = Duration::from_secs(5);
+// How long the service has to end once stopped; Docker kills 10 s after SIGTERM.
+pub const SHUTDOWN: Duration = Duration::from_secs(5);
 
 pub struct Config {
     pub database_url: String,
@@ -49,6 +49,9 @@ pub struct Pace {
     pub cycle: Duration,
     pub probe: Duration,
     pub retry: Duration,
+    // How long a statement on the lock's session may take: a proof of the session, or an attempt to take the lock.
+    pub statement: Duration,
+    pub migration: Duration,
 }
 
 impl Pace {
@@ -56,6 +59,8 @@ impl Pace {
         cycle: Duration::from_secs(60),
         probe: Duration::from_secs(5),
         retry: Duration::from_secs(5),
+        statement: Duration::from_secs(2),
+        migration: Duration::from_secs(30),
     };
 }
 
@@ -76,7 +81,8 @@ pub async fn run(
         store,
         pace,
         held,
-        liveness.register("lock", pace.probe * 3),
+        // A holder's session is proven at least this often, so past it the lock may be another's (INV-8).
+        liveness.register("lock", pace.probe + pace.statement),
         stop.clone(),
     ));
     loops.spawn(cycle::run(

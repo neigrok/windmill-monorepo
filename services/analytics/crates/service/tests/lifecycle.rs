@@ -1,12 +1,16 @@
 mod support;
 
 use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use support::{Collector, Database, Lines, parse_lines, steps, unique, until, without_timestamp};
+use support::{
+    Collector, Database, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
+    without_timestamp,
+};
 
 // The binary on its own environment and temporary folder; a failed assertion still stops it.
 struct Service {
@@ -193,6 +197,61 @@ async fn a_second_service_waits_for_the_lock_and_takes_it_when_the_first_stops()
             ("service.stop".to_owned(), None),
         ]
     );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_within_five_seconds() {
+    let database = Database::new().await;
+    let mut migrating = PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(sqlx_migration_lock(&database.name))
+        .execute(&mut migrating)
+        .await
+        .unwrap();
+    let service = Service::start(&[("ANALYTICS_DATABASE_URL", &database.url)]);
+    let asked = Instant::now();
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted \
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+        )
+        .fetch_one(&mut migrating)
+        .await
+        .unwrap();
+        if waiting == 1 {
+            break;
+        }
+        assert!(
+            asked.elapsed() < Duration::from_secs(10),
+            "the migration did not wait on its lock within 10 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let unready = service.health();
+    let stopping = Instant::now();
+    let stopped = service.stop();
+    let took = stopping.elapsed();
+
+    assert_eq!(reported(&unready), (Some(1), "not ready\n".to_owned()));
+    assert!(
+        took < Duration::from_secs(5),
+        "the service took {took:?} to stop"
+    );
+    assert_eq!(
+        stopped,
+        Stopped {
+            code: Some(0),
+            stderr: String::new(),
+            lines: vec![
+                json!({"level": "INFO", "message": "started", "operation": "service.start",
+                       "product": "analytics", "sentry": false}),
+                json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
+                       "product": "analytics", "signal": "SIGTERM"}),
+            ],
+        }
+    );
+    migrating.close().await.unwrap();
     database.finish().await;
 }
 

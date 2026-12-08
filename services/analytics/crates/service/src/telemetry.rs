@@ -45,6 +45,7 @@ pub enum Failure {
     StoreMigrate,
     StoreLock,
     HealthWrite,
+    ServiceStop,
 }
 
 impl Failure {
@@ -54,6 +55,7 @@ impl Failure {
             Self::StoreMigrate => "store.migrate",
             Self::StoreLock => "store.lock",
             Self::HealthWrite => "health.write",
+            Self::ServiceStop => "service.stop",
         }
     }
 }

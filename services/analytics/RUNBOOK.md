@@ -34,17 +34,18 @@ message or a panic's message.
 |---|---|---|---|
 | `service.start` | INFO | its signal handlers are in place | `release`, `sentry` (whether a DSN is set) |
 | `store.migrate` | INFO | its database is migrated | `outcome: ok`, `duration_ms` |
-| `lock.wait` | INFO | another session holds the lock, and it waits for it | |
+| `lock.wait` | INFO | another session holds the lock; it asks again every 5 s and logs this once until it takes it | |
 | `lock.held` | INFO | it took the lock | |
 | `lock.lost` | WARN | a proof of the lock's session failed, so it holds nothing and will ask again 5 s later | |
 | `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name |
-| `store.connect`, `store.migrate`, `store.lock`, `health.write` | ERROR | a failure, every time it happens | `cause`, `sentry_event_id` when this one was reported |
+| `store.connect`, `store.migrate`, `store.lock`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported |
 | `service.panic` | ERROR | a panic | `location`, `sentry_event_id` |
 | `service.stop` | INFO | it stopped on a signal | `signal` |
 
 `cause` is a closed set: `connection`, `timeout`, `protocol`, `decode`, `migration`, `configuration`, `other`,
 `io` for `health.write`, or a five-character SQLSTATE, such as `57P01` for a session the server ended,
-`55000` for a database that takes no connections and `28P01` for a refused password.
+`55000` for a database that takes no connections and `28P01` for a refused password. `timeout` is a connection
+past 10 s, a migration past 30 s, a statement on the lock's session past 2 s, or a stop past 5 s.
 
 A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
 SENTRY_DSN` or `analytics: SENTRY_ENVIRONMENT` on stderr, exit code 1. A loop that ended on its own stops
@@ -55,7 +56,7 @@ it with `analytics: loop_ended`, exit code 1.
 The service shares the backend's Sentry project and `SENTRY_ENVIRONMENT`; its release is the commit its
 image was built from.
 
-- **Issues.** `store.connect`, `store.migrate`, `store.lock` and `health.write`, each an event whose message
+- **Issues.** `store.connect`, `store.migrate`, `store.lock`, `health.write` and `service.stop`, each an event whose message
   is the name, tagged `operation` and `cause` and grouped by the two, at most once a minute for each pair.
   `service.panic` is an unhandled `panic` exception whose value is `panicked at <file>:<line>`, with the
   stack up to the panic.
@@ -92,11 +93,15 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
 2. **Is it running?** `docker compose ps analytics`. A container that restarts in a loop says why on stderr:
    a variable's name, `loop_ended` or a panic's `service.panic` line. `docker inspect --format
    '{{.State.OOMKilled}}'` on it is `true` when it reached its memory limit.
-3. **Does it hold the lock?** The last of `lock.held`, `lock.wait` and `lock.lost` in its log says. After
+3. **Did it migrate?** A container that logs `store.migrate` with a `cause` and no `outcome: ok` has not
+   migrated and is not ready; it tries again 5 s after each failure. `timeout` there means an attempt passed
+   30 s, as one does while another session holds the migration's own advisory lock: the query in step 5 lists
+   every session holding an advisory lock on the service's database, that one included.
+4. **Does it hold the lock?** The last of `lock.held`, `lock.wait` and `lock.lost` in its log says. After
    `lock.lost` the `store.lock` and `store.connect` lines name the database's answer by `cause`; the service
    asks again every 5 s and logs `lock.held` once the database answers. Check the database with `docker
    compose ps db` and `docker compose logs --since 1h db`.
-4. **Who holds it, when it waits?** Every session of the service names itself `analytics`. As the backend's
+5. **Who holds it, when it waits?** Every session of the service names itself `analytics`. As the backend's
    role, on its own database, which sees every database's sessions:
 
    ```sh
@@ -108,10 +113,10 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
    ```
 
    A session that belongs to no running container is ended with `select pg_terminate_backend(<pid>)`; the
-   waiting service takes the lock at once and logs `lock.held`.
-5. **Is the cycle stalled?** `cycle.stalled` names the loop past its bound. `docker compose restart analytics`
+   waiting service takes the lock at its next ask, within 5 s, and logs `lock.held`.
+6. **Is the cycle stalled?** `cycle.stalled` names the loop past its bound. `docker compose restart analytics`
    starts the process again.
-6. **Did the check-in leave?** A running service that holds the lock and logs no `cycle.stalled` sends a
+7. **Did the check-in leave?** A running service that holds the lock and logs no `cycle.stalled` sends a
    check-in each minute. `sentry` is `false` on `service.start` when the container has no `SENTRY_DSN`; a DSN
    Sentry does not accept, or a host that cannot reach Sentry, leaves no trace in the service's log.
 
@@ -122,7 +127,7 @@ Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-com
 (13.6 MiB) for the image built from this tree through start, migration, taking the lock, check-ins, its lock
 session ended by the server, a second process taking the lock, a wait for it and a stop; it settles near
 12 MiB, 6 MiB of it the process's own. It was measured on Docker Desktop, `linux/arm64`; the VPS runs
-`linux/amd64`. The service holds at most two database sessions, and Sentry's queue, which holds at most 30
+`linux/amd64`. The service holds one database session at a time, and Sentry's queue, which holds at most 30
 envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.5 times the peak for what
 that queue holds while Sentry is slow. Reaching the limit kills the process, `docker inspect --format
 '{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts it again. Measure again, the same way,

@@ -1,15 +1,15 @@
 mod support;
 
 use analytics_service::cycle::Health;
-use analytics_service::{Pace, telemetry};
+use analytics_service::{Pace, database, telemetry};
 use analytics_storage::Store;
 use sentry::protocol::{EnvelopeItem, MonitorCheckIn, MonitorCheckInStatus};
 use sentry::test::TestTransport;
 use sentry::{ClientOptions, Envelope, Hub};
-use sqlx::Connection;
+use sqlx::{Connection, PgConnection};
 use std::sync::Arc;
 use std::time::Duration;
-use support::{Database, Lines, execute, steps, unique, until};
+use support::{Database, Lines, execute, sqlx_migration_lock, steps, unique, until};
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
@@ -48,6 +48,8 @@ async fn after_its_lock_session_ends_the_holder_stops_checking_in_and_takes_the_
         cycle: Duration::from_millis(100),
         probe: Duration::from_millis(50),
         retry: Duration::from_millis(100),
+        statement: Duration::from_secs(1),
+        migration: Duration::from_secs(5),
     };
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
@@ -149,6 +151,77 @@ async fn after_its_lock_session_ends_the_holder_stops_checking_in_and_takes_the_
     );
     std::fs::remove_file(health).unwrap();
     admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_migration_that_outlasts_its_deadline_is_logged_as_a_timeout_each_time_reported_once_and_tried_until_it_applies()
+ {
+    let database = Database::new().await;
+    let lines = Lines::default();
+    let writer = lines.clone();
+    let _logs = tracing::subscriber::set_default(
+        tracing_subscriber::registry()
+            .with(filter_fn(|metadata| {
+                telemetry::is_service_target(metadata.target())
+            }))
+            .with(telemetry::json_lines(move || writer.clone())),
+    );
+    let transport = TestTransport::new();
+    let mut options = ClientOptions::new();
+    options.dsn = Some("https://public@sentry.invalid/1".parse().unwrap());
+    options.environment = Some("test".into());
+    options.transport = Some(Arc::new(transport.clone()));
+    Hub::current().bind_client(Some(Arc::new(options.into())));
+    let mut migrating = PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("SELECT pg_advisory_lock($1)")
+        .bind(sqlx_migration_lock(&database.name))
+        .execute(&mut migrating)
+        .await
+        .unwrap();
+    let pace = Pace {
+        cycle: Duration::from_millis(100),
+        probe: Duration::from_millis(50),
+        retry: Duration::from_millis(100),
+        statement: Duration::from_secs(1),
+        migration: Duration::from_millis(300),
+    };
+    let store = Store::new(&database.url).unwrap();
+    let migrated =
+        tokio::spawn(
+            async move { database::migrate(&store, pace, &CancellationToken::new()).await },
+        );
+
+    until(
+        "the migration times out twice",
+        Duration::from_secs(10),
+        || lines.text().matches("\"cause\":\"timeout\"").count() >= 2,
+    )
+    .await;
+    migrating.close().await.unwrap();
+    let applied = tokio::time::timeout(Duration::from_secs(10), migrated)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let reports: Vec<(String, String)> = transport
+        .fetch_and_clear_envelopes()
+        .iter()
+        .filter_map(|envelope| envelope.event())
+        .map(|event| (event.tags["operation"].clone(), event.tags["cause"].clone()))
+        .collect();
+    assert!(applied);
+    assert_eq!(
+        steps(&lines.parsed()),
+        [
+            ("store.migrate".to_owned(), Some("timeout".to_owned())),
+            ("store.migrate".to_owned(), None),
+        ]
+    );
+    assert_eq!(
+        reports,
+        [("store.migrate".to_owned(), "timeout".to_owned())]
+    );
     database.finish().await;
 }
 
