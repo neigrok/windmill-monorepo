@@ -132,6 +132,7 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             "heartbeat",
             "samples",
             "sources",
+            "telegram_connected",
             "telegram_offset"
         ]
     );
@@ -146,7 +147,10 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             ),
         ]
     );
-    assert_eq!(applied, [(1, true), (2, true), (3, true), (4, true)]);
+    assert_eq!(
+        applied,
+        [(1, true), (2, true), (3, true), (4, true), (5, true)]
+    );
     admin.close().await.unwrap();
     database.finish().await;
 }

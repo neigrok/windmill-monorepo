@@ -2,6 +2,7 @@
 mod fake_bot_api;
 mod support;
 
+use analytics_telegram::{BotToken, ChatId, Telegram, UserId};
 use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
@@ -426,7 +427,7 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
     let reader = "s3cret-reader_0123456789abcdefghijk";
     let token = "123456:s3cret-token_0123456789";
-    let cases: [(&[(&str, &str)], &str); 18] = [
+    let cases: [(&[(&str, &str)], &str); 22] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -536,6 +537,43 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
                 ("ANALYTICS_TELEGRAM_API_URL", "http://8.8.8.8:8081"),
             ],
             "ANALYTICS_TELEGRAM_API_URL",
+        ),
+        // A chat of 0 and an owner of 0 or below are no Telegram ids; neither is one past what 64 bits hold.
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "0"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-9223372036854775809"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "0"),
+            ],
+            "ANALYTICS_TELEGRAM_OWNER_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "-987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_OWNER_ID",
         ),
         // Telegram's values are refused in the order they are listed: the token, the chat, the owner, then the API.
         (
@@ -748,6 +786,16 @@ async fn an_alert_whose_message_telegram_took_before_the_service_was_killed_is_s
             .collect::<Vec<_>>()
     };
 
+    // The schema is migrated with no sink, and the chat already told, so the first message Telegram is given is the alert's.
+    let migrating = Service::with_rules(&environment[..3], "");
+    migrating.logged("lock.held", 1).await;
+    migrating.stop();
+    let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, 0)")
+        .bind(&fake.telegram().chat_digest().0[..])
+        .execute(&mut admin)
+        .await
+        .unwrap();
     let killed = Service::with_rules(&environment, rules);
     until(
         "Telegram is given the message",
@@ -757,7 +805,6 @@ async fn an_alert_whose_message_telegram_took_before_the_service_was_killed_is_s
     .await;
     let killed_text = killed.lines.text();
     drop(killed);
-    let mut admin = PgConnection::connect(&database.url).await.unwrap();
     let unrecorded: Vec<(i64, Option<String>, Option<i64>)> =
         sqlx::query_as("SELECT id, sent_state, message_id FROM alerts")
             .fetch_all(&mut admin)
@@ -831,10 +878,15 @@ async fn alerts_this_build_cannot_judge_or_read_never_stop_the_alerts_of_every_o
     ];
     let rules = "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\n\
                  subject = \"free_day\"\nwarning = 80\ncritical = 95\n";
-    let migrating = Service::with_rules(&environment, "");
+    let migrating = Service::with_rules(&environment[..3], "");
     migrating.logged("lock.held", 1).await;
     migrating.stop();
     let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, 0)")
+        .bind(&fake.telegram().chat_digest().0[..])
+        .execute(&mut admin)
+        .await
+        .unwrap();
     support::execute(
         &mut admin,
         "INSERT INTO alerts (rule, metric, subject, opened_at_ms, changed_at_ms, severity, read_at_ms, lower_readings, \
@@ -941,5 +993,271 @@ async fn alerts_this_build_cannot_judge_or_read_never_stop_the_alerts_of_every_o
             .all(|line| *line == json!(["alerts", "partial", "decode", 1])),
         "{partial:?}"
     );
+    database.finish().await;
+}
+
+// The binary tells its chat once that it writes to it and records that by the chat's digest alone: a restart tells it
+// nothing, a new chat or a new token is told once more, and a send Telegram refuses backs off and is sent later. No line
+// holds the token, a chat's id, the owner's or the message's text.
+#[tokio::test]
+async fn a_chat_is_told_once_that_the_service_writes_to_it_and_once_more_for_a_new_chat_or_token() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(10));
+    let fake = FakeBotApi::start();
+    let other_token = "654321:other-token_XYZ";
+    let other = FakeBotApi::for_bot(other_token);
+    other.reply(
+        "sendMessage",
+        502,
+        r#"{"ok":false,"error_code":502,"description":"Bad Gateway"}"#,
+    );
+    let (chat, new_chat) = (FakeBotApi::CHAT, FakeBotApi::CHAT - 1);
+    let (chat_id, new_chat_id) = (chat.to_string(), new_chat.to_string());
+    let owner = FakeBotApi::OWNER.to_string();
+    let reading = [
+        ("ANALYTICS_DATABASE_URL", database.url.as_str()),
+        ("AI_INTERNAL_URL", door.url.as_str()),
+        ("AI_READER_SECRET", secret.as_str()),
+        ("ANALYTICS_TELEGRAM_OWNER_ID", owner.as_str()),
+    ];
+    let first = [
+        &reading[..],
+        &[
+            ("ANALYTICS_TELEGRAM_TOKEN", FakeBotApi::TOKEN),
+            ("ANALYTICS_TELEGRAM_CHAT_ID", chat_id.as_str()),
+            ("ANALYTICS_TELEGRAM_API_URL", fake.url.as_str()),
+        ][..],
+    ]
+    .concat();
+    let moved = [
+        &reading[..],
+        &[
+            ("ANALYTICS_TELEGRAM_TOKEN", FakeBotApi::TOKEN),
+            ("ANALYTICS_TELEGRAM_CHAT_ID", new_chat_id.as_str()),
+            ("ANALYTICS_TELEGRAM_API_URL", fake.url.as_str()),
+        ][..],
+    ]
+    .concat();
+    let rotated = [
+        &reading[..],
+        &[
+            ("ANALYTICS_TELEGRAM_TOKEN", other_token),
+            ("ANALYTICS_TELEGRAM_CHAT_ID", chat_id.as_str()),
+            ("ANALYTICS_TELEGRAM_API_URL", other.url.as_str()),
+        ][..],
+    ]
+    .concat();
+    let rules = "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\n\
+                 subject = \"free_day\"\nwarning = 80\ncritical = 95\n";
+    // Each message given: its chat, its first line, whether it rings, and whether it carries a button.
+    let given = |bot: &FakeBotApi| {
+        bot.requests()
+            .into_iter()
+            .filter(|(method, _)| method == "sendMessage")
+            .map(|(_, body)| {
+                let head = body["text"].as_str().unwrap().lines().next().unwrap();
+                json!([
+                    body["chat_id"],
+                    head,
+                    body["disable_notification"] == false,
+                    !body["reply_markup"].is_null()
+                ])
+            })
+            .collect::<Vec<_>>()
+    };
+    // A record follows its line: waits, bounded, until `sql` counts `rows`.
+    let counted = async |admin: &mut PgConnection, sql: &'static str, rows: i64| -> i64 {
+        let started = Instant::now();
+        loop {
+            let counted: i64 = sqlx::query_scalar(sql)
+                .fetch_one(&mut *admin)
+                .await
+                .unwrap();
+            if counted >= rows || started.elapsed() > Duration::from_secs(10) {
+                return counted;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let told = "SELECT count(*) FROM telegram_connected";
+
+    let service = Service::with_rules(&first, rules);
+    until("the chat is told", Duration::from_secs(30), || {
+        given(&fake).len() == 1
+    })
+    .await;
+    let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    let told_first = counted(&mut admin, told, 1).await;
+    let started = service.stop();
+    // A restart tells the chat nothing: the first message of its first pass is the critical's.
+    door.answer(&ledger(96));
+    let service = Service::with_rules(&first, rules);
+    until("the critical is sent", Duration::from_secs(30), || {
+        given(&fake).len() == 2
+    })
+    .await;
+    let sent = "SELECT count(*) FROM alerts WHERE sent_state = 'open'";
+    let alert_recorded = counted(&mut admin, sent, 1).await;
+    let restarted = service.stop();
+    let service = Service::with_rules(&moved, rules);
+    until("the new chat is told", Duration::from_secs(30), || {
+        given(&fake).len() == 3
+    })
+    .await;
+    let told_moved = counted(&mut admin, told, 2).await;
+    let moved = service.stop();
+    let service = Service::with_rules(&rotated, rules);
+    until("the refused send is sent", Duration::from_secs(30), || {
+        given(&other).len() == 2
+    })
+    .await;
+    let told_rotated = counted(&mut admin, told, 3).await;
+    let rotated = service.stop();
+    let kept: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT chat_digest, told_at_ms FROM telegram_connected ORDER BY told_at_ms",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    admin.close().await.unwrap();
+    let digest = |api: &str, token: &str, chat: i64| {
+        let telegram = Telegram::new(
+            api,
+            BotToken::new(token.into()),
+            ChatId(chat),
+            UserId(FakeBotApi::OWNER),
+        )
+        .unwrap();
+        telegram.chat_digest().0.to_vec()
+    };
+    let arrivals: Vec<Instant> = other
+        .arrivals()
+        .into_iter()
+        .filter(|(method, _)| method == "sendMessage")
+        .map(|(_, at)| at)
+        .collect();
+    let said = |stopped: &Stopped| {
+        stopped
+            .lines
+            .iter()
+            .filter(|line| line["operation"].as_str().unwrap().starts_with("sink."))
+            .map(|line| {
+                json!([
+                    line["operation"],
+                    line["alert"],
+                    line["kind"],
+                    line["severity"],
+                    line["loud"],
+                    line["outcome"],
+                    line["scope"],
+                    line["cause"],
+                    line["backoff_ms"]
+                ])
+            })
+            .collect::<Vec<_>>()
+    };
+    let connected = |outcome: &str, cause: Value| {
+        json!([
+            "sink.send",
+            null,
+            "connected",
+            null,
+            false,
+            outcome,
+            null,
+            cause,
+            null
+        ])
+    };
+
+    let head = "<b>Connected</b>";
+    let critical = "<b>Critical</b> · <code>ai.free_day.level</code>";
+    assert_eq!(
+        given(&fake),
+        [
+            json!([chat, head, false, false]),
+            json!([chat, critical, true, true]),
+            json!([new_chat, head, false, false]),
+        ]
+    );
+    assert_eq!(
+        given(&other),
+        [
+            json!([chat, head, false, false]),
+            json!([chat, head, false, false])
+        ]
+    );
+    assert_eq!(
+        [told_first, alert_recorded, told_moved, told_rotated],
+        [1, 1, 2, 3]
+    );
+    assert_eq!(
+        kept.into_iter()
+            .map(|(digest, _)| digest)
+            .collect::<Vec<_>>(),
+        [
+            digest(&fake.url, FakeBotApi::TOKEN, chat),
+            digest(&fake.url, FakeBotApi::TOKEN, new_chat),
+            digest(&other.url, other_token, chat),
+        ]
+    );
+    // The first refusal backs off five seconds (spec §6.2).
+    assert!(
+        arrivals[1] - arrivals[0] >= Duration::from_millis(4_900),
+        "{:?} apart",
+        arrivals[1] - arrivals[0]
+    );
+    assert_eq!(said(&started), [connected("sent", Value::Null)]);
+    assert_eq!(
+        said(&restarted),
+        [json!([
+            "sink.send",
+            1,
+            "new",
+            "critical",
+            true,
+            "sent",
+            null,
+            null,
+            null
+        ])]
+    );
+    assert_eq!(said(&moved), [connected("sent", Value::Null)]);
+    assert_eq!(
+        said(&rotated),
+        [
+            connected("failed", json!("status_502")),
+            json!([
+                "sink.telegram",
+                null,
+                "connected",
+                null,
+                null,
+                null,
+                "sink",
+                "status_502",
+                5_000
+            ]),
+            connected("sent", Value::Null),
+        ]
+    );
+    for stopped in [&started, &restarted, &moved, &rotated] {
+        assert_eq!((stopped.code, stopped.stderr.as_str()), (Some(0), ""));
+    }
+    let text = [&started, &restarted, &moved, &rotated]
+        .map(|stopped| serde_json::to_string(&stopped.lines).unwrap())
+        .concat();
+    for private in [
+        FakeBotApi::TOKEN,
+        other_token,
+        &chat_id[1..],
+        &new_chat_id[1..],
+        &owner,
+        "Connected",
+        "Windmill analytics",
+    ] {
+        assert!(!text.contains(private), "the lines hold {private}");
+    }
     database.finish().await;
 }

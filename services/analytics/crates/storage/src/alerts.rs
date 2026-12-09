@@ -1,8 +1,8 @@
 use crate::StoreError;
 use crate::store::{Lock, Session, bounded};
 use analytics_domain::{
-    Acknowledgement, Alert, AlertId, Facts, Firing, Metric, RuleId, Sent, Severity, State,
-    UnixMillis,
+    Acknowledgement, Alert, AlertId, ChatDigest, Facts, Firing, Metric, RuleId, Sent, Severity,
+    State, UnixMillis,
 };
 use sqlx::postgres::PgArguments;
 use sqlx::{Connection, Postgres};
@@ -46,15 +46,16 @@ pub struct Shown {
 }
 
 // The writes one transaction on the lock's session commits, so they commit only while the process holds the lock
-// (INV-8): alerts opened, alerts whose life or acknowledgement changed, what the sink was given for an alert, and where
-// the Telegram poller resumes. Each writer touches only its own columns: a change never what was sent, a delivery
-// nothing else.
+// (INV-8): alerts opened, alerts whose life or acknowledgement changed, what the sink was given for an alert, where the
+// Telegram poller resumes, and the chat the sink told that the service writes to it. Each writer touches only its own
+// columns: a change never what was sent, a delivery nothing else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     opened: Vec<Alert>,
     changed: Vec<(AlertId, Alert)>,
     delivered: Vec<(AlertId, Sent, Option<Shown>)>,
     offset: Option<i64>,
+    connected: Option<(ChatDigest, UnixMillis)>,
 }
 
 impl Batch {
@@ -72,6 +73,10 @@ impl Batch {
 
     pub fn offset(&mut self, next: i64) {
         self.offset = Some(next);
+    }
+
+    pub fn connected(&mut self, chat: ChatDigest, at: UnixMillis) {
+        self.connected = Some((chat, at));
     }
 }
 
@@ -125,6 +130,16 @@ impl Lock {
         ))
         .fetch_all(&mut self.session.connection);
         Ok(Alerts::of(bounded(self.session.deadline, load).await?))
+    }
+
+    // Whether the sink told `chat` that the service writes to it, with this token (spec §8).
+    pub async fn told(&mut self, chat: ChatDigest) -> Result<bool, StoreError> {
+        let load = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM telegram_connected WHERE chat_digest = $1)",
+        )
+        .bind(&chat.0[..])
+        .fetch_one(&mut self.session.connection);
+        bounded(self.session.deadline, load).await
     }
 
     // The alert a press on `message`'s Acknowledge button names, and the severity that message was last recorded
@@ -238,6 +253,17 @@ impl Lock {
                      ON CONFLICT (singleton) DO UPDATE SET next_update = excluded.next_update",
                 )
                 .bind(next)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            // A chat is told once for its digest: the first record stands.
+            if let Some((chat, at)) = batch.connected {
+                sqlx::query(
+                    "INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, $2) \
+                     ON CONFLICT (chat_digest) DO NOTHING",
+                )
+                .bind(&chat.0[..])
+                .bind(at.0)
                 .execute(&mut *transaction)
                 .await?;
             }

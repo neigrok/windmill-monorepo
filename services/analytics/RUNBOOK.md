@@ -5,8 +5,9 @@ holds its lock, checks in to Sentry once a minute while it holds it and, while i
 what it read: the AI service's budgets door once a minute while its reader secret is set, and the backend's database
 every 15 minutes while its reader's password and the owner's time zone are set. After each reading it judges the rules
 of the image's `config/rules.toml`, which ships with none, and while its three Telegram values are set it sends the
-alerts they open to the owner and takes the owner's Acknowledge presses. The deploy passes it no Telegram values, so in
-production it sends nothing. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
+alerts they open to the owner and takes the owner's Acknowledge presses. The deploy passes it the three from the
+repository's secrets, all three or none ([Connect it to Telegram](#connect-it-to-telegram)), and the service tells each
+chat once, for each token, that it writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
 [deployment runbook](../../backend/deploy/README.md#the-analytics-service).
@@ -56,17 +57,17 @@ message or a panic's message.
 | `rules.evaluate` | WARN | an evaluation was not kept because the lock was lost after it began; never reported | `door: poll`, `source`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
 | `alert.open`, `alert.escalate`, `alert.fall`, `alert.resolve` | INFO | an alert opened, rose, fell or resolved | `door` (`poll`, or `clock` for a rule retired as the lock was taken), `alert` (its id), `rule`, `metric`, `subject`, `severity` (for `alert.resolve` the highest it reached), `reason` on `alert.resolve`: `clear` or `retired` |
 | `alert.acknowledge` | INFO | a press on an Acknowledge button was taken, with the poll's offset | `door: telegram`, `alert`, and for an alert and message it holds `rule`, `metric`, `subject` and `severity` (what the pressed message showed; for the alert's current message, the lower of what was recorded for it and the alert's severity now); `outcome`: `acknowledged`, `covered` (an earlier acknowledgement covers it), `resolved`, `unknown_alert` or `unknown_message`; `duration_ms` |
-| `sink.send` | INFO | Telegram took a message, or a resolution was recorded while the Telegram values are unset | `door` (the door that woke the pass), `alert`, `kind` (`new`, `escalation`, `repeat`, `edit`, `resolution` or `collapsed`), `severity` (the alert's), `loud`, `outcome: sent` or `spared`, `duration_ms` |
+| `sink.send` | INFO | Telegram took a message, or a resolution was recorded while the Telegram values are unset | `door` (the door that woke the pass), `alert`, `kind` (`new`, `escalation`, `repeat`, `edit`, `resolution` or `collapsed`; `connected` for the message that tells a chat the service writes to it, which names no `alert` or `severity`), `severity` (the alert's), `loud`, `outcome: sent` or `spared`, `duration_ms` |
 | `sink.edit` | INFO | Telegram changed a message, or found it unchanged | as `sink.send`, with `outcome: edited` or `unchanged` |
 | `sink.send`, `sink.edit` | WARN | Telegram refused a call; a resolution's edit refused for its message alone is skipped, and its quiet message still sent | as above, with `outcome: failed` and `cause` |
 | `sink.send`, `sink.edit` | WARN | Telegram took a message, but the lock was lost before its record committed, so the next holder sends it again; never reported | as above, with `outcome: dropped` and `cause: lock_lost` |
-| `sink.telegram` | ERROR | a refusal, every time; the alert, every send, or the poll for presses waits out its backoff | `door`, `scope` (`message`: this alert alone; `sink`: every send; `poll`: the poll for presses), for `message` and `sink` the `alert`, `kind` and `severity`, `cause`, `backoff_ms`, `sentry_event_id` when this one was reported |
-| `sink.unsent` | WARN | after a pass, at most once a pass, while the oldest change not sent has waited past 15 minutes | `door`, `unsent` (how many alerts wait), `oldest_s`, `cause` (the latest refusal's, or `none`), `sentry_event_id` when this one was reported |
+| `sink.telegram` | ERROR | a refusal, every time; the alert or the connected message, every send, or the poll for presses waits out its backoff | `door`, `scope` (`message`: this alert or the connected message alone; `sink`: every send; `poll`: the poll for presses), for `message` and `sink` the `alert`, `kind` and `severity` (`kind: connected` alone for the connected message), `cause`, `backoff_ms`, `sentry_event_id` when this one was reported |
+| `sink.unsent` | WARN | after a pass, at most once a pass, while the oldest message not sent has waited past 15 minutes | `door`, `unsent` (how many messages wait, the connected one included), `oldest_s`, `cause` (the latest refusal's, or `none`), `sentry_event_id` when this one was reported |
 | `telegram.poll` | WARN | a long poll failed; its `sink.telegram` line follows, and the next poll waits out `DELIVERY_BACKOFF`, 5 s doubling to 5 min, until one succeeds | `door: telegram`, `step` (`delete_webhook` or `get_updates`), `outcome: failed`, `cause`, `retry_after_s` on a `429`, `duration_ms` |
 | `telegram.update` | INFO, WARN | an update was ignored, or a press accepted; WARN when its answer to Telegram failed | `door: telegram`, `outcome: ignored` with `reason` (`not_callback`, `other_chat`, `other_user`, `bad_data`), or `outcome: accepted` with `answer` (`answered` or the answer's cause), `duration_ms` |
 | `samples.retain` | INFO | a retention pass committed, as the lock was taken and every hour after | `door: clock`, `outcome: ok`, `days` (UTC days rolled), `daily` (daily rows made), `deleted` (samples deleted), `duration_ms` |
 | `samples.retain` | WARN | a retention pass was not kept because the lock was lost after it began; never reported | `door: clock`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
-| `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `store.retain`, `health.write`, `service.stop` | ERROR | a failure, every time it happens. `store.read` is a load from the service's own database that failed, named by `what`: `counts` (the backend's counts it holds, without which a backend reading reads nothing), `alerts`, `offset` (the Telegram poll's) or `history` (the samples an evaluation judges). `store.record` is a write fenced on the lock's session that failed, a read inside its transaction included. `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `door` on every `store.*` line (`clock` for `store.migrate`, `store.lock` and `store.retain`), `cause`, `sentry_event_id` when this one was reported; from a loop that acts also `outcome` (`failed`, or `unknown` for a write cut off by its deadline or the connection, which may have landed and wakes the sender) and `duration_ms`, `what` on `store.read`, and from a source's loop `source` |
+| `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `store.retain`, `health.write`, `service.stop` | ERROR | a failure, every time it happens. `store.read` is a load from the service's own database that failed, named by `what`: `counts` (the backend's counts it holds, without which a backend reading reads nothing), `alerts`, `offset` (the Telegram poll's), `history` (the samples an evaluation judges) or `told` (whether the chat was told that the service writes to it, read at a take of the lock after its retirement and tried again at the sender's next turn, while the chat waits untold and alerts are still sent). `store.record` is a write fenced on the lock's session that failed, a read inside its transaction included. `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `door` on every `store.*` line (`clock` for `store.migrate`, `store.lock` and `store.retain`), `cause`, `sentry_event_id` when this one was reported; from a loop that acts also `outcome` (`failed`, or `unknown` for a write cut off by its deadline or the connection, which may have landed and wakes the sender) and `duration_ms`, `what` on `store.read`, and from a source's loop `source` |
 | `store.read` | WARN | a load of alerts left out rows this build cannot read; every other alert still loads | `door`, `what: alerts`, `outcome: partial`, `cause: decode`, `undecodable` (how many rows), `sentry_event_id` when this one was reported |
 | `service.panic` | ERROR | a panic | `location`, `sentry_event_id` |
 | `service.stop` | INFO | it stopped on a signal | `signal` |
@@ -99,16 +100,17 @@ and no `ok` follows it; a reading whose source failed still writes its failed `s
 begun before the process lost the lock is not kept either, even once it holds the lock again, and says `dropped`.
 `samples` and `days` count what the reading added: a closed day another reading kept first adds nothing.
 
-A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
-SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare
-`http` or `https` origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits,
-`_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL),
-`analytics: ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics:
-ANALYTICS_TELEGRAM_OWNER_ID` (the first of the three, in that order, that is unset while another is set, or that it
-cannot use: a token of other than letters, digits, `:`, `_` or `-`, an id that is not an integer), then `analytics:
-ANALYTICS_TELEGRAM_API_URL` (not `https://`, nor `http://` to a loopback or private address) on stderr, exit code 1; `analytics: tls` when its
-HTTP client cannot be built. A rules file it cannot take stops it after one `config.load` line, with `analytics:
-config.load` on stderr, exit code 1. A loop that ended on its own stops it with `analytics: loop_ended`, exit code 1.
+A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics: SENTRY_DSN`,
+`analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare `http` or `https`
+origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits, `_` or `-`),
+`analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL), `analytics:
+ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics: ANALYTICS_TELEGRAM_OWNER_ID` (the
+first of the three, in that order, that is unset while another is set, or that it cannot use: a token of other than
+letters, digits, `:`, `_` or `-`, a chat id that is not a nonzero 64-bit integer, an owner id that is not a positive
+one), then `analytics: ANALYTICS_TELEGRAM_API_URL` (not `https://`, nor `http://` to a loopback or private address) on
+stderr, exit code 1; `analytics: tls` when its HTTP client cannot be built. A rules file it cannot take stops it after
+one `config.load` line, with `analytics: config.load` on stderr, exit code 1. A loop that ended on its own stops it with
+`analytics: loop_ended`, exit code 1.
 
 ## What it reports to Sentry
 
@@ -171,6 +173,8 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   from alerts order by id desc limit 20"
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "select * from telegram_offset"
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select encode(chat_digest, 'hex') as chat, to_timestamp(told_at_ms / 1000.0) as told from telegram_connected"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   select day, count(*) from daily_samples group by day order by day desc limit 5"
 ```
 
@@ -231,6 +235,59 @@ rule by `rule`, its index among the `[[rules]]` tables counted from 0, and `id`,
 container whose working directory was changed. Any other cause is the file in the commit the image was built from; fix
 it there, since the image is the only copy the container reads.
 
+## Connect it to Telegram
+
+The service sends to one chat, the owner's private chat with the bot, and takes presses from one Telegram user, the
+owner. It reads three GitHub secrets, which the deploy passes to it all three or none: `ANALYTICS_TELEGRAM_TOKEN` (the
+bot's token from BotFather), `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID`. None of them goes into a
+file, a chat, an issue or a command's arguments, where a shell history or `ps` would keep it.
+
+1. Create the bot with BotFather's `/newbot` and keep the token it gives you in your password manager.
+2. Open the bot in Telegram and send it any message, so the chat exists and holds an update to read. Do this while the
+   service holds no token for this bot: a running service polls the same bot and takes the update first.
+3. On your own machine, read the token without echoing it and ask Telegram who wrote to the bot. The URL goes to curl on
+   its stdin, so the token never appears in a command's arguments:
+
+   ```sh
+   read -rs TOKEN
+   printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" | curl -s --config - |
+     jq '.result[] | .message // empty | {chat: .chat.id, owner: .from.id}'
+   unset TOKEN
+   ```
+
+   In the owner's private chat with the bot, `chat` and `owner` are the same number: the owner's user id.
+4. Set each secret, giving gh the value when it asks for it, never with `--body`:
+
+   ```sh
+   gh secret set ANALYTICS_TELEGRAM_TOKEN
+   gh secret set ANALYTICS_TELEGRAM_CHAT_ID
+   gh secret set ANALYTICS_TELEGRAM_OWNER_ID
+   ```
+
+5. Run the deploy. The service logs `service.start` with `"telegram":true`, and the chat receives one quiet message with
+   no button: **Connected**, then `Alerts from Windmill analytics come to this chat, and are acknowledged here.` Its line
+   is `sink.send` with `kind: connected` and `outcome: sent`. The service records the chat by a digest of it, HMAC-SHA256
+   keyed by the token over the chat's id, never the id itself, so a later deploy with the same token and chat sends
+   nothing; a new token or chat is told once more. A crash between the send and its record can tell the chat twice.
+
+The deploy checks the three before it renders them, in forms the service always takes: the token is digits, `:` and 20
+to 100 of `A-Za-z0-9_-`; the chat a nonzero integer and the owner a positive one, each of at most 18 digits with no
+leading zero. Once any is set, a set with one unset or malformed is rendered as all three empty, and the render step
+writes a warning that names each value at fault and never a value, for example
+`::warning::The analytics service sends nothing to Telegram: unset or malformed: ANALYTICS_TELEGRAM_OWNER_ID`. The
+rest of the deploy goes on; the service runs, logs `"telegram":false` and sends nothing. Set the named secrets again
+and deploy.
+
+## Rotate the bot's token
+
+Rotate it when it may have leaked, or when a send fails with `status_401`.
+
+1. In BotFather, `/revoke` the bot's token. The old one stops working at once: until the deploy, every send and poll
+   fails with `status_401` and backs off, and alerts wait to be sent.
+2. `gh secret set ANALYTICS_TELEGRAM_TOKEN` with the new token at the prompt.
+3. Run the deploy. Compose recreates the container with the new token; the chat's digest changes with the token, so the
+   chat receives **Connected** once more, then every alert that waited.
+
 ## When an alert is not delivered
 
 The sender writes `sink.telegram` for each refusal, with `scope` and `cause`, and reports it at once, then at most once
@@ -239,12 +296,12 @@ while the others are sent; with `scope: sink` every send waits the same way. Eac
 Telegram takes it, so an alert that opened and resolved meanwhile arrives as one quiet resolution saying the highest
 severity it reached. Past 15 minutes unsent, `sink.unsent` says how many wait and for how long. By `cause`:
 
-- **`status_401`**: the token was revoked in BotFather or is not a bot's. Set a new one as `ANALYTICS_TELEGRAM_TOKEN`;
-  it reaches the container only once the deploy passes the Telegram values to it, which it does not yet.
+- **`status_401`**: the token was revoked in BotFather or is not a bot's. Set a new one and deploy
+  ([Rotate the bot's token](#rotate-the-bots-token)).
 - **`blocked`** or **`status_403`**: the owner blocked the bot, or the bot may not write to the chat. Unblock it in
   Telegram; sends resume at the next try.
 - **`chat_not_found`**: `ANALYTICS_TELEGRAM_CHAT_ID` is not a chat the bot can write to; the owner must have started a
-  chat with the bot. It backs off each alert alone, so every alert waits.
+  chat with the bot. It backs off each message alone, the connected one included, so every alert waits.
 - **`status_429`**: Telegram holds the chat longer than 5 s; the backoff owns the wait.
 - **`timeout`**, **`connect`** or **`status_5xx`**: Telegram or the host's network. Nothing to do; it retries.
 - **`too_long`**, **`parse`** or **`empty`**: a message the renderer made that Telegram refused, a defect: the line

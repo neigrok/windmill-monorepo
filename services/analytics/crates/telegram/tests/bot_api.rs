@@ -621,6 +621,36 @@ async fn a_token_or_an_api_that_would_bend_the_url_is_refused_by_its_cause() {
     assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
+// The service keeps its chat by this digest alone, so a new token or chat is told again that the service writes to it; the
+// vectors are Python's hmac.new(token, chat, sha256).
+#[test]
+fn the_chats_digest_is_hmac_sha256_keyed_by_the_token_over_the_chats_id_in_decimal() {
+    let digest = |token: &str, chat: i64| {
+        let telegram = Telegram::new(
+            Telegram::API,
+            BotToken::new(token.into()),
+            ChatId(chat),
+            UserId(1),
+        )
+        .unwrap();
+        let bytes = telegram.chat_digest().0;
+        bytes.map(|byte| format!("{byte:02x}")).concat()
+    };
+
+    assert_eq!(
+        [
+            digest(FakeBotApi::TOKEN, FakeBotApi::CHAT),
+            digest(FakeBotApi::TOKEN, FakeBotApi::CHAT - 1),
+            digest("654321:other-token_XYZ", FakeBotApi::CHAT),
+        ],
+        [
+            "e9d76e8502a04fdffa1747cabf2bb0f3215b4779e177916344b324ccc5691ff9",
+            "ff27c51ecdfbae3af9aefd37661d64a2c47cbe277e61299aa5344378e1967f02",
+            "5e9d011735bf96912c48f338dea997e4364294cf95990a9e2e71302d5fca2ce0",
+        ]
+    );
+}
+
 #[tokio::test]
 async fn the_first_poll_deletes_the_webhook_and_a_409_deletes_it_again() {
     let (logs, _subscriber) = Captured::install();

@@ -97,6 +97,12 @@ jobs:
           # and the analytics service decides with it which days have closed. Empty ⇒ the deploy provisions no reader and
           # the service leaves the backend unread (backend/deploy/README.md).
           ANALYTICS_TIME_ZONE: ${{ secrets.ANALYTICS_TIME_ZONE }}
+          # The analytics service's Telegram bot token, the chat its alerts go to and the one user whose presses
+          # acknowledge them, checked below. All three ⇒ it sends alerts; none ⇒ it runs and sends nothing
+          # (docs/foundation/analytics-service.md §10.2).
+          ANALYTICS_TELEGRAM_TOKEN: ${{ secrets.ANALYTICS_TELEGRAM_TOKEN }}
+          ANALYTICS_TELEGRAM_CHAT_ID: ${{ secrets.ANALYTICS_TELEGRAM_CHAT_ID }}
+          ANALYTICS_TELEGRAM_OWNER_ID: ${{ secrets.ANALYTICS_TELEGRAM_OWNER_ID }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
@@ -231,6 +237,20 @@ jobs:
           if [[ -n "${ANALYTICS_TIME_ZONE:-}" && ! "$ANALYTICS_TIME_ZONE" =~ ^[A-Za-z0-9/_+-]{1,64}$ ]]; then
             ANALYTICS_TIME_ZONE=malformed
           fi
+          # The service takes its Telegram values all three or none, so once any is set, a set with one unset or
+          # malformed renders all three empty: the service runs and sends nothing, and the warning names each value at
+          # fault, never the value. A form passed here is one the service takes: a chat nonzero and an owner positive,
+          # each of at most 18 digits, so always within the service's 64-bit integer.
+          if [ -n "${ANALYTICS_TELEGRAM_TOKEN:-}${ANALYTICS_TELEGRAM_CHAT_ID:-}${ANALYTICS_TELEGRAM_OWNER_ID:-}" ]; then
+            faults=
+            [[ "${ANALYTICS_TELEGRAM_TOKEN:-}" =~ ^[0-9]{1,20}:[A-Za-z0-9_-]{20,100}$ ]] || faults="$faults ANALYTICS_TELEGRAM_TOKEN"
+            [[ "${ANALYTICS_TELEGRAM_CHAT_ID:-}" =~ ^-?[1-9][0-9]{0,17}$ ]] || faults="$faults ANALYTICS_TELEGRAM_CHAT_ID"
+            [[ "${ANALYTICS_TELEGRAM_OWNER_ID:-}" =~ ^[1-9][0-9]{0,17}$ ]] || faults="$faults ANALYTICS_TELEGRAM_OWNER_ID"
+            if [ -n "$faults" ]; then
+              echo "::warning::The analytics service sends nothing to Telegram: unset or malformed:$faults"
+              ANALYTICS_TELEGRAM_TOKEN='' ANALYTICS_TELEGRAM_CHAT_ID='' ANALYTICS_TELEGRAM_OWNER_ID=''
+            fi
+          fi
           # A bearer secret is written to .env as it is, so it holds nothing compose would read as markup.
           if [[ -n "$SUBSCRIPTIONS_INTERNAL_TOKEN" && ! "$SUBSCRIPTIONS_INTERNAL_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
             echo "Refusing to render — SUBSCRIPTIONS_INTERNAL_TOKEN must be empty or 64 lowercase hex characters (openssl rand -hex 32)."
@@ -295,7 +315,8 @@ jobs:
             # What each unit is built from at that commit; deploy-production.sh keeps a unit this leaves unchanged.
             python3 backend/deploy/image_inputs.py "$IMAGE_TAG"
             for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD ANALYTICS_DB_PASSWORD \
-                       ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE AI_PASS_KEYS AI_CARRY_KEY \
+                       ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN \
+                       ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \

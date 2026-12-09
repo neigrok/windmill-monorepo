@@ -7,8 +7,8 @@ mod samples;
 
 pub use ai::{BackgroundHour, Budget, Fuse, Period, SharedLedger};
 pub use alerts::{
-    Acknowledgement, Alert, AlertId, Backoff, Change, Judgement, Message, Owed, REPEAT_EVERY, Sent,
-    Sink, State, UNSENT_AFTER, Unsent,
+    Acknowledgement, Alert, AlertId, Backoff, Change, ChatDigest, Judgement, Message, Owed,
+    REPEAT_EVERY, Sent, Sink, State, UNSENT_AFTER, Unsent,
 };
 pub use backend::{
     BACKEND_READ_EVERY, CURSOR_LAG, ClosedDay, Counted, CountedDay, CursorMove, DAY_SETTLE,

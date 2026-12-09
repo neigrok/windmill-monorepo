@@ -1,6 +1,6 @@
 use analytics_domain::{
-    Acknowledgement, Alert, AlertId, Event, Facts, Firing, Metric, Pool, Provider, RuleId, Sample,
-    Sent, Severity, State, UnixMillis, Verdict,
+    Acknowledgement, Alert, AlertId, ChatDigest, Event, Facts, Firing, Metric, Pool, Provider,
+    RuleId, Sample, Sent, Severity, State, UnixMillis, Verdict,
 };
 use analytics_storage::{Alerts, Batch, Lock, LockAttempt, Shown, Store, StoreError, Stored};
 use sqlx::{Connection, PgConnection};
@@ -490,6 +490,55 @@ async fn the_offset_moves_only_with_the_acknowledgements_it_covers() {
     );
     assert_eq!(failed, Err(StoreError::Decode));
     assert_eq!(stored.stored[0].alert, acknowledged);
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_chat_is_told_once_by_its_digest_the_first_record_stands_and_a_batch_that_fails_records_none()
+ {
+    let database = Database::new().await;
+    let (_store, mut lock) = database.locked().await;
+    let (chat, other, refused) = (
+        ChatDigest([7; 32]),
+        ChatDigest([8; 32]),
+        ChatDigest([9; 32]),
+    );
+    let before = lock.told(chat).await;
+    for at in [minute(1), minute(2)] {
+        let mut told = Batch::default();
+        told.connected(chat, at);
+        lock.commit(told).await.unwrap();
+    }
+    let mut failing = Batch::default();
+    failing.change(
+        AlertId(99),
+        &alert(
+            "ai.fuse.open",
+            Metric::FusePaused(Provider::OpenAi),
+            Severity::Critical,
+            Facts::Flag,
+        ),
+    );
+    failing.connected(refused, minute(3));
+    let failed = lock.commit(failing).await;
+    let after = [
+        lock.told(chat).await,
+        lock.told(other).await,
+        lock.told(refused).await,
+    ];
+    lock.release().await;
+    let mut admin = database.admin().await;
+    let rows: Vec<(Vec<u8>, i64)> =
+        sqlx::query_as("SELECT chat_digest, told_at_ms FROM telegram_connected")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    admin.close().await.unwrap();
+
+    assert_eq!(before, Ok(false));
+    assert_eq!(failed, Err(StoreError::Decode));
+    assert_eq!(after, [Ok(true), Ok(false), Ok(false)]);
+    assert_eq!(rows, [(vec![7; 32], minute(1).0)]);
     database.finish().await;
 }
 

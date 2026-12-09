@@ -151,7 +151,8 @@ keep_live() {
     mv "$verification/candidate.env" "$candidate_env"
   done
 }
-analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_INPUTS ANALYTICS_IMAGE)
+analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN
+                 ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID ANALYTICS_INPUTS ANALYTICS_IMAGE)
 cp rendered.env "$candidate_env"
 [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 [[ -z "$reader_password_refused" ]] || keep_live ANALYTICS_READER_DB_PASSWORD
