@@ -390,7 +390,8 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
 @MainActor enum WorkoutActivityIntentHandler {
   static var model: AppModel?
   static var telemetry: AppTelemetry?
-  // A door asked for before the app draws its first screen waits for it, so a first launch still opens on the introduction.
+  // A door asked for before the app draws its first screen waits for it, and the launch, told of the door, presents no
+  // introduction over it.
   static var presented = false
   static var waiting: (door: WorkoutDoor, surface: WorkoutSurface)?
 
@@ -423,7 +424,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
       }
       guard let offer = offer ?? workout.activityOffer() else { open(.workout, surface: surface); return .opened }
       let logged = workout.logActivityOffer(offer, surface: surface)
-      if !logged { app.openActivityWorkout() }
+      if !logged { OnboardingLaunch.current.doorOpened(); app.openActivityWorkout() }
       await gym.existingWorkoutActivity?.reconcile()
       guard logged else { return .opened }
       app.runtime?.engine.foreground(); Task { await app.start() }
@@ -431,11 +432,13 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
     } catch {
       telemetry?.failure("gym_activity_update", kind: "unexpected")
       telemetry?.event("gym_activity_offer_refused", properties: ["surface": surface.rawValue, "outcome": "failed"])
+      OnboardingLaunch.current.doorOpened()
       return .opened
     }
   }
 
   static func open(_ door: WorkoutDoor, surface: WorkoutSurface) {
+    OnboardingLaunch.current.doorOpened()
     guard presented, let model else { waiting = (door, surface); return }
     let opened = door == .routines && model.gym.openSession == nil ? WorkoutDoor.routines : .workout
     if opened == .routines { model.openRoutines() } else { model.openActivityWorkout() }

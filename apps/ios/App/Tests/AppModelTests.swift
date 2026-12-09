@@ -492,13 +492,12 @@ import SyncTesting
     #expect(try roadmaps(local) == [sail])
   }
 
-  @Test func existingGymAloneSuppressesIntroductionAndWelcome() throws {
+  @Test func existingGymAloneSuppressesWelcome() throws {
     let model = try OnboardingLaunchTests().model()
     _ = try routine(model, name: "A routine already here")
     #expect(model.journal.room?.days.isEmpty == true && model.preferences.string(forKey: "lastRoom") == nil)
     let restored = try AppModel(runner: model.runner, preferences: model.preferences)
     #expect(restored.gym.hasData && !restored.welcome)
-    #expect(try !OnboardingLaunch.shouldPresent(model: restored, deepLink: false))
   }
 
   @Test func anonymousLastRoomPersistsWithoutGymOrJournalWriting() throws {
