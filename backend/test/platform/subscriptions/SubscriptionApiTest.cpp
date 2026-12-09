@@ -240,7 +240,7 @@ struct Door {
 
   drogon::HttpResponsePtr read(const std::string& account, Allowlists lists, const std::string& purchasableStores) {
     auto entitlements = std::make_shared<Entitlements>(copy, clock, usage, std::move(lists));
-    SubscriptionApi api{auth, entitlements, PaidLine{purchasableStores, 7'000'000'000}, reports};
+    SubscriptionApi api{auth, entitlements, PaidLine{purchasableStores}, reports};
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Get);
     request->setPath("/v1/subscription");
@@ -287,7 +287,7 @@ private:
   SubscriptionApi& followingDoor() {
     if (!following_)
       following_ = std::make_unique<SubscriptionApi>(
-          auth, std::make_shared<Entitlements>(copy, clock, usage, Allowlists{}), PaidLine{"app_store", 7'000'000'000},
+          auth, std::make_shared<Entitlements>(copy, clock, usage, Allowlists{}), PaidLine{"app_store"},
           reports,
           ClaimForwarding{service, follower, workers, [this] { return stopping.load(); }, wait,
                           [this] { return std::chrono::steady_clock::now() + std::chrono::steady_clock::duration{ahead.load()}; }});
@@ -297,7 +297,7 @@ private:
   SubscriptionApi& offDoor() {
     if (!off_)
       off_ = std::make_unique<SubscriptionApi>(auth, std::make_shared<Entitlements>(copy, clock, usage, Allowlists{}),
-                                               PaidLine{"app_store", 7'000'000'000}, reports);
+                                               PaidLine{"app_store"}, reports);
     return *off_;
   }
 

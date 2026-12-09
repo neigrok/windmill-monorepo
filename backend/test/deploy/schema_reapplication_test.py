@@ -426,6 +426,29 @@ select right(period_id::text,2)||' owed='||case when owed_since_ms is null then 
 select count(*) from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
 """]).strip())
 
+    def test_installation_bindings_stored_under_the_old_table_name_keep_their_rows_and_match_a_fresh_schema(self):
+        self.apply_schema()
+        schema = lambda: re.sub(r"^\\(?:un)?restrict .+\n", "", command(["pg_dump", "--schema-only", "--dbname=" + self.database]),
+                                flags=re.MULTILINE)
+        fresh = schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        command([*query, """
+alter table ai_installation_accounts rename to ai_budget_device_accounts;
+alter index ai_installation_accounts_pkey rename to ai_budget_device_accounts_pkey;
+alter index ai_installation_accounts_account rename to ai_budget_device_accounts_account;
+insert into ai_budget_device_accounts(device_id,account_id,bound_at_ms)
+  values('installation_bound','00000000-0000-4000-8000-000000000047',1);
+"""])
+        self.apply_schema()
+        renamed = self.snapshot()
+        self.apply_schema()
+        self.assertEqual(renamed, self.snapshot())
+        self.assertEqual(fresh, schema())
+        self.assertEqual("installation_bound 00000000-0000-4000-8000-000000000047 1 old table: -\n", command([*query, """
+select device_id||' '||account_id||' '||bound_at_ms||' old table: '||coalesce(to_regclass('ai_budget_device_accounts')::text, '-')
+from ai_installation_accounts;
+"""]))
+
     def test_trees_stored_before_subtrees_become_roots_once_and_keep_every_other_column(self):
         self.apply_schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]

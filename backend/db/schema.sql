@@ -585,18 +585,21 @@ do $$ begin
   end if;
 end $$;
 
-create table if not exists ai_budget_device_accounts (
-  device_id   text primary key,
-  account_id  text not null,
-  bound_at_ms bigint not null
-);
-create index if not exists ai_budget_device_accounts_account on ai_budget_device_accounts (account_id);
-
 create table if not exists ai_installations (
   id text primary key,
   token_digest text not null unique check (token_digest ~ '^[0-9a-f]{64}$'),
   created_at_ms bigint not null check (created_at_ms > 0)
 );
+-- The one account an installation is bound to for good once a person signs in on it; an erasure keeps the row.
+alter table if exists ai_budget_device_accounts rename to ai_installation_accounts;
+alter index if exists ai_budget_device_accounts_pkey rename to ai_installation_accounts_pkey;
+alter index if exists ai_budget_device_accounts_account rename to ai_installation_accounts_account;
+create table if not exists ai_installation_accounts (
+  device_id   text primary key,
+  account_id  text not null,
+  bound_at_ms bigint not null
+);
+create index if not exists ai_installation_accounts_account on ai_installation_accounts (account_id);
 create table if not exists ai_installation_network_limits (
   network_digest text primary key check (network_digest ~ '^[0-9a-f]{64}$'),
   expires_at_ms bigint not null check (expires_at_ms > 0),

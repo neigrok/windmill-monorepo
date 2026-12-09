@@ -29,7 +29,7 @@ TEST(pg_ai_output_budget_selects_caps_atomically_across_shared_pool_races) {
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -79,7 +79,7 @@ TEST(pg_ai_output_budget_replay_retains_offer_and_old_uncertain_holds_limit_new_
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const long long at = 1'767'225'600'000;
@@ -139,7 +139,7 @@ TEST(pg_ai_budget_principal_concurrency_is_one_free_or_two_paid_across_repositor
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     PgAiBudgetRepository repository{pgTestPool()};
@@ -183,7 +183,7 @@ TEST(pg_ai_budget_free_month_and_day_caps_are_atomic_and_cannot_spend_paid_fundi
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -233,7 +233,7 @@ TEST(pg_ai_budget_anonymous_lifetime_and_account_calendar_month_have_distinct_re
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -273,7 +273,7 @@ TEST(pg_ai_budget_ambiguous_free_calls_preserve_holds_and_concurrency_after_mont
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   AiBudgetLimits limits;
@@ -309,7 +309,7 @@ TEST(pg_ai_budget_paid_grants_survive_calendar_boundaries_expire_and_pin_ambiguo
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -357,7 +357,7 @@ TEST(pg_ai_budget_funding_is_idempotent_nonoverlapping_and_owner_months_are_uniq
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -429,7 +429,7 @@ TEST(pg_ai_budget_a_refund_closes_a_grant_to_the_free_allowance_keeps_its_spend_
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -545,7 +545,7 @@ TEST(pg_ai_budget_subscription_priority_preserves_owner_balance_and_funds_monthl
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -640,7 +640,7 @@ TEST(pg_ai_budget_device_claim_preserves_current_spend_inflight_cost_and_permane
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -685,7 +685,7 @@ TEST(pg_ai_budget_claimed_old_device_liability_follows_account_without_charging_
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -717,7 +717,7 @@ TEST(pg_ai_budget_alerts_are_threshold_deduplicated_leased_and_retried_with_stal
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   AiBudgetLimits limits;
@@ -782,7 +782,7 @@ TEST(pg_ai_budget_paid_overruns_preserve_exact_cost_isolate_other_principals_and
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -826,7 +826,7 @@ TEST(pg_ai_budget_estimated_provider_calls_settle_actuals_without_freezing_funde
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   struct Reporter final : FailureReporter {
@@ -931,7 +931,7 @@ TEST(pg_ai_budget_concurrent_variances_cannot_spend_the_same_free_pool_remainder
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -981,7 +981,7 @@ TEST(pg_ai_budget_paid_variance_uses_only_the_original_grant_and_preserves_other
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   struct Reporter final : FailureReporter {
@@ -1058,7 +1058,7 @@ TEST(pg_ai_budget_free_variance_keeps_original_day_and_month_funding_after_rollo
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -1102,7 +1102,7 @@ TEST(pg_ai_budget_variance_checks_account_spend_and_all_bound_device_holds) {
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -1153,7 +1153,7 @@ TEST(pg_ai_budget_late_bound_anonymous_variance_uses_binding_cap_without_chargin
       PgLease conn{*pgTestPool()};
       pqxx::work txn{*conn};
       txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-               "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+               "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
       txn.commit();
     }
     AiBudgetLimits limits;
@@ -1193,7 +1193,7 @@ TEST(pg_ai_budget_partial_database_failure_rolls_back_all_counters_and_reports_o
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   struct Reporter final : FailureReporter {
@@ -1261,7 +1261,7 @@ TEST(pg_ai_budget_replay_and_dispatch_are_single_claim_and_conflicting_subjects_
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -1319,7 +1319,7 @@ TEST(pg_ai_budget_lapsed_holds_release_at_zero_free_their_slots_and_never_settle
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;
@@ -1420,7 +1420,7 @@ TEST(pg_ai_budget_lapse_sweeps_racing_admissions_release_each_hold_once_and_keep
     PgLease conn{*pgTestPool()};
     pqxx::work txn{*conn};
     txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+             "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   const AiBudgetLimits limits;

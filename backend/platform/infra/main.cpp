@@ -501,7 +501,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // on, comma-separated. Unset closes it on every store. A name the backend does not know stays closed and is reported
   // once, never refusing to start: a typo in a variable must not take the whole backend down at the next deploy.
   const char* purchasableStoresEnv = std::getenv("SUBSCRIPTIONS_PURCHASABLE_STORES");
-  const subscriptions::PaidLine paidLine{purchasableStoresEnv ? purchasableStoresEnv : "", aiLimits.paidPeriodNanos};
+  const subscriptions::PaidLine paidLine{purchasableStoresEnv ? purchasableStoresEnv : ""};
   if (paidLine.namesUnknownStore) {
     LOG_ERROR << "subscriptions: SUBSCRIPTIONS_PURCHASABLE_STORES names a store the paid line cannot open; it stays closed";
     sentry->report("config", "subscription.paid_line", "unknown_store");
@@ -530,8 +530,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::string installationMode = installationModeEnv ? installationModeEnv : "false";
   if (installationMode != "true" && installationMode != "1" && installationMode != "false" && installationMode != "0" && !installationMode.empty())
     throw std::runtime_error("AI_INSTALLATIONS_ENABLED must be true or false");
-  std::shared_ptr<PgAiInstallations> aiInstallationRepo;
-  std::shared_ptr<AiInstallations> aiInstallations;
   const char* installationProxyEnv = std::getenv("AI_INSTALLATION_PROXY_MODE");
   const std::string installationProxyMode = installationProxyEnv ? installationProxyEnv : "direct";
   if (installationProxyMode != "direct" && installationProxyMode != "cloudflare")
@@ -541,7 +539,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   std::optional<std::string> installationNetworkKey;
   AiInstallationPolicy installationPolicy;
   if (installationMode == "true" || installationMode == "1") {
-    if (!aiBudgets) throw std::runtime_error("AI installations require enabled AI allowances");
     const char* networkKey = std::getenv("AI_INSTALLATION_IP_HMAC_KEY");
     if (secureCookies && installationProxy != AiInstallationProxy::Cloudflare)
       throw std::runtime_error("HTTPS AI installations require Cloudflare proxy mode");
@@ -557,18 +554,16 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     installationPolicy.issuesPerDay = readLimit("AI_INSTALLATION_ISSUES_PER_DAY", installationPolicy.issuesPerDay);
     installationPolicy.generationsPerHour = readLimit("AI_INSTALLATION_GENERATIONS_PER_HOUR", installationPolicy.generationsPerHour);
   }
-  if (aiBudgets) {
-    aiInstallationRepo = std::make_shared<PgAiInstallations>(pool);
-    aiInstallations = std::make_shared<AiInstallations>(*aiInstallationRepo, aiBudgets, *tokens, *systemClock,
-                                                       std::move(installationNetworkKey), installationPolicy);
-    lifetime.watch(aiInstallations, aiInstallationRepo, aiBudgets, aiBudgetRepo, tokens, systemClock);
-    aiInstallations->start();
-  }
-  auto aiInstallationApi = std::make_shared<AiInstallationApi>(aiInstallations, authService, entitlements, sentry, installationProxy);
+  auto aiInstallationRepo = std::make_shared<PgAiInstallations>(pool);
+  auto aiInstallations = std::make_shared<AiInstallations>(*aiInstallationRepo, *tokens, *systemClock,
+                                                           std::move(installationNetworkKey), installationPolicy);
+  lifetime.watch(aiInstallations, aiInstallationRepo, tokens, systemClock);
+  aiInstallations->start();
+  auto aiInstallationApi = std::make_shared<AiInstallationApi>(aiInstallations, authService, sentry, installationProxy);
   auto aiInstallationWorkers = std::make_shared<WorkerPool>("ai-installation-http", 2, 16,
                                                            std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
   lifetime.onStop([aiInstallationWorkers] { aiInstallationWorkers->stopAndJoin(); }, aiInstallationApi, authService,
-                  aiInstallations, entitlements, sentry);
+                  aiInstallations, sentry);
 
   // The backend's pass issuer, for the pass door (POST /v1/ai/passes) and for the backend's own background calls to the
   // AI service. Without AI_PASS_PRIVATE_SEED there is neither.

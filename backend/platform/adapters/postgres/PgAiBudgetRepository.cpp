@@ -161,7 +161,7 @@ AccountTotals accountTotals(pqxx::work& txn, const std::string& account, const A
       "least(coalesce(sum(greatest(r.actual_nanos - r.amount_nanos, 0)) "
       "FILTER (WHERE NOT r.overrun_reconciled), 0), 9223372036854775807)::bigint, "
       "least(count(*) FILTER (WHERE r.state IN ('reserved', 'dispatched', 'uncertain')), 2147483647)::int "
-      "FROM ai_budget_reservations r LEFT JOIN ai_budget_device_accounts d "
+      "FROM ai_budget_reservations r LEFT JOIN ai_installation_accounts d "
       "ON r.subject_kind = 'device' AND r.subject_id = d.device_id "
       "WHERE (r.subject_kind = 'account' AND r.subject_id = $1) OR d.account_id = $1",
       pqxx::params{account, period.startMs, period.endMs});
@@ -226,7 +226,7 @@ AiBudgetSnapshot readSnapshot(pqxx::work& txn, const AiBudgetPrincipal& principa
   snapshot.window = AiBudgetWindow::Lifetime;
   snapshot.subject = readBalance(txn, {AiBudgetScope::AnonymousLifetime, principal.subject.id, snapshot.period});
   const pqxx::result rows = txn.exec(
-      "SELECT EXISTS (SELECT 1 FROM ai_budget_device_accounts WHERE device_id = $1), "
+      "SELECT EXISTS (SELECT 1 FROM ai_installation_accounts WHERE device_id = $1), "
       "least(count(*), 2147483647)::int FROM ai_budget_reservations WHERE subject_kind = 'device' "
       "AND subject_id = $1 AND state IN ('reserved', 'dispatched', 'uncertain')", pqxx::params{principal.subject.id});
   snapshot.deviceBound = rows[0][0].as<bool>();
@@ -273,7 +273,7 @@ void queueAlerts(pqxx::work& txn, const Budget& budget, long long atMs) {
 std::optional<Budget> boundAccountBudget(pqxx::work& txn, const AiBudgetReservation& reservation) {
   if (reservation.subject.kind != AiBudgetSubjectKind::Device) return std::nullopt;
   const pqxx::result binding = txn.exec(
-      "SELECT account_id, bound_at_ms FROM ai_budget_device_accounts WHERE device_id = $1",
+      "SELECT account_id, bound_at_ms FROM ai_installation_accounts WHERE device_id = $1",
       pqxx::params{reservation.subject.id});
   if (binding.empty()) return std::nullopt;
   const auto account = binding[0][0].as<std::string>();
@@ -442,7 +442,7 @@ std::vector<AiBudgetReservation> PgAiBudgetRepository::releaseLapsed(long long a
       "SELECT r.id FROM ai_budget_reservations r WHERE r.state IN ('reserved', 'dispatched', 'uncertain') "
       "AND r.admitted_at_ms <= $1 AND ($3::text IS NULL OR (r.subject_kind = $3 AND r.subject_id = $4) "
       "OR ($3 = 'account' AND r.subject_kind = 'device' AND r.subject_id IN "
-      "(SELECT device_id FROM ai_budget_device_accounts WHERE account_id = $4))) "
+      "(SELECT device_id FROM ai_installation_accounts WHERE account_id = $4))) "
       "ORDER BY r.admitted_at_ms, r.id LIMIT $2", params);
   std::vector<AiBudgetReservation> released;
   for (std::size_t index = 0; index < lapsed.size(); ++index) {
@@ -520,7 +520,7 @@ AiBudgetGrantResult PgAiBudgetRepository::refund(const std::string& fundingRefer
 std::optional<std::string> PgAiBudgetRepository::boundAccount(const std::string& deviceId) {
   PgLease connection{*pool_};
   pqxx::read_transaction txn{*connection};
-  const auto rows = txn.exec("SELECT account_id FROM ai_budget_device_accounts WHERE device_id = $1", pqxx::params{deviceId});
+  const auto rows = txn.exec("SELECT account_id FROM ai_installation_accounts WHERE device_id = $1", pqxx::params{deviceId});
   if (rows.empty()) return std::nullopt;
   return rows[0][0].as<std::string>();
 }
@@ -532,10 +532,10 @@ AiBudgetCode PgAiBudgetRepository::bindDevice(const std::string& deviceId, const
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   lockBudget(txn);
-  const pqxx::result prior = txn.exec("SELECT account_id FROM ai_budget_device_accounts WHERE device_id = $1",
+  const pqxx::result prior = txn.exec("SELECT account_id FROM ai_installation_accounts WHERE device_id = $1",
                                      pqxx::params{deviceId});
   if (!prior.empty()) return prior[0][0].as<std::string>() == accountId ? AiBudgetCode::Replay : AiBudgetCode::Conflict;
-  txn.exec("INSERT INTO ai_budget_device_accounts (device_id, account_id, bound_at_ms) VALUES ($1, $2, $3)",
+  txn.exec("INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES ($1, $2, $3)",
            pqxx::params{deviceId, accountId, atMs});
   const Budget budget{AiBudgetScope::AccountMonth, accountId, *AiBudgetPeriod::at(atMs), limits.loggedInMonthlyNanos};
   ensureBudget(txn, budget);

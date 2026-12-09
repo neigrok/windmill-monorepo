@@ -101,13 +101,6 @@ std::optional<long long> parseAiUsd(std::string_view usd) {
   return nanos;
 }
 
-std::string formatAiUsd(long long nanos) {
-  if (nanos < 0) throw std::invalid_argument("negative_ai_usd");
-  const long long dollars = nanos / 1'000'000'000;
-  const std::string fraction = std::to_string(nanos % 1'000'000'000);
-  return std::to_string(dollars) + "." + std::string(9 - fraction.size(), '0') + fraction;
-}
-
 std::optional<AiBudgetPeriod> AiBudgetPeriod::at(long long nowMs) {
   if (nowMs < 0 || nowMs > 253'402'300'799'999LL) return std::nullopt;
   using namespace std::chrono;

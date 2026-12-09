@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/ai_service/AiTiers.h"
+
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,7 +35,6 @@ std::string_view aiBudgetWindowName(AiBudgetWindow window);
 std::string_view aiBudgetScopeName(AiBudgetScope scope);
 std::string_view aiBudgetFundingSourceName(AiBudgetFundingSource source);
 std::optional<long long> parseAiUsd(std::string_view usd);
-std::string formatAiUsd(long long nanos);
 
 struct AiBudgetSubject {
   AiBudgetSubjectKind kind = AiBudgetSubjectKind::Account;
@@ -59,9 +60,9 @@ struct AiBudgetPeriod {
 };
 
 struct AiBudgetLimits {
-  long long anonymousLifetimeNanos = 250'000'000;
+  long long anonymousLifetimeNanos = kAnonymousAiAllowanceNanos;
   long long loggedInMonthlyNanos = 500'000'000;
-  long long paidPeriodNanos = 7'000'000'000;
+  long long paidPeriodNanos = kWindmillOneAiAllowanceNanos;
   long long freeMonthlyNanos = 100'000'000'000;
   long long freeDailyNanos = 5'000'000'000;
   int freeConcurrency = 1;

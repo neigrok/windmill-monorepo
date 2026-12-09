@@ -1,10 +1,10 @@
 #include "platform/ai_installations/PgAiInstallations.h"
-#include "platform/adapters/postgres/PgAiBudgetRepository.h"
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "test/PgTestPool.h"
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
 
+#include <algorithm>
 #include <array>
 #include <barrier>
 #include <thread>
@@ -16,20 +16,15 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM ai_installation_network_admissions; "
-             "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
-             "DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+    txn.exec("DELETE FROM ai_installation_network_admissions; DELETE FROM ai_installation_network_limits; "
+             "DELETE FROM ai_installations; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   fake::FakeClock clock;
   clock.now = 1'792'281'600'000;
-  const AiBudgetLimits limits;
-  PgAiBudgetRepository budgetRows{pgTestPool()};
-  auto budgets = std::make_shared<AiBudgetService>(budgetRows, [=] { return limits; }, [&] { return clock.now; });
   OpenSslTokenGenerator tokens;
   PgAiInstallations rows{pgTestPool()};
-  AiInstallations installations{rows, budgets, tokens, clock, std::string(32, 'k'), {2, 2}};
+  AiInstallations installations{rows, tokens, clock, std::string(32, 'k'), {2, 2}};
   const auto first = installations.issue("192.0.2.1");
   const auto second = installations.issue("192.0.2.1");
   REQUIRE(first.principal);
@@ -38,7 +33,7 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   CHECK_EQ(installations.admitPass(*first.principal, "192.0.2.1"), AiInstallationCode::Ok);
   CHECK_EQ(installations.admitPass(*second.principal, "192.0.2.1"), AiInstallationCode::Ok);
   PgAiInstallations restartedRows{pgTestPool()};
-  AiInstallations restarted{restartedRows, budgets, tokens, clock, std::string(32, 'k'), {2, 2}};
+  AiInstallations restarted{restartedRows, tokens, clock, std::string(32, 'k'), {2, 2}};
   const auto recovered = restarted.authenticate(first.credential);
   REQUIRE(recovered);
   CHECK_EQ(recovered->id(), first.principal->id());
@@ -92,12 +87,9 @@ TEST(pg_ai_installation_network_issuance_and_passes_are_atomic_under_races) {
   }
   fake::FakeClock clock;
   clock.now = 1'792'281'600'000;
-  const AiBudgetLimits limits;
-  PgAiBudgetRepository budgetRows{pgTestPool()};
-  auto budgets = std::make_shared<AiBudgetService>(budgetRows, [=] { return limits; }, [&] { return clock.now; });
   OpenSslTokenGenerator tokens;
   PgAiInstallations rows{pgTestPool()};
-  AiInstallations installations{rows, budgets, tokens, clock, std::string(32, 'k'), {3, 2}};
+  AiInstallations installations{rows, tokens, clock, std::string(32, 'k'), {3, 2}};
   std::array<AiInstallationIssue, 12> issues;
   std::array<std::exception_ptr, 12> failures;
   std::barrier start{12};
@@ -135,82 +127,104 @@ TEST(pg_ai_installation_network_issuance_and_passes_are_atomic_under_races) {
   CHECK_EQ(admitted, 2);
 }
 
-TEST(pg_ai_installation_binding_preserves_lifetime_spend_holds_and_account_erasure_tombstones) {
+// A network's passes are counted in ai_installation_network_limits alone: with every admission row gone the limit still
+// refuses, and with the limit's row gone a pass is admitted again.
+TEST(pg_ai_installation_passes_count_against_their_network_without_admission_rows) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
+  const auto wipe = [](const char* table) {
+    PgLease connection{*pgTestPool()};
+    pqxx::work txn{*connection};
+    txn.exec(std::string("DELETE FROM ") + table);
+    txn.commit();
+  };
+  for (const char* table : {"ai_installation_network_admissions", "ai_installation_network_limits", "ai_installations"})
+    wipe(table);
+  fake::FakeClock clock;
+  clock.now = 1'792'281'600'000;
+  OpenSslTokenGenerator tokens;
+  PgAiInstallations rows{pgTestPool()};
+  AiInstallations installations{rows, tokens, clock, std::string(32, 'k'), {10, 1}};
+  const auto issued = installations.issue("192.0.2.7");
+  REQUIRE(issued.principal);
+  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::Ok);
+  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::RateLimited);
+  wipe("ai_installation_network_admissions");
+  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::RateLimited);
+  wipe("ai_installation_network_limits");
+  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::Ok);
+}
+
+// An installation is bound to one account for good: its credential still authenticates, its anonymous passes stop, and a
+// deleted account keeps its binding.
+TEST(pg_ai_installation_binds_one_account_for_good_across_restart_races_and_account_deletion) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM ai_installation_network_admissions; "
-             "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
-             "DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-             "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+    txn.exec("DELETE FROM ai_installation_network_admissions; DELETE FROM ai_installation_network_limits; "
+             "DELETE FROM ai_installations; DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   fake::FakeClock clock;
-  clock.now = AiBudgetPeriod::at(1'792'281'600'000)->endMs - 300'000;
-  const AiBudgetLimits limits;
-  PgAiBudgetRepository budgetRows{pgTestPool()};
-  auto budgets = std::make_shared<AiBudgetService>(budgetRows, [=] { return limits; }, [&] { return clock.now; });
+  clock.now = 1'792'281'600'000;
   OpenSslTokenGenerator tokens;
   PgAiInstallations rows{pgTestPool()};
-  AiInstallations installations{rows, budgets, tokens, clock, std::string(32, 'k')};
+  AiInstallations installations{rows, tokens, clock, std::string(32, 'k')};
   const auto issued = installations.issue("192.0.2.1");
   REQUIRE(issued.principal);
-  const AiBudgetPrincipal anonymous{{AiBudgetSubjectKind::Device, issued.principal->id()}, AiBudgetTier::Anonymous};
-  REQUIRE(budgets->reserve("anonymous-charge", anonymous, 20'000'000).reservation);
-  CHECK_EQ(budgets->markDispatched("anonymous-charge").code, AiBudgetCode::Ok);
-  CHECK_EQ(budgets->settle("anonymous-charge", 10'000'000).code, AiBudgetCode::Ok);
-  REQUIRE(budgets->reserve("anonymous-unknown", anonymous, 15'000'000).reservation);
-  CHECK_EQ(budgets->markDispatched("anonymous-unknown").code, AiBudgetCode::Ok);
-  CHECK_EQ(budgets->markUncertain("anonymous-unknown").code, AiBudgetCode::Ok);
-  const UserId account{"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"};
+  const std::array<UserId, 3> people{UserId{"eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"},
+                                     UserId{"dddddddd-dddd-4ddd-8ddd-dddddddddddd"},
+                                     UserId{"cccccccc-cccc-4ccc-8ccc-cccccccccccc"}};
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("INSERT INTO users (id, email, name) VALUES ($1::uuid, 'installation-erasure@example.test', 'Test') ON CONFLICT (id) DO NOTHING", pqxx::params{account.str()});
+    for (const UserId& person : people)
+      txn.exec("INSERT INTO users (id, email, name) VALUES ($1::uuid, $2, 'Test') ON CONFLICT (id) DO NOTHING",
+               pqxx::params{person.str(), person.str() + "@installation.example.test"});
     txn.commit();
   }
-  CHECK_EQ(installations.bind(*issued.principal, account), AiBudgetCode::Ok);
-  CHECK_EQ(installations.bind(*issued.principal, account), AiBudgetCode::Replay);
-  CHECK_EQ(installations.bind(*issued.principal, UserId{"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}), AiBudgetCode::Conflict);
-  const auto view = budgets->view({{AiBudgetSubjectKind::Account, account.str()}, AiBudgetTier::LoggedIn});
-  CHECK_EQ(view.usedNanos, 10'000'000);
-  CHECK_EQ(view.heldNanos, 15'000'000);
-  CHECK_EQ(view.remainingNanos, 475'000'000);
-  CHECK_EQ(view.code, AiBudgetCode::ConcurrencyExhausted);
-  CHECK_EQ(budgets->reserve("bound-refused", anonymous, 1'000'000).code, AiBudgetCode::DeviceBound);
+  std::array<AiInstallationCode, 9> binds;
+  std::array<std::exception_ptr, 9> failures;
+  std::barrier start{9};
+  std::vector<std::thread> calls;
+  for (int index = 0; index < 9; ++index) calls.emplace_back([&, index] {
+    start.arrive_and_wait();
+    try { binds[index] = installations.bind(*issued.principal, people[index % 3]); }
+    catch (...) { failures[index] = std::current_exception(); }
+  });
+  for (auto& call : calls) call.join();
+  for (const auto& failure : failures) CHECK_FALSE(failure);
+  CHECK_EQ(std::count(binds.begin(), binds.end(), AiInstallationCode::Ok), 1);
+  const auto winner = std::find(binds.begin(), binds.end(), AiInstallationCode::Ok);
+  REQUIRE(winner != binds.end());
+  const UserId account = people[(winner - binds.begin()) % 3];
+  const UserId other = people[((winner - binds.begin()) + 1) % 3];
+  for (int index = 0; index < 9; ++index)
+    if (binds.begin() + index != winner)
+      CHECK_EQ(binds[index], people[index % 3] == account ? AiInstallationCode::Replay : AiInstallationCode::DeviceBound);
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM users WHERE id = $1::uuid", pqxx::params{account.str()});
+    for (const UserId& person : people) txn.exec("DELETE FROM users WHERE id = $1::uuid", pqxx::params{person.str()});
     txn.commit();
   }
   PgAiInstallations restartedRows{pgTestPool()};
-  AiInstallations restarted{restartedRows, budgets, tokens, clock, std::string(32, 'k')};
+  AiInstallations restarted{restartedRows, tokens, clock, std::string(32, 'k')};
   const auto recovered = restarted.authenticate(issued.credential);
   REQUIRE(recovered);
   CHECK_EQ(recovered->boundAccount(), std::optional<std::string>{account.str()});
   CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.1"), AiInstallationCode::DeviceBound);
-  AiInstallations disabled{restartedRows, budgets, tokens, clock};
+  AiInstallations disabled{restartedRows, tokens, clock};
   const auto retained = disabled.authenticate(issued.credential);
   REQUIRE(retained);
   CHECK_EQ(retained->boundAccount(), std::optional<std::string>{account.str()});
-  CHECK_EQ(disabled.bind(*retained, account), AiBudgetCode::Replay);
-  CHECK_EQ(disabled.bind(*retained, UserId{"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}), AiBudgetCode::Conflict);
+  CHECK_EQ(disabled.bind(*retained, account), AiInstallationCode::Replay);
+  CHECK_EQ(disabled.bind(*retained, other), AiInstallationCode::DeviceBound);
   CHECK_EQ(disabled.admitPass(*retained, "192.0.2.1"), AiInstallationCode::Unavailable);
   CHECK_EQ(disabled.issue("192.0.2.1").code, AiInstallationCode::Unavailable);
-  CHECK_EQ(disabled.allowance(*retained).code, AiBudgetCode::DeviceBound);
-  clock.now = AiBudgetPeriod::at(clock.now)->endMs;
-  CHECK_EQ(budgets->view(anonymous).code, AiBudgetCode::DeviceBound);
-  CHECK_EQ(budgets->view(anonymous).usedNanos, 10'000'000);
-  const auto nextMonth = budgets->view({{AiBudgetSubjectKind::Account, account.str()}, AiBudgetTier::LoggedIn});
-  CHECK_EQ(nextMonth.usedNanos, 0);
-  CHECK_EQ(nextMonth.heldNanos, 15'000'000);
-  CHECK_EQ(nextMonth.remainingNanos, 485'000'000);
-  clock.now += kAiBudgetHoldLifetimeMs;
-  const auto lapsed = budgets->view({{AiBudgetSubjectKind::Account, account.str()}, AiBudgetTier::LoggedIn});
-  CHECK_EQ(lapsed.usedNanos, 0);
-  CHECK_EQ(lapsed.heldNanos, 0);
-  CHECK_EQ(lapsed.remainingNanos, 500'000'000);
-  CHECK_EQ(lapsed.code, AiBudgetCode::Ok);
+  PgLease connection{*pgTestPool()};
+  pqxx::read_transaction txn{*connection};
+  CHECK_EQ(txn.exec("SELECT device_id || ' ' || account_id || ' ' || bound_at_ms FROM ai_installation_accounts")[0][0].as<std::string>(),
+           issued.principal->id() + " " + account.str() + " " + std::to_string(clock.now));
+  CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_limits")[0][0].as<int>(), 1);
 }

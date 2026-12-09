@@ -34,7 +34,7 @@ void freshLedger() {
   txn.exec("DELETE FROM account_entitlements");
   txn.exec("UPDATE subscription_feed_cursor SET epoch = NULL, seq = 0");
   txn.exec("DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
-           "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
+           "DELETE FROM ai_budget_grants; DELETE FROM ai_installation_accounts");
   txn.exec("INSERT INTO users (id, email) VALUES "
            "('3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61', 'fund-3f6c2a1e@example.com'), "
            "('9387ec65-ab17-4b8c-b145-fd0d622966db', 'fund-9387ec65@example.com'), "

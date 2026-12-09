@@ -5,6 +5,7 @@
 #include "platform/adapters/http/Caller.h"
 #include "test/platform/Fakes.h"
 #include "test/platform/FakeAiBudgetRepository.h"
+#include "test/platform/ai_installations/FakeAiInstallationRepository.h"
 #include "test/testing.h"
 #include <openssl/evp.h>
 #include <sstream>
@@ -13,28 +14,6 @@ using namespace wm;
 using namespace wm::fake;
 
 namespace {
-
-struct PassRows : AiInstallationRepository {
-  std::map<std::string, AiInstallationRow> rows;
-  std::vector<AiInstallationNetwork> admissions;
-  bool fail = false;
-  std::optional<AiInstallationRow> find(const std::string& digest) override {
-    if (fail) throw std::runtime_error("PRIVATE installation and request detail");
-    const auto row = rows.find(digest);
-    if (row == rows.end()) return std::nullopt;
-    return row->second;
-  }
-  AiInstallationCode issue(const AiInstallationRow& row, const AiInstallationNetwork&) override {
-    rows.emplace(row.tokenDigest, row);
-    return AiInstallationCode::Ok;
-  }
-  AiInstallationCode admit(const std::string&, const std::string&, const AiInstallationNetwork& network, long long) override {
-    if (admissions.size() >= static_cast<std::size_t>(network.limit)) return AiInstallationCode::RateLimited;
-    admissions.push_back(network);
-    return AiInstallationCode::Ok;
-  }
-  void prune(long long) override {}
-};
 
 struct PassFailures : FailureReporter {
   std::vector<std::string> reports;
@@ -55,8 +34,8 @@ struct PassFixture {
   FakeEntitlementCopy subscriptions;
   FakeAiUsageRepository usage;
   std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(subscriptions, clock, usage, Allowlists{}, budgets);
-  PassRows rows;
-  std::shared_ptr<AiInstallations> installations = std::make_shared<AiInstallations>(rows, budgets, tokens, clock, std::string(32, 'k'));
+  FakeAiInstallationRepository rows;
+  std::shared_ptr<AiInstallations> installations = std::make_shared<AiInstallations>(rows, tokens, clock, std::string(32, 'k'));
   std::shared_ptr<AiPasses> passes = std::make_shared<AiPasses>("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":2})");
   std::shared_ptr<RateLimiter> limiter = std::make_shared<RateLimiter>(0.0, 200.0);
   std::shared_ptr<PassFailures> failures = std::make_shared<PassFailures>();
@@ -128,7 +107,7 @@ TEST(ai_pass_accounts_and_installations_have_exact_claims_and_one_private_observ
   CHECK_EQ((*account->getJsonObject())["expiresIn"].asInt64(), 600'000);
   const std::string installation = "X-Windmill-Installation: " + issued.credential + "\r\n";
   CHECK(claims(fixture.call("Authorization: Bearer session\r\n" + installation)) == expected);
-  CHECK_EQ(fixture.installations->bind(*issued.principal, fixture.account.id), AiBudgetCode::Ok);
+  CHECK_EQ(fixture.installations->bind(*issued.principal, fixture.account.id), AiInstallationCode::Ok);
   expected["installation"] = issued.principal->id();
   CHECK(claims(fixture.call("Authorization: Bearer session\r\n" + installation)) == expected);
   CHECK_EQ((*fixture.call(installation)->getJsonObject())["code"].asString(), "device_bound");
