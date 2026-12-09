@@ -9,8 +9,8 @@ nodes can cite them.
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
 password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
 password and the owner's time zone are set, the backend's database (§3.2). It judges the rules of `config/rules.toml`,
-which ships with none, and sends their alerts to the owner while its three Telegram values are set, which the deploy
-passes from the repository's secrets (§10.2); it sends no report yet. The build order and its
+which ships the catalog of §5.3, and sends their alerts to the owner while its three Telegram values are set, which the
+deploy passes from the repository's secrets (§10.2); it sends no report yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -333,7 +333,10 @@ source gave, never a midnight the service computes.
   the samples is not a fall.
 - **A count** sums the samples whose instant lies inside its window: a step of events at the reading
   that counted it, and a closed day's count at the instant the day closed in the owner's time zone, so
-  days a reading counts late never share one window (§12).
+  days a reading counts late never share one window (§12). A closed day's count is first read by the first
+  backend reading `DAY_SETTLE` after its day closed, so a `count` of `accounts.created`, `accounts.active`,
+  `one.periods_started` or `one.periods_refunded` takes only a window longer than `DAY_COUNT_LAG`: a window no
+  longer could pass before any reading holds the day.
 
 ### §5.2 Stale sources
 
@@ -670,6 +673,7 @@ The service follows AGENTS.md, Observability.
 | `EVENT_STEP_MAX` | 100,000 event ids |
 | `DAYS_BACK` | 35 days |
 | `DAY_SETTLE` | 6 h |
+| `DAY_COUNT_LAG` | `DAY_SETTLE` and `BACKEND_READ_EVERY` together: 6 h 15 min |
 | `CLEAR_AFTER` | 3 readings in a row |
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |

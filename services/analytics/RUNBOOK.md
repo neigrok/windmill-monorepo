@@ -4,10 +4,11 @@ The analytics service runs in production with its own database, `windmill_analyt
 holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it, reads its sources and keeps
 what it read: the AI service's budgets door once a minute while its reader secret is set, and the backend's database
 every 15 minutes while its reader's password and the owner's time zone are set. After each reading it judges the rules
-of the image's `config/rules.toml`, which ships with none, and while its three Telegram values are set it sends the
-alerts they open to the owner and takes the owner's Acknowledge presses. The deploy passes it the three from the
-repository's secrets, all three or none ([Connect it to Telegram](#connect-it-to-telegram)), and the service tells each
-chat once, for each token, that it writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
+of the image's `config/rules.toml`, which ships the owner's catalog ([The alerts](#the-alerts)), and while its three
+Telegram values are set it sends the alerts they open to the owner and takes the owner's Acknowledge presses. The deploy
+passes it the three from the repository's secrets, all three or none
+([Connect it to Telegram](#connect-it-to-telegram)), and the service tells each chat once, for each token, that it
+writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
 [deployment runbook](../../backend/deploy/README.md#the-analytics-service).
@@ -185,6 +186,85 @@ one quiet resolution if it already resolved); when its state is `resolved` (a re
 `sent_highest` (an escalation); when its state is `open` at `critical` and `sent_repeat_at_ms` has passed (a
 repetition); or when its state or `severity` differs from `sent_state` or `sent_severity` (an edit). While the sink is
 not configured only a resolved alert is owed, and its record is kept as spared, with no message.
+
+## The alerts
+
+The image's `config/rules.toml` holds the owner's catalog (spec §5.3). Its AI rules are judged after each reading of
+the AI service, once a minute, and `one.refund` after each reading of the backend, every 15 minutes; while a source is
+stale its rules answer unknown and no alert of it opens, changes or resolves. A message's first line says what
+happened, `Warning`, `Critical`, `Rose to critical`, `Still critical` or `Resolved`, with the rule's id, and its second
+the metric and subject. A warning is sent once, quietly. A critical rings and is sent again every 30 minutes as
+`Still critical` until Acknowledge is pressed or it resolves. A resolution edits the message and sends one quiet
+`Resolved` with the highest severity the alert reached.
+
+- **`ai.free_day.level`** and **`ai.free_month.level`**: the free pool every free person and anonymous phone shares,
+  `Warning` once its spent and held reach 80% of its limit and `Critical` at 95%. Run out, it refuses them AI, as
+  `free_day_exhausted` or `free_month_exhausted`, until it resets: the free day at 00:00 UTC, the free month as the UTC
+  month ends. The message says what is used of the limit, what is spent and held, and when the pool resets. A critical
+  falls to a warning after 3 readings in a row at 90% or below; the alert resolves after 3 in a row at 75% or below, or
+  at the first reading of the next period.
+- **`ai.free_day.runway`** and **`ai.free_month.runway`**: the same pools, seen earlier. `Warning` once, at the rate
+  spent grew over the last hour (the free month: the last 24 hours), the pool reaches its limit at least an hour (a
+  day) before it resets. The message says what is spent of the limit, when it reaches the limit at that rate and when
+  the pool resets. It resolves after 3 readings in a row that no longer project it, or at the first reading of the next
+  period. A runway needs readings across half its window in the current period, with no gap over a tenth of it;
+  without them it answers unknown and holds an open alert as it is, so the free day's opens nothing in the first 30
+  minutes after 00:00 UTC, and the free month's nothing in the month's first 12 hours.
+- **`ai.background_month.level`**: the background month's pool, Windmill's own cost of work nobody waits on, `Warning`
+  once its spent and held reach 95% of its limit. Run out, Echoes stops deriving until the month ends. It resolves after
+  3 readings in a row at 90% or below, or at the first reading of the next month.
+- **`ai.fuse.open`**: one alert for each provider, `anthropic` and `openai`, `Critical` once its fuse has been open for
+  a minute: the provider's spend over the trailing hour passed the AI service's hourly cap, and every call to it is
+  refused as `paused` until that spend falls. The message names the provider. It resolves at the first reading with
+  the fuse closed.
+- **`one.refund`**: `Warning` once a closed day in the owner's time zone counted a paid period of Windmill One
+  refunded. It opens at the first backend reading 6 hours after that day closed, its message's `Counted` says how many,
+  and it resolves at the first backend reading a day after the day closed. A day first read more than a day after it
+  closed, as after the backend could not be read that long, raises nothing.
+
+What to do about each:
+
+- **A free pool's level or runway**: read what draws on the pool with **Ops · AI ledger read**, `budgets` for the pool
+  and `since` for the calls behind it
+  ([deploy README](../../backend/deploy/README.md#read-the-ai-ledger)). To keep free AI open until the reset, raise the
+  `limit` of its `day_pool` or `month_pool` in `services/ai/config/tiers.toml`, in each row that draws on it, through a
+  reviewed change and deploy; the AI service holds the new limit from its restart
+  ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)). Otherwise the pool refuses until it resets, and
+  the alert resolves then.
+- **The background month**: nothing waits on it. Raise `month` under `[background]` in `tiers.toml` the same way only
+  when Echoes should go on deriving this month.
+- **A fuse**: the AI service reports it to Sentry as `provider.fuse` while it stays open, and the calls of the last
+  hour, `since` the epoch milliseconds of an hour ago, show what spent it. The fuse closes by itself as the hour's spend
+  falls; Acknowledge stops the repetition meanwhile.
+- **A refund**: nothing in Windmill to undo. The backend closes the refunded period's AI grant at the refund
+  ([subscriptions spec](../../docs/foundation/subscriptions.md) §6.3).
+
+An alert's lines are `alert.open`, `alert.escalate`, `alert.fall` and `alert.resolve` with its `rule` and `alert` id,
+each after the `rules.evaluate` of the reading that changed it; its messages are the `sink.send` and `sink.edit` lines
+with that `alert` id. From `~/windmill`, a rule's lines and its latest alerts:
+
+```sh
+docker compose logs --since 24h analytics | grep -F '"rule":"ai.free_day.level"'
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select id, subject, severity, peak, to_timestamp(opened_at_ms / 1000.0) as opened,
+         to_timestamp(acknowledged_at_ms / 1000.0) as acknowledged, to_timestamp(resolved_at_ms / 1000.0) as resolved
+  from alerts where rule = 'ai.free_day.level' order by id desc limit 5"
+```
+
+What its rule read: a pool's latest reading in nano-USD and milliseconds (`free_day`, `free_month` or
+`background_month`), each provider's fuse, and the refunds of the latest closed days:
+
+```sh
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select to_timestamp(read_at_ms / 1000.0) as read, metric, value from samples
+  where metric like 'ai.pool.%' and subject = 'free_day' order by read_at_ms desc, metric limit 4"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select to_timestamp(read_at_ms / 1000.0) as read, metric, subject, value from samples
+  where metric in ('ai.fuse.paused', 'ai.fuse.spent') order by read_at_ms desc, metric, subject limit 4"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select day, value, to_timestamp(closes_at_ms / 1000.0) as closed, to_timestamp(read_at_ms / 1000.0) as read
+  from day_counts where metric = 'one.periods_refunded' order by day desc limit 3"
+```
 
 ## When `analytics-cycle` misses
 

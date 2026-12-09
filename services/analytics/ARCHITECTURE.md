@@ -24,11 +24,12 @@ code.
 ## What exists
 
 The service reads two sources, the AI service and the backend's database, keeps what it read, judges the rules of
-`config/rules.toml` after each reading, and sends the alerts they open to the owner on Telegram while its Telegram
-values are set. `analytics-domain` holds the vocabulary of what it reads and keeps, the rule kinds and the life of an
-alert; `analytics-sources` the AI service's budgets door and the backend's reader; `analytics-storage` the connection
-to the service's own database, its migrations, the lock, the readings, the alerts and the chats told it keeps;
-`analytics-telegram` the Bot API client, its chat's digest, an alert's messages and the connected message; `analytics-service` composes the others into the binary.
+`config/rules.toml`, the owner's catalog (spec §5.3), after each reading, and sends the alerts they open to the owner on
+Telegram while its Telegram values are set. `analytics-domain` holds the vocabulary of what it reads and keeps, the rule
+kinds and the life of an alert; `analytics-sources` the AI service's budgets door and the backend's reader;
+`analytics-storage` the connection to the service's own database, its migrations, the lock, the readings, the alerts and
+the chats told it keeps; `analytics-telegram` the Bot API client, its chat's digest, an alert's messages and the
+connected message; `analytics-service` composes the others into the binary.
 
 The binary `analytics` reads its configuration from the environment: `ANALYTICS_DATABASE_URL` (required),
 `SENTRY_DSN` with `SENTRY_ENVIRONMENT` (both or neither), `SENTRY_RELEASE`, the commit the image was built from,
@@ -334,7 +335,10 @@ lock's own session ([The lock](#the-lock)).
 
 ### The rules file
 
-`config/rules.toml` holds one `[[rules]]` table for each rule and ships with none. `rules_file::load` reads it strictly
+`config/rules.toml` holds one `[[rules]]` table for each rule and ships the seven rules of the owner's catalog (spec
+§5.3), each with a line saying what it means for the owner. `crates/service/tests/rules_file.rs` reads the shipped file
+itself: it loads with those rules, each judged after its source's readings, and readings judged through `Judgement` open
+each at the severity the catalog gives it and resolve it as its kind says. `rules_file::load` reads it strictly
 with serde and `deny_unknown_fields`. Every rule has an `id` (1 to 64 lowercase letters, digits, `.` or `_`, unique in the
 file), a `kind`, a `metric` key and, for a metric with subjects, a `subject`: one of the metric's subjects, or `each`, which
 stands for every one of them, each watched by an alert of its own. Each kind takes its own fields and no others:
@@ -344,7 +348,7 @@ stands for every one of them, each watched by an alert of its own. Each kind tak
 | `level` | a pool, named by `metric = "ai.pool.spent"` | `warning`, `critical` or both, whole percent above 5 and at most 100, warning below critical |
 | `runway` | a pool, named the same way | `window` (at least `SHORTEST_RUNWAY_WINDOW`), `lead`, `severity` |
 | `flag` | a metric whose unit is `flag` | `duration`, `severity` |
-| `count` | a metric whose unit is `count`, except `one.paying` | `window`, `reaches` (at least 1), `severity` |
+| `count` | a metric whose unit is `count`, except `one.paying` | `window` (over a metric counted by closed day, longer than `DAY_COUNT_LAG`), `reaches` (at least 1), `severity` |
 
 A span is a whole number with no leading zero and a unit, `min`, `h` or `d`, of at most a year: `60min`, `24h`, `1d`. A
 severity is `warning` or `critical`. A file that does not load is one `RulesFileError`: the rule's index among the tables
@@ -355,8 +359,12 @@ against where each rule's keys and values sit in the text.
 
 ### Rule kinds
 
-`Rule::new` refuses a rule its kind does not fit (`Unfit::Metric`) and a runway whose window is shorter than
-`SHORTEST_RUNWAY_WINDOW`, ten readings at `AI_READ_EVERY` (`Unfit::Window`), whose gap rule could never pass.
+`Rule::new` refuses a rule its kind does not fit (`Unfit::Metric`); a runway whose window is shorter than
+`SHORTEST_RUNWAY_WINDOW`, ten readings at `AI_READ_EVERY` (`Unfit::RunwayWindow`), whose gap rule could never pass; and
+a count of a metric counted by closed day whose window is not longer than `DAY_COUNT_LAG`, `DAY_SETTLE` and
+`BACKEND_READ_EVERY` together (`Unfit::DayCountWindow`): a day's count stands at its day's close and is first read by
+the first backend reading `DAY_SETTLE` after it, so a window no longer could pass before any reading holds it. The
+loader says either window refusal as `window` holding a value it cannot take.
 `Rule::reads(subject, now)` names the metrics an evaluation reads and from when; the caller loads those samples into a
 `History` with the source's `ReadState`, each at the instant it stands for: the reading that took it, or, for a closed
 day's count, the instant that day closed in the owner's time zone. `Rule::evaluate` answers `Firing`, `Clear` or
