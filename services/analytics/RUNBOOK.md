@@ -39,7 +39,9 @@ message or a panic's message.
 | `lock.lost` | WARN | a proof of the lock's session failed, so it holds nothing and will ask again 5 s later | |
 | `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name: `lock` or `ai` |
 | `source.read` | INFO | a reading of a source succeeded | `door: poll`, `source: ai`, `outcome: ok`, `samples`, `duration_ms` |
+| `source.read` | WARN | a reading left a pool unread, every time; the rest of it is kept | `door: poll`, `source: ai`, `outcome: partial`, `cause: ambiguous_budget`, `ambiguous` (the pools left unread, comma-separated), `samples`, `duration_ms`, `sentry_event_id` when this one was reported |
 | `source.read` | ERROR | a reading failed, every time | `door: poll`, `source: ai`, `outcome: failed`, `cause`, `stale` (whether the source is stale after it; absent when its own database could not keep the reading), `duration_ms`, `sentry_event_id` when this one was reported |
+| `source.read` | WARN | a reading was not kept because the lock was lost after it began; never reported | `door: poll`, `source: ai`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
 | `store.connect`, `store.migrate`, `store.lock`, `store.record`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported |
 | `service.panic` | ERROR | a panic | `location`, `sentry_event_id` |
 | `service.stop` | INFO | it stopped on a signal | `signal` |
@@ -48,13 +50,17 @@ message or a panic's message.
 `configuration`, `other`, or a five-character SQLSTATE, such as `57P01` for a session the server ended, `55000` for a
 database that takes no connections and `28P01` for a refused password; `timeout` is a connection past 10 s, a
 migration past 30 s, a statement on the lock's session or a reading's write past 2 s. `io` for `health.write`;
-`timeout` for a stop past 5 s. For `source.read`: `timeout` (no answer within 10 s), `connect` (no connection, or an
-answer cut short), `status_<code>` (the door refused, such as `status_401` for a reader secret it does not accept),
-`decode` (an answer that is not the door's shape or not exact money, or past 4 MiB) and `ambiguous_budget` (two
-budgets of one pool in the period holding the read).
+`timeout` for a stop past 5 s. For a failed `source.read`: `timeout` (no answer within 10 s), `connect` (no connection,
+an answer cut short, or an answer that is not HTTP), `status_<code>` (the door refused, such as `status_401` for a
+reader secret it does not accept) and `decode` (an answer that is not the door's shape or not exact money, past 4 MiB,
+or one the AI service never writes: a period that starts before the epoch or not before its end, fuses that do not
+name each provider once, a background hour past 64 bits). A partial one has `ambiguous_budget` (two budgets of one
+pool in the period holding the read), a dropped one `lock_lost`.
 
 A reading the service keeps writes its samples and its source's last good read on a session of its own; when that
-fails, `source.read` still says what was read, and `store.connect` or `store.record` says why it was not kept.
+fails, `source.read` still says what was read, and `store.connect` or `store.record` says why it was not kept. A
+reading begun before the process lost the lock is not kept either, even once it holds the lock again, and says
+`dropped`.
 
 A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
 SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare
@@ -68,9 +74,10 @@ The service shares the backend's Sentry project and `SENTRY_ENVIRONMENT`; its re
 image was built from.
 
 - **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.record`, `health.write` and `service.stop`, each an
-  event whose message is the name, tagged `operation` and `cause` and grouped by the two, at most once a minute for
-  each pair. `source.read` is tagged `source` too and grouped by the three, at most once a minute for each source and
-  cause: since a source is read once a minute too, one that cannot be read reports every minute or two while it fails.
+  event whose message is the name, tagged `operation` and `cause` and grouped by the two. `source.read`, from a failed
+  or a partial reading, is tagged `source` too and grouped by the three. Each is reported at once, then at most once an
+  hour for its operation, source and cause while it lasts: a source that fails for a day sends 24 events, and a cause
+  it changes to is reported when it first appears. The log line is written every time.
   `service.panic` is an unhandled `panic` exception whose value is `panicked at <file>:<line>`, with the
   stack up to the panic.
 - **Logs.** Every line above, as Sentry Logs.
@@ -147,24 +154,33 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
    check-in each minute. `sentry` is `false` on `service.start` when the container has no `SENTRY_DSN`; a DSN
    Sentry does not accept, or a host that cannot reach Sentry, leaves no trace in the service's log.
 
-## When the AI source fails or goes stale
+## When the AI source fails, reads in part or goes stale
 
-A failed reading writes `source.read` with its `cause` every minute and reports it at most once a minute; `stale`
-turns `true` once no reading has succeeded for 10 minutes. The AI service writes no line for a read it refuses, so
-its log says nothing of this one. By `cause`:
+A failed reading writes `source.read` with its `cause` every minute and reports it at once, then at most once an hour
+while it lasts; `stale` turns `true` once no reading has succeeded for 10 minutes. The AI service writes no line for a
+read it refuses, so its log says nothing of this one. By `cause`:
 
 - **`status_401`**: the door does not accept this service's reader secret. Both containers read `AI_READER_SECRET`
   from the host's `.env`, and a deploy that writes a new one recreates each; a container a deploy did not touch, such
   as an analytics service the deploy left out, keeps the one it started with. An AI service with no reader secret
   answers `401` too.
-- **`connect`** or **`timeout`**: the AI service is down or not answering on 8085. `docker compose ps ai`, and the
-  [AI runbook](../ai/RUNBOOK.md).
+- **`connect`** or **`timeout`**: the AI service is down or not answering on 8085, or what answers there does not
+  speak HTTP. `docker compose ps ai`, and the [AI runbook](../ai/RUNBOOK.md).
 - **`status_<code>`**, another code: the door's own refusal, such as `503` while its ledger is unreachable; the AI
   runbook names each.
-- **`decode`**: the door answers in a shape or a form of money this service does not read, which its CI should have
-  caught in the pull request that changed the AI wire (spec §10.3); the reader changes with it.
-- **`ambiguous_budget`**: the AI ledger holds two budgets of one shared pool in the current period. Compare with one
-  hand read of the door, the `budgets` mode of the `Ops · AI ledger read` workflow.
+- **`decode`**: the door answers in a shape, a form of money or with values this service does not read, which its CI
+  should have caught in the pull request that changed the AI wire (spec §10.3); the reader changes with it.
+
+A partial reading, `outcome: partial` with `cause: ambiguous_budget`, keeps everything but the pools its `ambiguous`
+names and is reported like a failure; the source is not stale, but those pools have no new samples. The AI ledger keys
+a shared budget by its kind, its pool's name and its period's start, and the door names only the kind, so a pool
+renamed in `services/ai/config/tiers.toml` during a period opens a second budget of the same kind beside the one the
+period began with. The pool then reads ambiguous until that period ends, at the end of the UTC day for `free_day` and
+`background_day` and of the month for `free_month` and `background_month`, and reads again from the next period, which
+only the new name draws on. Confirm it with one hand read of the door, the `budgets` mode of the `Ops · AI ledger read`
+workflow: two budgets of that kind with the same period and different ids. Wait for the period's end; renaming the
+pool back does not help, since both budgets stay in the period. Tiers whose pools of one kind carried different names at
+once would open two budgets of that kind in every period both draw on; this service's CI refuses such a `tiers.toml`.
 
 The same hand read is what the stored samples are checked against: each pool's `ai.pool.spent`, `ai.pool.held`,
 `ai.pool.limit` and `ai.pool.resets_at` are the current period's `spent`, `held`, `limit` and `period.end`, in

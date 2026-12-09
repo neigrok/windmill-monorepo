@@ -1,7 +1,7 @@
 use analytics_domain::{
-    Cause, Metric, NanoUsd, Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
+    Answer, Cause, Metric, NanoUsd, Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
 };
-use analytics_storage::{Lock, LockAttempt, Session, Store, StoreError};
+use analytics_storage::{Lock, LockAttempt, Recorded, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -270,38 +270,81 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
         at: UnixMillis(at),
         outcome,
     };
-    let state = |last_ok: Option<i64>| ReadState {
-        source: Source::Ai,
-        last_ok: last_ok.map(UnixMillis),
+    let answer = |samples, ambiguous| Ok(Answer { samples, ambiguous });
+    let kept = |last_ok: Option<i64>| {
+        Recorded::Kept(ReadState {
+            source: Source::Ai,
+            last_ok: last_ok.map(UnixMillis),
+        })
     };
+    let held = || true;
+    let lost = || false;
 
     let never = session
-        .record(&reading(1_000, Err(Cause::Connect)))
+        .record(&reading(1_000, Err(Cause::Connect)), held)
         .await
         .unwrap();
-    let read = session
-        .record(&reading(
-            2_000,
-            Ok(vec![
-                Sample::money(Metric::PoolSpent(Pool::FreeDay), usd("4.5")),
-                Sample::instant(Metric::PoolResetsAt(Pool::FreeDay), UnixMillis(86_400_000)),
-                Sample::flag(Metric::FusePaused(Provider::OpenAi), true),
-                Sample::money(Metric::BackgroundHourUsed, usd("0.56015")),
-            ]),
-        ))
+    let partial = session
+        .record(
+            &reading(
+                2_000,
+                answer(
+                    vec![
+                        Sample::money(Metric::PoolSpent(Pool::FreeDay), usd("4.5")),
+                        Sample::instant(
+                            Metric::PoolResetsAt(Pool::FreeDay),
+                            UnixMillis(86_400_000),
+                        ),
+                        Sample::flag(Metric::FusePaused(Provider::OpenAi), true),
+                        Sample::money(Metric::BackgroundHourUsed, usd("0.56015")),
+                    ],
+                    vec![Pool::BackgroundDay],
+                ),
+            ),
+            held,
+        )
         .await
         .unwrap();
     let refused = session
-        .record(&reading(3_000, Err(Cause::Status(401))))
+        .record(&reading(3_000, Err(Cause::Status(401))), held)
         .await
         .unwrap();
     let late = session
-        .record(&reading(
-            1_500,
-            Ok(vec![Sample::money(Metric::BackgroundHourUsed, usd("0"))]),
-        ))
+        .record(
+            &reading(
+                1_500,
+                answer(
+                    vec![Sample::money(Metric::BackgroundHourUsed, usd("0"))],
+                    vec![],
+                ),
+            ),
+            held,
+        )
         .await
         .unwrap();
+    let late_failure = session
+        .record(&reading(2_500, Err(Cause::Timeout)), held)
+        .await
+        .unwrap();
+    let dropped = [
+        session
+            .record(
+                &reading(
+                    4_000,
+                    answer(
+                        vec![Sample::money(Metric::BackgroundHourUsed, usd("1"))],
+                        vec![],
+                    ),
+                ),
+                lost,
+            )
+            .await
+            .unwrap(),
+        session
+            .record(&reading(5_000, Err(Cause::Decode)), lost)
+            .await
+            .unwrap(),
+    ];
     session.close().await;
 
     let mut admin = database.admin().await;
@@ -320,14 +363,16 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
         (metric.to_owned(), subject.map(str::to_owned), at, value)
     };
     assert_eq!(
-        [never, read, refused, late],
+        [never, partial, refused, late, late_failure],
         [
-            state(None),
-            state(Some(2_000)),
-            state(Some(2_000)),
-            state(Some(2_000))
+            kept(None),
+            kept(Some(2_000)),
+            kept(Some(2_000)),
+            kept(Some(2_000)),
+            kept(Some(2_000))
         ]
     );
+    assert_eq!(dropped, [Recorded::Dropped, Recorded::Dropped]);
     assert_eq!(
         samples,
         [

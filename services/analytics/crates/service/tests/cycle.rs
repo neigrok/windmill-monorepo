@@ -1,6 +1,7 @@
 mod support;
 
 use analytics_service::cycle::{self, Health, Liveness};
+use analytics_service::database::Lease;
 use analytics_service::telemetry;
 use sentry::protocol::EnvelopeItem;
 use sentry::test::TestTransport;
@@ -10,7 +11,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 use support::{Lines, unique, until, without_timestamp};
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::prelude::*;
@@ -60,11 +60,11 @@ async fn the_cycle_checks_in_only_while_the_lock_is_held_and_every_loop_makes_pr
     let path = std::env::temp_dir().join(unique("analytics_health"));
     let health = Health::at(path.clone());
     let unrecorded = health.fresh(SystemTime::now());
-    let (held, holding) = watch::channel(false);
+    let lease = Lease::default();
     let cycle = tokio::spawn(cycle::run(
         every,
         liveness,
-        holding,
+        lease.holding(),
         Health::at(path.clone()),
         stop.clone(),
     ));
@@ -77,7 +77,7 @@ async fn the_cycle_checks_in_only_while_the_lock_is_held_and_every_loop_makes_pr
     .await;
     tokio::time::sleep(every * 4).await;
     let unheld = check_ins();
-    held.send_replace(true);
+    lease.hold();
     let mut checked_in = 0;
     until("a check-in arrives", Duration::from_secs(5), || {
         checked_in += check_ins();

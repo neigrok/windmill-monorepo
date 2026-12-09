@@ -179,7 +179,8 @@ impl Sample {
     }
 }
 
-// Why a reading failed, from a closed set: never a URL, a secret or what the source answered (spec §11).
+// Why a reading failed, or, for `AmbiguousBudget`, why it left a pool unread, from a closed set: never a URL, a secret
+// or what the source answered (spec §11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cause {
     Timeout,
@@ -201,12 +202,20 @@ impl fmt::Display for Cause {
     }
 }
 
-// One read of one source at one instant: the samples it produced, or the cause it failed (spec D-2).
+// One read of one source at one instant: what the source answered, or the cause it failed (spec D-2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub source: Source,
     pub at: UnixMillis,
-    pub outcome: Result<Vec<Sample>, Cause>,
+    pub outcome: Result<Answer, Cause>,
+}
+
+// What a source answered: its samples, and the pools it left unread because two of their budgets hold the instant
+// (spec §3.1), which keep no sample from this reading. A reading with such a pool is partial; the source still answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    pub samples: Vec<Sample>,
+    pub ambiguous: Vec<Pool>,
 }
 
 // What the service knows of a source's readings: when one last succeeded.

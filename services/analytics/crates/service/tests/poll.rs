@@ -284,7 +284,10 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_read_beside_the_sto
     let database = Database::new().await;
     let (lines, _logs, transport) = capture();
     let secret = unique("reader_secret_0123456789abcdefghij");
-    let door = FakeDoor::start(&secret, &ledger(now()));
+    let now = now();
+    let door = FakeDoor::start(&secret, &ledger(now));
+    let mut repeated_fuse = ledger(now);
+    repeated_fuse["fuses"][1] = repeated_fuse["fuses"][0].clone();
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
     let service = tokio::spawn(analytics_service::run(
@@ -311,7 +314,7 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_read_beside_the_sto
         || lines.text().contains("\"store.connect\""),
     )
     .await;
-    door.answer(&json!({"budgets": []}));
+    door.answer(&repeated_fuse);
     until(
         "a failed reading is not kept",
         Duration::from_secs(10),
@@ -350,7 +353,8 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_read_beside_the_sto
             line["cause"].clone(),
             line.get("stale").cloned(),
         );
-        let read = kind.0 == "source.read" || kind.0 == "store.connect";
+        let read =
+            ["source.read", "store.connect", "store.record"].contains(&kind.0.as_str().unwrap());
         if read && !kinds.contains(&kind) {
             kinds.push(kind);
         }
@@ -372,6 +376,235 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_read_beside_the_sto
             ("source.read".to_owned(), "decode".to_owned()),
         ]
     );
+    std::fs::remove_file(health).unwrap();
+    admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_reading_begun_under_a_lock_since_lost_is_dropped_and_none_is_read_while_another_holds_the_lock()
+ {
+    let database = Database::new().await;
+    let (lines, _logs, transport) = capture();
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(now()));
+    door.delay(Duration::from_secs(2));
+    let pace = pace();
+    let health = std::env::temp_dir().join(unique("analytics_health"));
+    let stop = CancellationToken::new();
+    let service = tokio::spawn(analytics_service::run(
+        Store::new(&database.url).unwrap(),
+        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        pace,
+        Health::at(health.clone()),
+        stop.clone(),
+    ));
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    let mut thief = sqlx::PgConnection::connect(&database.url).await.unwrap();
+
+    until("a reading is under way", Duration::from_secs(10), || {
+        door.requests() == 1
+    })
+    .await;
+    let ended: Vec<bool> = sqlx::query_scalar(
+        "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted \
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    tokio::time::timeout(
+        Duration::from_secs(5),
+        sqlx::query("SELECT pg_advisory_lock(7020655987639216483)").execute(&mut thief),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    until("the reading is dropped", Duration::from_secs(10), || {
+        count(&lines, "source.read", "dropped") == 1
+    })
+    .await;
+    door.delay(Duration::ZERO);
+    tokio::time::sleep(pace.read_ai * 5).await;
+    let while_another_holds = door.requests();
+    let kept_while_another_holds: i64 = sqlx::query_scalar("SELECT count(*) FROM samples")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let released_at = now();
+    thief.close().await.unwrap();
+    until("a reading is kept again", Duration::from_secs(10), || {
+        count(&lines, "source.read", "ok") >= 1
+    })
+    .await;
+    stop.cancel();
+    let stopped = service.await.unwrap();
+
+    let first_kept: i64 = sqlx::query_scalar("SELECT min(read_at_ms) FROM samples")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let parsed: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .map(without_timestamp)
+        .map(|mut line| {
+            line.as_object_mut().unwrap().remove("duration_ms");
+            line
+        })
+        .collect();
+    let dropped: Vec<&Value> = parsed
+        .iter()
+        .filter(|line| line["outcome"] == "dropped")
+        .collect();
+    let sequence: Vec<(String, Option<String>)> = steps(&parsed)
+        .into_iter()
+        .filter(|(operation, _)| operation.starts_with("lock.") || operation == "source.read")
+        .collect();
+    let reports: Vec<String> = transport
+        .fetch_and_clear_envelopes()
+        .iter()
+        .filter_map(Envelope::event)
+        .map(|event| event.tags["operation"].clone())
+        .collect();
+    assert_eq!(stopped, Ok(()));
+    assert_eq!(ended, [true]);
+    assert_eq!(
+        dropped,
+        [
+            &json!({"level": "WARN", "message": "dropped", "operation": "source.read", "product": "analytics",
+                 "door": "poll", "source": "ai", "outcome": "dropped", "cause": "lock_lost"})
+        ]
+    );
+    assert_eq!(
+        sequence,
+        [
+            ("lock.held".to_owned(), None),
+            ("lock.lost".to_owned(), None),
+            ("lock.wait".to_owned(), None),
+            ("source.read".to_owned(), Some("lock_lost".to_owned())),
+            ("lock.held".to_owned(), None),
+            ("source.read".to_owned(), None),
+        ]
+    );
+    assert_eq!((while_another_holds, kept_while_another_holds), (1, 0));
+    assert!(first_kept >= released_at, "{first_kept} < {released_at}");
+    assert!(!reports.contains(&"source.read".to_owned()), "{reports:?}");
+    std::fs::remove_file(health).unwrap();
+    admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_pool_with_two_budgets_in_its_current_period_is_left_unread_and_the_rest_of_the_reading_is_kept()
+ {
+    let database = Database::new().await;
+    let (lines, _logs, transport) = capture();
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let now = now();
+    let mut renamed = ledger(now);
+    let mut twin = renamed["budgets"][0].clone();
+    twin["id"] = json!(9);
+    renamed["budgets"].as_array_mut().unwrap().push(twin);
+    let door = FakeDoor::start(&secret, &renamed);
+    let health = std::env::temp_dir().join(unique("analytics_health"));
+    let stop = CancellationToken::new();
+    let service = tokio::spawn(analytics_service::run(
+        Store::new(&database.url).unwrap(),
+        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        pace(),
+        Health::at(health.clone()),
+        stop.clone(),
+    ));
+
+    until(
+        "two partial readings are kept",
+        Duration::from_secs(10),
+        || count(&lines, "source.read", "partial") >= 2,
+    )
+    .await;
+    stop.cancel();
+    let stopped = service.await.unwrap();
+
+    let events: Vec<_> = transport
+        .fetch_and_clear_envelopes()
+        .iter()
+        .filter_map(Envelope::event)
+        .map(|event| {
+            (
+                event.event_id,
+                event.tags.clone(),
+                event.fingerprint.clone(),
+            )
+        })
+        .collect();
+    let partials: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "source.read")
+        .map(without_timestamp)
+        .map(|mut line| {
+            line.as_object_mut().unwrap().remove("duration_ms");
+            line
+        })
+        .collect();
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    let readings: Vec<i64> =
+        sqlx::query_scalar("SELECT DISTINCT read_at_ms FROM samples ORDER BY 1")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let pools: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT subject, count(*) FROM samples WHERE read_at_ms = $1 AND metric LIKE 'ai.pool.%' \
+         GROUP BY subject ORDER BY subject COLLATE \"C\"",
+    )
+    .bind(readings[readings.len() - 1])
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let source: (Option<i64>, Option<i64>, Option<String>) =
+        sqlx::query_as("SELECT last_ok_ms, last_failed_ms, last_cause FROM sources")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let partial = json!({"level": "WARN", "message": "partial", "operation": "source.read", "product": "analytics",
+                         "door": "poll", "source": "ai", "outcome": "partial", "cause": "ambiguous_budget",
+                         "ambiguous": "free_day", "samples": 15});
+    let mut reported = partial.clone();
+    reported["sentry_event_id"] = json!(events[0].0.simple().to_string());
+
+    assert_eq!(stopped, Ok(()));
+    assert_eq!(partials[0], reported);
+    assert_eq!(partials[1..], vec![partial; partials.len() - 1]);
+    assert_eq!(
+        i64::try_from(partials.len()).unwrap(),
+        i64::try_from(readings.len()).unwrap()
+    );
+    assert_eq!(
+        events
+            .iter()
+            .map(|(_, tags, fingerprint)| (tags, fingerprint))
+            .collect::<Vec<_>>(),
+        [(
+            &[
+                ("operation", "source.read"),
+                ("cause", "ambiguous_budget"),
+                ("source", "ai")
+            ]
+            .map(|(key, value)| (key.to_owned(), value.to_owned()))
+            .into(),
+            &vec!["source.read".into(), "ai".into(), "ambiguous_budget".into()].into(),
+        )]
+    );
+    assert_eq!(
+        pools,
+        [
+            ("background_day".to_owned(), 4),
+            ("background_month".to_owned(), 2),
+            ("free_month".to_owned(), 4),
+        ]
+    );
+    assert_eq!(source, (readings.last().copied(), None, None));
     std::fs::remove_file(health).unwrap();
     admin.close().await.unwrap();
     database.finish().await;

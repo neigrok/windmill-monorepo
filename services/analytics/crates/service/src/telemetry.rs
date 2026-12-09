@@ -35,7 +35,9 @@ pub const MONITOR_SLUG: &str = "analytics-cycle";
 const CHECKIN_MARGIN_MINUTES: u64 = 2;
 // Bounds only a check-in left in progress, which this service never sends; Sentry's floor.
 const MAX_RUNTIME_MINUTES: u64 = 1;
-const REPORT_EVERY: Duration = Duration::from_secs(60);
+// Sentry hears of a failure at once, then at most once an hour while it lasts, so one lasting failure spends one event an
+// hour of the error quota.
+const REPORT_EVERY: Duration = Duration::from_secs(60 * 60);
 // Docker kills 10 s after SIGTERM: the last flush waits 1 s and a send in flight gives up after 2 s.
 const SENTRY_FLUSH: Duration = Duration::from_secs(1);
 const SENTRY_SEND: Duration = Duration::from_secs(2);
@@ -129,7 +131,29 @@ impl TransportFactory for BoundedSends {
     }
 }
 
-// Writes the failure's line every time, and reports it to Sentry at most once a minute for each operation and cause.
+// When each failure was last reported to Sentry, by its operation, its source when it has one, and its cause.
+#[derive(Default)]
+pub struct Cadence {
+    reported: HashMap<(Failure, String), Instant>,
+}
+
+impl Cadence {
+    // Whether a report of `failure` with `cause` is due at `now`: one not reported in the last hour is, and then counts as
+    // reported.
+    pub fn due(&mut self, failure: Failure, cause: &str, now: Instant) -> bool {
+        let key = (failure, cause.to_owned());
+        let due = self
+            .reported
+            .get(&key)
+            .is_none_or(|last| now.saturating_duration_since(*last) >= REPORT_EVERY);
+        if due {
+            self.reported.insert(key, now);
+        }
+        due
+    }
+}
+
+// Writes the failure's line every time, and reports it to Sentry when its cadence says a report is due.
 pub fn report_failure(failure: Failure, cause: &str) {
     let operation = failure.as_str();
     let sentry_event_id = report(failure, cause);
@@ -142,23 +166,15 @@ pub fn report_failure(failure: Failure, cause: &str) {
     );
 }
 
-// Reports the failure to Sentry at most once a minute for each operation, source and cause; the event's id when this
-// call sent one.
+// Reports the failure to Sentry at once, then at most once an hour for each operation, source and cause; the event's id
+// when this call sent one.
 pub fn report(failure: Failure, cause: &str) -> Option<String> {
-    static REPORTED: LazyLock<Mutex<HashMap<(Failure, String), Instant>>> =
-        LazyLock::new(Mutex::default);
-    let now = Instant::now();
-    let due = {
-        let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
-        let key = (failure, cause.to_owned());
-        let due = reported
-            .get(&key)
-            .is_none_or(|last| now.duration_since(*last) >= REPORT_EVERY);
-        if due {
-            reported.insert(key, now);
-        }
-        due
-    };
+    static CADENCE: LazyLock<Mutex<Cadence>> = LazyLock::new(Mutex::default);
+    let due =
+        CADENCE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .due(failure, cause, Instant::now());
     let operation = failure.as_str();
     let source = match failure {
         Failure::SourceRead(source) => Some(source.as_str()),

@@ -1,21 +1,22 @@
 use crate::Pace;
 use crate::cycle::Progress;
+use crate::database::Holding;
 use crate::telemetry::{self, Failure};
-use analytics_domain::{Reading, Source, UnixMillis};
+use analytics_domain::{Cause, Reading, Source, UnixMillis};
 use analytics_sources::AiSource;
-use analytics_storage::Store;
+use analytics_storage::{Recorded, Store};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 // Each `pace.read_ai` while the lock is held, reads the AI source and keeps the reading (spec §3.1, §4) on a session of
-// its own. A tick without the lock reads nothing, and is progress all the same.
+// its own, but only while the lock is held still in the term the reading began in (INV-8). A tick without the lock
+// reads nothing, and is progress all the same.
 pub async fn read_ai(
     ai: AiSource,
     store: Store,
     pace: Pace,
-    held: watch::Receiver<bool>,
+    holding: Holding,
     progress: Progress,
     stop: CancellationToken,
 ) {
@@ -27,10 +28,10 @@ pub async fn read_ai(
             _ = stop.cancelled() => return,
             _ = tick.tick() => {}
         }
-        if !*held.borrow() {
+        let Some(term) = holding.term() else {
             progress.made();
             continue;
-        }
+        };
         let started = Instant::now();
         let at = UnixMillis(
             SystemTime::now()
@@ -44,37 +45,70 @@ pub async fn read_ai(
                     at,
                     outcome: ai.read(at).await,
                 };
-                let kept = async {
+                let recorded = async {
                     let mut session = store
                         .connect(pace.statement)
                         .await
                         .map_err(|error| (Failure::StoreConnect, error))?;
-                    let kept = session.record(&reading).await;
+                    let recorded = session.record(&reading, || holding.holds(term)).await;
                     session.close().await;
-                    kept.map_err(|error| (Failure::StoreRecord, error))
+                    recorded.map_err(|error| (Failure::StoreRecord, error))
                 }
                 .await;
-                (reading, kept)
+                (reading, recorded)
             })
             .await;
-        let Some((reading, kept)) = read else {
+        let Some((reading, recorded)) = read else {
             return;
         };
         let duration_ms = started.elapsed().as_millis() as u64;
-        match &reading.outcome {
-            Ok(samples) => tracing::info!(
+        match (&recorded, &reading.outcome) {
+            (Ok(Recorded::Dropped), _) => tracing::warn!(
+                operation = "source.read",
+                product = "analytics",
+                door = "poll",
+                source = source.as_str(),
+                outcome = "dropped",
+                cause = "lock_lost",
+                duration_ms,
+                "dropped"
+            ),
+            (_, Ok(answer)) if answer.ambiguous.is_empty() => tracing::info!(
                 operation = "source.read",
                 product = "analytics",
                 door = "poll",
                 source = source.as_str(),
                 outcome = "ok",
-                samples = samples.len() as u64,
+                samples = answer.samples.len() as u64,
                 duration_ms,
                 "read"
             ),
-            Err(cause) => {
+            (_, Ok(answer)) => {
+                let cause = Cause::AmbiguousBudget.to_string();
+                let sentry_event_id = telemetry::report(Failure::SourceRead(source), &cause);
+                let ambiguous: Vec<&str> =
+                    answer.ambiguous.iter().map(|pool| pool.as_str()).collect();
+                tracing::warn!(
+                    operation = "source.read",
+                    product = "analytics",
+                    door = "poll",
+                    source = source.as_str(),
+                    outcome = "partial",
+                    cause,
+                    ambiguous = ambiguous.join(","),
+                    samples = answer.samples.len() as u64,
+                    duration_ms,
+                    sentry_event_id,
+                    "partial"
+                );
+            }
+            (_, Err(cause)) => {
                 let cause = cause.to_string();
                 let sentry_event_id = telemetry::report(Failure::SourceRead(source), &cause);
+                let stale = match &recorded {
+                    Ok(Recorded::Kept(state)) => Some(state.stale(at)),
+                    _ => None,
+                };
                 tracing::error!(
                     operation = "source.read",
                     product = "analytics",
@@ -82,14 +116,14 @@ pub async fn read_ai(
                     source = source.as_str(),
                     outcome = "failed",
                     cause,
-                    stale = kept.as_ref().ok().map(|state| state.stale(at)),
+                    stale,
                     duration_ms,
                     sentry_event_id,
                     "failed"
                 );
             }
         }
-        if let Err((failure, error)) = kept {
+        if let Err((failure, error)) = recorded {
             telemetry::report_failure(failure, error.cause());
         }
         progress.made();

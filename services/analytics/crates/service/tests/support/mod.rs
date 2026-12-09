@@ -259,6 +259,7 @@ pub struct FakeDoor {
 struct DoorState {
     accepted: String,
     body: String,
+    delay: Duration,
     requests: usize,
 }
 
@@ -269,6 +270,7 @@ impl FakeDoor {
         let state = Arc::new(Mutex::new(DoorState {
             accepted: accepted.to_owned(),
             body: body.to_string(),
+            delay: Duration::ZERO,
             requests: 0,
         }));
         let serving = state.clone();
@@ -301,19 +303,21 @@ impl FakeDoor {
                 name.eq_ignore_ascii_case("authorization")
                     .then(|| value.trim().to_owned())
             });
-            let (status, body) = {
+            let (status, body, delay) = {
                 let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
                 state.requests += 1;
                 let door = head[0] == "GET /internal/v1/budgets HTTP/1.1";
                 if door && authorization == Some(format!("Bearer {}", state.accepted)) {
-                    ("200 OK", state.body.clone())
+                    ("200 OK", state.body.clone(), state.delay)
                 } else {
                     (
                         "401 Unauthorized",
                         r#"{"code":"pass_signature"}"#.to_owned(),
+                        state.delay,
                     )
                 }
             };
+            std::thread::sleep(delay);
             let response = format!(
                 "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
                 body.len()
@@ -328,6 +332,12 @@ impl FakeDoor {
     pub fn answer(&self, body: &Value) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         state.body = body.to_string();
+    }
+
+    // How long the door takes from now on to answer a read.
+    pub fn delay(&self, by: Duration) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.delay = by;
     }
 
     // The secret the door accepts from now on, as a rotation the reader has not followed.

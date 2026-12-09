@@ -8,6 +8,7 @@ on:
     paths:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
+      - 'services/ai/config/tiers.toml'
       - 'backend/db/schema.sql'
       - 'backend/deploy/analytics-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
+      - 'services/ai/config/tiers.toml'
       - 'backend/db/schema.sql'
       - 'backend/deploy/analytics-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'

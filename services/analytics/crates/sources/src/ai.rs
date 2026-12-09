@@ -1,5 +1,5 @@
 use analytics_domain::{
-    BackgroundHour, Budget, Cause, Fuse, NanoUsd, Period, Pool, Provider, Sample, SharedLedger,
+    Answer, BackgroundHour, Budget, Cause, Fuse, NanoUsd, Period, Pool, Provider, SharedLedger,
     UnixMillis,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
@@ -84,8 +84,8 @@ impl AiSource {
         })
     }
 
-    // One reading of the door at `at`: its samples, or the one cause it failed.
-    pub async fn read(&self, at: UnixMillis) -> Result<Vec<Sample>, Cause> {
+    // One reading of the door at `at`: what it answered, or the one cause it failed.
+    pub async fn read(&self, at: UnixMillis) -> Result<Answer, Cause> {
         // The client parses the body itself, so reqwest's errors, a body cut short among them, are the transport's.
         let transport = |error: reqwest::Error| {
             if error.without_url().is_timeout() {
@@ -113,7 +113,7 @@ impl AiSource {
         }
         let answer: SharedLedgerResponse =
             serde_json::from_slice(&body).map_err(|_| Cause::Decode)?;
-        answer.ledger().ok_or(Cause::Decode)?.samples(at)
+        Ok(answer.ledger().ok_or(Cause::Decode)?.answer(at))
     }
 }
 
@@ -155,7 +155,9 @@ struct BackgroundHourResponse {
 }
 
 impl SharedLedgerResponse {
-    // None when a budget's kind or a fuse's provider is not one the service knows, or an amount is not exact money.
+    // None when a budget's kind or a fuse's provider is not one the service knows, an amount is not exact money, or the
+    // answer is not one the AI service writes: a period from before the epoch or not before its end, fuses that do not
+    // name each provider once, or a background hour past 64 bits.
     fn ledger(self) -> Option<SharedLedger> {
         let budgets = self
             .budgets
@@ -163,10 +165,10 @@ impl SharedLedgerResponse {
             .map(|budget| {
                 Some(Budget {
                     pool: Pool::parse(&budget.kind)?,
-                    period: Period {
-                        start: UnixMillis(budget.period.start),
-                        end: UnixMillis(budget.period.end),
-                    },
+                    period: Period::new(
+                        UnixMillis(budget.period.start),
+                        UnixMillis(budget.period.end),
+                    )?,
                     limit: NanoUsd::parse(&budget.limit)?,
                     spent: NanoUsd::parse(&budget.spent)?,
                     held: NanoUsd::parse(&budget.held)?,
@@ -184,13 +186,10 @@ impl SharedLedgerResponse {
                 })
             })
             .collect::<Option<_>>()?;
-        Some(SharedLedger {
-            budgets,
-            fuses,
-            background_hour: BackgroundHour {
-                spent: NanoUsd::parse(&self.background_hour.spent)?,
-                held: NanoUsd::parse(&self.background_hour.held)?,
-            },
-        })
+        let background_hour = BackgroundHour::new(
+            NanoUsd::parse(&self.background_hour.spent)?,
+            NanoUsd::parse(&self.background_hour.held)?,
+        )?;
+        SharedLedger::new(budgets, fuses, background_hour)
     }
 }

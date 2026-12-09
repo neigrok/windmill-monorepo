@@ -1,6 +1,7 @@
 mod support;
 
 use analytics_service::cycle::Health;
+use analytics_service::database::Lease;
 use analytics_service::{Pace, database, telemetry};
 use analytics_storage::Store;
 use sentry::protocol::{EnvelopeItem, MonitorCheckIn, MonitorCheckInStatus};
@@ -237,4 +238,31 @@ fn check_ins(envelopes: &[Envelope]) -> Vec<MonitorCheckIn> {
             _ => None,
         })
         .collect()
+}
+
+#[test]
+fn a_term_a_loss_ended_never_holds_again_even_once_the_lock_is_taken_anew() {
+    let lease = Lease::default();
+    let holding = lease.holding();
+    let waiting = holding.term();
+    lease.hold();
+    let first = holding.term().unwrap();
+    lease.hold();
+    let proven_again = holding.holds(first);
+    lease.lose();
+    let lost = (holding.term(), holding.holds(first));
+    lease.hold();
+    let second = holding.term().unwrap();
+
+    assert_eq!(
+        (
+            waiting,
+            proven_again,
+            lost,
+            holding.holds(first),
+            holding.holds(second),
+            first == second
+        ),
+        (None, true, (None, false), false, true, false)
+    );
 }

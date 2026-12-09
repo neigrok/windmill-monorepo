@@ -6,10 +6,10 @@ pub mod telemetry;
 use analytics_sources::{AiSource, ReaderSecret, SetupFailure};
 use analytics_storage::Store;
 use cycle::{Health, Liveness};
+use database::Lease;
 use sentry::types::Dsn;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -99,7 +99,8 @@ pub async fn run(
         return Ok(());
     }
     let liveness = Arc::new(Liveness::default());
-    let (held, holding) = watch::channel(false);
+    let lease = Lease::default();
+    let holding = lease.holding();
     let mut loops = JoinSet::new();
     if let Some(ai) = ai {
         loops.spawn(poll::read_ai(
@@ -115,7 +116,7 @@ pub async fn run(
     loops.spawn(database::hold_lock(
         store,
         pace,
-        held,
+        lease,
         // A holder's session is proven at least this often, so past it the lock may be another's (INV-8).
         liveness.register("lock", pace.probe + pace.statement),
         stop.clone(),
