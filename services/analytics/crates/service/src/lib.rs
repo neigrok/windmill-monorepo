@@ -1,6 +1,7 @@
 pub mod cycle;
 pub mod database;
 pub mod poll;
+pub mod rules_file;
 pub mod telemetry;
 
 use analytics_sources::{AiSource, ReaderSecret, SetupFailure};
