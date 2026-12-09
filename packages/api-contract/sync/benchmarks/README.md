@@ -190,37 +190,34 @@ decodes it again.
 
 JDK 21 with Robolectric's native SQLite on macOS 27, not ART.
 
-| Case | Phase | Budget | 8d4056408 |
+| Case | Phase | Budget | ef611a3fc |
 |---|---|---|---|
-| large | one gesture | 50 ms | 9.8 ms |
-| large | open and first read | 250 ms | **955 ms, over** |
-| large | sign-in (returning) | 50 ms | 0.4 ms |
-| large | first pull | 2.5 s | **3.15 s (model server 553 ms), over** |
-| many | one gesture | 25 ms | 5.6 ms |
-| many | open and first read | 50 ms | 6.0 ms |
-| many | sign-in (returning) | 50 ms | 18.7 ms |
-| many | first pull | 1 s | **3.49 s (model server 36 ms), over** |
-| pending | one gesture | 100 ms | **248 ms, over** |
-| pending | open and first read | 250 ms | **701 ms, over** |
-| pending | sign-in (adoption of 10,002 entries) | 1 s | **1.03 s, over** |
-| pending | first pull | 250 ms | **709 ms, over** |
+| large | one gesture | 50 ms | 8.3 ms |
+| large | open and first read | 250 ms | 150 ms |
+| large | sign-in (returning) | 50 ms | 0.5 ms |
+| large | first pull | 2.5 s | 2.59 s (model server 461 ms) |
+| many | one gesture | 25 ms | 2.0 ms |
+| many | open and first read | 50 ms | 5.7 ms |
+| many | sign-in (returning) | 50 ms | 3.8 ms |
+| many | first pull | 1 s | 547 ms (model server 33 ms) |
+| pending | one gesture | 100 ms | 45.3 ms |
+| pending | open and first read | 250 ms | 185 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 610 ms |
+| pending | first pull | 250 ms | 44.6 ms |
 
 | Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
 |---|---|---|---|---|---|---|
-| large | first pull, pull | 661 | 11.7 ms | 20.0 ms | 32.8 ms | 4, not judged |
-| many | first pull, pull | 6,117 | 1.3 ms | 4.9 ms | 24.1 ms | 0 |
-| pending | sign-in, lifecycle | 6 | 139 ms | 751 ms | 784 ms | 6: the adoptions, and **the sign-in's first transactions at 132–141 ms** |
-| pending | sign-in, hello | 3 | 131 ms | 131 ms | 138 ms | **3** |
-| pending | first pull, pull | 12 | 76.3 ms | 128 ms | 134 ms | 12, not judged |
-| pending | first pull, subscription | 6 | 93.3 ms | 105 ms | 106 ms | **6** |
-| pending | first pull, storage | 3 | 69.4 ms | 69.4 ms | 71.0 ms | **3** |
+| large | first pull, pull | 548 | 11.7 ms | 20.4 ms | 38.9 ms | 3, not judged |
+| many | first pull, pull | 6,119 | 0.2 ms | 0.6 ms | 11.7 ms | 0 |
+| pending | sign-in, lifecycle | 6 | 5.3 ms | 602 ms | 621 ms | 3, each the adoption |
+| pending | first pull, subscription | 6 | 7.0 ms | 12.2 ms | 12.3 ms | 0 |
 
-Where the time goes: every transaction builds the whole device state, its outbox and cursors
-included, as JSON before and after and compares the two, then compares each outbox entry's JSON. With
-10,002 entries queued, each pending transaction other than the adoption and the commit holds the
-writer 68–141 ms; with 1,001 followed scopes the same work runs in each of the many case's 2,039 page
-transactions. The large first pull is its 221 page transactions of about 11.7 ms each, and the large
-read is the reader listing and sorting the tree's rows.
+Where the time goes: a transaction changes a copy of the device and the store writes only the parts
+it changed, so a write over the 10,002 queued entries pays for the ones it touches; the adoption
+rewrites all of them. The large first pull is its 178–185 page transactions of about 11.7 ms each, each
+row read, hashed and written with its references. In the pending case the open reads and parses the
+whole outbox, about 110 ms, and the first read groups its 30,000 pending records and sorts them,
+about 75 ms. The large read is the tree's 30,000 rows read and decoded in SQLite's key order.
 
 ### Server
 
