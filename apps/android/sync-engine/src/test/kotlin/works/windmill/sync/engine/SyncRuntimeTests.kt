@@ -34,8 +34,8 @@ class SyncRuntimeTests {
         @Volatile var failToken = false
         val reads = AtomicInteger()
         override fun token(account: String): String? { reads.incrementAndGet(); return if (failToken) error("secret-token/private-content") else values[account] }
-        @Volatile var saving: () -> Unit = {}
-        override fun save(account: String, token: String) { if (failSave) error("secret-token/private-content"); saving(); values[account] = token }
+        @Volatile var saved: () -> Unit = {}
+        override fun save(account: String, token: String) { if (failSave) error("secret-token/private-content"); values[account] = token; saved() }
         override fun delete(account: String) { if (failDelete) error("secret-token/private-content"); values.remove(account) }
         override fun accounts() = values.keys.toSet()
     }
@@ -1767,8 +1767,8 @@ class SyncRuntimeTests {
             fixture.runtime.enter()
             until { fixture.transport.opening.get() == 1 }
             time.pending(999)
-            // The network reports itself again as the new token is saved, and the live worker takes that wake before the token lands.
-            fixture.tokens.saving = {
+            // The network reports itself again once the token is saved, and the live worker takes that wake before the re-authentication goes on.
+            fixture.tokens.saved = {
                 val woken = time.begun(EngineOperation.live)
                 fixture.runtime.connectivity(true)
                 runBlocking { until { time.begun(EngineOperation.live) > woken } }
@@ -1778,6 +1778,52 @@ class SyncRuntimeTests {
             time.pending(999)
             assertEquals(2, fixture.transport.opening.get())
             assertEquals(start, clock.wall)
+        }
+    }
+
+    // §7.5: a re-authentication with the token the opening socket carries, as a restore at launch makes, opens nothing: its drop waits out the step.
+    @Test fun aReauthenticationWithTheTokenTheOpeningSocketCarriesLeavesItsLadder() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            val handshake = CompletableDeferred<Reply<LiveConnection>>()
+            fixture.transport.liveAnswer = handshake
+            fixture.runtime.enter()
+            until { fixture.transport.opening.get() == 1 }
+            fixture.transport.liveAnswer = null
+            fixture.runtime.reauthenticate("token:A")
+            val socket = Socket()
+            handshake.complete(Reply.Answer(socket))
+            until { socket.sends.isNotEmpty() }
+            socket.fail()
+            time.pending(999)
+            // The network reports itself again: a wake that changes nothing, after which the live worker sleeps out the same step.
+            val slept = time.begun(EngineOperation.live)
+            fixture.runtime.connectivity(true)
+            until { time.begun(EngineOperation.live) > slept }
+            time.pending(999)
+            assertEquals(1, fixture.transport.opening.get())
+        }
+    }
+
+    // §7.5: a socket already open with the token a re-authentication saves stands, and the re-authentication opens nothing more.
+    @Test fun aSocketOpenWithTheReauthenticatedTokenStands() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            fixture.transport.freshSockets = true
+            fixture.transport.helloAnswer = CompletableDeferred(helloResponse())
+            fixture.runtime.enter()
+            until { fixture.transport.sockets.size == 1 && fixture.transport.sockets[0].sends.isNotEmpty() }
+            // Once the new token is saved, a frame ends the old token's socket and the next opens with the new one before the re-authentication goes on.
+            fixture.tokens.saved = {
+                fixture.transport.sockets[0].frames.trySend(Json.objectOf("op" to Json.of("pong")))
+                runBlocking { until { fixture.transport.sockets.size == 2 && fixture.transport.sockets[1].sends.isNotEmpty() } }
+            }
+            fixture.runtime.reauthenticate("token:A-new")
+            assertTrue(fixture.transport.sockets[0].closed.isCompleted)
+            assertFalse(fixture.transport.sockets[1].closed.isCompleted)
+            assertEquals(2, fixture.transport.opening.get())
         }
     }
 

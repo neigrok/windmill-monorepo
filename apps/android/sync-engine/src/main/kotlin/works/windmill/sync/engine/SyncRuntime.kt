@@ -63,11 +63,13 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     private val wait = SenderWait()
     private fun <T> senderBackoff(body: SenderWait.(Long) -> T): T { val now = mono(); return synchronized(wait) { wait.body(now) } }
     private val helloWait = SenderWait()
-    // §7.5 the live socket's reopen backoff: its own `k` and the 30 s ceiling, stepped only by the live worker. A wake from a pull or a frame never cuts it short. A close the client made, a return to the foreground or the network, or a socket nobody wanted (no seat) opens at once when wanted, keeping `k`; a re-authentication opens it at once from k = 0.
+    // §7.5 the live socket's reopen backoff: its own `k` and the 30 s ceiling, stepped only by the live worker. A wake from a pull or a frame never cuts it short. A close the client made, a return to the foreground or the network, or a socket nobody wanted (no seat) opens at once when wanted, keeping `k`; a re-authentication whose token no socket open or opening carries opens it at once from k = 0.
     private val liveWait = SenderWait()
-    // Why the next open goes at once, each set with the change it names and taken once by the live worker, so a worker that sees the change also sees why and no change opens the socket twice: `liveAway` a socket nobody wanted since it last opened, `liveReauthenticated` a re-authentication.
+    // Why the next open goes at once, each set with the change it names and taken once, so no change opens the socket twice: `liveAway` a socket nobody wanted since it last opened, taken by the live worker; `liveReauthenticated` the token a re-authentication saved while no socket open or opening carried it, taken by the worker or by the open that carries it.
     private val liveAway = AtomicBoolean()
-    private val liveReauthenticated = AtomicBoolean()
+    private val liveReauthenticated = AtomicReference<String?>()
+    // The token the socket open or opening carries, set under the engine lock as its open starts.
+    @Volatile private var liveToken: String? = null
     private val liveClosedByClient = AtomicReference<LiveConnection?>()
     // How a live step ended (§7.5): `refused` an open that failed and `dropped` a socket the server or the network ended, both reconnects; `closed` a close the client made, or a step that opened nothing because no socket is wanted.
     private enum class LiveEnd { refused, dropped, closed }
@@ -155,10 +157,16 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         finally { task.cancel(); timer.cancel() }
     }
     private fun wakeAll() { senderWake.trySend(Unit); pullerWake.trySend(Unit); liveWake.trySend(Unit) }
-    // A re-authentication ends the pause under the same lock that sets the live worker's cause, so a worker that finds the seat back finds why it opens; both land before the old token's socket closes, so `k` resets once that close has ended its step.
-    private fun reauthenticated() { engine.lock.withLock { engine.reauthenticate(); liveReauthenticated.set(true) }; closeLive() }
+    // A re-authentication ends the pause under the lock that reads the live socket's token. A socket open or opening with the saved token stands; otherwise the worker's cause is set before the old token's socket, and only that one, closes, so `k` resets once that close has ended its step.
+    private fun reauthenticated(token: String) {
+        val stale = engine.lock.withLock {
+            engine.reauthenticate()
+            if (liveToken == token) null else { liveReauthenticated.set(token); socket }
+        }
+        stale?.let { closeLive(it) }
+    }
     // §7.5 a close the client makes: its socket's end pulls nothing and raises no backoff.
-    private fun closeLive() { liveReadiness = null; socket?.let { open -> liveClosedByClient.set(open); open.close() }; socket = null }
+    private fun closeLive(open: LiveConnection? = socket) { liveReadiness = null; open?.let { liveClosedByClient.set(it); it.close() }; if (socket === open) socket = null }
     private fun liveWanted() = activityAllowed() && foreground && online && seat() != null
     // Each worker's coroutine is named for its operation.
     private fun launchWorker(operation: EngineOperation, body: suspend CoroutineScope.() -> Unit) = scope.launch(CoroutineName(operation.name)) {
@@ -253,7 +261,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                     if (!liveWanted()) { faulted = false; liveAway.set(true); closeLive(); wait(liveWake, 30_000); continue }
                     faulted = false
                     val away = liveAway.getAndSet(false)
-                    if (liveReauthenticated.getAndSet(false)) liveWait.kick(mono()) else if (away) liveWait.ask(mono())
+                    if (liveReauthenticated.getAndSet(null) != null) liveWait.kick(mono()) else if (away) liveWait.ask(mono())
                     val pause = liveWait.until - mono()
                     if (pause > 0) { wait(liveWake, pause); continue }
                     val end = liveStep()
@@ -392,7 +400,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             bound
         }
         if (alreadyBound) {
-            reauthenticated(); wakeAll()
+            reauthenticated(token); wakeAll()
             launchWorker(EngineOperation.hello) { hello(token) }
             return SignInSession(this, account, emptyMap(), Json.objectOf("complete" to Json.of(true), "due" to Json.array()))
         }
@@ -498,7 +506,7 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     fun reauthenticate(token: String) {
         engine.lock.withLock { liveReadiness = null; readinessGeneration++ }
         val account = engine.lock.withLock { engine.device.current().account } ?: throw EngineError(EngineError.Code.notSignedIn)
-        storageIO { tokens.save(account, token) }; reauthenticated(); senderBackoff { kick(it) }; wakeAll()
+        storageIO { tokens.save(account, token) }; reauthenticated(token); senderBackoff { kick(it) }; wakeAll()
         launchWorker(EngineOperation.hello) { hello(token) }
     }
     suspend fun senderStep(leaving: Boolean = false): Boolean = runSenderStep(leaving, false) != SenderTurn.rest
@@ -734,9 +742,12 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     private suspend fun liveStep(): LiveEnd = try { liveTurn.withLock { liveOpen() } }
         catch (cancelled: CancellationException) { throw cancelled }
         catch (_: Exception) { engine.report(EngineOperation.live, EngineOutcome.failure); LiveEnd.dropped }
+        finally { liveToken = null }
     private suspend fun liveOpen(): LiveEnd {
         if (!activityAllowed() || !foreground || !online || closed) return LiveEnd.closed
         val seat = seat() ?: return LiveEnd.closed
+        // An open with the token a re-authentication saved is that re-authentication's own open: it takes the cause and starts from k = 0.
+        engine.lock.withLock { liveToken = seat.token; if (liveReauthenticated.get() == seat.token) { liveReauthenticated.set(null); liveWait.kick(mono()) } }
         val reply = deadline(Constants.REQUEST_TIMEOUT_MS.toLong()) { transport.openLive(seat.token!!) } ?: Reply.Unreachable
         if (!activityAllowed() || !current(seat) || !foreground || !online || closed) { (reply as? Reply.Answer)?.value?.close(); return LiveEnd.closed }
         // §7.5: a handshake's 426 or 503 proves nothing on its own; the pull the failed open runs hears the server's own verdict.
