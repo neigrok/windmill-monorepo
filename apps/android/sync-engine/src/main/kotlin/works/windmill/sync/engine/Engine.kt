@@ -229,14 +229,17 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                 } catch (failure: Throwable) {
                     // The transaction is durable. Reopening its snapshot must see it, even when the process dies before publication.
                     if (failure is EngineCrash && durable) throw failure
-                    device = before
-                    actor = actorBefore
-                    selectedScopes = scopesBefore
-                    openedScopes = openedBefore
-                    seats = seatsBefore
-                    while (events.size > eventsBefore) events.removeAt(events.lastIndex)
-                    while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
-                    while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
+                    // Memory stays what the store holds: a failure after the commit keeps what it committed, one before returns to the device it started from.
+                    if (!durable) {
+                        device = before
+                        actor = actorBefore
+                        selectedScopes = scopesBefore
+                        openedScopes = openedBefore
+                        seats = seatsBefore
+                        while (events.size > eventsBefore) events.removeAt(events.lastIndex)
+                        while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
+                        while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
+                    }
                     if (failure is StoreFailure) throw fileFailure(CommitFailure(CommitFailure.Kind.storeFailure, "transaction"), EngineOperation.storage, "store-failure")
                     if (failure is ReplicaChanged) telemetry.offer(operation, EngineOutcome.refused, CommitFailure.Kind.notWritable.wire)
                     else if (failure is ProductHookFailure) fileFailure(failure, EngineOperation.hook)
@@ -372,11 +375,11 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal fun sources(replica: ReplicaState, scope: ScopeRef, key: RecordKey) = RecordSources(key, store.row(replica.id, scope, key), outboxDeltas(replica, scope, key))
     // A scope's records, those of `type` given one, in key order, each with what its views join: one read of the stored rows and one pass
     // over the outbox, its deltas grouped by record. With `field` and `id`, the stored records are those whose `field` references `id`, and
-    // the outbox gives every record of `type`, which a view of the reference filters: a record it writes may hold a row that points
-    // elsewhere, so each row is read by its key, as a view of one record reads it.
+    // the outbox gives every record of `type`, which a view of the reference filters: a record only the outbox names there may hold a row
+    // that points elsewhere, so that row is read by its key, as a view of one record reads it.
     internal fun sources(replica: ReplicaState, scope: ScopeRef, type: String? = null, field: String? = null, id: RecordID? = null): List<RecordSources> {
         val matching = if (type != null && field != null && id != null) store.matching(replica.id, scope, type, field, id) else null
-        val rows = matching?.mapNotNull { store.row(replica.id, scope, it.key) } ?: store.rows(replica.id, scope, type)
+        val rows = matching ?: store.rows(replica.id, scope, type)
         // A record by its type and its id's JCS, taken once: what groups its deltas, finds its row and orders it as RecordKey orders.
         val outbox = LinkedHashMap<Pair<String, String>, MutableList<OutboxDelta>>()
         for (entry in replica.entries()) for (delta in entry.activeDeltas(scope)) if (type == null || delta.key.type == type)

@@ -561,7 +561,7 @@ class EngineTests {
             } }
             val before = engine.rowsRead()
             assertEquals(1, engine.read(scope) { it.drawn("lap", "runId", RecordID("run00001")).size })
-            assertEquals(2, engine.rowsRead() - before)
+            assertEquals(1, engine.rowsRead() - before)
             val initial = CompletableDeferred<Unit>()
             val result = async { withTimeout(5_000) { engine.observe(scope, "lap", "runId", RecordID("run00001")).onEach { initial.complete(Unit) }.take(2).toList() } }
             initial.await()

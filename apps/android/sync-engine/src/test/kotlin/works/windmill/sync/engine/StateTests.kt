@@ -21,6 +21,7 @@ class StateTests {
         for (store in listOf("memory", "sqlite")) engines(store) { engine, failing ->
             val before = engine.device
             val held = before.json()
+            assertEquals(device(), held)
             assertEquals(held, engine.store.metadata())
             assertThrows(IllegalStateException::class.java) { engine.write { replica -> changeEverything(engine, replica); error("abort") } }
             assertSame(before, engine.device)
@@ -36,11 +37,12 @@ class StateTests {
         }
     }
 
-    // The store writes what a transaction changed, part by part and member by member, over the device it started from; after each the
+    // Each part a transaction changes, member by member, reaches the store over the device it started from; after each the
     // store holds the device, and a reopen reads it back. A part replaced by an equal value is no change: nothing is written or published.
     @Test fun eachTransactionWritesWhatItChangedAndTheStoreHoldsTheDevice() = database { file ->
         val identities = Identities()
         open(file, identities).use { engine ->
+            assertEquals(device(), engine.device.json())
             fun step(body: (ReplicaState) -> Unit) {
                 engine.write { body(it) }
                 assertEquals(engine.device.json(), engine.store.metadata())
@@ -66,6 +68,28 @@ class StateTests {
             engine.close()
             open(file, identities).use { reopened -> assertEquals(held, reopened.device.json()) }
         }
+    }
+
+    // A failure after a transaction is durable, here an Error a change listener throws past the engine's catch, leaves the transaction standing
+    // in memory as in the store: its version moved, so the next change heard skips one, and the next write takes the commit order after it.
+    @Test fun aTransactionThatFailsAfterItIsDurableStandsInMemoryAsInTheStore() = database { file ->
+        val identities = Identities()
+        val held = open(file, identities).use { engine ->
+            val revision = engine.readRevision()
+            val heard = mutableListOf<Long>()
+            var failing = true
+            engine.changeListeners.add { if (failing) { failing = false; throw StackOverflowError("listener") } }
+            engine.changeListeners.add { heard.add(it.version) }
+            assertThrows(StackOverflowError::class.java) { engine.write { it.outbox.add(Entry(entry("c", it.nextCommitOrder()))) } }
+            assertEquals(engine.device.json(), engine.store.metadata())
+            assertEquals(revision + 1, engine.readRevision())
+            engine.write { it.outbox.add(Entry(entry("d", it.nextCommitOrder()))) }
+            assertEquals(listOf("a/0" to 1L, "b/0" to 2L, "c/0" to 3L, "d/0" to 4L), engine.device.current().entries().map { it.id to it.order })
+            assertEquals(engine.device.json(), engine.store.metadata())
+            assertEquals(listOf(revision + 2), heard)
+            engine.device.json()
+        }
+        open(file, identities).use { reopened -> assertEquals(held, reopened.device.json()) }
     }
 
     private val registry = Registry(Json.parse(File(System.getProperty("windmill.contract"), "sync/probe.registry.json").readBytes()))

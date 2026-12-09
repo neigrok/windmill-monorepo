@@ -212,9 +212,9 @@ JDK 21 with Robolectric's native SQLite on macOS 27, not ART.
 | pending | sign-in, lifecycle | 6 | 5.3 ms | 602 ms | 621 ms | 3, each the adoption |
 | pending | first pull, subscription | 6 | 7.0 ms | 12.2 ms | 12.3 ms | 0 |
 
-Where the time goes: a transaction changes a copy of the device and the store writes only the parts
-it changed, so a write over the 10,002 queued entries pays for the ones it touches; the adoption
-rewrites all of them. The large first pull is its 178–185 page transactions of about 11.7 ms each, each
+Where the time goes: a transaction changes a copy of the device and the store writes the outbox
+entries it changed, so a write over the 10,002 queued entries pays for the ones it touches; the
+adoption rewrites all of them. The large first pull is its 178–185 page transactions of about 11.7 ms each, each
 row read, hashed and written with its references. In the pending case the open reads and parses the
 whole outbox, about 110 ms, and the first read groups its 30,000 pending records and sorts them,
 about 75 ms. The large read is the tree's 30,000 rows read and decoded in SQLite's key order.
