@@ -374,8 +374,8 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
-  # Reads and sends nothing yet: it holds its lock and checks in to Sentry's analytics-cycle monitor
-  # (services/analytics/RUNBOOK.md). No port, and on default alone.
+  # Holds its lock, checks in to Sentry's analytics-cycle monitor and reads the AI service's budgets door, and sends
+  # nothing yet (services/analytics/RUNBOOK.md). No port, and on default alone, which reaches db and ai:8085.
   analytics:
     image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
     restart: unless-stopped
@@ -397,6 +397,10 @@ services:
     environment:
       # ANALYTICS_DB_PASSWORD is hex, so it sits in the URL unescaped.
       ANALYTICS_DATABASE_URL: postgresql://windmill_analytics:${ANALYTICS_DB_PASSWORD:-}@db:5432/windmill_analytics
+      # The URL arrives only with the reader secret, so the service holds both or neither; neither leaves the AI
+      # source unread.
+      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}
+      AI_READER_SECRET: ${AI_READER_SECRET:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 

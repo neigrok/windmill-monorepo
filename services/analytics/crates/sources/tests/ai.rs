@@ -129,7 +129,7 @@ async fn the_shared_example_reads_each_pool_from_the_budget_of_the_period_holdin
         .map(|budget| (&budget["period"]["start"], &budget["period"]["end"]))
         .collect();
 
-    let today = source.read(UnixMillis(1_800_000_000_000)).await;
+    let today = source.read(UnixMillis(1_799_971_200_000)).await;
     let yesterday = source.read(UnixMillis(1_799_971_199_999)).await;
 
     assert_eq!(
