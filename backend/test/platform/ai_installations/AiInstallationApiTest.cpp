@@ -12,10 +12,21 @@ using namespace wm::fake;
 
 namespace {
 
-// The allowance every installation reply carries, byte for byte as released builds decode it.
-const std::string kAllowanceBytes = R"("allowance":{"budgetResetsAtMs":null,"code":"ok","configured":true,"currency":"USD",)"
-                                    R"("limit":"0.250000000","period":"lifetime","remaining":"0.250000000",)"
-                                    R"("reserved":"0.000000000","resetsAtMs":null,"tier":"anonymous","used":"0.000000000"})";
+// Each installation reply byte for byte as released builds decode it, at the harness's clock: an installation's own,
+// before and after an account holds it, and a bind's, which quotes the signed-in month that ends on 2027-01-01.
+const std::string kIssued = R"({"allowance":{"budgetResetsAtMs":null,"code":"ok","configured":true,"currency":"USD",)"
+                            R"("limit":"0.250000000","period":"lifetime","remaining":"0.250000000","reserved":"0.000000000",)"
+                            R"("resetsAtMs":null,"tier":"anonymous","used":"0.000000000"},"bound":false,"credential":")";
+const std::string kUnbound = R"({"allowance":{"budgetResetsAtMs":null,"code":"ok","configured":true,"currency":"USD",)"
+                             R"("limit":"0.250000000","period":"lifetime","remaining":"0.250000000","reserved":"0.000000000",)"
+                             R"("resetsAtMs":null,"tier":"anonymous","used":"0.000000000"},"bound":false})";
+const std::string kBound = R"({"allowance":{"budgetResetsAtMs":null,"code":"device_bound","configured":true,"currency":"USD",)"
+                           R"("limit":"0.250000000","period":"lifetime","remaining":"0.250000000","reserved":"0.000000000",)"
+                           R"("resetsAtMs":null,"tier":"anonymous","used":"0.000000000"},"bound":true})";
+const std::string kBind = R"({"allowance":{"budgetResetsAtMs":null,"code":"ok","configured":true,"currency":"USD",)"
+                          R"("limit":"0.500000000","period":"calendar_month_utc","remaining":"0.500000000",)"
+                          R"("reserved":"0.000000000","resetsAtMs":1798761600000,"tier":"logged_in","used":"0.000000000"},)"
+                          R"("bound":true})";
 
 struct InstallationFailures : FailureReporter {
   std::vector<std::string> reports;
@@ -63,7 +74,7 @@ struct InstallationHarness {
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"test@example.test"}, "Test", {}};
 
   InstallationHarness() {
-    clock.now = 1'792'281'600'000;
+    clock.now = 1'796'844'902'960;
     accounts.usersById[account.id.str()] = account;
     accounts.insertSession(authTokens.digestOf("valid-account"), account.id, clock.now + 1'000'000, "", "", clock.now);
   }
@@ -88,7 +99,7 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   REQUIRE(validAiInstallationCredential(token));
   CHECK_EQ(harness.rows.rows.size(), std::size_t{1});
   CHECK_FALSE(harness.rows.rows.begin()->second.tokenDigest == token);
-  CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":false,"credential":")" + token + "\"}");
+  CHECK_EQ(std::string(response->getBody()), kIssued + token + "\"}");
   CHECK_EQ(response->getHeader("cache-control"), std::string{"no-store"});
   const std::string installation = "X-Windmill-Installation: " + token + "\r\n";
   for (const std::string headers : std::vector<std::string>{
@@ -107,14 +118,14 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   CHECK_EQ(response->getStatusCode(), drogon::k409Conflict);
   api.current(harness.request(installation), [&](const auto& value) { response = value; });
   CHECK_EQ(response->getStatusCode(), drogon::k200OK);
-  CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":false})");
+  CHECK_EQ(std::string(response->getBody()), kUnbound);
   for (int attempt = 0; attempt < 2; ++attempt) {
     api.bind(harness.request(installation + "Authorization: Bearer valid-account\r\n"), [&](const auto& value) { response = value; });
     CHECK_EQ(response->getStatusCode(), drogon::k200OK);
-    CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":true})");
+    CHECK_EQ(std::string(response->getBody()), kBind);
   }
   api.current(harness.request(installation), [&](const auto& value) { response = value; });
-  CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":true})");
+  CHECK_EQ(std::string(response->getBody()), kBound);
   const auto principal = installations->authenticate(token);
   REQUIRE(principal);
   CHECK_EQ(principal->boundAccount(), std::optional<std::string>{harness.account.id.str()});
@@ -132,6 +143,19 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   CHECK_EQ(response->getStatusCode(), drogon::k503ServiceUnavailable);
   CHECK_EQ(harness.failures->reports, (std::vector<std::string>{"ai.installation.read"}));
   CHECK_EQ(harness.rows.rows.size(), std::size_t{1});
+}
+
+// A bind quotes the signed-in month under way in UTC, to the millisecond either side of its turn and over a leap day.
+TEST(ai_installation_bind_quotes_the_signed_in_allowance_for_the_utc_month_under_way) {
+  InstallationHarness harness;
+  AiInstallations installations{harness.rows, harness.installationTokens, harness.clock};
+  for (const auto& [now, monthEnd] : std::vector<std::pair<long long, long long>>{
+           {1'798'761'599'999, 1'798'761'600'000}, {1'798'761'600'000, 1'801'440'000'000},
+           {1'803'816'000'000, 1'803'859'200'000}, {1'835'416'800'000, 1'835'481'600'000}}) {
+    harness.clock.now = now;
+    CHECK(installations.accountAllowance() ==
+          (AiInstallationAllowance{"ok", "logged_in", "calendar_month_utc", 500'000'000, monthEnd}));
+  }
 }
 
 TEST(ai_installation_binding_survives_disabled_anonymous_admission_without_a_network_secret) {
@@ -158,10 +182,10 @@ TEST(ai_installation_binding_survives_disabled_anonymous_admission_without_a_net
     api.bind(harness.request(installation + "Authorization: Bearer valid-account\r\n"), [&](const auto& value) { response = value; });
     REQUIRE(response);
     CHECK_EQ(response->getStatusCode(), drogon::k200OK);
-    CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":true})");
+    CHECK_EQ(std::string(response->getBody()), kBind);
     api.current(harness.request(installation), [&](const auto& value) { response = value; });
     CHECK_EQ(response->getStatusCode(), drogon::k200OK);
-    CHECK_EQ(std::string(response->getBody()), "{" + kAllowanceBytes + R"(,"bound":true})");
+    CHECK_EQ(std::string(response->getBody()), kBound);
     const auto principal = disabled->authenticate(credential);
     REQUIRE(principal);
     CHECK_EQ(disabled->admitPass(*principal, "192.0.2.1"), AiInstallationCode::Unavailable);

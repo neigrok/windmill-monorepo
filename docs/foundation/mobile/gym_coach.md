@@ -313,11 +313,12 @@ a `bound` seat's as it holds the rest of the account's gym records. Pictures sta
 2. The client stores the credential securely and sends it in `X-Windmill-Installation` for
    installation reads and a signed-out device's passes. The server stores only a digest of
    the token.
-3. `GET /v1/ai/installations/current` reads the binding, with the same fixed `allowance`, without issuing a
-   replacement.
+3. `GET /v1/ai/installations/current` reads the binding, with the same `allowance`, its code `device_bound` once an
+   account holds the installation, without issuing a replacement.
 4. After verified sign-in, `POST /v1/ai/installations/bind` carries both the account credential and
    installation credential. The binding is the backend's, independent of Add/Discard content choices, and its
    passes carry it to the AI service. Repeating the same binding is idempotent; another account cannot rebind it.
+   Its reply's `allowance` is the signed-in tier's amount for the UTC calendar month under way, unspent.
 
 ### §8.2 iOS
 

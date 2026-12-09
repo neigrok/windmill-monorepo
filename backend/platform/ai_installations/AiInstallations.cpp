@@ -1,11 +1,13 @@
 #include "platform/ai_installations/AiInstallations.h"
 
+#include "platform/ai_service/AiTiers.h"
 #include "platform/application/WriteObservation.h"
 
 #include <openssl/hmac.h>
 #include <arpa/inet.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <stdexcept>
 
 namespace wm {
@@ -109,6 +111,19 @@ AiInstallationCode AiInstallations::admitPass(const AiInstallationPrincipal& pri
 
 AiInstallationCode AiInstallations::bind(const AiInstallationPrincipal& principal, const UserId& account) {
   return repository_.bind(principal.id(), account.str(), clock_.nowMs());
+}
+
+AiInstallationAllowance AiInstallations::allowance(const AiInstallationPrincipal& principal) const {
+  return {principal.boundAccount() ? "device_bound" : "ok", "anonymous", "lifetime", kAnonymousAiAllowanceNanos};
+}
+
+AiInstallationAllowance AiInstallations::accountAllowance() const {
+  using namespace std::chrono;
+  const long long atMs = clock_.nowMs();
+  const year_month_day today{floor<days>(sys_time<milliseconds>{milliseconds{atMs}})};
+  const sys_days nextMonth{year_month_day{today.year(), today.month(), day{1}} + months{1}};
+  return {"ok", "logged_in", "calendar_month_utc", kFreeAiAllowanceNanos,
+          duration_cast<milliseconds>(nextMonth.time_since_epoch()).count()};
 }
 
 void AiInstallations::prune() {

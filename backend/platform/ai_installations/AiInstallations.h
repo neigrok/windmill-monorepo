@@ -63,6 +63,17 @@ private:
   std::optional<std::string> boundAccount_;
 };
 
+// What an installation's replies quote in `allowance`, which released builds decode: a tier's amount in AiTiers.h, with
+// nothing used.
+struct AiInstallationAllowance {
+  std::string_view code;
+  std::string_view tier;
+  std::string_view period;
+  long long amountNanos = 0;
+  std::optional<long long> resetsAtMs;  // the period's end, absent for a lifetime
+  bool operator==(const AiInstallationAllowance&) const = default;
+};
+
 struct AiInstallationIssue {
   AiInstallationCode code = AiInstallationCode::Invalid;
   std::string credential;
@@ -78,6 +89,11 @@ public:
   std::optional<AiInstallationPrincipal> authenticate(const std::string& credential);
   AiInstallationCode admitPass(const AiInstallationPrincipal& principal, const std::string& canonicalIp);
   AiInstallationCode bind(const AiInstallationPrincipal& principal, const UserId& account);
+  // The anonymous tier's for the installation's lifetime, `device_bound` once an account holds it.
+  AiInstallationAllowance allowance(const AiInstallationPrincipal& principal) const;
+  // The signed-in tier's for the UTC calendar month under way, which a bind quotes for the account it leaves holding the
+  // installation.
+  AiInstallationAllowance accountAllowance() const;
   void prune();
   void start() { heartbeat_.start(300, 3600, [this] { prune(); }); }
   void stop() { heartbeat_.stop(); }

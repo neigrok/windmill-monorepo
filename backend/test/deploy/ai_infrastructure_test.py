@@ -108,8 +108,9 @@ class AiInfrastructureTest(unittest.TestCase):
         quoted = (root / "backend/platform/ai_service/AiTiers.h").read_text()
         usd = lambda name: Decimal(re.search(rf"inline constexpr long long {name} = ([0-9']+);", quoted)[1]
                                    .replace("'", "")) / Decimal(1_000_000_000)
-        self.assertEqual({"anonymous": usd("kAnonymousAiAllowanceNanos"), "one": usd("kWindmillOneAiAllowanceNanos")},
-                         {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"] if row["tier"] in ("anonymous", "one")})
+        self.assertEqual({"anonymous": usd("kAnonymousAiAllowanceNanos"), "free": usd("kFreeAiAllowanceNanos"),
+                          "one": usd("kWindmillOneAiAllowanceNanos")},
+                         {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"]})
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]
