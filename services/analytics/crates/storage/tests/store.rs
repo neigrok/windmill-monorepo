@@ -1,3 +1,6 @@
+use analytics_domain::{
+    Cause, Metric, NanoUsd, Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
+};
 use analytics_storage::{Lock, LockAttempt, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -115,7 +118,10 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             .fetch_all(&mut admin)
             .await
             .unwrap();
-    assert_eq!(tables, ["_sqlx_migrations", "heartbeat"]);
+    assert_eq!(
+        tables,
+        ["_sqlx_migrations", "heartbeat", "samples", "sources"]
+    );
     assert_eq!(
         columns,
         [
@@ -127,7 +133,7 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             ),
         ]
     );
-    assert_eq!(applied, [(1, true)]);
+    assert_eq!(applied, [(1, true), (2, true)]);
     admin.close().await.unwrap();
     database.finish().await;
 }
@@ -248,6 +254,99 @@ async fn a_lock_whose_session_was_ended_fails_its_beat_and_frees_the_lock() {
         Err("57P01".to_owned())
     );
     next.release().await;
+    admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed_one_keeps_its_cause()
+ {
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let usd = |amount| NanoUsd::parse(amount).unwrap();
+    let reading = |at: i64, outcome| Reading {
+        source: Source::Ai,
+        at: UnixMillis(at),
+        outcome,
+    };
+    let state = |last_ok: Option<i64>| ReadState {
+        source: Source::Ai,
+        last_ok: last_ok.map(UnixMillis),
+    };
+
+    let never = session
+        .record(&reading(1_000, Err(Cause::Connect)))
+        .await
+        .unwrap();
+    let read = session
+        .record(&reading(
+            2_000,
+            Ok(vec![
+                Sample::money(Metric::PoolSpent(Pool::FreeDay), usd("4.5")),
+                Sample::instant(Metric::PoolResetsAt(Pool::FreeDay), UnixMillis(86_400_000)),
+                Sample::flag(Metric::FusePaused(Provider::OpenAi), true),
+                Sample::money(Metric::BackgroundHourUsed, usd("0.56015")),
+            ]),
+        ))
+        .await
+        .unwrap();
+    let refused = session
+        .record(&reading(3_000, Err(Cause::Status(401))))
+        .await
+        .unwrap();
+    let late = session
+        .record(&reading(
+            1_500,
+            Ok(vec![Sample::money(Metric::BackgroundHourUsed, usd("0"))]),
+        ))
+        .await
+        .unwrap();
+    session.close().await;
+
+    let mut admin = database.admin().await;
+    let samples: Vec<(String, Option<String>, i64, i64)> = sqlx::query_as(
+        "SELECT metric, subject, read_at_ms, value FROM samples ORDER BY read_at_ms, metric",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let source: (String, Option<i64>, Option<i64>, Option<String>) =
+        sqlx::query_as("SELECT source, last_ok_ms, last_failed_ms, last_cause FROM sources")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    let row = |metric: &str, subject: Option<&str>, at, value| {
+        (metric.to_owned(), subject.map(str::to_owned), at, value)
+    };
+    assert_eq!(
+        [never, read, refused, late],
+        [
+            state(None),
+            state(Some(2_000)),
+            state(Some(2_000)),
+            state(Some(2_000))
+        ]
+    );
+    assert_eq!(
+        samples,
+        [
+            row("ai.background_hour.used", None, 1_500, 0),
+            row("ai.background_hour.used", None, 2_000, 560_150_000),
+            row("ai.fuse.paused", Some("openai"), 2_000, 1),
+            row("ai.pool.resets_at", Some("free_day"), 2_000, 86_400_000),
+            row("ai.pool.spent", Some("free_day"), 2_000, 4_500_000_000),
+        ]
+    );
+    assert_eq!(
+        source,
+        (
+            "ai".to_owned(),
+            Some(2_000),
+            Some(3_000),
+            Some("status_401".to_owned())
+        )
+    );
     admin.close().await.unwrap();
     database.finish().await;
 }

@@ -59,6 +59,12 @@ name = "analytics-sources"
 version = "0.0.0"
 dependencies = [
  "analytics-domain",
+ "axum",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "static_assertions",
+ "tokio",
 ]
 
 [[package]]

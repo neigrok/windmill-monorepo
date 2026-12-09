@@ -1,4 +1,5 @@
 use crate::{Config, Pace};
+use analytics_domain::Source;
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
 use sentry::protocol::{
@@ -44,8 +45,10 @@ pub enum Failure {
     StoreConnect,
     StoreMigrate,
     StoreLock,
+    StoreRecord,
     HealthWrite,
     ServiceStop,
+    SourceRead(Source),
 }
 
 impl Failure {
@@ -54,8 +57,10 @@ impl Failure {
             Self::StoreConnect => "store.connect",
             Self::StoreMigrate => "store.migrate",
             Self::StoreLock => "store.lock",
+            Self::StoreRecord => "store.record",
             Self::HealthWrite => "health.write",
             Self::ServiceStop => "service.stop",
+            Self::SourceRead(_) => "source.read",
         }
     }
 }
@@ -126,6 +131,20 @@ impl TransportFactory for BoundedSends {
 
 // Writes the failure's line every time, and reports it to Sentry at most once a minute for each operation and cause.
 pub fn report_failure(failure: Failure, cause: &str) {
+    let operation = failure.as_str();
+    let sentry_event_id = report(failure, cause);
+    tracing::error!(
+        operation,
+        product = "analytics",
+        cause,
+        sentry_event_id,
+        "{operation} failed"
+    );
+}
+
+// Reports the failure to Sentry at most once a minute for each operation, source and cause; the event's id when this
+// call sent one.
+pub fn report(failure: Failure, cause: &str) -> Option<String> {
     static REPORTED: LazyLock<Mutex<HashMap<(Failure, String), Instant>>> =
         LazyLock::new(Mutex::default);
     let now = Instant::now();
@@ -141,26 +160,29 @@ pub fn report_failure(failure: Failure, cause: &str) {
         due
     };
     let operation = failure.as_str();
-    let sentry_event_id = due
-        .then(|| {
-            sentry::with_scope(
-                |scope| {
-                    scope.set_tag("operation", operation);
-                    scope.set_tag("cause", cause);
-                    scope.set_fingerprint(Some(&[operation, cause]));
-                },
-                || sentry::capture_message(operation, Level::Error),
-            )
-        })
-        .filter(|event_id| !event_id.is_nil())
-        .map(|event_id| event_id.simple().to_string());
-    tracing::error!(
-        operation,
-        product = "analytics",
-        cause,
-        sentry_event_id,
-        "{operation} failed"
-    );
+    let source = match failure {
+        Failure::SourceRead(source) => Some(source.as_str()),
+        _ => None,
+    };
+    due.then(|| {
+        sentry::with_scope(
+            |scope| {
+                scope.set_tag("operation", operation);
+                scope.set_tag("cause", cause);
+                let fingerprint = match source {
+                    Some(source) => {
+                        scope.set_tag("source", source);
+                        vec![operation, source, cause]
+                    }
+                    None => vec![operation, cause],
+                };
+                scope.set_fingerprint(Some(&fingerprint));
+            },
+            || sentry::capture_message(operation, Level::Error),
+        )
+    })
+    .filter(|event_id| !event_id.is_nil())
+    .map(|event_id| event_id.simple().to_string())
 }
 
 pub fn check_in() {
