@@ -1411,8 +1411,8 @@ async fn a_message_the_sink_took_after_the_lock_was_lost_has_its_record_dropped_
     database.finish().await;
 }
 
-// The connected message refused for its chat alone backs off alone: the critical is sent in the same pass, and the chat is
-// told once its backoff ends.
+// The connected message refused for its chat alone backs off alone: the critical is sent in the same pass, and the chat
+// is told once its backoff ends.
 #[tokio::test]
 async fn a_connected_message_refused_for_its_chat_alone_holds_back_no_alert_and_follows_once_its_backoff_ends()
  {
@@ -1502,8 +1502,8 @@ async fn a_connected_message_refused_for_its_chat_alone_holds_back_no_alert_and_
     database.finish().await;
 }
 
-// The lock's session ends while Telegram holds the connected message: its record is dropped with the term, the next term
-// tells the chat again, and the chat is recorded once.
+// The lock's session ends while Telegram holds the connected message: its record is dropped with the term, the next
+// term tells the chat again, and the chat is recorded once.
 #[tokio::test]
 async fn a_connected_message_the_sink_took_after_the_lock_was_lost_is_sent_again_and_recorded_once()
 {

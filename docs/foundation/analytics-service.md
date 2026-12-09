@@ -468,18 +468,19 @@ is treated as a write credential to a third party.
   `warning`, an edit sent anew and a resolution are sent without sound (`disable_notification`); a
   `critical`, its escalation and its repetition with sound. An open alert's message carries an Acknowledge
   button whose callback data is the alert's numeric id in the service's own database.
-- **Connected.** A chat is told once that the service writes to it. At a take of the lock, after the alerts
-  no rule watches are retired, the sender reads whether the chat was told with this token, and the pass after a
-  read that finds it not told sends, ahead of any alert, one quiet message with no button: `Connected`, then `Alerts from Windmill analytics come to this chat, and are
-  acknowledged here.` It goes through the sender as an alert's message does (§6.2): its backoff, its
-  `sink.send` and `sink.telegram` lines with kind `connected`, and `sink.unsent`. Once Telegram takes it, the
-  record commits on the lock's session to `telegram_connected`, keyed by the chat's digest alone:
-  HMAC-SHA256 keyed by the bot's token over the chat's id in decimal, so no chat id is kept and a new token
-  or chat is told once more. A recorded digest is never told again; a crash between the send and its record
-  tells the chat twice, as INV-5 allows a message. Alerts never wait on it: while its message backs off for its
-  chat alone, or while no read in the term has succeeded, alerts are sent first, and the chat is told once its
-  backoff ends or a read finds it not told. A read that fails is `store.read` with `what: told`, tried again at
-  the sender's next turn, and never holds back the take's retirement.
+- **Connected.** A chat is told once that the service writes to it. At a take of the lock, after the alerts no
+  rule watches are retired, the sender reads whether the chat was told with this token, and the pass after a
+  read that finds it not told sends, ahead of any alert, one quiet message with no button: `Connected`, then
+  `Alerts from Windmill analytics come to this chat, and are acknowledged here.` It goes through the sender as
+  an alert's message does (§6.2): its backoff, its `sink.send` and `sink.telegram` lines with kind
+  `connected`, and `sink.unsent`. Once Telegram takes it, the record commits on the lock's session to
+  `telegram_connected`, keyed by the chat's digest alone: HMAC-SHA256 keyed by the bot's token over the chat's
+  id in decimal, so no chat id is kept and a new token or chat is told once more. A recorded digest is never
+  told again; a crash between the send and its record tells the chat twice, as INV-5 allows a message. Alerts
+  never wait on it: while its message backs off for its chat alone, or while no read in the term has
+  succeeded, alerts are sent first, and the chat is told once its backoff ends or a read finds it not told. A
+  read that fails is `store.read` with `what: told`, tried again at the sender's next turn, and never holds
+  back the take's retirement.
 - **What a message says.** Its first line is what happened (`Warning`, `Critical`, `Rose to critical`,
   `Still critical`, `Resolved`) and the rule's id, its second the metric and subject, then the facts the
   rule fired with, the reading it judged, when it opened and, as they happen, when it was acknowledged,

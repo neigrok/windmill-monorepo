@@ -56,10 +56,10 @@ enum Chat {
     Untold,
 }
 
-// The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass tells a chat read as not yet told
-// that the service writes to it, ahead of any alert, then compares what each alert is with what was last sent for it,
-// oldest change first, and sends one message for the difference. A refusal of one message backs off what it is for alone; a failure of the
-// sink itself ends the pass and backs off every send.
+// The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass tells a chat read as not yet
+// told that the service writes to it, ahead of any alert, then compares what each alert is with what was last sent for
+// it, oldest change first, and sends one message for the difference. A refusal of one message backs off what it is for
+// alone; a failure of the sink itself ends the pass and backs off every send.
 pub struct Sender {
     pub sink: Option<Arc<Telegram>>,
     pub rules: Arc<Rules>,
@@ -69,9 +69,9 @@ pub struct Sender {
 }
 
 impl Sender {
-    // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle; at a take
-    // of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's load on a
-    // session of its own, and its first message's two calls and its record.
+    // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle; at a
+    // take of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's load on
+    // a session of its own, and its first message's two calls and its record.
     pub fn bound(pace: Pace, fenced: Duration) -> Duration {
         pace.cycle
             + fenced * 3
@@ -284,8 +284,8 @@ impl Sender {
         let mut waiting: Vec<UnixMillis> = Vec::new();
         let mut owed_to: HashSet<About> = HashSet::new();
         let mut ended = false;
-        // A chat read as not told is told ahead of any alert. While its message backs off alone, or no read in this term
-        // has succeeded, alerts go first, and the chat is told once its backoff ends or a read finds it not told.
+        // A chat read as not told is told ahead of any alert. While its message backs off alone, or no read in this
+        // term has succeeded, alerts go first, and the chat is told once its backoff ends or a read finds it not told.
         let connected = match (&self.sink, sink, *chat) {
             (Some(telegram), Sink::Configured { since }, Some(Chat::Untold)) => {
                 Some(Letter::Connected { telegram, since })

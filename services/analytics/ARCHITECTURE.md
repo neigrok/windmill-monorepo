@@ -88,22 +88,21 @@ ending it, and a 40 s user timeout, so the session of a process that vanished is
 
 ### The cycle and health
 
-The cycle loop ticks once a minute. Each tick it writes the health file, `analytics-health` in the
-temporary directory, holding a deadline two ticks ahead, then, while the lock is held and every registered
-loop made progress within its bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. Each bound is the
-longest stretch the loop can go without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects;
-each loop's `bound` says its stretch beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences
-and 2 s more, 10 s with both readers, the poller and the sender. With all four running, the lock loop is registered
-with a bound of 15 s, the 5 s between proofs and a proof behind that fenced work; the sender with 132 s, a minute's
-wait, then at a take of the lock the retiring of alerts and the read of whether the chat was told, and a message's
-record, fenced work each, a load on a session of its own (10 s to connect and a 2 s statement) and one message's two calls of at most 15 s each; the Telegram poller
-with 90 s, a poll's 80 s deadline and its fenced commit, its backoff after a failed poll making progress each minute;
-retention with 100 s, a minute's wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the check-in
-into a `cycle.stalled` line naming it. `analytics health`, the image's
-`HEALTHCHECK`, answers `ready` while the file's deadline is ahead and exits 1 with `not ready` otherwise. So
-the container is healthy once it has migrated and while the cycle loop ticks, whether it holds the lock or
-waits for it: waiting is how a second process is meant to behave, and the Cron Monitor is what says that no
-process acts. The service opens no listener of any kind (spec INV-1).
+The cycle loop ticks once a minute. Each tick it writes the health file, `analytics-health` in the temporary directory,
+holding a deadline two ticks ahead, then, while the lock is held and every registered loop made progress within its
+bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. Each bound is the longest stretch the loop can go
+without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects; each loop's `bound` says its stretch
+beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences and 2 s more, 10 s with both
+readers, the poller and the sender. With all four running, the lock loop is registered with a bound of 15 s, the 5 s
+between proofs and a proof behind that fenced work; the sender with 132 s, a minute's wait, then at a take of the lock
+the retiring of alerts and the read of whether the chat was told, and a message's record, fenced work each, a load on a
+session of its own (10 s to connect and a 2 s statement) and one message's two calls of at most 15 s each; the Telegram
+poller with 90 s, a poll's 80 s deadline and its fenced commit, its backoff after a failed poll making progress each
+minute; retention with 100 s, a minute's wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the
+check-in into a `cycle.stalled` line naming it. `analytics health`, the image's `HEALTHCHECK`, answers `ready` while the
+file's deadline is ahead and exits 1 with `not ready` otherwise. So the container is healthy once it has migrated and
+while the cycle loop ticks, whether it holds the lock or waits for it: waiting is how a second process is meant to
+behave, and the Cron Monitor is what says that no process acts. The service opens no listener of any kind (spec INV-1).
 
 ### The AI source
 
@@ -432,15 +431,15 @@ severity it last showed; `telegram_offset` the poller's next update id; `daily_s
 subject. Migration `0005_telegram_connected` adds `telegram_connected`, one row a chat told that the service writes to
 it, keyed by its 32-byte `ChatDigest` alone, with when it was told.
 
-`Lock::commit(Batch)` writes in one transaction a batch's changes, then its new alerts, then its deliveries, the
-offset and the chat told, so an alert a batch resolves makes room for the one it opens for the same rule and subject. A
-chat told keeps its first record. A delivery writes
-only what was sent, and upserts the message's shown severity when it carries the button. `Lock::open_alerts` and
-`Lock::pressed(alert, message)` and `Lock::told(chat)` read on the lock's session; `Session::unfinished` loads every alert whose resolution
-was not yet sent, oldest change first. A stored metric or subject this build no longer knows loads as
-`Metric::Unknown`, which no rule watches and no source gives, so its alert retires and its samples are in no history;
-any other row of `alerts` that does not decode is left out of `Alerts::stored` and counted in `Alerts::undecodable`,
-which its loader writes as `store.read` with `what: alerts`, `outcome: partial` and `cause: decode`.
+`Lock::commit(Batch)` writes in one transaction a batch's changes, then its new alerts, then its deliveries, the offset
+and the chat told, so an alert a batch resolves makes room for the one it opens for the same rule and subject. A chat
+told keeps its first record. A delivery writes only what was sent, and upserts the message's shown severity when it
+carries the button. `Lock::open_alerts` and `Lock::pressed(alert, message)` and `Lock::told(chat)` read on the lock's
+session; `Session::unfinished` loads every alert whose resolution was not yet sent, oldest change first. A stored metric
+or subject this build no longer knows loads as `Metric::Unknown`, which no rule watches and no source gives, so its
+alert retires and its samples are in no history; any other row of `alerts` that does not decode is left out of
+`Alerts::stored` and counted in `Alerts::undecodable`, which its loader writes as `store.read` with `what: alerts`,
+`outcome: partial` and `cause: decode`.
 
 ### Evaluation
 
@@ -455,15 +454,16 @@ off is `store.record` with `outcome: unknown`, and wakes the sender, so what did
 ### The sender
 
 One loop, `send::Sender`, sends (spec §6.2). At each take of the lock it resolves every open alert no rule watches any
-more (`Rules::retire`), with door `clock` and reason `retired`, and then, in a fenced read of its own so a failure
-never holds the retirement back, reads whether the sink's chat was told (`Lock::told`). A read that fails is `store.read`
-with `what: told` and is tried again at the loop's next turn; until a read succeeds in a term, the chat is not told.
-Each message a pass owes is a `Letter`: first `Connected`, while a read found the chat not told, then each unfinished
+more (`Rules::retire`), with door `clock` and reason `retired`, and then, in a fenced read of its own so a failure never
+holds the retirement back, reads whether the sink's chat was told (`Lock::told`). A read that fails is `store.read` with
+`what: told` and is tried again at the loop's next turn; until a read succeeds in a term, the chat is not told. Each
+message a pass owes is a `Letter`: first `Connected`, while a read found the chat not told, then each unfinished
 alert's, asked what it is owed (`Alert::owed`). A connected message backing off for its chat alone, like a chat not yet
-read, holds back no alert: they are sent, and it follows. Every letter goes through the one loop: an alert's message is sent by `deliver` and the connected one
-by `send`, quietly and with no button, and the record of it, `Alert::delivered` or the chat told, commits fenced on the
-lock's session once the sink took it, so a crash between the two sends it again (INV-5). While the sink is not
-configured a resolution's record commits with no message, said as `sink.send` with `outcome: spared`.
+read, holds back no alert: they are sent, and it follows. Every letter goes through the one loop: an alert's message is
+sent by `deliver` and the connected one by `send`, quietly and with no button, and the record of it, `Alert::delivered`
+or the chat told, commits fenced on the lock's session once the sink took it, so a crash between the two sends it again
+(INV-5). While the sink is not configured a resolution's record commits with no message, said as `sink.send` with
+`outcome: spared`.
 
 - New messages, escalations and repetitions are sent anew; an edit edits the message last sent, and one whose message is
   gone is sent anew, quietly; a resolution edits it, skipping one gone or refused for that message alone, and sends its

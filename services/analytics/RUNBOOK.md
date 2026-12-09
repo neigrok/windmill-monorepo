@@ -100,17 +100,17 @@ and no `ok` follows it; a reading whose source failed still writes its failed `s
 begun before the process lost the lock is not kept either, even once it holds the lock again, and says `dropped`.
 `samples` and `days` count what the reading added: a closed day another reading kept first adds nothing.
 
-A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
-SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare
-`http` or `https` origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits,
-`_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL),
-`analytics: ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics:
-ANALYTICS_TELEGRAM_OWNER_ID` (the first of the three, in that order, that is unset while another is set, or that it
-cannot use: a token of other than letters, digits, `:`, `_` or `-`, a chat id that is not a nonzero 64-bit integer, an
-owner id that is not a positive one), then `analytics:
-ANALYTICS_TELEGRAM_API_URL` (not `https://`, nor `http://` to a loopback or private address) on stderr, exit code 1; `analytics: tls` when its
-HTTP client cannot be built. A rules file it cannot take stops it after one `config.load` line, with `analytics:
-config.load` on stderr, exit code 1. A loop that ended on its own stops it with `analytics: loop_ended`, exit code 1.
+A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics: SENTRY_DSN`,
+`analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare `http` or `https`
+origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits, `_` or `-`),
+`analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL), `analytics:
+ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics: ANALYTICS_TELEGRAM_OWNER_ID` (the
+first of the three, in that order, that is unset while another is set, or that it cannot use: a token of other than
+letters, digits, `:`, `_` or `-`, a chat id that is not a nonzero 64-bit integer, an owner id that is not a positive
+one), then `analytics: ANALYTICS_TELEGRAM_API_URL` (not `https://`, nor `http://` to a loopback or private address) on
+stderr, exit code 1; `analytics: tls` when its HTTP client cannot be built. A rules file it cannot take stops it after
+one `config.load` line, with `analytics: config.load` on stderr, exit code 1. A loop that ended on its own stops it with
+`analytics: loop_ended`, exit code 1.
 
 ## What it reports to Sentry
 

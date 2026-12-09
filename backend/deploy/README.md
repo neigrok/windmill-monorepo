@@ -382,25 +382,26 @@ did not exit 0, the run prints `FAIL analytics database provisioning waits on th
 succeed`. Any analytics failure turns the run red, while the backend and the other services stay deployed.
 
 The container runs on the compose network `default` alone, which reaches `db` and the AI service's internal listener
-`ai:8085`, never on `internal-doors`, with no host port and no listener of any kind. It has a read-only root, a 1 MiB memory-backed `/tmp` where it keeps its health file, no Linux
-capabilities, no privilege escalation, core dumps disabled and a memory limit set from a measurement
-([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its environment is its database URL, built from
-`ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to `http://ai:8085` only with it, so the service
-holds both or neither and, with neither, reads no AI source; `ANALYTICS_READER_DATABASE_URL`, built from
-`ANALYTICS_READER_DB_PASSWORD` as `postgresql://windmill_analytics_reader:…@db:5432/windmill` and empty without it,
-and `ANALYTICS_TIME_ZONE`, so that with either empty, or the zone `malformed`, it reads no backend;
-`ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them,
-never `ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render
-checks the Telegram three before it writes them, in the forms
-[the service's runbook](../../services/analytics/RUNBOOK.md#connect-it-to-telegram) states, each one the service
-takes: once any is set, a set with one unset or malformed is written as all three empty, and the step warns `::warning::The analytics service sends nothing to Telegram: unset or malformed:
-<names>`, naming each value at fault and never a value; the deploy goes on and the service sends nothing. Its image
-carries its own release. Compose recreates the container when any of these changes, so a deploy that writes a new
-`AI_READER_SECRET`, reader password, time zone or Telegram value restarts it on the new value;
-none of them is built into the image, so none counts toward `ANALYTICS_INPUTS`. A deploy that leaves the analytics
-service out leaves its container on the values it started with: a rotated `AI_READER_SECRET` the AI service then
-refuses, and the service reports `source.read` with cause `status_401`; a rotated reader password the database refuses
-once `analytics-db` has run, with cause `28P01`.
+`ai:8085`, never on `internal-doors`, with no host port and no listener of any kind. It has a read-only root, a 1 MiB
+memory-backed `/tmp` where it keeps its health file, no Linux capabilities, no privilege escalation, core dumps disabled
+and a memory limit set from a measurement ([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its
+environment is its database URL, built from `ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to
+`http://ai:8085` only with it, so the service holds both or neither and, with neither, reads no AI source;
+`ANALYTICS_READER_DATABASE_URL`, built from `ANALYTICS_READER_DB_PASSWORD` as
+`postgresql://windmill_analytics_reader:…@db:5432/windmill` and empty without it, and `ANALYTICS_TIME_ZONE`, so that
+with either empty, or the zone `malformed`, it reads no backend; `ANALYTICS_TELEGRAM_TOKEN`,
+`ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them, never
+`ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render checks
+the Telegram three before it writes them, in the forms [the service's
+runbook](../../services/analytics/RUNBOOK.md#connect-it-to-telegram) states, each one the service takes: once any is
+set, a set with one unset or malformed is written as all three empty, and the step warns `::warning::The analytics
+service sends nothing to Telegram: unset or malformed: <names>`, naming each value at fault and never a value; the
+deploy goes on and the service sends nothing. Its image carries its own release. Compose recreates the container when
+any of these changes, so a deploy that writes a new `AI_READER_SECRET`, reader password, time zone or Telegram value
+restarts it on the new value; none of them is built into the image, so none counts toward `ANALYTICS_INPUTS`. A deploy
+that leaves the analytics service out leaves its container on the values it started with: a rotated `AI_READER_SECRET`
+the AI service then refuses, and the service reports `source.read` with cause `status_401`; a rotated reader password
+the database refuses once `analytics-db` has run, with cause `28P01`.
 
 - **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
   ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
