@@ -216,14 +216,15 @@ internal class DeviceState(input: Json) {
 }
 
 // A member of a replica's part that a transaction changed, keyed in its part: as it was, null where it was absent, and as it is, null where it went.
-internal class Changed(val previous: Json?, val next: Json?)
+internal class Changed<T>(val previous: T?, val next: T?)
 
 // What one transaction changed of a replica against `previous`, the replica it started from, part by part as `ReplicaState.json()` gives
 // them; one it did not start with changed whole. Its JSON changed exactly where a part did. A value that stayed is the very instance it was,
 // so only what the transaction replaced is compared by its JCS.
 internal class ReplicaChange(val previous: ReplicaState?, val replica: ReplicaState) {
     val meta = previous?.meta != replica.meta
-    val outbox = changed(previous?.entries().orEmpty().associate { it.id to it.json }, replica.entries().associate { it.id to it.json })
+    // The entries themselves, so what each decoded is read again by the store and by what the write publishes.
+    val outbox = changed(previous?.entries().orEmpty().associateBy { it.id }, replica.entries().associateBy { it.id }) { it.json }
     val notices = previous?.notices != replica.notices
     val cursors = changed(previous?.cursors.orEmpty(), replica.cursors)
     val known = changed(previous?.known.orEmpty(), replica.known)
@@ -238,9 +239,10 @@ internal class ReplicaChange(val previous: ReplicaState?, val replica: ReplicaSt
         listOf(outbox, cursors, known, spent, staging, device, journal, inverses, cancellations).all { it.isEmpty() }
 
     companion object {
-        // The members of a part that differ, in the order `next` holds them, then those it no longer holds.
-        fun changed(previous: Map<String, Json>, next: Map<String, Json>): Map<String, Changed> = buildMap {
-            for ((key, value) in next) previous[key].let { was -> if (was != value) put(key, Changed(was, value)) }
+        // The members of a part whose JSON differs, in the order `next` holds them, then those it no longer holds.
+        fun changed(previous: Map<String, Json>, next: Map<String, Json>): Map<String, Changed<Json>> = changed(previous, next) { it }
+        fun <T> changed(previous: Map<String, T>, next: Map<String, T>, json: (T) -> Json): Map<String, Changed<T>> = buildMap {
+            for ((key, value) in next) previous[key].let { was -> if (was == null || json(was) != json(value)) put(key, Changed(was, value)) }
             for ((key, value) in previous) if (key !in next) put(key, Changed(value, null))
         }
     }
@@ -257,13 +259,14 @@ internal class DeviceChange(val before: DeviceState, val after: DeviceState) {
     }
     val left = before.replicas.filter { replica -> after.replicas.none { it.id == replica.id } }
     val isEmpty: Boolean get() = !meta && !active && left.isEmpty() && replicas.all { it.isEmpty }
-    // Every outbox entry whose JSON changed, as it was and as it is, in either order: one moved whole from one replica to another did not.
-    fun entries(): List<Json> {
-        val was = mutableMapOf<String, Json>()
-        val now = mutableMapOf<String, Json>()
-        for (replica in left) for (entry in replica.outbox) was[entry.id] = entry.json
-        for (change in replicas) for ((id, entry) in change.outbox) { entry.previous?.let { was[id] = it }; entry.next?.let { now[id] = it } }
-        return (was.keys + now.keys).filter { was[it] != now[it] }.flatMap { listOfNotNull(was[it], now[it]) }
+    // Every outbox entry whose JSON changed, as it was and as it is: one a replica holds changed already, and one that left a replica and
+    // joined another whole did not.
+    fun entries(): List<Entry> {
+        val changes = replicas.flatMap { it.outbox.values }
+        val gone = (left.flatMap { it.outbox } + changes.filter { it.next == null }.mapNotNull { it.previous }).associateBy { it.id }
+        val added = changes.filter { it.previous == null }.mapNotNull { it.next }.associateBy { it.id }
+        val moved = (gone.keys + added.keys).filter { gone[it]?.json != added[it]?.json }.flatMap { listOfNotNull(gone[it], added[it]) }
+        return changes.filter { it.previous != null && it.next != null }.flatMap { listOf(it.previous!!, it.next!!) } + moved
     }
 }
 

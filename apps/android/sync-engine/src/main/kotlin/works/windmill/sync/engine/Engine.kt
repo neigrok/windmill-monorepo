@@ -203,7 +203,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                         if (left == 1) throw EngineCrash()
                     }
                     activeNow = device.active
-                    val modified = change.entries().map(::Entry)
+                    val modified = change.entries()
                     val activeChanged = before.active != device.active
                     val oldCursors = before.replicas.firstOrNull { it.id == before.active }?.cursors.orEmpty()
                     val newCursors = device.current().cursors
@@ -376,15 +376,14 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal fun sources(replica: ReplicaState, scope: ScopeRef, type: String? = null, field: String? = null, id: RecordID? = null): List<RecordSources> {
         val rows = if (type != null && field != null && id != null) store.matching(replica.id, scope, type, field, id).mapNotNull { store.row(replica.id, scope, it.key) }
             else store.rows(replica.id, scope, type)
-        val outbox = replica.entries().flatMap { entry -> entry.activeDeltas(scope).filter { type == null || it.key.type == type }.map { OutboxDelta(entry, it) } }
-            .groupByTo(LinkedHashMap()) { it.delta.key }
-        val stored = rows.map { row -> RecordSources(row.key, row, if (outbox.isEmpty()) emptyList() else outbox.remove(row.key).orEmpty()) }
-        if (outbox.isEmpty()) return stored
-        // RecordKey's order, each id's JCS taken once instead of at every comparison.
-        val records = stored + outbox.map { (key, deltas) -> RecordSources(key, null, deltas) }
-        val texts = records.map { it.key.id.text }
-        return records.indices.sortedWith { a, b -> compareBytes(records[a].key.type, records[b].key.type).takeIf { it != 0 } ?: compareBytes(texts[a], texts[b]) }
-            .map(records::get)
+        // A record by its type and its id's JCS, taken once: what groups its deltas, finds its row and orders it as RecordKey orders.
+        val outbox = LinkedHashMap<Pair<String, String>, MutableList<OutboxDelta>>()
+        for (entry in replica.entries()) for (delta in entry.activeDeltas(scope)) if (type == null || delta.key.type == type)
+            outbox.getOrPut(delta.key.type to delta.key.id.text) { mutableListOf() }.add(OutboxDelta(entry, delta))
+        if (outbox.isEmpty()) return rows.map { RecordSources(it.key, it, emptyList()) }
+        val records = rows.map { row -> (row.key.type to row.key.id.text).let { name -> name to RecordSources(row.key, row, outbox.remove(name).orEmpty()) } } +
+            outbox.map { (name, deltas) -> name to RecordSources(deltas.first().delta.key, null, deltas) }
+        return records.sortedWith { (a, _), (b, _) -> if (a.first == b.first) compareBytes(a.second, b.second) else compareBytes(a.first, b.first) }.map { it.second }
     }
     internal fun view(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet()) =
         view(sources(replica, scope, key), mode, gone)

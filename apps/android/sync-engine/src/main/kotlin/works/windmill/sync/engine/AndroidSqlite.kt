@@ -133,8 +133,8 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
     // Writes the replica's rows of `table`, keyed by `key`, that `changes` names: those gone are deleted; with `vacated`, every changed row the
     // store holds then takes those columns, so a unique index over some of the rows never meets two on one value mid-write, whatever order
     // they change in; and then each changed row is written.
-    private fun write(table: String, replica: Long, key: String, changes: Map<String, Changed>, vacated: ContentValues? = null,
-        put: (String, Json) -> ContentValues) {
+    private fun <T> write(table: String, replica: Long, key: String, changes: Map<String, Changed<T>>, vacated: ContentValues? = null,
+        put: (String, T) -> ContentValues) {
         fun where(id: String) = arrayOf(replica.toString(), id)
         for ((id, change) in changes) if (change.next == null) db.delete(table, "replica=? AND $key=?", where(id))
         if (vacated != null) for ((id, change) in changes) if (change.previous != null && change.next != null) db.update(table, vacated, "replica=? AND $key=?", where(id))
@@ -204,11 +204,12 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
             // (§7.4) then never meet on one n mid-write.
             write("outbox", selected, "local_id", parts.outbox, vacated = values("state" to "ready", "n" to null, "result_seq" to null)) { localId, entry ->
                 db.delete("outbox_touch", "local_id=?", arrayOf(localId))
-                values("local_id" to localId, "replica" to selected, "gesture_id" to entry.member("gestureId").str(), "lineage" to entry.member("lineage").str(),
-                    "scope" to entry.member("scope").str(), "state" to entry.member("state").str(), "commit_order" to entry.member("commitOrder").long(),
-                    "release_at" to entry.member("releaseAt").long(), "n" to entry["n"]?.long(), "result_seq" to entry["resultSeq"]?.long(), "payload" to entry.jcs)
+                val json = entry.json
+                values("local_id" to localId, "replica" to selected, "gesture_id" to json.member("gestureId").str(), "lineage" to json.member("lineage").str(),
+                    "scope" to json.member("scope").str(), "state" to json.member("state").str(), "commit_order" to json.member("commitOrder").long(),
+                    "release_at" to json.member("releaseAt").long(), "n" to json["n"]?.long(), "result_seq" to json["resultSeq"]?.long(), "payload" to json.jcs)
             }
-            for ((localId, entry) in parts.outbox) for (effect in Entry(entry.next ?: continue).effects) for (key in effect.deltas.map { it.key }.distinct())
+            for ((localId, entry) in parts.outbox) for (effect in (entry.next ?: continue).effects) for (key in effect.deltas.map { it.key }.distinct())
                 db.insertWithOnConflict("outbox_touch", null, values("local_id" to localId, "scope" to effect.scope.text, "type" to key.type, "id" to key.id.text), SQLiteDatabase.CONFLICT_IGNORE)
             if (parts.notices) syncNotices(selected, replica.notices, leaving)
             for (journal in journalTables) write(journal.table, selected, journal.column, journal.changes(parts)) { record, payload ->
@@ -292,8 +293,9 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
     private fun putIn(set: Long, row: Row) {
         removeIn(set, row.key)
         val visible = isVisible(registry.type(row.key.type), row.lattice, row.texts.mapValues { TextValueState(it.value.text, it.value.merged, false) })
+        val json = row.json
         insert("set_row", values("row_set" to set, "type" to row.key.type, "id" to row.key.id.text, "seq" to row.seq, "visible" to visible,
-            "payload" to row.json.jcs, "hash" to ScopeDigest.row(row.json).bytes))
+            "payload" to json.jcs, "hash" to ScopeDigest.row(json).bytes))
         index(set, row)
     }
     private fun removeIn(set: Long, key: RecordKey) {
@@ -389,7 +391,7 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
 
 // K-3: each reversible act, inverse request and cancellation receipt is one row of its replica, keyed by its id and written only when it
 // changes: the replica JSON's `member` array, one record a row of `table`, and `changes` the records of it a transaction changed.
-private class JournalTable(val member: String, val table: String, val column: String, val changes: (ReplicaChange) -> Map<String, Changed>) {
+private class JournalTable(val member: String, val table: String, val column: String, val changes: (ReplicaChange) -> Map<String, Changed<Json>>) {
     val schema: String get() = "CREATE TABLE $table(replica INTEGER NOT NULL REFERENCES replica ON DELETE CASCADE,$column TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(replica,$column)) WITHOUT ROWID"
 }
 
