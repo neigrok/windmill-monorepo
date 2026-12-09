@@ -413,6 +413,15 @@ extension Store {
     }
   }
 
+  // One step of a pull answer in a transaction of its own, as a harness steps a pull: what the step did, nil once its
+  // replica is not active or not of `account`.
+  public func apply(_ step: PullStep, replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
+                    timing: Timing, identities: IdentitySource) throws -> Written<AppliedStep?> {
+    let written = try apply([step], replica: id, account: account, subscribed: subscribed, instance: &instance, timing: timing,
+                            identities: identities)
+    return Written(value: written.value?.applied.first, events: written.events, change: written.change)
+  }
+
   // A live frame for `replica`, checked against the set as read and settling `count` covered entries; nil once it is not active (§7.12).
   public func apply(_ frame: LiveFrame, replica id: String, subscribed: SubscriptionSet, settling count: Int,
                     instance: Instance) throws -> Written<(outcome: FrameOutcome, unsettled: Bool, next: [ScopeRef])?> {

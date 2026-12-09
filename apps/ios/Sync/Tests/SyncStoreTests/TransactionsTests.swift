@@ -689,7 +689,7 @@ struct TransactionsTests {
     _ = try planned.apply(frame, subscribed: [product, tree], instance: instance)
     for step in steps {
       var applying = instance
-      _ = try #require(try stored.store.apply([step], replica: "rp_1", account: "A", subscribed: .given([product, tree]), instance: &applying,
+      _ = try #require(try stored.store.apply(step, replica: "rp_1", account: "A", subscribed: .given([product, tree]), instance: &applying,
                                               timing: .steady(send: 5000, recv: 5000), identities: try QueuedIdentities([:])).value)
       reads.append(taken().filter { read in ["reversible_act", "act_preimage", "act_source", "'act/0'"].contains { read.contains($0) } })
       applying = instance
@@ -1495,9 +1495,9 @@ struct StoredDevice: ClientDevice {
     if settlesInSlicesAlone, case .page(let page, let requested, let chunk) = step {
       step = .page(page, requested: requested, chunk: PageChunk(rows: chunk.rows, isLast: chunk.isLast, settles: 0))
     }
-    let applied = take(try store.apply([step], replica: replica.replica, account: replica.account, subscribed: .given(subscribed),
+    let applied = take(try store.apply(step, replica: replica.replica, account: replica.account, subscribed: .given(subscribed),
                                        instance: &instance, timing: timing, identities: identities))
-    guard let applied = applied?.applied.first else { throw VectorError("the store dropped a step of the active replica") }
+    guard let applied else { throw VectorError("the store dropped a step of the active replica") }
     return (applied.outcome, applied.unsettled)
   }
 
