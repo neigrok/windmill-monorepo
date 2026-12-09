@@ -101,10 +101,8 @@ their consumers; web also checks its email README and the verify skill because t
 
 Backend Postgres integration cases require `WM_PG_TEST` and two isolated databases (`DATABASE_URL`
 and `WM_SYNC_DATABASE_URL`, initialized as [RUNNING.md §7](backend/RUNNING.md#7-tests) describes).
-The Docker build skips them; backend CI runs them in that image against a Postgres service. Ordinary model tests use
-deterministic fakes and fixtures. Actual-model exploration is manual: locally with a user-provided
-key, or through the opt-in Coach verification dispatch using the existing repository secret and
-disposable accounts (`backend/RUNNING.md`).
+The Docker build skips them; backend CI runs them in that image against a Postgres service. Tests never call a real
+model: they use deterministic fakes and fixtures ([RUNNING.md](backend/RUNNING.md#model-calls-in-tests)).
 
 The web deploy must land first on a fresh host because the embedder mounts its weights from the
 served web directory. See [deployment](backend/deploy/README.md) and

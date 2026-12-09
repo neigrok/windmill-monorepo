@@ -6,7 +6,7 @@
 
 **Current implementation**
 - The repository has no alert rules or uptime checks. The only alert is `AI_ALLOWANCE_ALERT_EMAIL` (`backend/deploy/docker-compose.yml:74`), plus Docker healthchecks.
-- Only the main pool and `ai-installation-http` get `FailureWindow("worker_pool.saturated")` (`backend/platform/infra/main.cpp`). Gym's own pool, `gym-sync` (`GymDoor.cpp`), has none.
+- Only the main pool (`sync`), `ai-installation-http`, `ai-pass-http` and `subscription-claim` get `FailureWindow("worker_pool.saturated")` (`backend/platform/infra/main.cpp`). Gym's own pool, `gym-sync` (`GymDoor.cpp`), has none.
 
 **Change**
 - Wire `gym-sync` to the saturation window, so a saturated pool files one Issue per five minutes, as the main pool does.

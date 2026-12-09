@@ -200,9 +200,8 @@ sync), gym 34 (29 of them retired paths), journal 11, probe 2; sync 3; MCP trans
 leaves 88 production HTTP operations. MCP has one write operation
 per write tool in the tables below, and a compatibility alias shares its canonical operation. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11: five of its own and
 the engine's three captures and three restores), plus
-fourteen probe commands. Background coverage includes 23 scheduled/stage
-operations plus sync publication, Amplitude forwarding, server-event forwarding confirmation and the AI usage ledger
-(27 background operations). Server-origin entry points include the gym door, ServerCall metadata, session refresh,
+fourteen probe commands. Background coverage is every row of the table below whose path is marked
+(background), plus sync publication, Amplitude forwarding, server-event forwarding confirmation and the AI usage ledger. Server-origin entry points include the gym door, ServerCall metadata, session refresh,
 signup fork and the erasure of an account a sign-in finds past its grace.
 
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
