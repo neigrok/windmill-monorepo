@@ -7,7 +7,8 @@ nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
-password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and sends nothing yet. The build order and its
+password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
+password and the owner's time zone are set, the backend's database (§3.2); it sends nothing yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -57,7 +58,9 @@ pools that every free person and anonymous phone shares are about to run out bef
   failed.
 - **D-3 Metric.** A named quantity with a unit (`nano_usd`, `count`, `flag`, `ms`) and an optional
   subject from a closed set, such as the pool `free_day` or the provider `anthropic`.
-- **D-4 Sample.** One value of one metric for one subject at one instant. Values are 64-bit integers.
+- **D-4 Sample.** One value of one metric for one subject at one instant: the instant of the reading that
+  produced it, except a closed day's count, which stands at the instant its day closed in the owner's time
+  zone. Rules and the report window day counts by that instant. Values are 64-bit integers.
 - **D-5 Rule.** A typed check over recent samples (§5), with its numbers taken from the rules file. It
   answers `firing` with a severity and the facts behind it, `clear`, or `unknown` when it cannot tell.
 - **D-6 Alert.** One occurrence of one rule firing for one subject, from the moment it fires until it
@@ -74,6 +77,9 @@ pools that every free person and anonymous phone shares are about to run out bef
 |---|---|---|---|
 | `ai` | `GET /internal/v1/budgets` on the AI service's internal listener (`ai:8085`) | the bearer secret `AI_READER_SECRET`, accepted on that route alone | `AI_READ_EVERY` |
 | `backend` | functions in the schema `analytics_reader` of the `windmill` database | a new role, `windmill_analytics_reader`, that may only call them | `BACKEND_READ_EVERY` |
+
+A source is read as soon as the process takes the lock, then every `AI_READ_EVERY` or `BACKEND_READ_EVERY`
+while it holds it.
 
 ### §3.1 The AI service
 
@@ -116,7 +122,7 @@ never return a row of a table:
 - **The functions** live in the schema `analytics_reader`. Each is written in PL/pgSQL, is
   `SECURITY DEFINER` with a fixed `search_path`, waits at most `READER_LOCK_TIMEOUT` for a lock whatever
   its caller set, runs in the owner's time zone (`ANALYTICS_TIME_ZONE`, fixed when the reader is
-  provisioned), and returns only a count. `EXECUTE` is revoked from `PUBLIC`.
+  provisioned), and returns only counts. `EXECUTE` is revoked from `PUBLIC`.
 - **`windmill_analytics_reader`**, the role the service logs in as, may connect to `windmill`, use the
   schema and execute the functions, and nothing else. Its HBA block admits it to `windmill` alone.
   `TEMPORARY` on `windmill` is revoked from `PUBLIC`, so it cannot create even a temporary table; the
@@ -130,14 +136,15 @@ never return a row of a table:
   defaults, so a reader that holds a transaction open can still keep a backend migration waiting on its
   table; only the functions' lock wait holds whatever the session sets.
 
-The functions, each returning a `bigint` count:
+The functions, each returning a `bigint` count, `events_counted` one row of a name and its count for each name it
+finds:
 
 | Function | Counts |
 |---|---|
 | `accounts_created(day date)` | accounts created on `day` |
 | `accounts_active(day date, event_names text[])` | accounts that recorded an event named in `event_names` on `day`, each once |
-| `events_cursor(before_at timestamptz)` | the highest event `id` recorded before the minute `before_at` falls in, or 0 |
-| `events_counted(after_id bigint, through_id bigint, event_name text)` | events named `event_name` with an `id` past `after_id` and up to `through_id` |
+| `events_cursor(before_at timestamptz)` | the highest `id` of an event a client recorded before the minute `before_at` falls in, or 0; the server's own events, those with a `server_key`, are passed by |
+| `events_counted(after_id bigint, through_id bigint, event_names text[])` | for each name in `event_names`, the events of that name with an `id` past `after_id` and through `through_id`, in one scan |
 | `one_paying()` | accounts whose production access holds now |
 | `one_periods_started(day date)`, `one_periods_refunded(day date)` | paid periods started, or refunded, on `day` |
 
@@ -151,7 +158,7 @@ The first columns the definer may read:
 | Table | Columns | For |
 |---|---|---|
 | `users` | `created_at` | accounts created |
-| `events` | `id`, `ts`, `name`, `user_id` | active accounts and counted steps |
+| `events` | `id`, `ts`, `name`, `user_id`, `server_key` | active accounts, counted steps and the cursor |
 | `account_entitlements` | `production_access_until` | accounts paying in production |
 | `period_grants` | `period_start_ms`, `refunded_at_ms` | paid periods started and refunded |
 
@@ -161,23 +168,72 @@ the database.
 The functions are the analytics service's, kept with its deployment, never in `backend/db/schema.sql`.
 PostgreSQL tracks no dependency from a PL/pgSQL body to a column, so no backend migration fails because
 of them; a view would make a migration that drops its column fail. A migration that drops or renames a
-column a function reads breaks that function: CI fails first (§10.3), and in production the source
-goes stale (§5.2) while the backend runs on. Dropping and re-adding a column also drops the definer's
-grant on it, which the provisioning step applies again on every deploy.
+column a function reads breaks that function: CI fails first (§10.3), and in production every backend
+reading fails and the source goes stale (§5.2) while the backend runs on. A column dropped and added again
+is a new column without the definer's grant, so its function fails until `analytics-db` runs again, as it
+does after `migrate` on every deploy. Provisioning passes by the catalog row a dropped column leaves
+behind, and replaces each function in place, keeping its identity, so it can run beside a reading.
 
 Two reads come from `events`:
 
 - **Counted steps** (`events.counted`). The service counts events by `id` past its stored cursor, so a
   count it has recorded never changes when the backend later deletes rows for retention
   (`WINDMILL_EVENTS_RETENTION_DAYS`) or an account's erasure. `ts` is set when the inserting
-  transaction starts, so the cursor moves only past rows older than `CURSOR_LAG`, which assumes every
-  transaction that inserts events commits within it; the event intake's inserts are single short
-  statements. The cursor moves by whole minutes.
+  transaction starts, so the cursor moves only past client events older than `CURSOR_LAG`, which
+  assumes every transaction that inserts a client's events commits within it; the event intake's
+  inserts are single short statements. The server records its own events, some late in a long
+  transaction that gives them its start as their time, so the cursor passes them by and never moves
+  past a client's event on their account. The cursor moves by whole minutes, at most `EVENT_STEP_MAX`
+  ids a reading, so a backlog drains over several readings, each one scan. The first reading places it
+  and counts nothing. It never moves back: a reading at an earlier instant, after the clock moved back
+  or from a second process in the moment both count themselves holders (INV-8), leaves it where it
+  stands. A step is kept only while the cursor still stands where the step began, so no event is
+  counted twice.
 - **Active accounts** (`accounts.active`). Distinct accounts cannot be added up across cursor steps
-  without keeping ids, so each closed day is counted once, by one function, the morning after.
+  without keeping ids, so each closed day is counted once, by one function.
 
-Only event names on the service's allowlist are counted, each mapped there to its product; event names
-do not all name their product.
+**A restore.** When the backend holds no client event as high as the cursor, its database was restored
+from a dump taken before the cursor passed them: the reading places the cursor again where a first
+reading would, and counts nothing. The restore procedure (`backend/deploy/README.md`) runs `analytics-db`,
+then starts the service and waits for its first backend reading before the server, so nothing recorded
+after the restore is lost.
+
+**Closed days.** A reading asks for the `DAYS_BACK` days before the owner's today, as Postgres decides
+them in the owner's zone, each with the instant it closed. It counts each day not counted yet once
+`DAY_SETTLE` has passed since that instant, so a sign-up still committing at midnight and a paid period
+the subscription feed brings late are in the day's count, and the day is counted before `REPORT_AT`. A
+day is counted whole by one reading and kept once: `accounts.created`, `accounts.active` by product,
+`one.periods_started` and `one.periods_refunded`.
+
+**The allowlist.** The service counts only the client event names on its allowlist,
+`analytics_domain::Event`: a name that records a change a person made, or a question they put to a
+Coach, once the change is written. Each belongs to one product and is the subject of `events.counted`;
+`accounts.active` counts an account in a product when it recorded one of that product's names on the
+day.
+
+| Name | Product | Records |
+|---|---|---|
+| `birth` | roadmap | a roadmap planted |
+| `roadmap_board_complete` | roadmap | a step marked done |
+| `roadmap_board_edit` | roadmap | a step's edit saved |
+| `roadmap_coach_turn` | roadmap | a turn asked of the roadmap Coach |
+| `journal_line_saved` | journal | a page with text saved |
+| `journal_talk_started` | journal | a Talk take begun |
+| `gym_session_started` | gym | a workout started |
+| `gym_set_logged` | gym | a set logged |
+| `gym_session_finished` | gym | a workout finished |
+| `gym_routine_saved` | gym | a routine created or updated |
+| `gym_bodyweight_saved` | gym | a weigh-in saved |
+| `gym_ask_started` | gym | a question put to the gym Coach |
+
+Left out: opening, viewing and navigating; onboarding, signing in and out, the subscription offer,
+sync, storage and the app's lifecycle; a name that also records an opening, a cancel or a failure,
+which a count by name cannot tell from a save (`roadmap_step_edit`, `roadmap_board_create`,
+`roadmap_board_delete`, `gym_setup_step`, `gym_workout_adjusted`, `gym_hidden_workout`, `roadmap_write`,
+`roadmap_plant`); a second event for a change another name counts (`gym_activity_set_logged`,
+`gym_ask_outcome`, `journal_talk_ended`, `journal_talk_undone`); and the events the server records
+itself. A write that records no allowlisted name is not counted: the web journal's, a weigh-in on iOS and
+the web (recorded as `gym_action`), a routine saved on the web, and every write through MCP.
 
 ### §3.3 Which source is the authority
 
@@ -191,15 +247,22 @@ do not all name their product.
 
 ## §4 Samples
 
-Each reading writes its samples in one transaction, at the instant the read began, and only while the
-lock taken when it began is still held at its commit; a reading begun under a lock since lost is
-dropped. Each source keeps when it was last read whole or in part, and when it last failed and why.
-Money is a
+Each reading writes in one transaction, and only while the lock taken when it began is still held at its
+commit; a reading begun under a lock since lost is dropped:
+
+- its samples, at the instant the read began;
+- from the backend, each closed day it counted, under that day and once (a day already counted keeps its
+  first count), standing at the instant that day closed in the owner's time zone, as Postgres decided it
+  on the reader's session;
+- and its step over events, with the cursor's move, only while the cursor still stands where the step
+  began (§3.2).
+
+Each source keeps when it was last read whole or in part, and when it last failed and why. Money is a
 nonnegative integer number of nano-USD, as in the AI service. A projection computes in 128-bit
 integers. Metric names and their subjects are enums in the domain, so a rule or a report cannot name
 one that does not exist.
 
-The first metrics:
+The first metrics, each read from one source:
 
 | Metric | Subject | Unit | Source |
 |---|---|---|---|
@@ -462,19 +525,25 @@ changing its column or field passes. Such a change names its readers in its own 
 
 The service follows AGENTS.md, Observability.
 
-- One structured line for each write: `source.read` (source, outcome or cause, samples, duration),
+- One structured line for each write: `source.read` (source, outcome or cause, the samples it kept and,
+  from the backend, the closed days it kept, duration),
   `alert.open`, `alert.escalate`, `alert.acknowledge`, `alert.resolve` (rule, subject, severity),
   `sink.send` (what was sent, outcome or cause, duration), `report.make` and `telegram.update`
   (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock` or `telegram`.
+- A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the
+  backend answered. A reading its own database cannot load for, or cannot keep, writes that failure's line
+  in place of an `ok` one: `store.connect`, `store.read` (the backend's counts the service holds could not
+  be loaded, so nothing is read) or `store.record`, with its door, its source and its duration.
 - Reported to Sentry under a static name, at once for a cause not reported before, then at most once an
   hour for each name, source and cause while it lasts: a source
   that cannot be read (`source.read`, with its cause, never the driver's message), its own database
   (`store.*`), a sink refusing (`sink.telegram`), changes left unsent (`sink.unsent`, §6.2), a rules
   file that does not load (`config.load`).
 - The service checks in to the Sentry Cron Monitor `analytics-cycle` once a minute, and only when every
-  loop has made progress within its own bound. A missed check-in is how a dead or stuck analytics
-  service is noticed; routing it to the owner is infrastructure's, and is a gate on the first alert the
-  service is trusted with (R-2).
+  loop has made progress within its own bound. A source's loop is bound by its read interval, the
+  longest its reading may take, and one statement of its own database. A missed check-in is how a dead
+  or stuck analytics service is noticed; routing it to the owner is infrastructure's, and is a gate on
+  the first alert the service is trusted with (R-2).
 - It emits no product event.
 - Nothing it logs or reports carries what INV-3 forbids, a secret, a Telegram URL or a message's text.
 
@@ -483,7 +552,7 @@ The service follows AGENTS.md, Observability.
 | Down | What happens |
 |---|---|
 | The AI service | `ai` goes stale after `STALE_AFTER`; its rules hold their alerts as they are; `source.read` reports to Sentry. |
-| The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. A closed day first counted after its `count` rule's window has passed raises no alert. |
+| The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. A closed day first counted after its `count` rule's window has passed raises no alert. Restored from a backup, it is read before the server starts, and the cursor is placed again (§3.2). |
 | Telegram | Alerts open and resolve; the sender retries, and sends each alert's latest state once Telegram answers (§6.2); `sink.unsent` past `UNSENT_AFTER`. |
 | The service's own database | Nothing is read or sent; `store.*` reports to Sentry; the Cron Monitor misses check-ins. |
 | This service | Nothing else changes (P-1). The Cron Monitor misses check-ins. A condition that came and went while it was down is not seen. |
@@ -500,6 +569,9 @@ The service follows AGENTS.md, Observability.
 | `READER_LOCK_TIMEOUT` | 1 s |
 | `READER_IDLE_TIMEOUT` | 10 s |
 | `CURSOR_LAG` | 1 min |
+| `EVENT_STEP_MAX` | 100,000 event ids |
+| `DAYS_BACK` | 35 days |
+| `DAY_SETTLE` | 6 h |
 | `CLEAR_AFTER` | 3 readings in a row |
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |

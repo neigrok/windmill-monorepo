@@ -143,6 +143,8 @@ class AnalyticsReaderTest(unittest.TestCase):
               (5, '2026-12-01T09:00:00Z', {account(3)}, 'page_viewed'),
               (6, '2026-12-02T04:59:59Z', {account(4)}, 'session_started'),
               (7, '2026-12-02T05:00:00Z', {account(3)}, 'session_started');
+            insert into events (id, ts, user_id, name, server_key) values
+              (8, '2026-12-01T06:30:00Z', {account(1)}, 'subscription_started', 'subscription:1');
             insert into account_entitlements (account_id, production_access_until, entitlement, seq) values
               ({account(1)}, (extract(epoch from now() + interval '1 day') * 1000)::bigint, '{{}}', 1),
               ({account(2)}, (extract(epoch from now() + interval '1 hour') * 1000)::bigint, '{{}}', 2),
@@ -165,9 +167,11 @@ class AnalyticsReaderTest(unittest.TestCase):
                    analytics_reader.accounts_active('2026-12-02', array['session_started']);
             select analytics_reader.events_cursor('2026-12-01T07:00:59.999Z'),
                    analytics_reader.events_cursor('2026-12-01T07:01:00Z'),
-                   analytics_reader.events_cursor('2026-11-01T00:00:00Z');
-            select analytics_reader.events_counted(1, 4, 'session_started'),
-                   analytics_reader.events_counted(0, 7, 'session_started');
+                   analytics_reader.events_cursor('2026-11-01T00:00:00Z'),
+                   analytics_reader.events_cursor('infinity');
+            select * from analytics_reader.events_counted(0, 8, array['session_started', 'workout_finished', 'birth'])
+            order by name;
+            select * from analytics_reader.events_counted(1, 4, array['session_started']);
             select analytics_reader.one_paying();
             select analytics_reader.one_periods_started('2026-12-01'), analytics_reader.one_periods_refunded('2026-12-01');
         """, "-v", "ON_ERROR_STOP=1")
@@ -237,19 +241,20 @@ class AnalyticsReaderTest(unittest.TestCase):
         reader_block = ("# BEGIN windmill_analytics_reader: written by analytics-db on every deploy\n" +
                         (DEPLOY / "analytics-db/reader.pg_hba.conf").read_text() + "# END windmill_analytics_reader\n")
         self.assertIn("# END windmill_analytics\n" + reader_block + "# BEGIN windmill_subscriptions: ", written)
-        self.assertEqual((counts.returncode, counts.stdout, counts.stderr),
-                         (0, "1|2|0|1\n3|1\n2|3|0\n2|5\n2\n2|2\n", ""))
+        self.assertEqual((counts.returncode, counts.stdout, counts.stderr), (0, "1|2|0|1\n3|1\n2|3|0|7\n"
+                         "session_started|5\nworkout_finished|1\nsession_started|2\n2\n2|2\n", ""))
         self.assertEqual((refusals.returncode, dict(line.rsplit(" ", 1) for line in refusals.stdout.splitlines())),
                          (0, {label: "42501" for label in probes}))
         self.assertLessEqual({"public.users", "public.events", "public.events_id_seq", "public.account_entitlements",
                               "public.period_grants"}, set(relations))
         executes = "{windmill_analytics_definer=X/windmill_analytics_definer,windmill_analytics_reader=X/windmill_analytics_definer}"
-        functions = ("accounts_active(date,text[])", "accounts_created(date)", "events_counted(bigint,bigint,text)",
-                     "events_cursor(timestamp with time zone)", "one_paying()", "one_periods_refunded(date)",
-                     "one_periods_started(date)")
+        functions = (("accounts_active(date,text[])", "bigint"), ("accounts_created(date)", "bigint"),
+                     ("events_counted(bigint,bigint,text[])", "record"),
+                     ("events_cursor(timestamp with time zone)", "bigint"), ("one_paying()", "bigint"),
+                     ("one_periods_refunded(date)", "bigint"), ("one_periods_started(date)", "bigint"))
         columns = (("account_entitlements", "production_access_until"), ("events", "id"), ("events", "name"),
-                   ("events", "ts"), ("events", "user_id"), ("period_grants", "period_start_ms"),
-                   ("period_grants", "refunded_at_ms"), ("users", "created_at"))
+                   ("events", "server_key"), ("events", "ts"), ("events", "user_id"),
+                   ("period_grants", "period_start_ms"), ("period_grants", "refunded_at_ms"), ("users", "created_at"))
         self.assertEqual(catalog.splitlines(), [
             "role|windmill_analytics_definer|f|f|t|f|f|f|f|-1|",
             "role|windmill_analytics_reader|t|f|t|f|f|f|f|2|"
@@ -258,8 +263,8 @@ class AnalyticsReaderTest(unittest.TestCase):
             "schema|analytics_reader|windmill_analytics_definer|{windmill_analytics_definer=UC/windmill_analytics_definer,"
             "windmill_analytics_reader=U/windmill_analytics_definer}",
             *[f'function|analytics_reader.{function}|windmill_analytics_definer|t|s|plpgsql|'
-              f'{{"search_path=pg_catalog, pg_temp",lock_timeout=1s,TimeZone=America/New_York}}|{executes}|bigint'
-              for function in functions],
+              f'{{"search_path=pg_catalog, pg_temp",lock_timeout=1s,TimeZone=America/New_York}}|{executes}|{returns}'
+              for function, returns in functions],
             *[f"column|{table}|{column}|windmill_analytics_definer|SELECT" for table, column in columns],
             "catalog functions|29|0"])
         self.assertEqual([
@@ -278,13 +283,14 @@ class AnalyticsReaderTest(unittest.TestCase):
         calls = {"accounts_created": "analytics_reader.accounts_created(current_date)",
                  "accounts_active": "analytics_reader.accounts_active(current_date, array['a'])",
                  "events_cursor": "analytics_reader.events_cursor(now())",
-                 "events_counted": "analytics_reader.events_counted(0, 10, 'a')",
+                 "events_counted": "analytics_reader.events_counted(0, 10, array['a'])",
                  "one_paying": "analytics_reader.one_paying()",
                  "one_periods_started": "analytics_reader.one_periods_started(current_date)",
                  "one_periods_refunded": "analytics_reader.one_periods_refunded(current_date)"}
         reads = {("users", "created_at"): ["accounts_created"], ("events", "id"): ["events_cursor", "events_counted"],
                  ("events", "ts"): ["accounts_active", "events_cursor"],
                  ("events", "name"): ["accounts_active", "events_counted"], ("events", "user_id"): ["accounts_active"],
+                 ("events", "server_key"): ["events_cursor"],
                  ("account_entitlements", "production_access_until"): ["one_paying"],
                  ("period_grants", "period_start_ms"): ["one_periods_started"],
                  ("period_grants", "refunded_at_ms"): ["one_periods_refunded"]}
@@ -318,6 +324,67 @@ class AnalyticsReaderTest(unittest.TestCase):
                 self.assertEqual((restored.returncode, restored.stdout, working), (0, LEDGER_PASSED +
                     "PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
                     "unchanged)\n", {name: "00000" for name in calls}))
+
+    def test_a_column_dropped_for_good_fails_the_reader_until_it_is_added_again_and_then_regains_its_grant(self):
+        cursor = "select analytics_reader.events_cursor(now());\n\\echo events_cursor :SQLSTATE\n"
+        answers = lambda result: dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if " " in line)
+        grants = ("select attname, attisdropped, attacl from pg_attribute "
+                  "where attrelid = 'public.events'::regclass and attacl is not null order by attnum")
+        provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
+        # Dropped outside any transaction, the column leaves its catalog row behind with the grant it held.
+        self.backend("alter table public.events drop column server_key")
+        missing = self.provision("analytics-db")
+        failing = answers(self.psql("windmill_analytics_reader", "windmill", cursor))
+        self.backend("alter table public.events add column server_key text")
+        ungranted = answers(self.psql("windmill_analytics_reader", "windmill", cursor))
+        restored = self.provision("analytics-db")
+        again = self.provision("analytics-db")
+        working = answers(self.psql("windmill_analytics_reader", "windmill", cursor))
+        held = self.backend(grants).splitlines()
+
+        self.assertEqual(provisioned, [0, 0, 0])
+        self.assertEqual((missing.returncode, missing.stdout, missing.stderr.strip().splitlines()[-1]), (
+            3, LEDGER_PASSED, "FAIL windmill_analytics_reader role: reader.sql could not be applied"))
+        self.assertEqual((failing, ungranted, working),
+                         ({"events_cursor": "42703"}, {"events_cursor": "42501"}, {"events_cursor": "00000"}))
+        passed = (LEDGER_PASSED + "PASS windmill_analytics_reader role: provisioned, admitted to the database windmill "
+                  "alone (rules unchanged)\n")
+        self.assertEqual([(restored.returncode, restored.stdout), (again.returncode, again.stdout)],
+                         [(0, passed), (0, passed)])
+        granted = "{windmill_analytics_definer=r/windmill}"
+        self.assertEqual(held, [
+            f"id|f|{granted}", f"ts|f|{granted}", f"user_id|f|{granted}", f"name|f|{granted}",
+            f"........pg.dropped.8........|t|{granted}", f"server_key|f|{granted}"])
+
+    # The deploy README's restore, as the backend's role: --no-owner --no-acl leaves the schema and its functions to
+    # that role and the reader without the schema, so every call is refused until analytics-db runs.
+    def test_a_restored_windmill_refuses_the_reader_until_analytics_db_runs_and_then_holds_its_rules_again(self):
+        calls = ("select analytics_reader.one_paying();\n\\echo one_paying :SQLSTATE\n"
+                 "select analytics_reader.events_cursor(now());\n\\echo events_cursor :SQLSTATE\n")
+        answers = lambda result: dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if " " in line)
+        held = ("select distinct proowner::regrole from pg_proc where pronamespace = 'analytics_reader'::regnamespace;\n"
+                "select nspowner::regrole from pg_namespace where nspname = 'analytics_reader';\n"
+                "select has_database_privilege('windmill_analytics_reader', 'windmill', 'TEMPORARY');")
+        provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
+        self.compose("exec", "-T", "db", "pg_dump", "-U", "windmill", "-Fc", "-f", "/tmp/windmill.dump", "windmill")
+        self.compose("exec", "-T", "db", "dropdb", "-U", "windmill", "windmill")
+        self.compose("exec", "-T", "db", "createdb", "-U", "windmill", "-O", "windmill", "windmill")
+        self.compose("exec", "-T", "db", "pg_restore", "-U", "windmill", "-d", "windmill", "--single-transaction",
+                     "--exit-on-error", "--no-owner", "--no-acl", "/tmp/windmill.dump")
+        refused = answers(self.psql("windmill_analytics_reader", "windmill", calls))
+        restored = self.backend(held).splitlines()
+        provisioned_again = self.provision("analytics-db")
+        working = answers(self.psql("windmill_analytics_reader", "windmill", calls))
+        again = self.backend(held).splitlines()
+
+        self.assertEqual(provisioned, [0, 0, 0])
+        self.assertEqual((refused, restored),
+                         ({"one_paying": "42501", "events_cursor": "42501"}, ["windmill", "windmill", "t"]))
+        self.assertEqual((provisioned_again.returncode, provisioned_again.stdout), (0, LEDGER_PASSED +
+            "PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
+            "unchanged)\n"))
+        self.assertEqual((working, again), ({"one_paying": "00000", "events_cursor": "00000"},
+                                            ["windmill_analytics_definer", "windmill_analytics_definer", "f"]))
 
     def test_without_its_password_or_time_zone_nothing_of_the_reader_is_made_and_with_both_only_its_block_joins(self):
         one_shots = ("subscriptions-db", "ai-db", "analytics-db")

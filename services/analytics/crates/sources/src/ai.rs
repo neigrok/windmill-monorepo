@@ -1,3 +1,4 @@
+use crate::SetupFailure;
 use analytics_domain::{
     Answer, BackgroundHour, Budget, Cause, Fuse, NanoUsd, Period, Pool, Provider, SharedLedger,
     UnixMillis,
@@ -5,11 +6,9 @@ use analytics_domain::{
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use std::fmt;
 use std::time::Duration;
 
 const BUDGETS: &str = "/internal/v1/budgets";
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 // Every period's budgets add two rows a day, about 110 KB a year; past this the answer is refused as decode.
 const MAX_BODY: usize = 4 * 1024 * 1024;
 
@@ -22,25 +21,6 @@ impl ReaderSecret {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SetupFailure {
-    Url,
-    Secret,
-    Tls,
-}
-
-impl fmt::Display for SetupFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Url => formatter.write_str("url"),
-            Self::Secret => formatter.write_str("secret"),
-            Self::Tls => formatter.write_str("tls"),
-        }
-    }
-}
-
-impl std::error::Error for SetupFailure {}
-
 // The AI service's budgets door on its internal listener, read with the reader secret as a bearer.
 pub struct AiSource {
     http: Client,
@@ -49,6 +29,9 @@ pub struct AiSource {
 }
 
 impl AiSource {
+    // A whole reading, its connection and the answer's body, ends within this.
+    pub const READ_DEADLINE: Duration = Duration::from_secs(10);
+
     // `internal` is the listener's origin, such as `http://ai:8085`; the secret has the form the AI deploy accepts.
     pub fn new(internal: &str, secret: ReaderSecret) -> Result<Self, SetupFailure> {
         let origin = Url::parse(internal).map_err(|_| SetupFailure::Url)?;
@@ -73,8 +56,8 @@ impl AiSource {
             .retry(reqwest::retry::never())
             .no_proxy()
             .referer(false)
-            .connect_timeout(REQUEST_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
+            .connect_timeout(Self::READ_DEADLINE)
+            .timeout(Self::READ_DEADLINE)
             .build()
             .map_err(|_| SetupFailure::Tls)?;
         Ok(Self {

@@ -380,8 +380,9 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
-  # Holds its lock, checks in to Sentry's analytics-cycle monitor and reads the AI service's budgets door, and sends
-  # nothing yet (services/analytics/RUNBOOK.md). No port, and on default alone, which reaches db and ai:8085.
+  # Holds its lock, checks in to Sentry's analytics-cycle monitor, reads the AI service's budgets door and the backend's
+  # database as windmill_analytics_reader, and sends nothing yet (services/analytics/RUNBOOK.md). No port, and on default
+  # alone, which reaches db and ai:8085.
   analytics:
     image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
     restart: unless-stopped
@@ -407,6 +408,11 @@ services:
       # source unread.
       AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}
       AI_READER_SECRET: ${AI_READER_SECRET:-}
+      # The reader's URL arrives only with its password, which is hex and so sits in it unescaped. With the owner's time
+      # zone it lets the service read the backend's database; either empty, or the zone `malformed`, leaves the backend
+      # source unread.
+      ANALYTICS_READER_DATABASE_URL: ${ANALYTICS_READER_DB_PASSWORD:+postgresql://windmill_analytics_reader:${ANALYTICS_READER_DB_PASSWORD}@db:5432/windmill}
+      ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 

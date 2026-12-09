@@ -1,17 +1,21 @@
 # Operating the analytics service
 
 The analytics service runs in production with its own database, `windmill_analytics`, and sends nothing: it
-migrates that database, holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it
-and its reader secret is set, reads the AI service's budgets door once a minute and keeps what it read. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
+migrates that database, holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it,
+reads its sources and keeps what it read: the AI service's budgets door once a minute while its reader secret is set,
+and the backend's database every 15 minutes while its reader's password and the owner's time zone are set. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
 [deployment runbook](../../backend/deploy/README.md#the-analytics-service).
 
 ## Build and local checks
 
-Run from `services/analytics`. Rustup reads the pinned toolchain. The storage and service tests need a
-disposable PostgreSQL 16 in `ANALYTICS_TEST_DATABASE_URL`, whose role may create databases, terminate
-sessions and alter databases, as CI's `postgres` does; each test makes databases of its own and drops them.
+Run from `services/analytics`. Rustup reads the pinned toolchain. The storage, source and service tests need a
+disposable PostgreSQL 16 in `ANALYTICS_TEST_DATABASE_URL`, whose role is a superuser, as CI's `postgres` is: it
+creates, alters and drops databases, ends sessions and creates `windmill_analytics_reader`. Each test makes databases
+of its own and drops them. The backend source's tests build the backend's database from `backend/db/schema.sql` and
+provision the reader on it with `backend/deploy/analytics-db/reader.sql`, both through `psql`, which must be on the
+`PATH`; the reader's role and its two sessions belong to the whole server, so those tests take turns.
 
 ```sh
 ./check-dependencies.sh
@@ -34,17 +38,17 @@ message or a panic's message.
 
 | `operation` | Level | When | Fields |
 |---|---|---|---|
-| `service.start` | INFO | its signal handlers are in place | `release`, `sentry` (whether a DSN is set), `ai` (whether the AI source is set) |
+| `service.start` | INFO | its signal handlers are in place | `release`, `sentry` (whether a DSN is set), `ai` (whether the AI source is set), `backend` (whether the backend source is set) |
 | `store.migrate` | INFO | its database is migrated | `outcome: ok`, `duration_ms` |
 | `lock.wait` | INFO | another session holds the lock; it asks again every 5 s and logs this once until it takes it | |
 | `lock.held` | INFO | it took the lock | |
 | `lock.lost` | WARN | a proof of the lock's session failed, so it holds nothing and will ask again 5 s later | |
-| `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name: `lock` or `ai` |
-| `source.read` | INFO | a reading of a source succeeded | `door: poll`, `source: ai`, `outcome: ok`, `samples`, `duration_ms` |
+| `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name: `lock`, `ai` or `backend` |
+| `source.read` | INFO | a reading of a source succeeded and was kept | `door: poll`, `source: ai` or `backend`, `outcome: ok`, `samples` (every value it kept, its closed days' and its step's included), `days` (for `backend`, the closed days it kept), `duration_ms` |
 | `source.read` | WARN | a reading left a pool unread, every time; the rest of it is kept | `door: poll`, `source: ai`, `outcome: partial`, `cause: ambiguous_budget`, `ambiguous` (the pools left unread, comma-separated), `samples`, `duration_ms`, `sentry_event_id` when this one was reported |
-| `source.read` | ERROR | a reading failed, every time | `door: poll`, `source: ai`, `outcome: failed`, `cause`, `stale` (whether the source is stale after it; absent when its own database could not keep the reading), `duration_ms`, `sentry_event_id` when this one was reported |
-| `source.read` | WARN | a reading was not kept because the lock was lost after it began; never reported | `door: poll`, `source: ai`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
-| `store.connect`, `store.migrate`, `store.lock`, `store.record`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported |
+| `source.read` | ERROR | a reading failed, every time | `door: poll`, `source: ai` or `backend`, `outcome: failed`, `cause`, `stale` (whether the source is stale after it; absent when its own database could not keep the reading), `duration_ms`, `sentry_event_id` when this one was reported |
+| `source.read` | WARN | a reading was not kept because the lock was lost after it began; never reported | `door: poll`, `source: ai` or `backend`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
+| `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `store.read` is the backend's counts the service holds, which a backend reading starts from and without which it reads nothing; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported; from a source's loop also `door: poll`, `source`, `outcome: failed` and `duration_ms` |
 | `service.panic` | ERROR | a panic | `location`, `sentry_event_id` |
 | `service.stop` | INFO | it stopped on a signal | `signal` |
 
@@ -52,22 +56,27 @@ message or a panic's message.
 `configuration`, `other`, or a five-character SQLSTATE, such as `57P01` for a session the server ended, `55000` for a
 database that takes no connections and `28P01` for a refused password; `timeout` is a connection past 10 s, a
 migration past 30 s, a statement on the lock's session or a reading's write past 2 s. `io` for `health.write`;
-`timeout` for a stop past 5 s. For a failed `source.read`: `timeout` (no answer within 10 s), `connect` (no connection,
-an answer cut short, or an answer that is not HTTP), `status_<code>` (the door refused, such as `status_401` for a
-reader secret it does not accept) and `decode` (an answer that is not the door's shape or not exact money, past 4 MiB,
-or one the AI service never writes: a period that starts before the epoch or not before its end, fuses that do not
-name each provider once, a background hour past 64 bits). A partial one has `ambiguous_budget` (two budgets of one
-pool in the period holding the read), a dropped one `lock_lost`.
+`timeout` for a stop past 5 s. For a failed `source.read` of `ai`: `timeout` (no answer within 10 s), `connect` (no
+connection, an answer cut short, or an answer that is not HTTP), `status_<code>` (the door refused, such as
+`status_401` for a reader secret it does not accept) and `decode` (an answer that is not the door's shape or not exact
+money, past 4 MiB, or one the AI service never writes: a period that starts before the epoch or not before its end,
+fuses that do not name each provider once, a background hour past 64 bits). For `backend`: `timeout` (the reading
+past 60 s, or a statement the server cancelled), `connect` (no session, or one cut off without an answer), `decode`, or
+the five-character SQLSTATE the backend's database answered, which the [section below](#when-the-backend-source-fails-or-goes-stale)
+reads. A partial one has `ambiguous_budget` (two budgets of one pool in the period holding the read), a dropped one
+`lock_lost`.
 
-A reading the service keeps writes its samples and its source's last good read on a session of its own; when that
-fails, `source.read` still says what was read, and `store.connect` or `store.record` says why it was not kept. A
-reading begun before the process lost the lock is not kept either, even once it holds the lock again, and says
-`dropped`.
+A reading the service keeps writes its samples and its source's last good read on a session of its own. When that
+fails, the `store.connect` or `store.record` line, with the reading's `source` and `duration_ms`, is the reading's line
+and no `ok` follows it; a reading whose source failed still writes its failed `source.read`, without `stale`. A reading
+begun before the process lost the lock is not kept either, even once it holds the lock again, and says `dropped`.
+`samples` and `days` count what the reading added: a closed day another reading kept first adds nothing.
 
 A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
 SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare
 `http` or `https` origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits,
-`_` or `-`) on stderr, exit code 1; `analytics: tls` when its HTTP client cannot be built. A loop that ended on its own stops
+`_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL) on
+stderr, exit code 1; `analytics: tls` when its HTTP client cannot be built. A loop that ended on its own stops
 it with `analytics: loop_ended`, exit code 1.
 
 ## What it reports to Sentry
@@ -75,7 +84,7 @@ it with `analytics: loop_ended`, exit code 1.
 The service shares the backend's Sentry project and `SENTRY_ENVIRONMENT`; its release is the commit its
 image was built from.
 
-- **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.record`, `health.write` and `service.stop`, each an
+- **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `health.write` and `service.stop`, each an
   event whose message is the name, tagged `operation` and `cause` and grouped by the two. `source.read`, from a failed
   or a partial reading, is tagged `source` too and grouped by the three. Each is reported at once, then at most once an
   hour for its operation, source and cause while it lasts: a source that fails for a day sends 24 events, and a cause
@@ -106,7 +115,8 @@ docker compose logs --since 1h analytics | grep '"operation":"source.read"' | ta
 ```
 
 A healthy container has logged `service.start`, `store.migrate` and either `lock.held` or `lock.wait`, and, holding
-the lock with `ai: true`, a `source.read` line each minute.
+the lock, a `source.read` line for `ai` each minute with `ai: true` and one for `backend` as it took the lock and every
+15 minutes after with `backend: true`.
 
 What it kept, as its own role, which asks for `ANALYTICS_DB_PASSWORD` from `.env`:
 
@@ -115,6 +125,10 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "selec
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   select metric, subject, value from samples where read_at_ms = (select max(read_at_ms) from samples)
   order by metric, subject"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select day, metric, subject, value, to_timestamp(closes_at_ms / 1000.0) as closed from day_counts
+  where day >= current_date - 3 order by day, metric, subject"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "select event_id from events_cursor"
 ```
 
 ## When `analytics-cycle` misses
@@ -188,11 +202,78 @@ The same hand read is what the stored samples are checked against: each pool's `
 `ai.pool.limit` and `ai.pool.resets_at` are the current period's `spent`, `held`, `limit` and `period.end`, in
 nano-USD and milliseconds.
 
+## When the backend source fails or goes stale
+
+A failed reading writes `source.read` with `source: backend` and its `cause` every 15 minutes and reports it at once,
+then at most once an hour while it lasts; `stale` turns `true` once no reading has succeeded for 60 minutes. It keeps
+nothing but its cause: no day is counted and the cursor does not move, so the next reading that succeeds counts every
+closed day it missed, back to 35 days, and every event past the cursor. By `cause`:
+
+- **`42703`**: a function reads a column the backend no longer has, after a migration that dropped or renamed it.
+  Every backend reading fails, since a failed reading keeps nothing and the next one meets the same function again,
+  so the source goes stale until `reader.sql` matches the schema. `reader.sql` must change with the migration; until
+  it does, `analytics-db` fails too and ends in `FAIL windmill_analytics_reader role: reader.sql could not be applied`
+  (deploy README, "The reader of the backend's database").
+- **`42501`**: the reader may not do what a reading asks, until `analytics-db` runs again: a column a function reads
+  was dropped and added again, a new column without the definer's grant; or `windmill` was restored and `analytics-db`
+  has not run since, so the reader lacks `USAGE` on the schema. A deploy runs `analytics-db` after `migrate`, and the
+  restore procedure runs it before it starts this service; otherwise run `docker compose run --rm --no-deps -T
+  analytics-db` and read its last line. It passes by the catalog row a dropped column leaves behind.
+- **`55P03`**: a function waited its 1 s for a lock a migration or the backend held. One now and then is a deploy's
+  migration and needs nothing; one every reading is a lock held for long, which `pg_locks` names.
+- **`57P01`**: the server ended the reader's session, as `pg_terminate_backend`, a restart of `db` or the deploy's
+  emptying of a secret does. The next reading opens a session of its own.
+- **`53300`**: the reader's two sessions are taken. The service holds one at most; list who holds them with
+  `select pid, application_name, backend_start from pg_stat_activity where usename = 'windmill_analytics_reader'
+  and backend_type = 'client backend'`, as the backend's role, and end what belongs to no running container.
+- **`28P01`**: the database refuses the reader's password: a deploy that rotated `ANALYTICS_READER_DB_PASSWORD` and
+  left this container on the old one, or an `analytics-db` that has not run since. Run `analytics-db`, then `docker
+  compose up -d --no-deps analytics`.
+- **`3D000`**: there is no database `windmill`, as in the middle of a restore. The restore procedure stops this service
+  first ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)).
+- **`22023`**: Postgres knows no time zone by the name `ANALYTICS_TIME_ZONE` holds. `analytics-db` refuses the same
+  zone, so its last line says so too; set the GitHub secret to a name `pg_timezone_names` holds.
+- **`connect`** or **`timeout`**: `db` is down or not answering, or a reading took past 60 s. `docker compose ps db`.
+- **`store.read`**, beside no `source.read`: the service's own database did not give it the counts it holds, so it read
+  nothing; the `store.*` steps above apply.
+
+A source that is never read, `backend: false` on `service.start`, is stale too: its URL or its zone is empty, or the
+zone is `malformed`. The deploy's lines for `analytics-db` say which secret is missing.
+
+The counts it kept are checked against the backend by calling the same functions as the reader (below). A day's row in
+`day_counts` is the count of that day taken by the reading at `read_at_ms`, the first reading at least 6 h after the
+day closed; it stands at `closes_at_ms`, the instant the day closed in the owner's time zone, and is never written
+again. `events.counted` samples are the events of the step each reading took, at most 100,000 ids a reading, so a
+day's events are the steps read that day and a backlog drains over several readings. The cursor never moves back but
+after a restore (below).
+
+## After a restore of the backend's database
+
+The restore procedure ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)) runs `analytics-db`,
+then starts this service and waits for its first `source.read` line with `"source":"backend","outcome":"ok"` before it
+starts the server and Caddy. When the dump was taken before the cursor passed its last events, that reading finds no
+client event as high as the cursor, places it again where a first reading would and counts nothing; otherwise it
+counts on from the cursor. Either way every event recorded after the restore is counted once, and each day counted
+before the restore keeps its count.
+
+When the script started the server without that line, because `analytics-db` failed or no reading came within two
+minutes, an event recorded between the server's start and the service's first good reading may go uncounted when its
+id does not pass the old cursor, since that reading either counts on from the old cursor or places the cursor again at
+the backend's, and counts neither way what lies below. Every event recorded after that reading is counted. Read
+`analytics-db`'s last line and the service's log from the restore on, as above, put right what they name, and start
+the service with `docker compose up -d --no-deps analytics`. To see where the cursor stands, as the service's own role
+on its database:
+
+```sh
+PGPASSWORD="$(sed -n 's/^ANALYTICS_DB_PASSWORD=//p' .env)" docker compose exec -T -e PGPASSWORD db \
+  psql "host=db user=windmill_analytics dbname=windmill_analytics" -XAtc 'select event_id from events_cursor'
+```
+
 ## Its reader of the backend's database
 
 `windmill_analytics_reader` may call the count functions in the schema `analytics_reader` of the backend's database,
-`windmill`, and nothing else; they count by day in the owner's time zone, `ANALYTICS_TIME_ZONE`. No process signs in
-as it yet. `analytics-db` provisions it on every deploy while `ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE`
+`windmill`, and nothing else; they count by day in the owner's time zone, `ANALYTICS_TIME_ZONE`. The service signs in
+as it to read the backend, on one session at a time. `analytics-db` provisions it on every deploy while `ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE`
 are set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`, `FAIL windmill_analytics_reader
 role: <what failed>`, `NOTE windmill_analytics_reader role: …` while either secret is empty, or `FAIL analytics
 reader: …` while the password is not 64 lowercase hex characters
@@ -210,9 +291,12 @@ Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-com
 `memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104
 bytes (13.5 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
 read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting it to
-Sentry once, until the source went stale; 8.1 MiB of it was the process's own. It was
-measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most two database sessions,
-the lock's and a reading's, one answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
+Sentry once, until the source went stale; 8.1 MiB of it was the process's own. With the backend source alone, it
+reached at most 13,516,800 bytes (12.9 MiB) in a container that read the backend's database as it took the lock,
+counting 35 closed days, was started again to fail with `42703`, and again to read the events recorded since. Both were
+measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most four database sessions,
+the lock's, an AI reading's write, a backend reading's on its own database and its reader's on the backend's, one
+answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
 most 30 envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.7 times the peak for what
 that queue holds while Sentry is slow and for an answer near 4 MiB; the measurement read answers under 1 KB.
 Reaching the limit kills the process, `docker inspect --format '{{.State.OOMKilled}}'` turns `true`, and

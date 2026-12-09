@@ -135,7 +135,7 @@ fn answered(pool_rows: Vec<Sample>) -> Answer {
     ]);
     Answer {
         samples,
-        ambiguous: vec![],
+        ..Answer::default()
     }
 }
 

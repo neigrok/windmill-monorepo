@@ -20,6 +20,7 @@ async fn a_panic_reports_its_place_to_the_logs_and_to_sentry_and_never_its_messa
         }),
         release: Some("0123abcd".to_owned()),
         ai: None,
+        backend: None,
     };
     let sentry = telemetry::start(&config, move || writer.clone());
 

@@ -4,10 +4,12 @@ pub mod poll;
 pub mod rules_file;
 pub mod telemetry;
 
-use analytics_sources::{AiSource, ReaderSecret, SetupFailure};
+use analytics_domain::BACKEND_READ_EVERY;
+use analytics_sources::{AiSource, BackendSource, ReaderSecret, SetupFailure, TimeZone};
 use analytics_storage::Store;
 use cycle::{Health, Liveness};
 use database::Lease;
+use poll::Reader;
 use sentry::types::Dsn;
 use std::sync::Arc;
 use std::time::Duration;
@@ -23,6 +25,10 @@ pub struct Config {
     pub release: Option<String>,
     // The AI source, read while both its address and its reader secret are set; neither leaves it unread (§10.2).
     pub ai: Option<AiSource>,
+    // The backend source, read while both the reader's address and the owner's time zone are set: the deploy leaves the
+    // address empty while the reader's password is unset, and the zone `malformed` when it is not one it accepts. Either
+    // unset leaves it unread.
+    pub backend: Option<BackendSource>,
 }
 
 // A DSN always comes with the environment its check-ins and Issues belong to.
@@ -55,11 +61,20 @@ impl Config {
                 )?)
             }
         };
+        let zone = optional("ANALYTICS_TIME_ZONE").filter(|zone| zone != "malformed");
+        let backend = match (optional("ANALYTICS_READER_DATABASE_URL"), zone) {
+            (Some(url), Some(zone)) => Some(
+                BackendSource::new(&url, TimeZone::new(zone))
+                    .map_err(|_| "ANALYTICS_READER_DATABASE_URL")?,
+            ),
+            _ => None,
+        };
         Ok(Self {
             database_url: optional("ANALYTICS_DATABASE_URL").ok_or("ANALYTICS_DATABASE_URL")?,
             sentry,
             release: optional("SENTRY_RELEASE"),
             ai,
+            backend,
         })
     }
 }
@@ -74,6 +89,8 @@ pub struct Pace {
     pub migration: Duration,
     // AI_READ_EVERY (spec §13).
     pub read_ai: Duration,
+    // BACKEND_READ_EVERY (spec §13).
+    pub read_backend: Duration,
 }
 
 impl Pace {
@@ -84,14 +101,16 @@ impl Pace {
         statement: Duration::from_secs(2),
         migration: Duration::from_secs(30),
         read_ai: Duration::from_secs(60),
+        read_backend: BACKEND_READ_EVERY,
     };
 }
 
-// Migrates its database, then holds the lock and runs the cycle loop, and the AI source's loop when it is set, until
+// Migrates its database, then holds the lock and runs the cycle loop, and a loop for each source that is set, until
 // `stop`; a loop that ends first ends it.
 pub async fn run(
     store: Store,
     ai: Option<AiSource>,
+    backend: Option<BackendSource>,
     pace: Pace,
     health: Health,
     stop: CancellationToken,
@@ -103,14 +122,20 @@ pub async fn run(
     let lease = Lease::default();
     let holding = lease.holding();
     let mut loops = JoinSet::new();
-    if let Some(ai) = ai {
-        loops.spawn(poll::read_ai(
-            ai,
+    for reader in [
+        ai.map(Reader::Ai),
+        backend.map(|backend| Reader::Backend(Box::new(backend))),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let progress = liveness.register(reader.source().as_str(), reader.bound(pace));
+        loops.spawn(poll::read(
+            reader,
             store.clone(),
             pace,
             holding.clone(),
-            // A tick's read and write each end within their deadlines, well inside the next tick.
-            liveness.register("ai", pace.read_ai * 2),
+            progress,
             stop.clone(),
         ));
     }

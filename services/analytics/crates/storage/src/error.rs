@@ -1,3 +1,4 @@
+use analytics_domain::Sqlstate;
 use sqlx::migrate::MigrateError;
 
 // Why the store failed, from a closed set: never the driver's message, which can carry an address or a role's name.
@@ -13,25 +14,13 @@ pub enum StoreError {
     Other,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Sqlstate([u8; 5]);
-
-impl Sqlstate {
-    fn new(code: &str) -> Option<Self> {
-        let code: [u8; 5] = code.as_bytes().try_into().ok()?;
-        code.iter()
-            .all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())
-            .then_some(Self(code))
-    }
-}
-
 impl StoreError {
     pub fn cause(&self) -> &str {
         match self {
             Self::Configuration => "configuration",
             Self::Connection => "connection",
             Self::Timeout => "timeout",
-            Self::Sqlstate(code) => std::str::from_utf8(&code.0).unwrap_or("other"),
+            Self::Sqlstate(code) => code.as_str(),
             Self::Protocol => "protocol",
             Self::Decode => "decode",
             Self::Migration => "migration",
@@ -50,7 +39,7 @@ impl From<sqlx::Error> for StoreError {
             Error::Database(error) if error.code().as_deref() == Some("57014") => Self::Timeout,
             Error::Database(error) => error
                 .code()
-                .and_then(|code| Sqlstate::new(&code))
+                .and_then(|code| Sqlstate::parse(&code))
                 .map_or(Self::Other, Self::Sqlstate),
             Error::Protocol(_) => Self::Protocol,
             Error::RowNotFound

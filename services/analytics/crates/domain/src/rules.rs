@@ -172,20 +172,7 @@ impl Rule {
         if matches!(kind, Kind::Runway { window, .. } if window < SHORTEST_RUNWAY_WINDOW) {
             return Err(Unfit::Window);
         }
-        let source = match first {
-            Metric::PoolSpent(_)
-            | Metric::PoolHeld(_)
-            | Metric::PoolLimit(_)
-            | Metric::PoolResetsAt(_)
-            | Metric::FusePaused(_)
-            | Metric::FuseSpent(_)
-            | Metric::BackgroundHourUsed => Source::Ai,
-            Metric::AccountsCreated
-            | Metric::AccountsActive(_)
-            | Metric::OnePaying
-            | Metric::OnePeriodsStarted
-            | Metric::OnePeriodsRefunded => Source::Backend,
-        };
+        let source = first.source();
         Ok(Self {
             id,
             kind,
