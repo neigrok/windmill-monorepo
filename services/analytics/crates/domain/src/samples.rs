@@ -6,12 +6,14 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Source {
     Ai,
+    Backend,
 }
 
 impl Source {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ai => "ai",
+            Self::Backend => "backend",
         }
     }
 
@@ -19,6 +21,7 @@ impl Source {
     pub fn stale_after(self) -> Duration {
         match self {
             Self::Ai => Duration::from_secs(10 * 60),
+            Self::Backend => Duration::from_secs(60 * 60),
         }
     }
 }
@@ -31,6 +34,7 @@ pub struct UnixMillis(pub i64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Unit {
     NanoUsd,
+    Count,
     Flag,
     Ms,
 }
@@ -39,6 +43,7 @@ impl Unit {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::NanoUsd => "nano_usd",
+            Self::Count => "count",
             Self::Flag => "flag",
             Self::Ms => "ms",
         }
@@ -100,6 +105,32 @@ impl Provider {
     }
 }
 
+// The products an account is counted active in (spec §4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Product {
+    Roadmap,
+    Journal,
+    Gym,
+}
+
+impl Product {
+    pub const ALL: [Self; 3] = [Self::Roadmap, Self::Journal, Self::Gym];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Roadmap => "roadmap",
+            Self::Journal => "journal",
+            Self::Gym => "gym",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|product| product.as_str() == name)
+    }
+}
+
 // A named quantity together with its subject (spec §4), so a metric cannot be named with a subject it does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Metric {
@@ -110,9 +141,45 @@ pub enum Metric {
     FusePaused(Provider),
     FuseSpent(Provider),
     BackgroundHourUsed,
+    AccountsCreated,
+    AccountsActive(Product),
+    OnePaying,
+    OnePeriodsStarted,
+    OnePeriodsRefunded,
 }
 
 impl Metric {
+    // Every metric with each of its subjects, in the order spec §4 lists them. A variant added to the enum is added here.
+    pub fn every() -> Vec<Self> {
+        let mut metrics = Vec::new();
+        for pool in Pool::ALL {
+            metrics.extend([
+                Self::PoolSpent(pool),
+                Self::PoolHeld(pool),
+                Self::PoolLimit(pool),
+                Self::PoolResetsAt(pool),
+            ]);
+        }
+        for provider in Provider::ALL {
+            metrics.extend([Self::FusePaused(provider), Self::FuseSpent(provider)]);
+        }
+        metrics.extend([Self::BackgroundHourUsed, Self::AccountsCreated]);
+        metrics.extend(Product::ALL.map(Self::AccountsActive));
+        metrics.extend([
+            Self::OnePaying,
+            Self::OnePeriodsStarted,
+            Self::OnePeriodsRefunded,
+        ]);
+        metrics
+    }
+
+    // The metric a key and a subject name, as the rules file writes them; none when no metric has both (spec §5.1).
+    pub fn parse(key: &str, subject: Option<&str>) -> Option<Self> {
+        Self::every()
+            .into_iter()
+            .find(|metric| metric.key() == key && metric.subject() == subject)
+    }
+
     pub fn key(self) -> &'static str {
         match self {
             Self::PoolSpent(_) => "ai.pool.spent",
@@ -122,6 +189,11 @@ impl Metric {
             Self::FusePaused(_) => "ai.fuse.paused",
             Self::FuseSpent(_) => "ai.fuse.spent",
             Self::BackgroundHourUsed => "ai.background_hour.used",
+            Self::AccountsCreated => "accounts.created",
+            Self::AccountsActive(_) => "accounts.active",
+            Self::OnePaying => "one.paying",
+            Self::OnePeriodsStarted => "one.periods_started",
+            Self::OnePeriodsRefunded => "one.periods_refunded",
         }
     }
 
@@ -132,7 +204,12 @@ impl Metric {
             | Self::PoolLimit(pool)
             | Self::PoolResetsAt(pool) => Some(pool.as_str()),
             Self::FusePaused(provider) | Self::FuseSpent(provider) => Some(provider.as_str()),
-            Self::BackgroundHourUsed => None,
+            Self::AccountsActive(product) => Some(product.as_str()),
+            Self::BackgroundHourUsed
+            | Self::AccountsCreated
+            | Self::OnePaying
+            | Self::OnePeriodsStarted
+            | Self::OnePeriodsRefunded => None,
         }
     }
 
@@ -145,6 +222,11 @@ impl Metric {
             | Self::BackgroundHourUsed => Unit::NanoUsd,
             Self::PoolResetsAt(_) => Unit::Ms,
             Self::FusePaused(_) => Unit::Flag,
+            Self::AccountsCreated
+            | Self::AccountsActive(_)
+            | Self::OnePaying
+            | Self::OnePeriodsStarted
+            | Self::OnePeriodsRefunded => Unit::Count,
         }
     }
 }
@@ -236,25 +318,11 @@ impl ReadState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Metric, Pool, Provider, ReadState, Source, UnixMillis};
+    use super::{Metric, Pool, Product, Provider, ReadState, Source, UnixMillis};
 
     #[test]
     fn each_metric_names_its_key_subject_and_unit_as_the_spec_lists_them() {
-        let mut metrics = Vec::new();
-        for pool in Pool::ALL {
-            metrics.extend([
-                Metric::PoolSpent(pool),
-                Metric::PoolHeld(pool),
-                Metric::PoolLimit(pool),
-                Metric::PoolResetsAt(pool),
-            ]);
-        }
-        for provider in Provider::ALL {
-            metrics.extend([Metric::FusePaused(provider), Metric::FuseSpent(provider)]);
-        }
-        metrics.push(Metric::BackgroundHourUsed);
-
-        let named: Vec<(&str, Option<&str>, &str)> = metrics
+        let named: Vec<(&str, Option<&str>, &str)> = Metric::every()
             .iter()
             .map(|metric| (metric.key(), metric.subject(), metric.unit().as_str()))
             .collect();
@@ -281,9 +349,25 @@ mod tests {
             &fuse("anthropic"),
             &fuse("openai"),
             &[("ai.background_hour.used", None, "nano_usd")],
+            &[("accounts.created", None, "count")],
+            &[
+                ("accounts.active", Some("roadmap"), "count"),
+                ("accounts.active", Some("journal"), "count"),
+                ("accounts.active", Some("gym"), "count"),
+            ],
+            &[
+                ("one.paying", None, "count"),
+                ("one.periods_started", None, "count"),
+                ("one.periods_refunded", None, "count"),
+            ],
         ]
         .concat();
         assert_eq!(named, expected);
+        assert_eq!(
+            Product::ALL.map(|product| Product::parse(product.as_str())),
+            Product::ALL.map(Some)
+        );
+        assert_eq!(["Gym", "gym ", "coach", ""].map(Product::parse), [None; 4]);
         assert_eq!(
             Pool::ALL.map(|pool| Pool::parse(pool.as_str())),
             Pool::ALL.map(Some)
@@ -297,6 +381,50 @@ mod tests {
             [None; 5]
         );
         assert_eq!(Provider::parse("OpenAI"), None);
+    }
+
+    #[test]
+    fn a_metric_is_parsed_only_from_its_own_key_with_a_subject_it_has() {
+        let every = Metric::every();
+        assert_eq!(
+            every
+                .iter()
+                .map(|metric| Metric::parse(metric.key(), metric.subject()))
+                .collect::<Vec<_>>(),
+            every.iter().copied().map(Some).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            [
+                Metric::parse("ai.pool.spent", None),
+                Metric::parse("ai.pool.spent", Some("anthropic")),
+                Metric::parse("ai.fuse.paused", Some("free_day")),
+                Metric::parse("ai.background_hour.used", Some("free_day")),
+                Metric::parse("accounts.active", None),
+                Metric::parse("accounts.active", Some("coach")),
+                Metric::parse("one.paying", Some("gym")),
+                Metric::parse("one.refund", None),
+                Metric::parse("", None),
+            ],
+            [None; 9]
+        );
+        assert_eq!(
+            Metric::parse("one.periods_refunded", None),
+            Some(Metric::OnePeriodsRefunded)
+        );
+    }
+
+    #[test]
+    fn the_backend_source_turns_stale_once_an_hour_passes_without_a_reading_that_succeeded() {
+        let read_at = UnixMillis(1_800_000_000_000);
+        let state = ReadState {
+            source: Source::Backend,
+            last_ok: Some(read_at),
+        };
+        assert_eq!(Source::Backend.as_str(), "backend");
+        assert_eq!(
+            [3_600_000, 3_600_001].map(|millis| state.stale(UnixMillis(read_at.0 + millis))),
+            [false, true]
+        );
     }
 
     #[test]
