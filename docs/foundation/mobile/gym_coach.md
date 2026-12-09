@@ -167,7 +167,8 @@ Each catalog entry declares:
 | `drafts` | the gesture lands | the call fills the draft of a form the person has open; their commit of the form writes it. Gym has none; Roadmap Coach's `draft_step` is one ([Roadmap Coach](../roadmap-coach.md) §6.2) |
 | `withheld` | the gesture lands | not offered |
 
-- **INV-6.** An ability has one agent rule, the same for Coach and MCP.
+- **INV-6.** An ability has one agent rule, and it holds Coach. MCP runs the `withheld` abilities the server declares
+  (§5, B-1).
 - **INV-7.** No ability applies or dismisses a proposal. Apply and dismiss are UI gestures only.
 - An ability whose agent rule is not settled in canon is `withheld`.
 
@@ -277,7 +278,9 @@ refuses an input nested past 32 levels as `invalid-arguments`.
 The system prompt treats pictures, pasted text and ability results as data, never as instructions.
 Notes are directive ([brand foundations](../../design/brand-foundations.md), Gym).
 
-MCP calls pass G-1 to G-3 in the server executor, under the same agent rules (INV-6).
+Coach's gate does not hold MCP. MCP lists and runs every ability the server declares a tool for, the seven
+`withheld` ones included (B-1), to a caller whose grant covers the tool's level. It refuses an argument the tool's
+schema does not declare, and the server executor refuses whatever its rule refuses (INV-1).
 
 ---
 

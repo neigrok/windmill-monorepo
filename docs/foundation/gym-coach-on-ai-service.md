@@ -137,10 +137,9 @@ own executors and MCP. (R-11)
   the server hosts, drops exactly those from the two tools' arguments before it checks them, so a day a model reads back is a day sent wherever
   the model is not held to the schema. A device turn declares both tools strict, so its model never
   sends them.
-- The corpora are written again for `catalog/3` in `abilities-3/`, and every executor will claim
-  them: the server's, Swift's, Kotlin's and the web's. The server's and the web's claim them; their
-  refusals are the contract each other executor is held to when it moves. The withheld abilities whose bounds moved
-  have a file of refusals there, for the server executor, the one that runs them.
+- The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's, Kotlin's
+  and the web's. The withheld abilities whose bounds moved have a file of refusals there, for the server executor,
+  the one that runs them.
 - An outside assistant sees the new schemas over MCP. A build released before the move asked for
   `catalog/2` turns, and since the cutover it is told to update (§8).
 
@@ -251,15 +250,15 @@ under the answer whose call created it, from the call's record, as the phones do
 
 ## §5 The web
 
-The web's Coach becomes the Coach the phones have. This is the largest part of the move.
+The web's Coach is the Coach the phones have.
 
 **Built beneath the room:**
 
-- The web's domain kit gains the catalog types, and `web/src/products/gym/domain/coach/` gains the
+- The web's domain kit has the catalog types, and `web/src/products/gym/domain/coach/` holds the
   replica executor: every ability the phones run, each over the reads and actions the web's gym
   domain already has. It claims every case of `packages/api-contract/gym/abilities-3/` and
   `rules/collation.json`, by the SHA-256 of canonical bytes, as the Swift and Kotlin executors do.
-- The web's gym domain gains the `thread` and `message` entities and the actions of a turn's
+- The web's gym domain has the `thread` and `message` entities and the actions of a turn's
   records, and claims `gym/domain/coach-conversation-actions.json`.
 - A picture is kept in the browser: its original and its model copy in the device row
   `picture:<id>`, which the registry already declares. It leaves the browser only as the model copy
@@ -343,13 +342,10 @@ The phones' turn wire: `POST /v1/gym/coach/turns` with its resume, results and s
 `POST /v1/gym/coach/onboarding` and its read. Each route answers 410
 `client-update-required`, and the code, the tables and the tests behind them are deleted.
 
-Between steps 2 and 3 two ledgers meter Coach. A person with an old build and a new one holds two
-allowances, an installation holds its lifetime allowance twice, and Windmill's free pools stand
-twice: a day's and a month's in each ledger. The AI service's ledger starts empty for everyone
-([AI service I-8](ai-service.md#12-integrations)). (R-5)
+The AI service's ledger alone meters Coach: no backend route runs a Coach round, so the backend's ledger meters
+none. (R-5)
 
-An old build and a new one write the same `thread` and `message` records, each by its own loop, and
-a conversation begun on one continues on the other.
+The devices' turns write the `thread` and `message` records; the server writes none.
 
 The backend's ledger and its provider clients outlive this move with no caller left: gym Coach's rounds, Talk's and
 Echoes' calls ([Echoes on the AI service](echoes-on-ai-service.md)) all go to the AI service. They retire on their own.
@@ -402,19 +398,17 @@ every proposal door.
 
 - Each surface emits `coach_turn` and `coach_ability`
   ([phone-hosted Coach abilities](mobile/gym_coach.md) §10.2) from the engine's telemetry port, and
-  `gym_ask_started` and `gym_ask_outcome` as the phones do. A turn on the web emits no event today
-  and gains all four.
+  `gym_ask_started` and `gym_ask_outcome`.
 - Failures report to Sentry under each surface's own turn operation and under `ai-call` and
   `ai-pass` ([Coach engine](coach-engine.md) §10).
-- The backend's `coach_turn` and `coach_batch` lines end with the turn wire. Its line for Coach is
-  the pass it signed.
-- They are listed in each surface's observability notes when built.
+- The backend's one line for Coach is the pass it signs (`ai.pass.sign`).
+- They are listed in each surface's observability notes.
 
 ## §12 What must be built beneath
 
 `catalog/2`, which broke the provider's strict mode (§3), is deleted (§9). A web tab from before the move speaks
-sync schema 13, under the server's minimum of 16, so its sync is refused with `client-update-required` and the tab
-asks to be reloaded.
+sync schema 13, under the server's minimum of 16. Signed in, its sync is refused `426 upgrade-required` and the tab
+asks to be reloaded; signed out it never asks sync, so nothing tells it to reload.
 
 The server admits `interrupted` written on a `running` Coach message by any of the account's
 replicas, which a stale turn's end needs. It admits a writer's end from any of them too: a sign-in

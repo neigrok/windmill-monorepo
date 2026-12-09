@@ -27,8 +27,7 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 
 - An entry marked `"declared": false` names an ability the server declares no tool for (`get_record`,
   `get_preferences`, `share_log`, and the withheld log, note, bodyweight and settings edits). Its `input`
-  and `result` are drawn from the domain; the pin skips it. Appendix C's `rename_exercise` is the server's
-  `update_exercise`.
+  and `result` are drawn from the domain; the pin skips it.
 - In its inputs no keyword strict mode refuses, every object lists `required`, and a bound strict mode cannot
   state is in the description of the parameter it bounds.
 - `result` is the JSON Schema of the payload the server tool answers on success, its `read` tally
@@ -103,8 +102,8 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
 
 Every executor claims the corpus. The server executor claims every case, by SHA-256 of canonical bytes, in
 `backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp` under `WM_PG_TEST` (`backend/RUNNING.md` §7):
-each case seeds its records into the account's gym scope on `WM_SYNC_DATABASE_URL`, calls `GymTools` as Coach
-does, for the account, with proposals stamped `door: ask`, compares the answer's JCS bytes and SHA-256, and
+each case seeds its records into the account's gym scope on `WM_SYNC_DATABASE_URL`, calls `GymTools` directly,
+for the account, with proposals stamped `door: ask` as Coach's are, compares the answer's JCS bytes and SHA-256, and
 holds the answer to the ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
 Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
 `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as

@@ -66,7 +66,7 @@ through `GymState`, and the stores over gym's tables in `PgGym`.
 dismiss, renames, notes, weigh-ins and preferences through `/v1/sync`, as the registry and
 [engine A.2](../../../docs/foundation/engine.md#a2-gym) declare them.
 
-Every gym write the server makes for a lifter — the MCP gym tools, Coach, `POST
+Every gym write the server makes for a lifter — the MCP gym tools, `POST
 /v1/gym/sessions/import` and the lazy close of a workout walked away from — goes through
 `GymDoor`, the one `GymWriteDoor` implementation, as a server-origin intent (engine §6.3). It builds
 its own `PgSyncStore`, server clock, `Admission` and four-thread `gym-sync` worker pool beside the
@@ -511,7 +511,7 @@ stale admits nothing, opens no transaction and logs no write line. `gym.start` a
 
 What settles: `start` and `importSession`, from a phone or a door; and the reads `log` (`GET
 /v1/gym/sessions`, `list_sessions`), `sessions` (`get_sessions`), `detail` (`GET
-/v1/gym/sessions/{id}`, `get_session`, the import's reply), `openSession` (Coach), `statistics` (`GET
+/v1/gym/sessions/{id}`, `get_session`, the import's reply), `openSession`, `statistics` (`GET
 /v1/gym/stats`, `get_stats`), `progress` (`?projection=progress`), `movementRecord` (`GET
 /v1/gym/exercises/{id}/record`), `history` and `shareLog`. The set writes, `gym.finish`, `discard`,
 `gym.correctSession`, `review`, `lastTime`, `lastSets` and both share reads settle nothing.
@@ -943,8 +943,7 @@ REST surface's; a write through `/v1/sync` is refused with the engine's codes an
 - The 400s are the client's and terminal; the 500 is the server's, which is why the import handler
   catches **only** `InvalidTraining` (and `GymUnavailable` for the 503): a broader catch reports a
   lock wait as a malformed set.
-- There are no admin doors, and nothing mails. Two tickers run: the expiry of anonymous Coach results and the sweep of
-  dropped Coach turns.
+- There are no admin doors, nothing mails and no ticker runs.
 
 ### 8.4 Writes on the sync engine
 
@@ -1014,7 +1013,7 @@ gate reads, so a tool cannot be described as one thing and gated as another.
 | `list_exercises` | `start_session` | `discard_session` |
 | `list_sessions` — the log, paged, 1–200 a page; a row names its lifts and holds no plan | `log_set` — one set into an open workout | `propose_routine_removal` — **deletes nothing** |
 | `get_session` — one workout + its sets (`review: true` adds the finish readout) | `finish_session` | `revoke_share` |
-| `last_time` — the prefill | `create_routine` — external MCP creates immediately; Coach prepares a draft for Save | |
+| `last_time` — the prefill | `create_routine` — creates immediately | |
 | `list_routines` — all, or one by `routineId`; carries `pendingProposal` | `propose_routine_change` — **changes nothing** | |
 | `get_stats` — all movements, or one by `exerciseId` | `create_exercise` | |
 | `list_notes` — the lifter's notes for the agent, precedence order, no receipt | `share_session` — `{url, token, expiresAt}` | |
@@ -1148,8 +1147,8 @@ by `created_by` so shared catalog seeds do not count as account data.
 ## 11. Client synchronization
 
 The API is owner-scoped and surface-neutral. Web and the phones write gym's records through
-`/v1/sync`, as engine A.2 binds them; MCP tools, Coach and import scripts such as
-`tools/lift-import` write through `GymDoor`. REST exposes server read projections, Coach and shares;
+`/v1/sync`, as engine A.2 binds them; MCP tools and import scripts such as
+`tools/lift-import` write through `GymDoor`. REST exposes server read projections and shares;
 clients also read their engine replicas. Surface behavior
 and local storage belong in the [Android](../../../apps/android/README.md) and web product
 documentation.

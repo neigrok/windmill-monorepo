@@ -296,7 +296,8 @@ Gym tests run through the existing `npm test`, `npm run test:sync` and `npm run 
 The full suite runs performance cases after the parallel test workers exit. Training reads cover
 250 and 1,000 populated workouts, counting domain reads: unchanged renders do no recomputation,
 and a replica change recomputes each read once. These render checks have no timing budget.
-The gym domain claims every corpus file but the words Coach's model reads, which are no vectors; it runs every vector
+The gym domain claims every corpus file but the words Coach's model reads and `gym/domain/coach-message.schema.json`,
+the shape a Coach message's calls and receipt are admitted in, neither of which holds vectors; it runs every vector
 it claims, compared by JCS and with
 reversed record order; the weight ladder runs directly too. Nothing remains pending.
 The proposal review reads its Apply from `ProposalApplication` through the runtime's proposal document, never from the
