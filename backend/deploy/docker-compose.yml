@@ -1,8 +1,8 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions and AI services run from
-# images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy keeps an
-# image whose inputs it does not change (README.md, "What a deploy replaces"). Caddy terminates TLS
-# and routes public doors.
+# provisions each service ledger, and the server, embedder, subscriptions, AI and analytics services
+# run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy
+# keeps an image whose inputs it does not change (README.md, "What a deploy replaces"), and runs the
+# analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except
 # subscription internal doors, which the server alone reaches on internal-doors.
 #
@@ -93,6 +93,33 @@ services:
       - ./subscriptions-db:/subscriptions-db:ro
       - ./ai-db:/ai-db:ro
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_ai", "AI_DB_PASSWORD", "/ai-db/pg_hba.conf"]
+
+  # The analytics service's database, windmill_analytics, and its role of the same name (README.md, "The analytics
+  # service"), provisioned by the script subscriptions-db runs, with ANALYTICS_DB_PASSWORD and the rules in
+  # analytics-db/pg_hba.conf. HBA has one writer at a time; ai-db finishes before this one starts.
+  analytics-db:
+    image: postgres:16
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./analytics-db:/analytics-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",
+              "/analytics-db/pg_hba.conf"]
 
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
@@ -344,6 +371,32 @@ services:
       AI_READER_SECRET: ${AI_READER_SECRET:-}
       AI_ANTHROPIC_KEY: ${AI_ANTHROPIC_KEY:-}
       AI_OPENAI_KEY: ${AI_OPENAI_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+
+  # Reads and sends nothing yet: it holds its lock and checks in to Sentry's analytics-cycle monitor
+  # (services/analytics/RUNBOOK.md). No port, and on default alone.
+  analytics:
+    image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # 4.8 times the 13.4 MiB it peaked at (services/analytics/RUNBOOK.md, "Memory limit"). Reaching it kills the process;
+    # restart: unless-stopped starts it again.
+    mem_limit: 64m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      analytics-db:
+        condition: service_completed_successfully
+    environment:
+      # ANALYTICS_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      ANALYTICS_DATABASE_URL: postgresql://windmill_analytics:${ANALYTICS_DB_PASSWORD:-}@db:5432/windmill_analytics
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 

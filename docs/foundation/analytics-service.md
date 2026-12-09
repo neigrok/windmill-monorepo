@@ -6,7 +6,8 @@ nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Approved by the owner on 2026-12-08, being built, not yet running. The build order and its
+**Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
+password is set, holding its lock and checking in to Sentry; it reads no source and sends nothing yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -298,19 +299,26 @@ to one chat (`ANALYTICS_TELEGRAM_CHAT_ID`). It accepts actions from one Telegram
 is treated as a write credential to a third party.
 
 - **Sending.** `sendMessage` in HTML mode, every value escaped, at most one message a second to the
-  chat, and a `429`'s `retry_after` honoured. A `warning`, and a resolution, is sent without sound
+  chat, and a `retry_after` honoured: a wait of up to 5 s is waited out, and a longer one refuses every
+  message at once as `status_429`, so the sender's backoff (§6.2) owns it. A message with no visible text
+  is refused as `empty` before any request. The chat is the owner's private chat with the bot. A `warning`, and a resolution, is sent without sound
   (`disable_notification`); a `critical` with sound. An alert's message carries an Acknowledge button
   whose callback data is the alert's numeric id in the service's own database.
 - **Receiving.** Long polling: `getUpdates` with a 50 s timeout and the offset stored in the service's
   database. The service opens no port for Telegram, needs no webhook route and holds no webhook
-  secret. It calls `deleteWebhook` at start, since a webhook set on the bot stops polling.
+  secret. It calls `deleteWebhook` before its first poll and again after a `409`, since a webhook set on
+  the bot stops polling. The next offset is one past the highest update id received, even when that is
+  below the stored one: after a week without updates Telegram chooses the next id at random.
 - **Acknowledging.** A callback from the owner in the owner's chat acknowledges the alert, answers the
-  callback and edits the message to say when it was acknowledged. A repeated callback changes nothing.
+  callback and edits the message to say when it was acknowledged. An edit whose message is gone
+  (`message_gone`, the owner deleted it) is sent as a new message instead. A repeated callback changes nothing.
   Any other update is ignored and counted; its sender, username, chat and text are never logged.
 - **The token.** The Bot API carries the token in the request's URL, so no URL of a Telegram request is
-  logged or reported: a failure maps to a cause from a closed set (`timeout`, `connect`, `status_<code>`,
-  `decode`), with the client's error stripped of its URL, and a test MUST show a failed send logs no
-  token.
+  logged or reported: a failure maps to a cause from a closed set, and a test MUST show a failed send
+  logs no token. The causes are `timeout`, `connect` (a body cut short included) and `decode` (Telegram's
+  JSON or its shape); `message_gone`, `chat_not_found`, `too_long`, `parse`, `empty` and `blocked`,
+  matched from Telegram's description and never echoing it; and `status_<code>` for any other refusal.
+  The client fails to start as `api_url`, `token` or `tls`.
 - Telegram keeps an update for 24 hours, so an Acknowledge pressed while the service is down longer than
   that is lost, and the alert keeps repeating until it is pressed again.
 - **INV-3** holds for every message: a message is built from typed values and labels from closed sets.
@@ -319,8 +327,8 @@ is treated as a write credential to a third party.
 
 ## §9 Invariants
 
-- **INV-1.** The service listens on no address another container can reach. Its health check is served
-  on the container's loopback only.
+- **INV-1.** The service listens on no address another container can reach. It opens no listener at all:
+  its health check reads a file the service writes.
 - **INV-2.** It holds no credential that can write to another service or database.
 - **INV-3.** No credential it holds can read a Windmill person's identity or content, and nothing it keeps,
   logs, reports to Sentry or sends names a person: no account id, email, name, token, journal text,

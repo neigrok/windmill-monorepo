@@ -11,9 +11,13 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
  && cp target/release/analytics /usr/local/bin/analytics
 
 FROM debian:trixie-slim
-RUN useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin analytics
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates \
+ && rm -rf /var/lib/apt/lists/* \
+ && useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin analytics
 COPY --from=build /usr/local/bin/analytics /usr/local/bin/analytics
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 USER analytics
+HEALTHCHECK --interval=10s --timeout=3s --start-period=30s --retries=3 CMD ["analytics", "health"]
 CMD ["analytics"]

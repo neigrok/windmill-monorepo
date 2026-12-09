@@ -9,6 +9,9 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
       - '.github/workflows/analytics.yml'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -17,6 +20,9 @@ on:
       - 'services/analytics/**'
       - 'packages/api-contract/ai/**'
       - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
       - '.github/workflows/analytics.yml'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
@@ -38,6 +44,18 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    # The storage and service tests create and drop databases beside this one.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ANALYTICS_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
       - name: Install the pinned toolchain
@@ -54,6 +72,14 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
+  database-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: The analytics database admits its own role alone, and the backend and the other ledgers keep theirs
+        run: python3 ../../backend/test/deploy/analytics_db_test.py -v
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -69,11 +95,30 @@ jobs:
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=analytics
           cache-to: type=gha,scope=analytics,mode=max
-      - name: The image starts read-only and without capabilities, and stops cleanly on SIGTERM
+      - name: Start its database
+        run: |
+          docker network create ci
+          docker run -d --name db --network ci -e POSTGRES_USER=windmill_analytics \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_analytics postgres:16
+          for _ in $(seq 1 30); do
+            docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics && break
+            sleep 1
+          done
+          docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics
+      # An https DSN makes the Sentry client build its TLS verifier, which needs the image's CA bundle.
+      - name: Read-only and without capabilities, the image migrates, holds the lock, turns healthy and stops on SIGTERM
         run: |
           trap 'docker logs analytics; docker rm -f analytics > /dev/null' EXIT
-          docker run -d --name analytics --read-only --cap-drop ALL --security-opt no-new-privileges windmill-analytics:ci
-          timeout 30s bash -c 'until docker logs analytics | grep -qF "\"operation\":\"service.start\""; do sleep 1; done'
+          docker run -d --name analytics --network ci --read-only --tmpfs /tmp:noexec,nosuid,size=1m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e ANALYTICS_DATABASE_URL=postgresql://windmill_analytics:ci@db:5432/windmill_analytics \
+            -e SENTRY_DSN=https://public@sentry.invalid/1 -e SENTRY_ENVIRONMENT=ci windmill-analytics:ci
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy ] && break
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy
+          docker logs analytics | grep -qF '"operation":"lock.held"'
           docker stop --timeout 10 analytics
           test "$(docker inspect -f '{{.State.ExitCode}}' analytics)" = 0
           docker logs analytics | grep -qF '"operation":"service.stop"'
