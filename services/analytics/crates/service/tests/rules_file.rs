@@ -396,12 +396,30 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         .filter(|(_, told)| told.to_lowercase().contains("secret"))
         .collect();
     assert_eq!(echoed, []);
+    let told = |name: &str| {
+        vectors
+            .iter()
+            .find(|(named, _, _)| *named == name)
+            .map(|(_, _, error)| error.to_string())
+            .unwrap_or_default()
+    };
     assert_eq!(
-        [&vectors[0].2, &vectors[2].2, &vectors[14].2, &vectors[31].2].map(ToString::to_string),
+        [
+            "an unknown field",
+            "a field beside the rules",
+            "an id that is not plain",
+            "a field its kind does not take",
+            "shares out of order",
+            "text that is not TOML",
+        ]
+        .map(told),
         [
             "rules[1] (ai.free_day.level): unknown field `warnin`",
             "rules file: unknown field `other`",
             "rules[0]: field `id` holds a value it cannot take",
+            "rules[0] (ai.fuse.open): a flag rule takes no field `warning`",
+            "rules[0] (ai.free_day.level): its shares are not a warning, a critical or both, each above 5 and at most \
+             100, warning below critical",
             "rules file: line 3 is not TOML of [[rules]] tables",
         ]
     );

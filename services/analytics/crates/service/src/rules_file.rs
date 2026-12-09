@@ -1,4 +1,4 @@
-use analytics_domain::{Kind, Metric, Rule, RuleId, Rules, Severity, Shares};
+use analytics_domain::{Kind, LEVEL_MARGIN, Metric, Rule, RuleId, Rules, Severity, Shares};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -55,18 +55,26 @@ impl fmt::Display for RulesFileError {
         }
         match &self.problem {
             Problem::Unreadable => formatter.write_str("cannot be read"),
-            Problem::Layout { line } => write!(formatter, "line {line} is not TOML of [[rules]] tables"),
+            Problem::Layout { line } => {
+                write!(formatter, "line {line} is not TOML of [[rules]] tables")
+            }
             Problem::UnknownField(None) => formatter.write_str("unknown field"),
             Problem::UnknownField(Some(name)) => write!(formatter, "unknown field `{name}`"),
-            Problem::Invalid(name) => write!(formatter, "field `{name}` holds a value it cannot take"),
+            Problem::Invalid(name) => {
+                write!(formatter, "field `{name}` holds a value it cannot take")
+            }
             Problem::Missing(name) => write!(formatter, "missing field `{name}`"),
-            Problem::NotTaken { field, kind } => write!(formatter, "a {kind} rule takes no field `{field}`"),
+            Problem::NotTaken { field, kind } => {
+                write!(formatter, "a {kind} rule takes no field `{field}`")
+            }
             Problem::UnknownKind => formatter.write_str("unknown kind"),
             Problem::UnknownMetric => formatter.write_str("unknown metric"),
             Problem::UnknownSubject => formatter.write_str("unknown subject for its metric"),
             Problem::WrongMetric => formatter.write_str("its kind does not fit its metric"),
-            Problem::Shares => formatter.write_str(
-                "its shares are not a warning, a critical or both, each above 5 and at most 100, warning below critical",
+            Problem::Shares => write!(
+                formatter,
+                "its shares are not a warning, a critical or both, each above {LEVEL_MARGIN} and at most 100, \
+                 warning below critical"
             ),
             Problem::DuplicateId => formatter.write_str("an earlier rule has its id"),
         }
