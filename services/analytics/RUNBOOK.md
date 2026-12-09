@@ -70,7 +70,7 @@ image was built from.
 - **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.record`, `health.write` and `service.stop`, each an
   event whose message is the name, tagged `operation` and `cause` and grouped by the two, at most once a minute for
   each pair. `source.read` is tagged `source` too and grouped by the three, at most once a minute for each source and
-  cause: a source that cannot be read reports once a minute while it fails.
+  cause: since a source is read once a minute too, one that cannot be read reports every minute or two while it fails.
   `service.panic` is an unhandled `panic` exception whose value is `panicked at <file>:<line>`, with the
   stack up to the panic.
 - **Logs.** Every line above, as Sentry Logs.
@@ -173,15 +173,16 @@ nano-USD and milliseconds.
 ## Memory limit
 
 Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's
-`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,016,512
-bytes (13.4 MiB) for the image built from this tree, in a container that started, migrated, waited for the lock,
-took it once the server ended the holder's session, checked in, and kept it while a third process waited and
-stopped; it settles near 12 MiB, about 8 MiB of it the process's own. It was measured on Docker Desktop, `linux/arm64`; the VPS runs
-`linux/amd64`. The service holds one database session at a time, and Sentry's queue, which holds at most 30
-envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.8 times the peak for what
-that queue holds while Sentry is slow. Reaching the limit kills the process, `docker inspect --format
-'{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts it again. Measure again, the same way,
-when the service starts reading or sending:
+`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,356,480
+bytes (13.7 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
+read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting six
+Sentry events, until the source went stale; it stood at 11.3 MiB then, 8.1 MiB of it the process's own. It was
+measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most two database sessions,
+the lock's and a reading's, one answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
+most 30 envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.7 times the peak for what
+that queue holds while Sentry is slow and for an answer near 4 MiB; the measurement read answers under 1 KB.
+Reaching the limit kills the process, `docker inspect --format '{{.State.OOMKilled}}'` turns `true`, and
+`restart: unless-stopped` starts it again. Measure again, the same way, when the service starts sending:
 
 ```sh
 docker exec "$(docker compose ps -q analytics)" cat /sys/fs/cgroup/memory.peak
