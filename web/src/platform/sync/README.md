@@ -221,7 +221,8 @@ for the first ten writes of each minute that change the store, under an allowanc
 events never share.
 The 25 ms writer slice is a latency target, not a hardware-independent correctness assertion.
 Push results use separate transactions. A pull response applies in chunks sized by how long the last
-one held the writer, from 64 rows and never fewer, aiming at half of the 25 ms writer slice; one chunk may
+four held the writer, from 64 rows and never fewer, aiming at half of the 25 ms writer slice at the dearest a row of
+those four held it, since an IndexedDB commit can wait on work the chunks before it left; one chunk may
 carry several of the response's pages, each checked in the chunk that applies it. A chunk's rows are made as the
 store keeps them and hashed for the digest before the chunk asks for the writer, and the engine keeps the hash of
 each row it hashed for as long as the row stands (`RowHashes`), so a chunk's write hashes only a row it replaces

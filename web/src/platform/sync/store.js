@@ -15,10 +15,13 @@ export function frozen(value) {
   return value;
 }
 
-// A sliced step's size, from how long the last one held the writer: t taken in h ms sizes the next t × aim ÷ h,
-// at most twice the offer and below it only past the aim, half of WRITER_SLICE_MS. An IndexedDB transaction's
-// own cost can pass the aim with a handful of rows, so a step never shrinks below the size it started at.
+// A sliced step's size, from how long the last four held the writer: the next takes what fits the aim, half of
+// WRITER_SLICE_MS, at the dearest a row of those four held it, and at most twice the last size. An IndexedDB commit can
+// wait on work the steps before it left, so one cheap step does not double the next. A transaction's own cost can pass
+// the aim with a handful of rows, so a step never shrinks below the size it started at.
 export class WriterSlice {
+  #perRow = [];
+
   constructor(size, sliceMs = CONSTANTS.WRITER_SLICE_MS) {
     this.start = this.size = size;
     this.aim = sliceMs / 2;
@@ -26,10 +29,10 @@ export class WriterSlice {
 
   record(taken, heldMs) {
     if (taken === 0) return;
-    const aim = this.aim, upper = Math.min(2 * this.size, 4096);
-    if (heldMs <= 0) { this.size = upper; return; }
-    const fitting = Math.min(upper, Math.floor(taken * aim / heldMs));
-    this.size = heldMs > aim ? Math.max(this.start, fitting) : Math.max(this.size, fitting);
+    this.#perRow = [...this.#perRow.slice(-3), heldMs / taken];
+    const dearest = Math.max(...this.#perRow);
+    const fitting = dearest > 0 ? Math.floor(this.aim / dearest) : Infinity;
+    this.size = Math.max(this.start, Math.min(2 * this.size, 4096, fitting));
   }
 }
 
