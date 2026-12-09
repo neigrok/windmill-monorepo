@@ -29,13 +29,15 @@ internal class Entry(var json: Json) {
     private var decodedPredictions: Decoded<List<Projection>>? = null
     private var decodedEffects: Decoded<List<ScopedDeltas>>? = null
     private var decodedActive: Decoded<List<ScopedDeltas>>? = null
+    private var decodedOrder: Decoded<Long>? = null
     private fun <T> Decoded<T>?.of(source: Json, decode: (Json) -> T): Decoded<T> =
         this?.takeIf { it.source === source } ?: Decoded(source, decode(source))
     val id get() = json.member("localId").str()
     val gestureId get() = json.member("gestureId").str()
     val scope get() = ScopeRef(json.member("scope"))
     val stamp get() = Stamp(json.member("stamp").str())
-    val order get() = json.member("commitOrder").long()
+    // Every read of the outbox sorts it by this.
+    val order: Long get() = decodedOrder.of(json) { it.member("commitOrder").long() }.also { decodedOrder = it }.value
     // The inverse request whose slot this entry is (§7.3 Undo of an act), or null.
     val inverseOf: String? get() = json["inverseOf"]?.str()
     var state: String
@@ -88,7 +90,7 @@ internal class Entry(var json: Json) {
     // An entry a transaction changes apart from this one, which keeps what this one decoded: the JSON it decoded is the same.
     fun copy(): Entry = Entry(json).also { copy ->
         copy.decodedIntent = decodedIntent; copy.decodedPredict = decodedPredict; copy.decodedPredictions = decodedPredictions
-        copy.decodedEffects = decodedEffects; copy.decodedActive = decodedActive
+        copy.decodedEffects = decodedEffects; copy.decodedActive = decodedActive; copy.decodedOrder = decodedOrder
     }
     // One projection a scope after a remap gives two the same scope: their deltas join, and the scope is covered only when both were.
     fun mergePredictions() {
@@ -223,8 +225,10 @@ internal class Changed<T>(val previous: T?, val next: T?)
 // so only what the transaction replaced is compared by its JCS.
 internal class ReplicaChange(val previous: ReplicaState?, val replica: ReplicaState) {
     val meta = previous?.meta != replica.meta
-    // The entries themselves, so what each decoded is read again by the store and by what the write publishes.
-    val outbox = changed(previous?.entries().orEmpty().associateBy { it.id }, replica.entries().associateBy { it.id }) { it.json }
+    // The entries themselves, so what each decoded is read again by the store and by what the write publishes. An outbox holding the very
+    // entries it held, in their order, is unchanged: most transactions leave it so, and that is told without keying it.
+    val outbox = if (previous != null && previous.outbox.size == replica.outbox.size && previous.outbox.indices.all { previous.outbox[it].json === replica.outbox[it].json })
+        emptyMap() else changed(previous?.entries().orEmpty().associateBy { it.id }, replica.entries().associateBy { it.id }) { it.json }
     val notices = previous?.notices != replica.notices
     val cursors = changed(previous?.cursors.orEmpty(), replica.cursors)
     val known = changed(previous?.known.orEmpty(), replica.known)
