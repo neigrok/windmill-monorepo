@@ -223,8 +223,17 @@ row for as long as the service runs, so a report can compare against last month.
 
 A rule kind is code in the domain, a pure function of the samples it reads and `now`, tested by
 table-driven vectors. A rule is one kind with its subject, numbers and severities, from
-`config/rules.toml`. The file is parsed strictly at start: an unknown field, kind, metric or subject
-stops the service, reported to Sentry as `config.load` with the rule's position.
+`config/rules.toml`. The file is parsed strictly at start: an unknown field, kind, metric or subject, a
+field its kind does not take, a value a field cannot take, a kind on a metric it cannot watch, or an id
+an earlier rule holds stops the service, reported to Sentry as `config.load` with the rule's index and
+id, a field by the loader's own name for it and a key it does not know by its line, never a key or value
+written in the file.
+
+A rule names one metric and a subject of it, or `each`, which watches every subject of the metric
+through an alert of its own. A `level` or `runway` rule names its pool by `ai.pool.spent` and reads the
+pool's `spent`, `held`, `limit` and `resets_at` itself. A `flag` watches a metric whose unit is flag. A
+`count` watches a metric whose unit is count, except `one.paying`, which counts accounts at an instant
+and is summed by no window.
 
 | Kind | Fires when | Clears when |
 |---|---|---|
@@ -235,8 +244,25 @@ stops the service, reported to Sentry as `config.load` with the rule's position.
 
 `held` moves with every call in flight, so a `runway` projects from `spent` alone. It projects only
 from samples inside the current period that cover at least half its window, with no gap longer than
-a tenth of its window. Otherwise it answers `unknown`. A pool's reset is the period end its source
-gave, never a midnight the service computes.
+a tenth of its window. Otherwise it answers `unknown`, as it does when a `spent` in its window is
+negative or the projection is too large to compute. Its window is at least ten readings at
+`AI_READ_EVERY`, since the gap rule could not pass with fewer. A pool's reset is the period end its
+source gave, never a midnight the service computes.
+
+- **Clearing counts readings.** An open `level` alert keeps its severity while `spent + held` lies
+  above that share less `LEVEL_MARGIN`. After `CLEAR_AFTER` readings in a row at least `LEVEL_MARGIN`
+  below it, critical falls to warning; after `CLEAR_AFTER` in a row at least `LEVEL_MARGIN` below the
+  lowest share, it resolves. An open `runway` alert resolves after `CLEAR_AFTER` readings in a row that
+  do not project. A reading judged again, after a restart or a failed read, counts once, and `unknown`
+  neither counts nor restarts the count.
+- **A reset resolves.** A pool's period has reset when a reading's instant is at or past the
+  `resets_at` the alert last fired with; a `level` or `runway` alert of that period resolves at once. A
+  pool whose reading carries no `limit` is not drawn on in its period, and its rules are clear.
+- **A flag** has held from the first sample of its run of samples at 1 to the latest reading; a gap in
+  the samples is not a fall.
+- **A count** sums the samples whose instant lies inside its window: a step of events at the reading
+  that counted it, and a closed day's count at the instant the day closed in the owner's time zone, so
+  days a reading counts late never share one window (§12).
 
 ### §5.2 Stale sources
 
@@ -276,13 +302,16 @@ reports to Sentry (`subscription.grant.deliver`), so it is not in the catalog.
   higher severity.
 - **Escalation.** An alert records the highest severity it has sent. A rise above it is sent again as a
   new message, even if the alert was acknowledged at the lower severity: an acknowledgement covers the
-  severity it was given at. A fall edits the message and sends nothing new.
+  severity it was given at. A fall edits the message and sends nothing new, and so does a rise back to a
+  severity already sent; for a `critical`, repetition restarts from that edit.
 - **Repetition (R-5).** A `critical` alert that is not acknowledged is sent again every `REPEAT_EVERY`
   with the latest reading, until it is acknowledged or resolves. A `warning` is sent once.
-- **Acknowledgement.** The Acknowledge button on an alert's message (§8) marks it acknowledged. It stops
-  repetition and changes nothing else; the alert still resolves on its own.
+- **Acknowledgement.** The Acknowledge button on an alert's message (§8) marks it acknowledged at the
+  severity that message shows, which covers that severity and the ones below. A rise the owner was not
+  shown leaves the alert open: it is sent as new and repeats (R-5). An acknowledgement stops repetition
+  and changes nothing else; the alert still resolves on its own.
 - **Resolution.** When its rule clears (§5.1), the alert resolves: its message is edited to say so, and
-  one quiet message says it resolved.
+  one quiet message says it resolved and the highest severity it reached.
 - `unknown` holds the alert as it is.
 
 ### §6.2 Delivery
@@ -296,10 +325,11 @@ that opened and resolved meanwhile is sent once, as resolved, saying the highest
   is sent, and the sender retries until the sink takes it. A crash between the sink taking a message
   and the service recording it sends that message again: a message may arrive twice.
 - Retries back off from 5 s, doubling, to at most 5 min.
-- When the oldest change not yet sent is older than `UNSENT_AFTER`, whatever the cause, the service
-  reports `sink.unsent` to Sentry, at most once an hour while it lasts.
-- While the sink is not configured, alerts open and resolve and nothing is sent; once it is configured,
-  only what is open is sent.
+- When the oldest change not yet sent is older than `UNSENT_AFTER`, counted from no earlier than the
+  instant the sender started with the sink configured, whatever the cause, the service reports
+  `sink.unsent` to Sentry, at most once an hour while it lasts.
+- While the sink is not configured, alerts open and resolve and nothing is sent; a resolution in that
+  time is recorded as delivered, so once the sink is configured only what is open is sent.
 
 ## §7 Reports
 
@@ -453,7 +483,7 @@ The service follows AGENTS.md, Observability.
 | Down | What happens |
 |---|---|
 | The AI service | `ai` goes stale after `STALE_AFTER`; its rules hold their alerts as they are; `source.read` reports to Sentry. |
-| The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. |
+| The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. A closed day first counted after its `count` rule's window has passed raises no alert. |
 | Telegram | Alerts open and resolve; the sender retries, and sends each alert's latest state once Telegram answers (§6.2); `sink.unsent` past `UNSENT_AFTER`. |
 | The service's own database | Nothing is read or sent; `store.*` reports to Sentry; the Cron Monitor misses check-ins. |
 | This service | Nothing else changes (P-1). The Cron Monitor misses check-ins. A condition that came and went while it was down is not seen. |
@@ -470,7 +500,7 @@ The service follows AGENTS.md, Observability.
 | `READER_LOCK_TIMEOUT` | 1 s |
 | `READER_IDLE_TIMEOUT` | 10 s |
 | `CURSOR_LAG` | 1 min |
-| `CLEAR_AFTER` | 3 evaluations |
+| `CLEAR_AFTER` | 3 readings in a row |
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |
 | `UNSENT_AFTER` | 15 min |
