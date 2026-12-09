@@ -785,15 +785,6 @@ words centred beneath in balanced lines.
     Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
     plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
     rows.
-  - **Sign in under the rows.** With the rows the app stands Sign in at the foot of the screen, whole at every text
-    size, 24 pt from the sides and 16 pt above the bottom safe area. The column scrolls above it, ends in the
-    kept-work note, and fades into the canvas above the button and at the status bar. W5
-    ([`619:8436`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=619-8436)) draws Sign in last in the
-    column, below the fold at the larger sizes. To fix in the drawing.
-  - **The rows' words.** The app draws the three rows' words at one scale, the one that stands the widest whole on
-    one line beside its picture: 0.70 at the least, French at the largest accessibility size on a 375 pt phone, in
-    the build with the Roadmap room and the one without. W5 draws each row's words at their own size, wrapped where
-    they are wide. To fix in the drawing.
 
 ## Roadmap
 
