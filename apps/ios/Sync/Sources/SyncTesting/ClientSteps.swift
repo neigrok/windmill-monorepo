@@ -217,7 +217,7 @@ public struct PlannedDevice: ClientDevice {
 
   public mutating func reconcile(_ set: SubscriptionSet) throws -> [ScopeRef] {
     try device.modify(device.active) { replica in
-      lifecycle.forgetClosedTrees(&replica, opened: set.opened)
+      try lifecycle.forgetClosedTrees(&replica, opened: set.opened)
       let scopes = try lifecycle.subscriptionSet(of: replica, set)
       try lifecycle.reconcile(&replica, subscribed: Set(scopes))
       return scopes

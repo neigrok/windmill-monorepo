@@ -264,10 +264,14 @@ extension Store {
     try onActive(tx, entries: EntrySelection(heldGestures: true), journal: .unread) { replica in try planners.hold.releaseAll(in: &replica) }
   }
 
-  // §7.3 and §7.11 at engine start: holds released, a new actor, and the fork guard checked.
+  // §7.3 and §7.11 at engine start: holds released, a new actor, and the fork guard checked. It reads of each outbox the
+  // held gestures, and all of it only where the fork guard re-identifies, so a start costs the same whatever is queued.
   public func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> Written<EngineStart> {
-    try onDevice(.engineStart) { device in
-      try planners.lifecycle.start(&device, backup: backup, instance: &instance, identities: identities)
+    try write(.engineStart) { tx in
+      guard let meta = try tx.deviceMeta()?.meta else { throw StoreError.noDevice }
+      var device = try tx.device(entries: planners.lifecycle.entries(startingFrom: meta, backup: backup))
+      let started = try planners.lifecycle.start(&device, backup: backup, instance: &instance, identities: identities)
+      return Planned(started, device.batch)
     }
   }
 
@@ -356,36 +360,69 @@ extension Store {
 
   // MARK: Pulling (§7.5, §7.9)
 
-  // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active.
+  // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active. It reads the
+  // governing records of the scopes asked with the entries that touch them, and for scopes pulled apart the acked
+  // entries, so a plan costs the same whatever is queued.
   public func pullPlan(_ scopes: [ScopeRef], replica id: String, joined: JoinedPull = .together) throws -> PullPlan? {
     try read { tx in
-      guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let replica = try tx.replica(id, journal: .unread) else { return nil }
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8),
+            let replica = try tx.replica(id, reads: planners.pages.reads(planning: scopes), entries: planners.pages.entries(planning: joined),
+                                         journal: .unread) else { return nil }
       return planners.pages.plan(scopes, in: replica, joined: joined)
     }
   }
 
-  // One pull answer step, nil once its replica is not active or not of `account` (§7.12); a page checked against the set (§7.9).
-  // A chunk reads the journal only where it may end a scope, so one that ends none costs what its rows and entries do,
-  // whatever acts are journaled.
-  public func apply(_ step: PullStep, replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
+  // One transaction of a pull answer: a sample, a pause or an epoch, or the chunks of one page or of several (`PullSteps`);
+  // nil once its replica is not active or not of `account` (§7.12). It reads the subscription set once (§7.9), checks each
+  // page against it, and stops after a step whose writes may move it, or that leaves covered entries to settle, whose
+  // slices then come before the next page: the steps after that one are left unapplied, for the next transaction. Each
+  // applied step answers its outcome, whether entries it covers are left to settle, and what it leaves to pull. A chunk
+  // reads the journal only where it may end a scope, so one that ends none costs what its rows and entries do, whatever
+  // acts are journaled.
+  public func apply(_ steps: [PullStep], replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
                     timing: Timing, identities: IdentitySource)
-    throws -> Written<(outcome: PageOutcome?, unsettled: Bool, next: [ScopeRef], replica: String)?> {
-    try write(step.transaction) { tx in
-      let page: (page: PullPage, chunk: PageChunk)? = if case .page(let page, _, let chunk) = step { (page, chunk) } else { nil }
-      let reads = planners.pages.reads(of: step).merging(page == nil ? [:] : planners.lifecycle.reads(of: subscribed)) { $0.union($1) }
+    throws -> Written<(applied: [AppliedStep], replica: String)?> {
+    try write(steps[0].transaction) { tx in
       guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
-      var entries = planners.pages.entries(of: step, in: meta)
-      entries.projectionTargets = page != nil
-      guard var replica = try tx.replica(id, reads: reads, entries: entries, journal: planners.pages.journal(of: step, in: meta)),
+      let pages = steps.contains { if case .page = $0 { true } else { false } }
+      var reads = pages ? planners.lifecycle.reads(of: subscribed) : [:]
+      var entries = EntrySelection(projectionTargets: pages)
+      var journal = JournalSelection.unread
+      for step in steps {
+        reads.merge(planners.pages.reads(of: step)) { $0.union($1) }
+        entries = entries.union(planners.pages.entries(of: step, in: meta))
+        if planners.pages.journal(of: step, in: meta) == .whole { journal = .whole }
+      }
+      guard var replica = try tx.replica(id, reads: reads, entries: entries, journal: journal),
             replica.meta.account.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) })
       else { return Planned(nil, ReplicaBatch()) }
-      let set = page == nil ? [] : Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))
-      let before = replica
-      let applied = try planners.pages.apply(step, to: &replica, subscribed: set, instance: &instance, timing: timing, identities: identities)
-      guard let page else { return Planned((applied.outcome, applied.unsettled, [], replica.id), replica.batch) }
-      let next = planners.pages.next(after: page.page, chunk: page.chunk, applied.outcome, from: before, in: replica)
-      return Planned((applied.outcome, applied.unsettled, next, replica.id), replica.batch)
+      let set = pages ? Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed)) : []
+      let state = replica.meta.state
+      var applied: [AppliedStep] = []
+      for step in steps {
+        let (known, written) = (replica.known, replica.batch.writes.count)
+        let result = try planners.pages.apply(step, to: &replica, subscribed: set, instance: &instance, timing: timing, identities: identities)
+        guard case .page(let page, _, let chunk) = step else {
+          applied.append(AppliedStep(outcome: result.outcome, unsettled: result.unsettled))
+          continue
+        }
+        applied.append(AppliedStep(outcome: result.outcome, unsettled: result.unsettled,
+                                   next: planners.pages.next(after: page, chunk: chunk, result.outcome, knownBefore: known, in: replica)))
+        if result.unsettled || replica.batch.writes[written...].contains(where: { planners.lifecycle.movesSubscriptionSet($0, readIn: state) }) {
+          break
+        }
+      }
+      return Planned((applied, replica.id), replica.batch)
     }
+  }
+
+  // One step of a pull answer in a transaction of its own, as a harness steps a pull: what the step did, nil once its
+  // replica is not active or not of `account`.
+  public func apply(_ step: PullStep, replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
+                    timing: Timing, identities: IdentitySource) throws -> Written<AppliedStep?> {
+    let written = try apply([step], replica: id, account: account, subscribed: subscribed, instance: &instance, timing: timing,
+                            identities: identities)
+    return Written(value: written.value?.applied.first, events: written.events, change: written.change)
   }
 
   // A live frame for `replica`, checked against the set as read and settling `count` covered entries; nil once it is not active (§7.12).
@@ -400,9 +437,9 @@ extension Store {
         return Planned(nil, ReplicaBatch())
       }
       let set = Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))
-      let before = replica
+      let known = replica.known
       let applied = try planners.pages.apply(frame, to: &replica, subscribed: set, settling: count, instance: instance)
-      let next = planners.pages.next(after: frame, applied.outcome, from: before, in: replica)
+      let next = planners.pages.next(after: frame, applied.outcome, knownBefore: known, in: replica)
       return Planned((applied.outcome, applied.unsettled, next), replica.batch)
     }
   }
@@ -416,7 +453,7 @@ extension Store {
         return Planned(nil, ReplicaBatch())
       }
       let entries = planners.pages.entries(settling: scope, count: count, in: cursors)
-      guard entries.covered != nil, var replica = try tx.replica(id, entries: entries, journal: .unread) else { return Planned((0, false), ReplicaBatch()) }
+      guard !entries.covered.isEmpty, var replica = try tx.replica(id, entries: entries, journal: .unread) else { return Planned((0, false), ReplicaBatch()) }
       let settled = try planners.pages.settle(scope, count: count, in: &replica)
       return Planned(settled, replica.batch)
     }
@@ -440,14 +477,23 @@ extension Store {
 
   // The active replica's subscription set, read in this transaction (§7.9): a closed tree's not-found goes first, then a
   // scope that left the set is forgotten, and acked entries outside it resolve. Answers the set, in the order the puller
-  // pulls it.
+  // pulls it. It reads the entries the set and its ends read, and plans again over every entry where a closed tree's
+  // not-found asks whether any writes there.
   public func reconcile(_ subscribed: SubscriptionSet) throws -> Written<[ScopeRef]> {
     try write(.subscriptions) { tx in
-      var replica = try loaded(try tx.activeReplica(), in: tx, reads: planners.lifecycle.reads(of: subscribed))
-      planners.lifecycle.forgetClosedTrees(&replica, opened: subscribed.opened)
-      let set = try planners.lifecycle.subscriptionSet(of: replica, subscribed)
-      try planners.lifecycle.reconcile(&replica, subscribed: Set(set))
-      return Planned(set, replica.batch)
+      let active = try tx.activeReplica()
+      let plan = { (entries: EntrySelection) throws -> Planned<[ScopeRef]> in
+        var replica = try self.loaded(active, in: tx, reads: self.planners.lifecycle.reads(of: subscribed), entries: entries)
+        try self.planners.lifecycle.forgetClosedTrees(&replica, opened: subscribed.opened)
+        let set = try self.planners.lifecycle.subscriptionSet(of: replica, subscribed)
+        try self.planners.lifecycle.reconcile(&replica, subscribed: Set(set))
+        return Planned(set, replica.batch)
+      }
+      do {
+        return try plan(planners.lifecycle.reconciledEntries)
+      } catch is LoadShort {
+        return try plan(.every)
+      }
     }
   }
 
@@ -468,12 +514,13 @@ extension Store {
     try onActive(.authResume) { replica in try planners.lifecycle.reauthenticate(&replica) }
   }
 
+  // It reads of each outbox the held gestures it releases.
   public func beginSignIn(account: String) throws -> Written<Void> {
-    try onDevice(.signInBegin) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
+    try onDevice(.signInBegin, entries: EntrySelection(heldGestures: true)) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
   }
 
   public func cancelSignIn(account: String) throws -> Written<String> {
-    try onDevice(.signInCancel) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
+    try onDevice(.signInCancel, entries: EntrySelection()) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
   }
 
   // The corpus's sign-in step: complete when every due decision is answered, and each pin in `counted` still holds; else
@@ -562,10 +609,10 @@ extension Store {
     }
   }
 
-  // A planner over every replica of the device, which reads no rows.
-  func onDevice<Value>(_ tx: TxName, _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
+  // A planner over every replica of the device, which reads no rows: every entry, or what `entries` names of each outbox.
+  func onDevice<Value>(_ tx: TxName, entries: EntrySelection = .every, _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
     try write(tx) { transaction in
-      var device = try transaction.device()
+      var device = try transaction.device(entries: entries)
       let value = try plan(&device)
       return Planned(value, device.batch)
     }

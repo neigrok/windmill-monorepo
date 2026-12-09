@@ -934,6 +934,55 @@ struct TelemetryTests {
     #expect(recorder.failures == [stuck, stuck, Recorded(name: "sync_pull", kind: "storage", properties: ["pull_step": "page_chunk"], durationMs: nil)])
   }
 
+  // A page that keeps failing reports once per stuck run, at its own scope, whatever page heads the transaction it fails
+  // in: pages that fail a transaction together report nothing and go again apart. A round whose product page holds a
+  // board, which may move the set, ends that page's transaction there, so the failing page's starts at the tree page.
+  @Test(arguments: [1, 64])
+  func aPageFailingWithOthersReportsOncePerStuckRunAtItsOwnScope(_ joinedPages: Int) async throws {
+    let recorder = Recorder()
+    let rig = try Rig(account: "A", slicing: .fixed(.init(joinedPages: joinedPages)), telemetry: recorder)
+    try rig.engine.subscribe(PullerTests.tree)
+    let failing = Rig.rows(in: PullerTests.overlay, seq: 1, cursor: "not-a-cursor")
+    let tree = Rig.rows(in: PullerTests.tree, seq: 0)
+    let product = { (rows: [SyncCore.Row], seq: Int64) in Rig.rows(rows, seq: 100 + seq, cursor: PullerTests.live(seq)) }
+    let rounds: [(seq: Int64, rows: [SyncCore.Row])] = [
+      (0, []), (1, [try PullerTests.board(seq: 1)]), (2, [try Rig.cardRow("card0001", "One", seq: 2)]),
+      (3, [try PullerTests.board(seq: 3, ms: 3_000)]), (3, []),
+    ]
+    for (seq, rows) in rounds {
+      rig.engine.puller.wants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([product(rows, seq), tree, failing]))
+      guard case .backoff = await rig.engine.puller.step() else { Issue.record("a page that fails backs off"); return }
+    }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [Recorded(name: "sync_pull", kind: "unexpected", properties: ["pull_step": "page_chunk"], durationMs: nil)])
+    #expect(rig.engine.core.stuckPulls.withLock { Array($0.reported.keys) } == [PullFailure.Site(scope: PullerTests.overlay, transaction: .pageChunk)])
+  }
+
+  // Pages that fail a transaction together and then each land alone show a failure of the pack's own, an engine bug: it
+  // reports `sync_pull` as page_pack, with the pack's failure kind, once per process however many packs fail so.
+  @Test func aPackThatFailsWhileEachOfItsPagesLandsAloneReportsOncePerProcess() async throws {
+    let recorder = Recorder()
+    let failsNext = Mutex(false)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      guard point == .beforeCommit(.pullPage), failsNext.withLock({ fails in defer { fails = false }; return fails }) else { return }
+      throw StoreError.unloaded(.rows)
+    }, telemetry: recorder)
+    try rig.engine.subscribe(PullerTests.tree)
+    for round in Int64(1)...2 {
+      failsNext.withLock { $0 = true }
+      rig.engine.puller.wants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([
+        Rig.rows(seq: round), Rig.rows(in: PullerTests.tree, seq: round), Rig.rows(in: PullerTests.overlay, seq: round),
+      ]))
+      #expect(await rig.engine.puller.step() == PullerTests.applied(Rig.scope, PullerTests.tree, PullerTests.overlay))
+    }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [
+      Recorded(name: "sync_pull", kind: "unloaded", properties: ["pull_step": "page_pack", "unloaded_part": "rows"], durationMs: nil),
+    ])
+  }
+
   // The stuck runs belong to the replica: after a sign-out taken offline and a sign-in as another account, that
   // account's first failure of the same chunk reports again.
   @Test func aStuckRunEndsWithTheReplicaThatHadIt() async throws {

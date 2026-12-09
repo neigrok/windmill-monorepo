@@ -104,7 +104,7 @@ public struct StoreTransaction {
     var reads = reads
     // §7.5 step 2: a settle that covers a joined projection (§7.7 joined predictions) reads the records queued entries write
     // in its scope, with those entries, so it rebases them; any other settle reads nothing more.
-    if let covered = selection.covered, !selection.all {
+    for covered in selection.covered where !selection.all {
       let queued = try joinedQueuedKeys(of: handle, covered)
       if !queued.isEmpty { reads[covered.scope] = (reads[covered.scope] ?? RowSelection()).union(RowSelection(keys: queued)) }
     }
@@ -215,11 +215,12 @@ public struct StoreTransaction {
       """), arguments: [handle.value]) == true
   }
 
-  // Every replica with its notices: what the lifecycle planners read. `rows` loads every row too.
-  public func device(rows: Bool = false) throws -> LoadedDevice {
+  // Every replica with its notices and what `entries` names of its outbox: what the lifecycle planners read. `rows` loads
+  // every row and every entry too.
+  public func device(rows: Bool = false, entries: EntrySelection = .every) throws -> LoadedDevice {
     guard let device = try deviceMeta() else { throw StoreError.noDevice }
     let replicas = try replicaIDs().map { id in
-      rows ? try wholeReplica(id) : try replica(id, notices: true)!
+      rows ? try wholeReplica(id) : try replica(id, entries: entries, notices: true)!
     }
     return LoadedDevice(meta: device.meta, active: device.active, replicas: replicas)
   }
@@ -430,13 +431,16 @@ public struct StoreTransaction {
         WHERE held.replica = ?1 AND held.state = 'held' AND gesture.replica = ?1
         """, [handle.value]))
     }
+    if selection.acked {
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state = 'acked'", [handle.value]))
+    }
     for localId in selection.localIds {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND local_id = ?", [handle.value, localId]))
     }
     for n in selection.numbered {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state = 'sent' AND n = ?", [handle.value, n]))
     }
-    if let covered = selection.covered {
+    for covered in selection.covered {
       queries.append(("""
         SELECT local_id FROM outbox WHERE replica = ? AND scope = ? AND state = 'acked' AND result_epoch = ? AND result_seq <= ?
           AND predictions IS NULL
@@ -545,13 +549,16 @@ public struct StoreTransaction {
   }
 
   // The entries of `localIds`, in their order, as their rows store them, each decoded and indexed once a transaction: the
-  // rows of those the transaction holds no copy of are read together, a few hundred a statement.
+  // rows of those the transaction holds no copy of are read together, a few hundred a statement, through a cursor, whose
+  // row finds a column by its name in the statement's index rather than by comparing every column's name. A row that
+  // does not decode is corrupt.
   func entries(_ localIds: [String]) throws -> [IndexedEntry] {
     let unheld = localIds.filter { decodedEntries.held(Array($0.utf8)) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     for chunk in stride(from: 0, to: unheld.count, by: 500).map({ unheld[$0..<min($0 + 500, unheld.count)] }) {
       let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-      for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk))) {
-        let entry = IndexedEntry(try decode(record))
+      let records = try GRDB.Row.fetchCursor(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk)))
+      while let record = try records.next() {
+        guard let entry = try? IndexedEntry(decode(record)) else { throw StoreError.corrupt("outbox entry \(record["local_id"] as String)") }
         decodedEntries.hold(entry, as: Array(entry.entry.localId.utf8))
       }
     }
@@ -603,10 +610,12 @@ public struct StoreTransaction {
     return entry
   }
 
+  // Each scope's cursor and staging digest, read through a row cursor as entries are.
   func cursors(of handle: ReplicaHandle) throws -> (records: [ScopeRef: CursorRecord], staging: [ScopeRef: ScopeDigest]) {
     var records: [ScopeRef: CursorRecord] = [:]
     var staging: [ScopeRef: ScopeDigest] = [:]
-    for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT * FROM cursor WHERE replica = ?"), arguments: [handle.value]) {
+    let found = try GRDB.Row.fetchCursor(db.cachedStatement(sql: "SELECT * FROM cursor WHERE replica = ?"), arguments: [handle.value])
+    while let record = try found.next() {
       let scope = try ScopeRef(record["scope"] as String)
       records[scope] = CursorRecord(
         cursor: record["cursor"], digest: try ScopeDigest(bytes: [UInt8](record["digest"] as Data)), booted: record["booted"],
