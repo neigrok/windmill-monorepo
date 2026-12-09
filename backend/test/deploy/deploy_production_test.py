@@ -2046,7 +2046,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
         self.assertIn("~/windmill/analytics-db.next'", workflow)
 
-    def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_and_sentry(self):
+    def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_the_ai_reader_and_sentry(self):
         compose = (SCRIPT.parents[2] / "backend/deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
         blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
@@ -2055,12 +2055,15 @@ class DeployWorkflowTest(unittest.TestCase):
         analytics = blocks["analytics"]
         self.assertEqual(sorted(name for name, block in blocks.items() if "ANALYTICS_DB_PASSWORD" in block),
                          ["analytics", "analytics-db"])
-        self.assertEqual(environment("analytics"), ["ANALYTICS_DATABASE_URL", "SENTRY_DSN", "SENTRY_ENVIRONMENT"])
+        self.assertEqual(environment("analytics"), ["ANALYTICS_DATABASE_URL", "AI_INTERNAL_URL", "AI_READER_SECRET",
+                                                    "SENTRY_DSN", "SENTRY_ENVIRONMENT"])
+        # The AI service's budgets door through its reader secret alone, never another of its secrets.
+        self.assertEqual(sorted(set(re.findall(r"AI_[A-Z_]+", analytics))), ["AI_INTERNAL_URL", "AI_READER_SECRET"])
         self.assertIn("    image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}\n",
                       analytics)
         self.assertIn("      ANALYTICS_DATABASE_URL: postgresql://windmill_analytics:${ANALYTICS_DB_PASSWORD:-}@db:5432/"
                       "windmill_analytics\n", analytics)
-        for absent in ("\n    ports:", "\n    networks:", "\n    expose:", "internal-doors", "AI_", "TELEGRAM"):
+        for absent in ("\n    ports:", "\n    networks:", "\n    expose:", "internal-doors", "TELEGRAM"):
             self.assertNotIn(absent, analytics)
         for present in ("\n    read_only: true\n", "\n      - /tmp:noexec,nosuid,size=1m,mode=1777\n",
                         "\n      core:\n        soft: 0\n        hard: 0\n", "\n    cap_drop: [ALL]\n",

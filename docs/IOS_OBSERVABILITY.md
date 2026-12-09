@@ -43,7 +43,8 @@ traces and no other content. Handled
 reports cover HTTP/transport and successful-body decoding, journal and gym storage and drafts, Journal Echoes REST, Journal Talk's microphone capture, its check and its driver's saves, reads and sends, the Windmill One subscription read, Gym deletes, Gym REST, SQLite
 reads/writes, protected-storage preparation, fork-guard I/O, Keychain reads/writes/deletions and
 enumeration, session restoration, code authentication, Apple ticket creation/linking, sign-in-method
-reads, Apple removal, adoption and sign-out. The sync engine
+reads, Apple removal, adoption and sign-out. Where to start?'s Roadmap window, in a build without the room, reports
+`open_roadmap_web` as unexpected when the system refuses to open the roadmap's web address. The sync engine
 reports unexpected admission results, digest resets and doubts that reach the backoff ceiling,
 once per doubt episode, and as `sync_joined` pull_fault, with the scope kind, once per release transaction: a joined scope
 pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` while it answered other requests (engine §7.7). It
@@ -148,9 +149,10 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Sign-in | `auth_sign_in_started`, `auth_signed_in` | method: email, apple; outcome: ok, linked, failed, cancelled (on `auth_signed_in` only, linked following a code link or signed-in attach) |
 | Sign-out | `auth_signed_out` | outcome: ok, refused (a sign-out that could not begin, or an answer it could not carry out; the account stays signed in and the reason is the Sign out footer) |
 | Introduction | `onboarding_screen_viewed`, `onboarding_skipped`, `onboarding_finished` | page: windmill, roadmap, journal, gym; presentation: first_launch, replay |
+| Introduction closed by a door | `onboarding_interrupted` | page: windmill, roadmap, journal, gym (the page it was on); presentation: first_launch |
 | Introduction replay | `onboarding_replayed` | presentation: replay |
 | First-run screens | `first_run_screen_viewed` | screen: welcome, journal, ink_notes, gym, routines, log, coach, workout, keep, address, code, you, adoption, discard_adoption, 23a, 23b, 23c, 24c, 24d, apple_no_account, apple_expired, auth_pending, room_sign_in (the sign-in door a room's own verb opens, Talk's signed-out press among them) |
-| Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap door, in a build that carries the room), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
+| Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap window on Where to start?, in a build that carries the room), open_roadmap_web (that window in a build without the room, which opens the roadmap on the web; one for each open, as further taps record nothing until the system refuses the open or the app is in the background or active again), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
 | Rooms | `room_switched` | room: journal, gym, roadmap (in a build that carries the Roadmap room); emitted after switching |
 | Roadmap Coach, opened | `roadmap_coach_opened` | entry: foot (the composer focused at the foot of the Board or the Graph), step (a step's page, its Coach circle or composer), row (*Ask Coach* in a Board row's long-press menu), form (the composer focused at the foot of the New step form). Emitted only where Coach is switched on (roadmap-ios.md §8). Roadmap Coach §13 |
 | Roadmap Coach, a question not asked | `roadmap_coach_ask_refused` | reason: offline (Send with no connection, the question kept in the field), or the access state a turn was withdrawn by before the service admitted it: allowanceUsed, capacityUsed, busy, signIn, update, switchedOff, didNotAnswer; door: room, or form for the New step form's composer. Roadmap Coach §13 |
@@ -165,7 +167,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Roadmap Coach, an Apply's Undo | `roadmap_proposal_undone` | outcome: undone, skipped, unavailable, what the band's Undo of an applied proposal came to. Roadmap Coach §13 |
 | Roadmap Coach, the New step form's draft | `roadmap_coach_draft` | step: requested (a sentence sent from the form's composer, with via: typed, or suggestion for *Draft this step*), filled (a turn that filled the draft ended, with fields: 1 to 6, how many fields it changed), undone (the band's *Undo* put those fields back), retired (a hand edit of a field Coach wrote took the band and its Undo away). A refused fill is `roadmap_coach_ability`'s outcome. Never the sentence, a field's value or Coach's words. Roadmap Coach §13 |
 | Roadmap Coach, a direct write's Undo | `roadmap_coach_write_undone` | ability (set_progress, update_node, create_node, connect), outcome (undone, skipped, unavailable), told by the tool host once the engine has settled the band's *Undo*. Roadmap Coach §13 |
-| Roadmap room | `roadmap_room_opened` | common metadata alone; emitted each time the room comes to the front, from its door, the room menu or a launch that reopens it. No title, step text, count or id of a roadmap or a step is sent |
+| Roadmap room | `roadmap_room_opened` | common metadata alone; emitted each time the room comes to the front, from its window on Where to start?, the room menu or a launch that reopens it. No title, step text, count or id of a roadmap or a step is sent |
 | Roadmap Board, completing | `roadmap_board_complete` | door: swipe (the row's leading action), menu (the long-press menu); emitted once the mark is written on the phone. The web's event |
 | Roadmap step page, opening | `roadmap_board_step_open` | surface: document (a step's page, in the web's word); column: upNext, locked, done, the group the step stands in as its page opens; door: card (a Board row), step (a *Requires* or *Opens* row of another step's page), graph (the Graph's bar of the selected step), activity (a row of the roadmap's Activity), link (a link to the person's own roadmap that names the step), band (*Show* in the band of a line told once, 10.2 and 10.4). Emitted once as the page is pushed, and not when Back returns to it. The web's event |
 | Roadmap step page, acts | `roadmap_board_step_action` | surface: document; action: complete (*Complete* at the page's foot) and reset (*Reset* on the status row), each emitted once the mark is written on the phone, delete (*Delete Step* in the … menu, as its question opens), editNote (the note's screen pushed over the page, from the note's row or *Add Note*), openInGraph (*Open in Graph* in the … menu) and viewBranch (*View Branch* in the … menu); and surface: board with action openInGraph for *Open in Graph* in a Board row's long-press menu. The web's event, with the Board's surface added |
@@ -571,14 +573,23 @@ Paused Apple linking validates the verified account id before bearer attachment.
 HTTP 404 as already removed, alongside 204.
 
 The four-page introduction records each viewed page, Skip and completion; opening About Windmill
-records replay before the sheet's page views. Its labels contain no picture text or user content.
+records replay before the sheet's page views. `first_launch` is every presentation at a launch: the first
+plain launch on which the install has not presented the introduction, whatever the phone already holds. A
+reinstall is counted again, and an install that updated is counted once on its next plain launch, since the
+`windmillIntroductionShown` it can carry does not say the introduction was presented and is not read. A
+launch through a door (a link, a user activity, a quick action, an intent that brings Windmill forward)
+records none of them and leaves the introduction to the next plain launch. A door that opens while a
+launch's introduction is up closes it, which records `onboarding_interrupted` with the page it was on in
+place of Skip or completion; that install presents the introduction again on its next plain launch and
+records `first_launch` again, so one install can count more than one `first_launch` presentation.
+Its labels contain no picture text or user content.
 It crosses no boundary and reports no failure. Its pictures and rim are bundled assets, which
 `OnboardingLaunchTests` asks of the app's catalog; a page draws nothing until every page's words
 are measured, and the onboarding UI tests wait on its title.
 Account recovery runs independently of introduction gating and scene changes. Interrupted recovery
 stays retryable and emits no outcome; a failed initial restore emits `auth_restore: failed`, and a later
 successful retry emits its restored outcome. Retries are single-flight with a jittered 1–30 second
-exponential cooldown. Install history is captured before engine credential cleanup and is never telemetry.
+exponential cooldown.
 No page counts, record IDs, dates, text, scale values or account identity are included in properties.
 The wire schema is `{sessionKey, platform: "ios", events: [{id, name, clientMs, props}]}`.
 UUID event IDs and the session key persist across relaunch and retries.

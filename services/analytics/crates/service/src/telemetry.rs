@@ -1,4 +1,5 @@
 use crate::{Config, Pace};
+use analytics_domain::Source;
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
 use sentry::protocol::{
@@ -34,7 +35,9 @@ pub const MONITOR_SLUG: &str = "analytics-cycle";
 const CHECKIN_MARGIN_MINUTES: u64 = 2;
 // Bounds only a check-in left in progress, which this service never sends; Sentry's floor.
 const MAX_RUNTIME_MINUTES: u64 = 1;
-const REPORT_EVERY: Duration = Duration::from_secs(60);
+// Sentry hears of a failure at once, then at most once an hour while it lasts, so one lasting failure spends one event an
+// hour of the error quota.
+const REPORT_EVERY: Duration = Duration::from_secs(60 * 60);
 // Docker kills 10 s after SIGTERM: the last flush waits 1 s and a send in flight gives up after 2 s.
 const SENTRY_FLUSH: Duration = Duration::from_secs(1);
 const SENTRY_SEND: Duration = Duration::from_secs(2);
@@ -44,8 +47,10 @@ pub enum Failure {
     StoreConnect,
     StoreMigrate,
     StoreLock,
+    StoreRecord,
     HealthWrite,
     ServiceStop,
+    SourceRead(Source),
 }
 
 impl Failure {
@@ -54,8 +59,10 @@ impl Failure {
             Self::StoreConnect => "store.connect",
             Self::StoreMigrate => "store.migrate",
             Self::StoreLock => "store.lock",
+            Self::StoreRecord => "store.record",
             Self::HealthWrite => "health.write",
             Self::ServiceStop => "service.stop",
+            Self::SourceRead(_) => "source.read",
         }
     }
 }
@@ -124,36 +131,32 @@ impl TransportFactory for BoundedSends {
     }
 }
 
-// Writes the failure's line every time, and reports it to Sentry at most once a minute for each operation and cause.
-pub fn report_failure(failure: Failure, cause: &str) {
-    static REPORTED: LazyLock<Mutex<HashMap<(Failure, String), Instant>>> =
-        LazyLock::new(Mutex::default);
-    let now = Instant::now();
-    let due = {
-        let mut reported = REPORTED.lock().unwrap_or_else(PoisonError::into_inner);
+// When each failure was last reported to Sentry, by its operation, its source when it has one, and its cause.
+#[derive(Default)]
+pub struct Cadence {
+    reported: HashMap<(Failure, String), Instant>,
+}
+
+impl Cadence {
+    // Whether a report of `failure` with `cause` is due at `now`: one not reported in the last hour is, and then counts as
+    // reported.
+    pub fn due(&mut self, failure: Failure, cause: &str, now: Instant) -> bool {
         let key = (failure, cause.to_owned());
-        let due = reported
+        let due = self
+            .reported
             .get(&key)
-            .is_none_or(|last| now.duration_since(*last) >= REPORT_EVERY);
+            .is_none_or(|last| now.saturating_duration_since(*last) >= REPORT_EVERY);
         if due {
-            reported.insert(key, now);
+            self.reported.insert(key, now);
         }
         due
-    };
+    }
+}
+
+// Writes the failure's line every time, and reports it to Sentry when its cadence says a report is due.
+pub fn report_failure(failure: Failure, cause: &str) {
     let operation = failure.as_str();
-    let sentry_event_id = due
-        .then(|| {
-            sentry::with_scope(
-                |scope| {
-                    scope.set_tag("operation", operation);
-                    scope.set_tag("cause", cause);
-                    scope.set_fingerprint(Some(&[operation, cause]));
-                },
-                || sentry::capture_message(operation, Level::Error),
-            )
-        })
-        .filter(|event_id| !event_id.is_nil())
-        .map(|event_id| event_id.simple().to_string());
+    let sentry_event_id = report(failure, cause);
     tracing::error!(
         operation,
         product = "analytics",
@@ -161,6 +164,41 @@ pub fn report_failure(failure: Failure, cause: &str) {
         sentry_event_id,
         "{operation} failed"
     );
+}
+
+// Reports the failure to Sentry at once, then at most once an hour for each operation, source and cause; the event's id
+// when this call sent one.
+pub fn report(failure: Failure, cause: &str) -> Option<String> {
+    static CADENCE: LazyLock<Mutex<Cadence>> = LazyLock::new(Mutex::default);
+    let due =
+        CADENCE
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .due(failure, cause, Instant::now());
+    let operation = failure.as_str();
+    let source = match failure {
+        Failure::SourceRead(source) => Some(source.as_str()),
+        _ => None,
+    };
+    due.then(|| {
+        sentry::with_scope(
+            |scope| {
+                scope.set_tag("operation", operation);
+                scope.set_tag("cause", cause);
+                let fingerprint = match source {
+                    Some(source) => {
+                        scope.set_tag("source", source);
+                        vec![operation, source, cause]
+                    }
+                    None => vec![operation, cause],
+                };
+                scope.set_fingerprint(Some(&fingerprint));
+            },
+            || sentry::capture_message(operation, Level::Error),
+        )
+    })
+    .filter(|event_id| !event_id.is_nil())
+    .map(|event_id| event_id.simple().to_string())
 }
 
 pub fn check_in() {

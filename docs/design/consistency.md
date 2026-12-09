@@ -486,9 +486,6 @@ and Android disagree.
   shows only its placeholder after Create movement's Cancel while the query still holds its text.
   Revisit one search shape for every picker when the system's search keeps its text across a
   pushed step.
-- **10e · The Gym door's line.** The iOS build draws the *Where to start?* Gym door as *Log today's
-  sets*, beside the Journal door's *Write tonight's page*, since the rack draws no *Last time* line. Check the first-run *Where to start?* boards and redraw any door that
-  promises *last time*.
 - **10g · Backend: the read receipt's weeks.** The server's read receipt counts weeks no
   observation names: `GymTools.cpp` adds every week `get_stats` returns, empty ones included, and
   `ReadReceipt.cpp` each set's week. iOS counts weeks only from the workouts *What Coach read*
@@ -760,13 +757,34 @@ words centred beneath in balanced lines.
   leading from font scale 1.5; a scrolled page fades its top edge too, the kicker's dot grows with
   the text, and the mark stands alone where the top bar cannot hold the word beside Skip
   (`OnboardingPager.kt`).
-- **9i · The two phones' pictures and words.** Android's Journal body is one sentence, *End the
-  day with a line or a page, in your own words.* (`gym/src/main/res/values/onboarding.xml`); the
-  iPhone's adds *Nothing is graded or shared.* (`Onboarding.swift`). In Indonesian both phones'
-  Roadmap title reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan
-  apa yang sedang kamu pelajari*. For the designer: the Design System library's iOS
-  `Onboarding / Glimpse` components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen
-  left to draw.
+- **9i · The Roadmap title in Indonesian, and the glimpse components.** Both phones' Roadmap title
+  reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan apa yang sedang
+  kamu pelajari*. For the designer: the Design System library's iOS `Onboarding / Glimpse`
+  components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
+- **9j · Where to start? is three windows on the iPhone.** After the introduction the iPhone draws every room as an
+  arched stained-glass window, Roadmap, Journal and Gym from the left, over the kept-work note and Sign in
+  (`WhereToStart.swift`, Shell
+  [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)). Where the drawings, the
+  library and the app differ:
+  - **The rim has no variable.** The rim's colour, `onboarding/rim` (`#211B13`, dark `#2E2E32`), is an asset colour of
+    the app with no variable in the Design System library, and the Where to start? boards bind none for it. To fix in
+    the library: the variable, bound on the introduction's rims and the windows'.
+  - **No regular glass button in the library.** The library's `_iOS / Button` set has no regular glass style, so the
+    boards widen the toolbar's glass capsule to stand for the stock `Button` in the `.glass` style. To fix in the
+    library: that style of the button.
+  - **Sign in's height.** The boards draw Sign in 52 pt tall, as the introduction's primary; the app draws the
+    system's large glass button untouched, 50⅓ pt on an iPhone 17 at the default text size (iOS 27). To fix in the
+    drawing.
+  - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
+    no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
+    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured in the build without
+    the Roadmap room on a 375 pt phone (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary
+    one (XXXL): without the kept-work note, French takes the rows from XXL and Russian and Bengali at XXXL, and
+    English, German, Spanish, Portuguese and Indonesian keep the windows throughout; with the note above Sign in,
+    Bengali takes the rows from the default size, Spanish and French from XL, Portuguese from XXL, and German,
+    Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
+    plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
+    rows.
 
 ## Roadmap
 
@@ -1182,12 +1200,13 @@ words centred beneath in balanced lines.
   differ by one step in one channel from the web's `locked/brick-glyph` (`#CC9987`), `locked/plum-fill` (`#E1D0D4`)
   and `locked/plum-ring` (`#4B2F41`), which the kit's Graph node binds and [Roadmap · iOS](ios/roadmap.md) names as
   their values. The app holds the web's. To fix in the file: the three variables.
-- **Shell · iOS · the first-run doors draw two copies of the product card.** On *Where to start?*
-  ([`326:7899`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=326-7899)) the Roadmap door is an instance
-  of the Design System's published `iOS / Product card` · Roadmap; the Journal and Gym doors are instances of the
-  set's older copy, which Shell has not updated. The published Journal variant draws a `book.closed` symbol where
-  Shell's Journal door draws a plain bar, so accepting the library update changes that door's look. To decide: which
-  the Journal door draws, against the app, then accept the update or correct the variant.
+- **Shell · iOS · the door boards of *Where to start?*.** The app draws *Where to start?* as three windows
+  (`WhereToStart.swift`, [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)) and no
+  door. The Shell file's section *✅ Ready for dev · Where to start? · the Roadmap door*
+  ([`326:7899`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=326-7899)) still holds two boards named
+  🔨 In dev (`326:7900`, `326:7971`) that draw the `WINDMILL` eyebrow, a door a room with its action line, and a plain
+  Sign in. Designer: archive the section, and check the Shell · iOS page for any other board that still draws
+  *Where to start?* with doors.
 - **Roadmap · iOS · the sign-in questions in two files.** The sign-in and sign-out questions that name roadmaps and
   conversations are ✅ Ready for dev on Roadmap · iOS (10.7, 10.8). To check: that the Shell's own boards of those two
   questions say the same.
@@ -2624,8 +2643,7 @@ Android. It and the product differ in these places.
 - **Board status chips.** The Gym file's Board status set (`802:11855`) has Built, Ready, Archived, In progress and
   Proposal: a 🔨 In dev board wears Ready and a 🚀 In production board wears Built. The WD parts section
   (`2150:11608`) says its parts join Components · Gym web when the build lands; WD1–WD9 are built and the parts stay
-  local. The Shell file's ✅ section *Where to start? · the Roadmap door* (`326:7899`) holds boards named 🔨 In dev
-  (`326:7900`, `326:7971`).
+  local.
 - **The Design System's Select** (`294:129`) draws rows about 100 px tall and no compact variant, where `forms/Select.jsx`
   is a combobox with compact rows and a `compact` variant (a value in tabular figures, the listbox under the trigger's right edge) that
   WD3.2 and WD10 draw as a local part.

@@ -57,4 +57,52 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     XCTAssertEqual(editor.value as? String, "")
   }
+
+  // A phone that already holds a page reads the introduction on its first plain launch too, and leaving it opens the
+  // journal on that page, with no Where to start? between.
+  func testAPhoneHoldingAPageReadsTheIntroductionThenOpensItsJournal() {
+    let pages = OnboardingPages.launch(board: "onboarding-holding"), app = pages.app
+    pages.assertPage(0)
+    XCTAssertFalse(app.textViews["journal-editor"].exists)
+    app.buttons["onboarding-exit"].tap()
+    let editor = app.textViews["journal-editor"]
+    XCTAssertTrue(editor.waitForExistence(timeout: 10))
+    XCTAssertEqual(editor.value as? String, "A page on this phone.")
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+    XCTAssertFalse(app.buttons["open-journal"].exists)
+  }
+
+  // A first launch through a link opens the link's door, the Gym room for a workout's, with no introduction over it, and the
+  // next plain launch presents the introduction.
+  func testAFirstLaunchThroughALinkOpensItsDoorAndTheNextPlainLaunchPresentsTheIntroduction() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30))
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+    XCTAssertFalse(app.buttons["open-journal"].exists)
+    app.terminate()
+    app.launchArguments.append("-restore-board"); app.launch()
+    OnboardingPages(app: app).assertPage(0)
+  }
+
+  // A link that arrives while the introduction is up closes it and opens the link's door, and the next plain launch
+  // presents the introduction again; left by its own Skip, it stays away.
+  func testALinkOverTheIntroductionClosesItAndTheNextPlainLaunchPresentsItAgain() {
+    let pages = OnboardingPages.launch(), app = pages.app
+    pages.assertPage(0)
+    XCUIDevice.shared.system.open(URL(string: "windmill://workout")!)
+    let open = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Open"]
+    if open.waitForExistence(timeout: 5) { open.tap() }
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 15))
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+    app.terminate()
+    app.launchArguments.append("-restore-board"); app.launch()
+    pages.assertPage(0)
+    app.buttons["onboarding-exit"].tap()
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 10))
+    app.terminate(); app.launch()
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 20))
+    XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
+  }
 }

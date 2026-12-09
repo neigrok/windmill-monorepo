@@ -283,8 +283,9 @@ happens when the service reaches it, is in [the AI runbook](../../services/ai/RU
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
 provider. The optional `AI_ANTHROPIC_KEY` reaches only this container. `AI_OPENAI_KEY` is rendered from the
 repository secret `OPENAI_API_KEY`; the backend holds no OpenAI key. The optional repository secret
-`AI_READER_SECRET` reaches only this container too and opens the internal listener's budgets door and nothing else
-([ai-service.md](../../docs/foundation/ai-service.md) §6.5); empty, it opens nothing. The render refuses one that is
+`AI_READER_SECRET` opens the internal listener's budgets door and nothing else
+([ai-service.md](../../docs/foundation/ai-service.md) §6.5) and reaches this container and the analytics service, which
+reads that door with it ([The analytics service](#the-analytics-service)); empty, it opens nothing. The render refuses one that is
 not 32–256 letters, digits, `_` or `-`, or that repeats the carry key or another internal secret.
 Existing backend provider credentials remain while their feature callers have not migrated.
 
@@ -336,9 +337,9 @@ spending capacity. Reopening admission is a separate decision after that account
 
 ## The analytics service
 
-The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) reads nothing and sends
-nothing yet: it migrates its own database, holds its lock and checks in to the Sentry Cron Monitor `analytics-cycle`
-while it holds it. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
+The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) sends nothing yet: it
+migrates its own database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it
+and, while `AI_READER_SECRET` is set, reads the AI service's budgets door each minute and keeps what it read. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
 characters from `openssl rand -hex 32`.
 
 While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
@@ -376,18 +377,23 @@ stop`; on SIGTERM the service ends within 5 s, whatever it was doing, and its lo
 did not exit 0, the run prints `FAIL analytics database provisioning waits on the AI database's, which did not
 succeed`. Any analytics failure turns the run red, while the backend and the other services stay deployed.
 
-The container runs on the compose network `default` alone, never on `internal-doors`, with no host port and no
-listener of any kind. It has a read-only root, a 1 MiB memory-backed `/tmp` where it keeps its health file, no Linux
+The container runs on the compose network `default` alone, which reaches `db` and the AI service's internal listener
+`ai:8085`, never on `internal-doors`, with no host port and no listener of any kind. It has a read-only root, a 1 MiB memory-backed `/tmp` where it keeps its health file, no Linux
 capabilities, no privilege escalation, core dumps disabled and a memory limit set from a measurement
 ([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its environment is its database URL, built from
-`ANALYTICS_DB_PASSWORD`, and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`; its image carries its own release.
+`ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to `http://ai:8085` only with it, so the service
+holds both or neither and, with neither, reads no AI source; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. Its image
+carries its own release. A deploy that writes a new `AI_READER_SECRET` recreates both containers that read it; one
+that leaves the analytics service out leaves its container on the secret it started with, which the AI service then
+refuses, and the service reports `source.read` with cause `status_401`.
 
 - **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
   ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
   `analytics-cycle` check-in is what says that no process acts.
 - **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
-- **Backup**: `gym-backup.yml` does not dump `windmill_analytics`; it holds nothing yet but the lock's heartbeat.
+- **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat and the samples the
+  service read.
 
 ### The reader of the backend's database
 

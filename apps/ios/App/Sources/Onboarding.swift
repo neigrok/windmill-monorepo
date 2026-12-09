@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import SyncEngine
-import SyncStore
 
 nonisolated enum OnboardingPage: Int, CaseIterable {
   case windmill, roadmap, journal, gym
@@ -11,7 +10,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   var message: LocalizedStringResource {
     ["A skill tree, a journal and a workout log under one roof. You can start without an account.",
      "Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.",
-     "End the day with a line or a page, in your own words. Nothing is graded or shared.",
+     "End the day with a line or a page, in your own words.",
      "Two taps a set, and next time your numbers are already there."][rawValue]
   }
   var location: Location? { [nil, .web, .app, .app][rawValue] }
@@ -23,6 +22,8 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
      "A writer at a table, writing by candlelight under the moon.",
      "A lifter raises a barbell from the floor at dawn."][rawValue]
   }
+  // The lead rim of every first-run picture: these roundels, and the windows and rows of Where to start?.
+  static let rim = Color("onboarding/rim")
 
   // Where a page's room lives, as its tag says it: the app in hand wears the brand, the web the neutral capsule.
   nonisolated enum Location {
@@ -55,47 +56,38 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   }
 }
 
-// Device history is checked before the model enters the view tree.
-enum OnboardingLaunch {
-  static let shownKey = "windmillIntroductionShown"
-  static func shouldPresent(model: AppModel, deepLink: Bool) throws -> Bool {
-    guard !model.preferences.bool(forKey: shownKey) else { return false }
-    defer { model.preferences.set(true, forKey: shownKey) }
-    guard !deepLink, model.account == nil, !model.journal.readFailed, model.welcome,
-          !model.journal.dirty, model.journal.room?.stance == .empty, model.journal.room?.days.isEmpty == true,
-          !model.preferences.bool(forKey: "journalOpened"),
-          model.preferences.string(forKey: "lastRoom") == nil, !model.gym.hasData, !model.gym.readFailed,
-          !model.preferences.bool(forKey: "keepDismissed") else { return false }
-    if let runtime = model.runtime {
-      guard !runtime.hadInstallHistory, runtime.tokens.accounts().isEmpty, runtime.revocations.accounts().isEmpty else { return false }
-      // One anon replica that holds no entry, no row and no device row, each asked of the store without reading one.
-      return try runtime.storageRead { tx in
-        guard let device = try tx.deviceMeta() else { throw StoreError.noDevice }
-        let replicas = try tx.replicaIDs()
-        guard device.meta.pendingSignIn == nil, replicas.count == 1, try tx.meta(of: replicas[0])?.state == .anon,
-              try tx.outboxTally(of: replicas[0]).isEmpty, try !tx.holdsRows(replicas[0]),
-              let held = try tx.replica(replicas[0], entries: .init(), journal: .unread) else { return false }
-        return held.deviceRows.values.allSatisfy { $0.isEmpty }
-      }
-    }
-    return true
-  }
-}
+// The introduction at a launch. A plain launch presents it on an install that has not presented it, whoever is on the phone
+// and whatever it holds, and marks it as it opens, so an exit halfway never replays it. A door is a way in the person chose: a
+// link, a user activity, one of Windmill's quick actions or an intent that brings Windmill forward. A door known before the
+// launch decides leaves the introduction and its mark to the next plain launch. A door that opens while the introduction is
+// up closes it and clears the mark, so whichever side of the decision a door lands on, the person gets the door now and the
+// introduction at the next plain launch. The launch decides once for the process, and the replay from About Windmill is no
+// part of it.
+@MainActor @Observable final class OnboardingLaunch {
+  static let presentedKey = "windmillIntroductionPresented"
+  static var current = OnboardingLaunch()
 
-final class OnboardingLaunchDelegate: NSObject, UIApplicationDelegate {
-  var deepLink = false
-  func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-    deepLink = options?[.url] != nil || options?[.userActivityDictionary] != nil
-    return true
+  enum Stage { case undecided(throughDoor: Bool), presenting(UserDefaults), settled }
+  private var stage = Stage.undecided(throughDoor: false)
+  var presenting: Bool { if case .presenting = stage { true } else { false } }
+
+  func doorOpened() {
+    switch stage {
+    case .undecided: stage = .undecided(throughDoor: true)
+    case .presenting(let preferences): preferences.removeObject(forKey: Self.presentedKey); stage = .settled
+    case .settled: break
+    }
   }
-  // A quick action that launches Windmill is a door the person chose, so it opens past the introduction.
-  func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
-                   options: UIScene.ConnectionOptions) -> UISceneConfiguration {
-    if let item = options.shortcutItem, let action = QuickAction(item) { deepLink = true; QuickActionHandler.perform(action) }
-    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
-    configuration.delegateClass = QuickActionSceneDelegate.self
-    return configuration
+
+  func decide(preferences: UserDefaults) {
+    guard case .undecided(let throughDoor) = stage else { return }
+    guard !throughDoor, !preferences.bool(forKey: Self.presentedKey) else { stage = .settled; return }
+    preferences.set(true, forKey: Self.presentedKey)
+    stage = .presenting(preferences)
   }
+
+  // The person left the introduction by its own Skip or Get started.
+  func finish() { stage = .settled }
 }
 
 struct OnboardingScreen: View {
@@ -172,7 +164,9 @@ struct OnboardingScreen: View {
         settles += 1
       }
       .sensoryFeedback(.selection, trigger: settles)
-      .onDisappear { if replay && !exited { telemetry.event("onboarding_finished", properties: properties) } }
+      // Taken off the screen any other way than its own exit, a replay records where it ended and a launch introduction
+      // that a door closed records where it was interrupted.
+      .onDisappear { if !exited { telemetry.event(replay ? "onboarding_finished" : "onboarding_interrupted", properties: properties) } }
   }
 
   // The first page's identity, and Skip on every page of a first run but the last.
@@ -200,7 +194,7 @@ struct OnboardingScreen: View {
   func picture(_ item: OnboardingPage, size: CGFloat) -> some View {
     Image(item.picture, label: Text(item.scene)).resizable().interpolation(.high)
       .clipShape(Circle())
-      .overlay(Circle().strokeBorder(Color("onboarding/rim"), lineWidth: 3))
+      .overlay(Circle().strokeBorder(OnboardingPage.rim, lineWidth: 3))
       .frame(width: size, height: size)
       .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
   }

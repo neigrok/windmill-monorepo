@@ -7,7 +7,7 @@ nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
-password is set, holding its lock and checking in to Sentry; it reads no source and sends nothing yet. The build order and its
+password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and sends nothing yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -86,9 +86,14 @@ no floating point and refuses any other form.
 
 The door lists every period's rows that the ledger keeps, not only the current one's. For each kind,
 the adapter takes the one row whose period contains the instant of the read. Two such rows of one kind
-fail the reading with the cause `ambiguous_budget`, since the wire names no pool beyond its kind. A
-kind with no such row has not been drawn on in its current period: it reads as nothing spent and no
-limit known, and no rule fires on it.
+leave that kind unread for the reading, with the cause `ambiguous_budget`, since the wire names no pool
+beyond its kind: the reading is `partial`, and the other kinds, the fuses and the background hour are
+kept. A pool renamed mid-period therefore reads as ambiguous until its period ends, and the analytics
+service's CI refuses an AI policy that gives one kind of shared pool two names. A kind with no such row
+has not been drawn on in its current period: it reads as nothing spent or held and no limit known, and
+no rule fires on it. The background hour's use is its `spent` plus its `held`, as the AI service judges
+it. An answer with a fuse missing or repeated, or a period that does not start before it ends, fails
+the reading as `decode`.
 
 The `limit` is the limit in force (ai-service.md §5.1), and the period's `end` is when the pool resets.
 The analytics service computes neither (P-3).
@@ -163,7 +168,10 @@ do not all name their product.
 
 ## §4 Samples
 
-Each reading writes its samples in one transaction, with the reading's time and outcome. Money is a
+Each reading writes its samples in one transaction, at the instant the read began, and only while the
+lock taken when it began is still held at its commit; a reading begun under a lock since lost is
+dropped. Each source keeps when it was last read whole or in part, and when it last failed and why.
+Money is a
 nonnegative integer number of nano-USD, as in the AI service. A projection computes in 128-bit
 integers. Metric names and their subjects are enums in the domain, so a rule or a report cannot name
 one that does not exist.
@@ -377,7 +385,8 @@ changes committed; the sender, the report clock and the Telegram poller run on l
   service.
 - **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
   given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. Empty Telegram values leave the
-  service running with nothing sent; an empty reader credential leaves that source stale.
+  service running with nothing sent; an empty reader credential leaves that source unread, which counts
+as stale.
 
 ### §10.3 What keeps the coupling honest
 
@@ -401,7 +410,8 @@ The service follows AGENTS.md, Observability.
   `alert.open`, `alert.escalate`, `alert.acknowledge`, `alert.resolve` (rule, subject, severity),
   `sink.send` (what was sent, outcome or cause, duration), `report.make` and `telegram.update`
   (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock` or `telegram`.
-- Reported to Sentry under a static name, at most once a minute for each name, code and cause: a source
+- Reported to Sentry under a static name, at once for a cause not reported before, then at most once an
+  hour for each name, source and cause while it lasts: a source
   that cannot be read (`source.read`, with its cause, never the driver's message), its own database
   (`store.*`), a sink refusing (`sink.telegram`), changes left unsent (`sink.unsent`, §6.2), a rules
   file that does not load (`config.load`).

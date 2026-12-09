@@ -6,6 +6,71 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+// One stretch of holding the lock or of not holding it, numbered: each take and each loss begins the next (INV-8).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Term(u64);
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Tenure {
+    term: Term,
+    held: bool,
+}
+
+// The lock loop's side of the lock: it publishes each take and each loss.
+pub struct Lease(watch::Sender<Tenure>);
+
+// What a loop that acts reads of the lock: the term it holds the lock in now, and whether it still does as it commits,
+// so whatever it began under a term a loss ended is never committed, even once the lock is taken again (INV-8).
+#[derive(Clone)]
+pub struct Holding(watch::Receiver<Tenure>);
+
+impl Default for Lease {
+    fn default() -> Self {
+        Self(watch::Sender::new(Tenure::default()))
+    }
+}
+
+impl Lease {
+    pub fn holding(&self) -> Holding {
+        Holding(self.0.subscribe())
+    }
+
+    // The lock's session was proven: a term of holding begins, unless one is already under way.
+    pub fn hold(&self) {
+        self.begin(true);
+    }
+
+    // The lock was lost or released: the term of holding ends.
+    pub fn lose(&self) {
+        self.begin(false);
+    }
+
+    fn begin(&self, held: bool) {
+        self.0.send_if_modified(|tenure| {
+            if tenure.held == held {
+                return false;
+            }
+            *tenure = Tenure {
+                term: Term(tenure.term.0 + 1),
+                held,
+            };
+            true
+        });
+    }
+}
+
+impl Holding {
+    // The term the lock is held in now, or None while it is not held.
+    pub fn term(&self) -> Option<Term> {
+        let tenure = *self.0.borrow();
+        tenure.held.then_some(tenure.term)
+    }
+
+    pub fn holds(&self, term: Term) -> bool {
+        self.term() == Some(term)
+    }
+}
+
 // Applies the migrations within `pace.migration`, trying again each `pace.retry` until they apply; false once stopped.
 pub async fn migrate(store: &Store, pace: Pace, stop: &CancellationToken) -> bool {
     loop {
@@ -45,7 +110,7 @@ pub async fn migrate(store: &Store, pace: Pace, stop: &CancellationToken) -> boo
 pub async fn hold_lock(
     store: Store,
     pace: Pace,
-    held: watch::Sender<bool>,
+    lease: Lease,
     progress: Progress,
     stop: CancellationToken,
 ) {
@@ -59,8 +124,8 @@ pub async fn hold_lock(
                     product = "analytics",
                     "holds the lock"
                 );
-                let lost = prove(&mut lock, pace, &held, &progress, &stop).await;
-                held.send_replace(false);
+                let lost = prove(&mut lock, pace, &lease, &progress, &stop).await;
+                lease.lose();
                 let Some(error) = lost else {
                     lock.release().await;
                     return;
@@ -116,7 +181,7 @@ async fn take(
 async fn prove(
     lock: &mut Lock,
     pace: Pace,
-    held: &watch::Sender<bool>,
+    lease: &Lease,
     progress: &Progress,
     stop: &CancellationToken,
 ) -> Option<StoreError> {
@@ -127,7 +192,7 @@ async fn prove(
             Some(Ok(())) => {}
         }
         progress.made();
-        held.send_replace(true);
+        lease.hold();
         if !rest(pace.probe, stop).await {
             return None;
         }

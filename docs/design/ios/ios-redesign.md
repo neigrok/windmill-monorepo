@@ -63,8 +63,9 @@ the folder `project.yml` compiles into both the app and the `WindmillWorkoutActi
 other palette exists: no feature, screen or the Live Activity declares colours of its own, and no
 view chooses a colour by appearance. `python3 Tools/check_theme_literals.py` rejects colour
 construction outside `Sources/Theme/` and every fade below outside its one home (the app's README
-lists what it checks). One colour stands outside them: the introduction's lead rim,
-`onboarding/rim`, a colour set beside its pictures in the app's own `Resources/Assets.xcassets`.
+lists what it checks). One colour stands outside them: the first run's lead rim,
+`onboarding/rim`, a colour set beside the pictures it frames, the introduction's and Where to start?'s,
+in the app's own `Resources/Assets.xcassets`.
 
 **A fade is a role.** A colour at another strength — a wash, a resting dot, a glow — is a named role
 in `Palettes.swift` (`accent-soft`, `brandWash`, `inkResting`), so its contrast is judged where it
@@ -182,8 +183,9 @@ measures 6.43:1 on `shell/canvas`, 7.00:1 on `shell/card` and 6.76:1 on `shell/r
 
 The shell follows the system appearance in both rooms. You is clay whatever room opened it:
 opened from Gym in light it is clay light, never `systemBackground`
-with a verdigris tint. Where to start? draws each door in its room's accent: the Gym door's symbol
-and arrow are `gym/accent`, not `shell/brand`.
+with a verdigris tint. Where to start? is the shell's: every room is an arched stained-glass window
+on `shell/canvas`, set in `onboarding/rim`, over a `shell/card` plate that names it in `shell/ink`.
+A room's colour is in its picture, and no room's palette draws on the screen.
 
 ### What never happens
 

@@ -248,3 +248,108 @@ impl Collector {
             .collect()
     }
 }
+
+// The AI service's budgets door on loopback: it answers `body` to a GET of /internal/v1/budgets that presents the
+// secret it accepts, and 401 to anything else, as the AI service does. It counts every request.
+pub struct FakeDoor {
+    pub url: String,
+    state: Arc<Mutex<DoorState>>,
+}
+
+struct DoorState {
+    accepted: String,
+    body: String,
+    delay: Duration,
+    requests: usize,
+}
+
+impl FakeDoor {
+    pub fn start(accepted: &str, body: &Value) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let state = Arc::new(Mutex::new(DoorState {
+            accepted: accepted.to_owned(),
+            body: body.to_string(),
+            delay: Duration::ZERO,
+            requests: 0,
+        }));
+        let serving = state.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let serving = serving.clone();
+                std::thread::spawn(move || Self::serve(stream, &serving));
+            }
+        });
+        Self { url, state }
+    }
+
+    fn serve(stream: TcpStream, state: &Mutex<DoorState>) {
+        let mut answer = stream.try_clone().unwrap();
+        let mut reader = BufReader::new(stream);
+        loop {
+            let mut head = Vec::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    return;
+                }
+                if line == "\r\n" {
+                    break;
+                }
+                head.push(line.trim_end().to_owned());
+            }
+            let authorization = head.iter().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("authorization")
+                    .then(|| value.trim().to_owned())
+            });
+            let (status, body, delay) = {
+                let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+                state.requests += 1;
+                let door = head[0] == "GET /internal/v1/budgets HTTP/1.1";
+                if door && authorization == Some(format!("Bearer {}", state.accepted)) {
+                    ("200 OK", state.body.clone(), state.delay)
+                } else {
+                    (
+                        "401 Unauthorized",
+                        r#"{"code":"pass_signature"}"#.to_owned(),
+                        state.delay,
+                    )
+                }
+            };
+            std::thread::sleep(delay);
+            let response = format!(
+                "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\r\n{body}",
+                body.len()
+            );
+            if answer.write_all(response.as_bytes()).is_err() {
+                return;
+            }
+        }
+    }
+
+    // What the door answers from now on to a read that presents its secret.
+    pub fn answer(&self, body: &Value) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.body = body.to_string();
+    }
+
+    // How long the door takes from now on to answer a read.
+    pub fn delay(&self, by: Duration) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.delay = by;
+    }
+
+    // The secret the door accepts from now on, as a rotation the reader has not followed.
+    pub fn accept(&self, secret: &str) {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        state.accepted = secret.to_owned();
+    }
+
+    pub fn requests(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .requests
+    }
+}

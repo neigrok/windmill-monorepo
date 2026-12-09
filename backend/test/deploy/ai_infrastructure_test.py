@@ -77,9 +77,7 @@ class AiInfrastructureTest(unittest.TestCase):
         carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
         self.assertEqual(carrying("AI_FUNDING_SECRET"), ["ai", "server"])
         self.assertEqual(carrying("AI_OPERATOR_SECRET"), ["ai"])
-        self.assertEqual(carrying("AI_READER_SECRET"), ["ai"])
-        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["ai"])
-        self.assertEqual(carrying("AI_INTERNAL_URL"), ["server"])
+        self.assertEqual(carrying("AI_INTERNAL_URL"), ["analytics", "server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["ai"])
         # The URL arrives only with the secret, so the server never starts with one of the pair.
@@ -91,6 +89,18 @@ class AiInfrastructureTest(unittest.TestCase):
             result = subprocess.run(["bash", "-c", 'printf %s "${AI_FUNDING_SECRET:+http://ai:8085}"'],
                 env={"AI_FUNDING_SECRET": value}, capture_output=True, text=True, timeout=5)
             self.assertEqual(result.stdout, rendered)
+
+    def test_the_reader_secret_reaches_the_ai_service_and_the_analytics_service_alone_and_analytics_the_internal_listener(self):
+        root = Path(__file__).resolve().parents[3]
+        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+        blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
+        carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
+        self.assertEqual(carrying("AI_READER_SECRET"), ["ai", "analytics"])
+        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["ai"])
+        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["analytics"])
+        # The address arrives only with the secret, so the analytics service holds both or neither.
+        self.assertIn("      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}\n", blocks["analytics"])
 
     def test_the_backends_period_amount_is_the_one_tiers_amount_while_both_ledgers_fund_a_paid_period(self):
         # Owner ruling 2026-11-28: every default of AI_ONE_PERIOD_USD is the tier table's `one` amount, both read as text.
