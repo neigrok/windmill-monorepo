@@ -992,3 +992,85 @@ async fn a_backend_reading_that_fails_is_logged_and_reported_with_its_sqlstate_a
     backend.finish().await;
     database.finish().await;
 }
+
+#[tokio::test]
+async fn a_backend_reading_whose_counts_the_store_cannot_load_reads_nothing_and_says_store_read() {
+    let database = Database::new().await;
+    let backend = Backend::new().await;
+    let (lines, _logs, transport) = capture();
+    let pace = Pace {
+        read_backend: Duration::from_millis(300),
+        ..pace()
+    };
+    let health = std::env::temp_dir().join(unique("analytics_health"));
+    let stop = CancellationToken::new();
+    let service = tokio::spawn(analytics_service::run(
+        Store::new(&database.url).unwrap(),
+        None,
+        Some(
+            BackendSource::new(
+                &backend.reader,
+                TimeZone::new("America/New_York".to_owned()),
+            )
+            .unwrap(),
+        ),
+        pace,
+        Health::at(health.clone()),
+        stop.clone(),
+    ));
+    let mut store = sqlx::PgConnection::connect(&database.url).await.unwrap();
+
+    until("the backend is read", Duration::from_secs(10), || {
+        reads(&lines, "backend").len() == 1
+    })
+    .await;
+    execute(
+        &mut store,
+        "ALTER TABLE events_cursor RENAME TO events_cursor_moved".to_owned(),
+    )
+    .await;
+    until(
+        "the counts cannot be loaded",
+        Duration::from_secs(10),
+        || lines.text().contains("\"store.read\""),
+    )
+    .await;
+    let unread = reads(&lines, "backend").len();
+    execute(
+        &mut store,
+        "ALTER TABLE events_cursor_moved RENAME TO events_cursor".to_owned(),
+    )
+    .await;
+    until("the backend is read again", Duration::from_secs(10), || {
+        reads(&lines, "backend").len() > unread
+    })
+    .await;
+    stop.cancel();
+    let ended = service.await.unwrap();
+
+    let parsed: Vec<Value> = lines.parsed().into_iter().map(without_timestamp).collect();
+    let reports: Vec<(String, String)> = transport
+        .fetch_and_clear_envelopes()
+        .iter()
+        .filter_map(Envelope::event)
+        .map(|event| (event.tags["operation"].clone(), event.tags["cause"].clone()))
+        .collect();
+
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        steps(&parsed),
+        [
+            ("store.migrate".to_owned(), None),
+            ("lock.held".to_owned(), None),
+            ("source.read".to_owned(), None),
+            ("store.read".to_owned(), Some("42P01".to_owned())),
+            ("source.read".to_owned(), None),
+        ]
+    );
+    assert_eq!(unread, 1);
+    assert_eq!(reports, [("store.read".to_owned(), "42P01".to_owned())]);
+    std::fs::remove_file(health).unwrap();
+    store.close().await.unwrap();
+    backend.finish().await;
+    database.finish().await;
+}
