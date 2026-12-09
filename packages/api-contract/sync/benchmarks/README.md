@@ -155,28 +155,28 @@ The harness's Chromium (HeadlessChrome 145) with `--storage disk`.
 
 A release build with Swift 6.4 on macOS 27.
 
-| Case | Phase | Budget | ec81b96d5 |
+| Case | Phase | Budget | a63081595 |
 |---|---|---|---|
-| large | one gesture | 50 ms | 0.9 ms |
-| large | open and first read | 250 ms | 118 ms |
+| large | one gesture | 50 ms | 1.0 ms |
+| large | open and first read | 250 ms | 117 ms |
 | large | sign-in (returning) | 50 ms | 0.6 ms |
-| large | first pull | 2.5 s | 1.29 s |
+| large | first pull | 2.5 s | 1.30 s |
 | many | one gesture | 25 ms | 1.8 ms |
-| many | open and first read | 50 ms | 5.3 ms |
-| many | sign-in (returning) | 50 ms | 2.9 ms |
-| many | first pull | 1 s | 349 ms |
-| pending | one gesture | 100 ms | 2.5 ms |
-| pending | open and first read | 250 ms | 228 ms |
-| pending | sign-in (adoption of 10,002 entries) | 1 s | 581 ms |
-| pending | first pull | 250 ms | 5.7 ms |
+| many | open and first read | 50 ms | 5.1 ms |
+| many | sign-in (returning) | 50 ms | 2.8 ms |
+| many | first pull | 1 s | 351 ms |
+| pending | one gesture | 100 ms | 2.8 ms |
+| pending | open and first read | 250 ms | 232 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 585 ms |
+| pending | first pull | 250 ms | 6.0 ms |
 
-The pure adoption plan over the same queue (`pendingAdoptionPlan`) takes 189 ms.
+The pure adoption plan over the same queue (`pendingAdoptionPlan`) takes 194 ms.
 
 | Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
 |---|---|---|---|---|---|---|
-| large | first pull | 256 | 11.7 ms | 19.7 ms | 20.9 ms | 0 |
-| many | first pull | 270 | 1.0 ms | 11.3 ms | 11.4 ms | 0 |
-| pending | sign-in | 12 | 0.1 ms | 580 ms | 591 ms | 3, each the adoption |
+| large | first pull | 255 | 11.8 ms | 20.6 ms | 22.9 ms | 0 |
+| many | first pull | 270 | 0.9 ms | 11.4 ms | 11.4 ms | 0 |
+| pending | sign-in | 12 | 0.1 ms | 584 ms | 589 ms | 3, each the adoption |
 
 Where the time goes: the pending case's first read decodes the 10,000 queued entries that write its
 tree once and folds the 30,000 records they write into its tag and link views, and its sign-in is the
