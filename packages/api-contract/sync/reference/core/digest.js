@@ -22,10 +22,27 @@ export function fromHex(hex) {
   return BigInt(`0x${hex}`);
 }
 
-// One row change: `before` and `after` are the stored rows, undefined when absent.
-export function replaceRow(digestHex, before, after) {
-  const next = (fromHex(digestHex) - rowHash(before) + rowHash(after)) % MODULUS;
+// One row change: `before` and `after` are the stored rows, undefined when absent, and `hash` takes a row's hash.
+export function replaceRow(digestHex, before, after, hash = rowHash) {
+  const next = (fromHex(digestHex) - hash(before) + hash(after)) % MODULUS;
   return toHex((next + MODULUS) % MODULUS);
+}
+
+// The hash of each stored row an engine hashed, kept by the row, as the client MAY keep it beside the row. A stored row
+// is replaced, never changed in place (§3.4), so its hash stands while the row does: a row is hashed once, and a change
+// that replaces it hashes it no second time.
+export class RowHashes {
+  #hashes = new WeakMap();
+
+  of(row) {
+    if (row === undefined) return 0n;
+    if (!this.#hashes.has(row)) this.#hashes.set(row, rowHash(row));
+    return this.#hashes.get(row);
+  }
+
+  replace(digestHex, before, after) {
+    return replaceRow(digestHex, before, after, (row) => this.of(row));
+  }
 }
 
 export function scopeDigest(rows) {

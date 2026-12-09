@@ -5,6 +5,7 @@ import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
 import { registry as composedRegistry } from './schema.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
+import { RowHashes } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { bodyBytes, Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { Stamp } from '../../../../packages/api-contract/sync/reference/core/stamp.js';
@@ -16,7 +17,7 @@ import { readInverseResult, requestInverse } from '../../../../packages/api-cont
 import { releaseReversibleAct } from '../../../../packages/api-contract/sync/reference/client/journal.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
 import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
+import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, storedRows, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { decodesAsNotice, dismiss, unreadNotices } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
@@ -149,6 +150,8 @@ export class BrowserSyncEngine {
     this.pullInFlight = new Set();
     this.deferredFrames = new Map();
     this.pullChunk = new WriterSlice(64, this.limits.WRITER_SLICE_MS);
+    // The hashes of the rows pulled into this engine's store, which a pull chunk takes before the writer (engine.md §2.5).
+    this.rowHashes = new RowHashes();
     this.inFlight = new Set();
     this.live = new LiveChannel({ transport: this.transport, timers, now: monotonic, draw,
       limits: this.limits, binding: () => this.activeBinding(), onFrame: (frame, opened) => this.receiveFrame(frame, opened),
@@ -1163,8 +1166,9 @@ export class BrowserSyncEngine {
   }
 
   // A response's pages apply in chunks the writer slice sizes: a chunk takes the rows of one page or of
-  // several, and checks each page in the transaction that applies it, under the binding it was pulled for.
-  // Only a product page or an end can move the subscription set, so the set is read again after one of those.
+  // several, hashed before it takes the writer, and checks each page in the transaction that applies it, under the
+  // binding it was pulled for. Only a product page or an end can move the subscription set, so the set is read again
+  // after one of those.
   async storePages(handle, pages, binding = this.activeBinding()) {
     let outcomes = pages.map(() => 'applied');
     const settling = [];
@@ -1173,7 +1177,7 @@ export class BrowserSyncEngine {
       for (let room = this.pullChunk.size; index < pages.length && room > 0;) {
         const { page } = pages[index];
         const total = page.kind === 'rows' ? page.rows.length : 0;
-        const rows = page.kind === 'rows' ? page.rows.slice(offset, offset + room) : [];
+        const rows = page.kind === 'rows' ? storedRows(page.rows.slice(offset, offset + room), this.rowHashes) : [];
         steps.push({ index, rows, first: offset === 0, last: offset + rows.length >= total });
         room -= Math.max(1, rows.length);
         offset += rows.length;
@@ -1192,7 +1196,7 @@ export class BrowserSyncEngine {
           else if ((replica.meta.serverEpoch !== null && Cursor.decode(page.cursor)?.e !== replica.meta.serverEpoch)
             || replica.cursorOf(page.scope).cursor !== cursor) decided[index] = 'stale';
           else {
-            applyChunk(replica, ctx, cursor, page, rows, first);
+            applyChunk(replica, ctx, cursor, page, rows, first, this.rowHashes);
             if (last && finishPage(replica, ctx, cursor, page, 64)) finished.push(index);
           }
           if (page.kind !== 'rows' || this.registry.scopeKindOf(page.scope)?.startsWith('product:')) subscribed = new Set(this.scopes(replica));
