@@ -23,6 +23,7 @@ UNITS = {
     },
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},
     "AI_INPUTS": {"services/ai/": True, RECIPE: True},
+    "ANALYTICS_INPUTS": {"services/analytics/": True, RECIPE: True},
 }
 
 

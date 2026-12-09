@@ -1835,6 +1835,13 @@ async fn a_call_id_refused_for_the_answers_in_flight_writes_no_call_and_is_admit
     let after = calls().await;
     let refusals = counted_refusals(&service);
     let dispatches = provider.dispatches.load(Ordering::SeqCst);
+    // The answering task drops its permit after it pushes ended, so the stream can end first.
+    let _ = tokio::time::timeout(Duration::from_secs(5), async {
+        while service.answers.available_permits() < ai_server::config::ANSWERS_TOTAL {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
     let free = service.answers.available_permits();
     provider.task.abort();
     drop(service);

@@ -503,11 +503,11 @@ no Sentry upload token, and builds and the release helper perform no mapping upl
 a production Issue: the release Robolectric envelope test and Debug Files listing provide proof.
 
 Minified acceptance runs after review on a freshly wiped `Release_API34` Google APIs emulator,
-using the retained-key candidate with a version code above 620:
+using the retained-key candidate with a version code above 703:
 
 1. Check non-debuggable badging with `aapt2`, the asset UUID against provenance, and record APK
    sizes before and after minification in the release notes.
-2. Install published 0.21.0/code 620. Signed out, create a finished two-set workout, an open
+2. Install published 0.23.0/code 703. Signed out, create a finished two-set workout, an open
    workout with a logged set, a bodyweight routine with negative per-set loads, a set note (a set note
    needs no account; the Notes notebook does) and a weigh-in. Update with `adb install -r`; preserve all data and finish
    the open workout. Check the image's keyboard (Gboard on `Release_API34`) minus key for uniform and per-set loads.
@@ -521,30 +521,34 @@ using the retained-key candidate with a version code above 620:
 6. Request sign-in and reach the check-email state using the owner-designated address. If the
    owner signs in, verify session restoration after force-stop, sync pull, a streaming Coach
    answer and sign-out. Record any signed-in checks not run.
-7. Independently verify that a clean install opens the welcome carousel and, after Skip, the Coach tab
-   with an empty Routines tab. On an emulator with TalkBack,
+7. Independently verify that a clean install opens the introduction and that Skip or Get started
+   opens Coach where the phone can ask Coach signed out (it reached the AI service and holds an
+   installation no account has claimed), and Routines where it cannot (offline, or the service
+   refuses); the Routines tab is empty either way. On an emulator with TalkBack,
    also verify heading navigation reaches Movements, History and Performed.
 8. Across devices, on one account: a conversation started on iOS reads on Android and the reverse, a running turn
    shows as answering on the other device, and a seat change interrupts it. The web's History holds both phones'
    conversations, and the phones' hold the web's.
 
-The published [0.21.0/code620 release](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.21.0)
+The published [0.23.0/code703 release](https://github.com/neigrok/windmill-monorepo/releases/tag/android-v0.23.0)
 speaks sync schema 16 / minimum 16, and eight languages.
 
-- **Build.** It uses tag `android-v0.21.0` at `d2a5ba5222f14de22e8a3bf6055c11db2e8e5f05`, built from a tag push by
-  [Actions run 46884658786](https://github.com/neigrok/windmill-monorepo/actions/runs/46884658786), attempt 1. Every
+- **Build.** It uses tag `android-v0.23.0` at `ee6fd7acbf00b984ad03925b5a8dfbd34478d090`, built from a tag push by
+  [Actions run 48171758408](https://github.com/neigrok/windmill-monorepo/actions/runs/48171758408), attempt 1. Every
   job passed.
 - **Signing.** Local finalization verified the retained certificate, the non-debuggable package, unchanged application
   contents and linked provenance. All three anonymously downloaded assets are byte-identical to the accepted files.
-- **APK.** SHA-256 `4de55c9d39cc0bb5a198933befb3f5708396558e5a40b2e5e5488fdc28b0f2e2`, at 7,345,102 bytes; the
-  unsigned CI candidate is 7,327,131 bytes, and an unminified debug build of the same commit 20,445,946 bytes. Its
+- **APK.** SHA-256 `8f963c6cc61e36e52f1f310e1a95e839efd09a958f2bc110bd48f8e9aec04307`, at 8,017,070 bytes; the
+  unsigned CI candidate is 7,997,347 bytes, and an unminified debug build of the same commit 21,145,699 bytes. Its
   locales are the eight `locales_config.xml` lists, with no pseudolocale.
 - **Update destination.** The release workflow supplies
   `-Pwindmill.updateUrl=https://github.com/neigrok/windmill-monorepo/releases/latest`. The APK contains that
   destination, which resolves to this release.
-- **Mapping.** The R8 mapping, bound to the APK by `apk.proguardUuid` `24461190-6bb0-3c04-8cfd-c118700f8cf2`, is not
+- **Mapping.** The R8 mapping, bound to the APK by `apk.proguardUuid` `9fdb1536-c391-30f5-9e10-8c1146fde9f4`, is not
   yet uploaded to Sentry: the release machine has no Sentry CLI or token. The upload and the Debug Files check are
   pending, as they still are for the mappings of:
+  - 0.22.0 (`4565117a-319f-3143-8092-623ee35894f5`);
+  - 0.21.0 (`24461190-6bb0-3c04-8cfd-c118700f8cf2`);
   - 0.20.0 (`969472fb-bb68-38b1-8a73-94760b1ee641`);
   - 0.19.0 (`a3dba18e-f4e1-325f-b2b2-ca4462321444`);
   - 0.18.0 (`521624fb-c3da-3d83-bf78-26510bdddd86`);
@@ -554,36 +558,39 @@ speaks sync schema 16 / minimum 16, and eight languages.
 Android 14 acceptance ran on a freshly wiped API 34 Google APIs emulator against the production configuration,
 signed out, on the release-signed APK:
 
-- **Update in place.** The public 0.20.0/code592 APK's records survived `adb install -r`, which is the same-key update
+- **Update in place.** The public 0.22.0/code694 APK's records survived `adb install -r`, which is the same-key update
   check: a finished two-set workout with a set note, an open workout with one logged set, a bodyweight routine with
-  negative per-set loads, and a weigh-in. On 0.21.0 the open workout logged a set and finished.
-- **Negative loads.** Gboard's minus key entered `−20` as a uniform load and `−5` as a per-set load.
-- **Process death.** HOME then `am kill` restored:
+  negative per-set loads, and a weigh-in. The first start from the launcher after the update showed the introduction
+  once, over those records, and later starts did not. On 0.23.0 the open workout logged two sets and finished.
+- **Negative loads.** Gboard's minus key entered `−20` as a uniform load and `−7` as a per-set load.
+- **Process death.** HOME then `am kill` restored, each at the first try:
   - a routine draft with Vary by set open;
   - the logger's Assembly, Picker (with its search) and Fix (with an unsaved edit) sheets;
   - a pushed movement page;
   - session detail;
   - the Finish sheet.
-
-  One of four tries at the routine draft came back asking Discard changes?, and after Keep editing the editor took
-  no taps until the draft was discarded. An exact replay and two other tries restored it; the cause is not found.
 - **Offline.** In airplane mode a set logged, survived a force-stop and an offline restart, and the workout finished
   offline.
-- **Clean install.** The welcome carousel opened, and after Skip, Coach with an empty Routines tab. With TalkBack 14.2,
-  heading navigation reached Movements and History in the routine editor and Performed on Finish, by swipe gestures
-  sent through the emulator console's touchscreen.
-- **Languages.** With each of the seven as the app's language, the welcome pages, Coach, Routines, the routine editor,
-  the log, a session's detail and the logger read in that language with Latin digits, Bengali included: decimal
-  commas where the language writes them, German and Russian plural forms, Indonesian clock times as `17.23`. With no
-  per-app language, switching the system to German switched the app. Material's date picker writes Bengali digits.
-  The release's Indonesian welcome page ran the Roadmap card's line under its picture, and its French back buttons read
-  "Retour à Le carnet"; both are fixed after it.
-- **Crashes.** The app wrote nothing to the crash buffer, and the system dropbox recorded no app crash or ANR. Logcat
-  from the 0.20.0 install to the end held none of the listed exceptions; six `ClassNotFoundException` lines came from
-  the system Settings app.
+- **Clean install.** The introduction opened from the launcher. Skip from its first page and Get started from its last
+  each opened Coach with its greeting. While the AI service refused the test network's new installations (429, its
+  per-network limit), both opened Routines with an empty list. With TalkBack, heading navigation reached Movements,
+  History and Performed.
+- **A door.** On an install that had not shown the introduction, the quick-settings tile's intent, sent with `adb`,
+  opened Routines with no introduction, and the next start from the launcher showed it, with the process alive and
+  after a force-stop.
+- **Replay.** You → About Windmill replayed the four pages, with Back in place of Skip and Done on the last.
+- **Languages.** In each of the eight languages the introduction's four pages hold the picture at one size and one
+  place, split, clip or overlap no word, and give the Journal page one sentence. Bengali's product label above each
+  title draws smaller than the other languages'. At font scale 2.0 in English the words lead on all four pages and
+  nothing is cut. Material's date picker wrote Bengali digits on 0.21.0 and was not checked on this build.
+- **Crashes.** The crash buffer held no app crash, and logcat held none of the listed exceptions.
 - **Not run:**
   - 6, because sign-in and everything behind it need the owner's address and inbox;
-  - 8, because cross-device needs a signed-in account on two devices.
+  - 8, because cross-device needs a signed-in account on two devices;
+  - a question to Coach;
+  - the workout notification as a door, and a tap on the quick-settings tile itself;
+  - a door opened over the introduction, which `OnboardingFlowTests` covers;
+  - the app's other screens in the seven languages.
 
 Distribution is by sideload. Published APKs through 0.7.1 use different debug certificates and
 cannot update in place with the retained release key. This build reads no device records written

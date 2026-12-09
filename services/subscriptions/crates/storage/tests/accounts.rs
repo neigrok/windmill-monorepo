@@ -265,7 +265,11 @@ async fn an_erasure_unbinds_the_account_s_subscriptions_drops_its_owed_hints_and
             })
             .await
             .unwrap();
-        let owed_before = ledger.store_hints(10).await.unwrap().len();
+        let owed_before = ledger
+            .store_hints(Environment::Production, 10)
+            .await
+            .unwrap()
+            .len();
         let newest_before = ledger.feed(0, 500).await.unwrap().latest_seq;
 
         let erasure = ledger.erase_account(account).await.unwrap();
@@ -281,7 +285,13 @@ async fn an_erasure_unbinds_the_account_s_subscriptions_drops_its_owed_hints_and
         lineages.sort_unstable();
         assert_eq!(lineages, ["bought", "claimed"]);
         assert_eq!((owed_before, erasure.hints_dropped), (1, 1));
-        assert_eq!(ledger.store_hints(10).await.unwrap(), Vec::new());
+        assert_eq!(
+            ledger
+                .store_hints(Environment::Production, 10)
+                .await
+                .unwrap(),
+            Vec::new()
+        );
         let told = ledger.feed(newest_before, 500).await.unwrap().entries;
         let told: Vec<_> = told
             .iter()
@@ -392,7 +402,7 @@ async fn every_writer_beside_erasures_at_once_never_deadlocks_and_leaves_nothing
                 "hints",
                 Box::pin(async move {
                     hints.forget_stale_store_hints().await?;
-                    for hint in hints.store_hints(100).await? {
+                    for hint in hints.store_hints(Environment::Production, 100).await? {
                         hints.clear_store_hint(&hint).await?;
                     }
                     Ok(())

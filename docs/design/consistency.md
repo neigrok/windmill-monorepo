@@ -19,9 +19,11 @@ matching the container does not establish that its inherited text is current.
   on iOS and Android, with tabular figures for gym's numerals; code and keys keep a system mono and the journal keeps
   Caveat (`brand-foundations.md`, Type). The six Figma files draw web and iOS boards in Inter (iOS's SF stand-in) and
   Android boards in Roboto; code specimens are Roboto Mono. Three gaps remain:
-  - *Library publish.* The Design System's styles and components are re-faced but unpublished, so text inside its
-    instances and bound to its styles in the five product files still draws Nunito, Baloo 2 and JetBrains Mono (the
-    Android rack's load among them) until the library is published and each file accepts the update.
+  - *Library update.* The Design System library is published re-faced (`Mono/sm` is `Figures/sm`, Inter with
+    tabular figures), but the Gym, Roadmap and Shell files hold the old versions of its styles, so text bound to them
+    there still draws Nunito, Baloo 2 and JetBrains Mono (the Android rack's load among them) until each file accepts
+    the update. Shell also binds `Gym/Web/*` styles in their old faces from the Windmill · Gym library, whose
+    publish lags its file (Figma reconciliation, below).
   - *Tabular figures.* The Plugin API cannot set OpenType features, so no board has `tnum` on. Switch on Tabular figures
     in the numeral styles — Design System `Figures/*`, Roadmap `Figures/*`, Journal `Tabular/*`, Gym's numeral `Gym/*`
     and `Gym/Web/*` styles and `iOS / numeral` (their descriptions say so) — and on the gym boards' raw numerals.
@@ -381,8 +383,8 @@ and Android disagree.
   moves `shell/danger` to a red brick, `#A62B2B` light (6.43:1 on `shell/canvas`) and `#F2685A`
   dark, ΔE2000 14.8 and 15.3 from clay. `gym/alarm` keeps `#A84E35`: no clay sits in the gym
   room. The other surfaces keep the earlier values:
-  Android's onboarding glimpses draw the gym accent `#137A6C` (`OnboardingGlimpses.kt`,
-  `OnboardingPager.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
+  Android's onboarding draws the gym accent `#137A6C` (`OnboardingPager.kt`, through
+  `GymSkin.kt`), and the web's clay and roadmap `--color-brand` is `#BC6C42`
   (`--accent-terracotta-500`). Figma Theme roles `ios/gym/accent`, `ios/gym/accent-soft`,
   `ios/shell/brand` and `ios/shell/danger` use the iOS values.
 - **9c · Sets have no type (build drift).** The owner removed set types from the product; canon and
@@ -484,9 +486,6 @@ and Android disagree.
   shows only its placeholder after Create movement's Cancel while the query still holds its text.
   Revisit one search shape for every picker when the system's search keeps its text across a
   pushed step.
-- **10e · The Gym door's line.** The iOS build draws the *Where to start?* Gym door as *Log today's
-  sets*, beside the Journal door's *Write tonight's page*, since the rack draws no *Last time* line. Check the first-run *Where to start?* boards and redraw any door that
-  promises *last time*.
 - **10g · Backend: the read receipt's weeks.** The server's read receipt counts weeks no
   observation names: `GymTools.cpp` adds every week `get_stats` returns, empty ones included, and
   `ReadReceipt.cpp` each set's week. iOS counts weeks only from the workouts *What Coach read*
@@ -733,30 +732,59 @@ and Android disagree.
 ## Onboarding
 
 Drawings: Shell iOS section
-[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-9719). The
+[Shell · iOS onboarding](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9037) and
+Shell Android section
+[A1…A4](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=605-3425). The
 four-screen introduction was decided on 2026-10-04 — direction A · Three rooms, iOS page 4 leads to
 Where to start?, About Windmill in You and the account sheet, and the four screens are the accepted
-exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`).
+exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `OnboardingPager.kt`):
+one round stained-glass picture per page under a 3 pt (Android: 3 dp) rim, still, with the page's
+words centred beneath in balanced lines.
 
 - **9c · The roadmap glimpse.** `_Glimpse / Roadmap` (`210:2`) fans the sail tree from the root to
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9f · iOS onboarding gym drawing follow-up.** Shell · Android A4 (`2:10131`,
-  Daylight `2:10203`) matches the approved current-rack substitution: three headerless rows,
-  the checked current row, glyph clocks, *100 kg total*, *5 reps* and the full-width *Log set*.
-  Its editable miniature preserves the Shell card, copy, pager, actions and surrounding geometry.
-  The iOS code already reuses `MovementLedger`, `WorkoutLedgerRow` and `GymNumeral`
-  (`OnboardingGlimpses.swift`); inspect the iOS A4 drawing and `_Glimpse / Gym` (`210:56`)
-  against that current rack before editing them.
-- **9g · Where each product lives.** The iOS app tags both rooms *In this app* (`Onboarding.swift`);
-  Android tags Journal *On the web* and Gym *In this app* (`gym/src/main/res/values/onboarding.xml`).
-  Decide whether Android's tags name the iPhone.
+- **9g · Where each product lives.** The iOS app tags Journal and Gym *In this app* and Roadmap
+  *On the web* (`Onboarding.swift`); Android tags Roadmap and Journal *On the web* and Gym
+  *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the
+  iPhone.
 - **9h · The text leads at accessibility sizes.** iOS puts the text block first at the
-  accessibility sizes, with the glimpse after it at 260 pt, so a page opens on its title and body;
-  at the standard sizes the glimpse keeps the lead and shrinks to a 220 pt floor before any page
-  scrolls; and a page that scrolls fades its bottom edge under the dots. Check Android at font scale
-  2.0 on a device for the same cut.
+  accessibility sizes, with the picture after it at 260 pt, so a page opens on its title and body.
+  At the standard sizes the picture keeps the lead at one size on all four pages, the size the
+  tallest page's words leave, from 346 pt down to a 150 pt floor before any page scrolls; a page
+  that scrolls fades its bottom edge under the dots. Android does the same in dp, with the words
+  leading from font scale 1.5; a scrolled page fades its top edge too, the kicker's dot grows with
+  the text, and the mark stands alone where the top bar cannot hold the word beside Skip
+  (`OnboardingPager.kt`).
+- **9i · The Roadmap title in Indonesian, and the glimpse components.** Both phones' Roadmap title
+  reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan apa yang sedang
+  kamu pelajari*. For the designer: the Design System library's iOS `Onboarding / Glimpse`
+  components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
+- **9j · Where to start? is three windows on the iPhone.** After the introduction the iPhone draws every room as an
+  arched stained-glass window, Roadmap, Journal and Gym from the left, over the kept-work note and Sign in
+  (`WhereToStart.swift`, Shell
+  [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)). Where the drawings, the
+  library and the app differ:
+  - **The rim has no variable.** The rim's colour, `onboarding/rim` (`#211B13`, dark `#2E2E32`), is an asset colour of
+    the app with no variable in the Design System library, and the Where to start? boards bind none for it. To fix in
+    the library: the variable, bound on the introduction's rims and the windows'.
+  - **No regular glass button in the library.** The library's `_iOS / Button` set has no regular glass style, so the
+    boards widen the toolbar's glass capsule to stand for the stock `Button` in the `.glass` style. To fix in the
+    library: that style of the button.
+  - **Sign in's height.** The boards draw Sign in 52 pt tall, as the introduction's primary; the app draws the
+    system's large glass button untouched, 50⅓ pt on an iPhone 17 at the default text size (iOS 27). To fix in the
+    drawing.
+  - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
+    no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
+    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured in the build without
+    the Roadmap room on a 375 pt phone (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary
+    one (XXXL): without the kept-work note, French takes the rows from XXL and Russian and Bengali at XXXL, and
+    English, German, Spanish, Portuguese and Indonesian keep the windows throughout; with the note above Sign in,
+    Bengali takes the rows from the default size, Spanish and French from XL, Portuguese from XXL, and German,
+    Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
+    plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
+    rows.
 
 ## Roadmap
 
@@ -1172,12 +1200,6 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
   differ by one step in one channel from the web's `locked/brick-glyph` (`#CC9987`), `locked/plum-fill` (`#E1D0D4`)
   and `locked/plum-ring` (`#4B2F41`), which the kit's Graph node binds and [Roadmap · iOS](ios/roadmap.md) names as
   their values. The app holds the web's. To fix in the file: the three variables.
-- **Shell · iOS · the first-run doors draw two copies of the product card.** On *Where to start?*
-  ([`326:7899`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=326-7899)) the Roadmap door is an instance
-  of the Design System's published `iOS / Product card` · Roadmap; the Journal and Gym doors are instances of the
-  set's older copy, which Shell has not updated. The published Journal variant draws a `book.closed` symbol where
-  Shell's Journal door draws a plain bar, so accepting the library update changes that door's look. To decide: which
-  the Journal door draws, against the app, then accept the update or correct the variant.
 - **Roadmap · iOS · the sign-in questions in two files.** The sign-in and sign-out questions that name roadmaps and
   conversations are ✅ Ready for dev on Roadmap · iOS (10.7, 10.8). To check: that the Shell's own boards of those two
   questions say the same.
@@ -1664,8 +1686,8 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **iOS band · the dismiss mark.** The band component draws the xmark 7 pt wide on a 1.8 pt stroke; `RoomTransient`
   draws the symbol at the band's type size in regular weight. Redraw from a capture, or set the symbol's size in the
   component.
-- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 94 strings and
-  the typewriter one in 29. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
+- **iOS · one apostrophe.** The boards set the typographic apostrophe; the string catalogue holds it in 98 strings and
+  the typewriter one in 26. Rule one form in the [communication guide](communication.md) and bring the catalogue to it.
 - **iOS band · past its cap at the largest text.** A three-line band over its control passes `BoundedBand`'s 180 pt at
   AX3 and stands 1 pt from the bar (03.30P); tracked on the dogfood node `ios-bounded-band-overflows-at-largest-text`
   with the owner's question.
@@ -1679,9 +1701,7 @@ exception to opening on a choice. Both phones draw it (`Onboarding.swift`, `Onbo
 - **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
-  all three. The Shell file's onboarding Journal glimpse still pictures the page with its scales unasked
-  (`OnboardingGlimpses.swift`, `OnboardingSpecimen.unasked`); redraw it without them, or rule that the
-  glimpse shows the product across surfaces.
+  all three.
 - **iOS echo count while its sheet stands.** Journal · iOS 02.3P–02.6P draw the open count as
   `.borderedProminent`, a filled lamp capsule; the calm-and-private ruling admits no `.borderedProminent`
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
@@ -2147,9 +2167,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     rows *Set N* (`Gym/Routines/RoutineMovementEditor.swift:184`). Spoken labels keep *Set N*. The
     onboarding glimpse's current row reads *3* too: Shell Android's glimpse frames (`66:5725`,
     `66:5754`) and the Design System library's iOS `Onboarding / Glimpse / Gym` (`210:56`, *3 · target
-    100 × 5*; it reaches Shell iOS once the library is published and accepted). Its *set 3 of 5* and
-    its *Set 3 logged* confirmation keep the word. Android's glimpse still draws *Set 3*
-    (`ui/onboarding/OnboardingGlimpses.kt:349`).
+    100 × 5*). Its *set 3 of 5* and its *Set 3 logged* confirmation keep the word.
   - *D1 · Delivery and connection problems (owner ruling).* A workout says nothing about sync: a
     set it saved is expected to sync. Sync state lives in one static place, reached from You:
     Android Shell 16f–16n and the seat dot 00.11 (✅). The row and 16g count the things 16g lists;
@@ -2171,10 +2189,10 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
     menu opens below the bubble over the composer, where 08.67 flips it above. iOS renders no link
     (`Gym/Coach/CoachMessages.swift`); 08.66–08.67 iOS are 🚧.
   - *D4 · Faint ink.* Web gym night's `--text-tertiary` is `#8A8F89`, as is the Design System library's
-    `dark/text/tertiary` Gym value, which waits for the owner's Publish; the Gym file's boards resolve
-    `text/tertiary` Dark to `#898E88`, the library's last published value. Android Dark `inkFaint` is
+    `dark/text/tertiary` Gym value; the Gym file's boards resolve `text/tertiary` Dark to `#898E88` until the file
+    accepts the library update. Android Dark `inkFaint` is
     `#898E88` (`ui/GymSkin.kt`, task 115), one step under. The library's `dark/ios/gym/ink-faint` is
-    `#898E88`, not yet published. iOS `gym/ink-faint` Dark is still `#727771`
+    `#898E88`. iOS `gym/ink-faint` Dark is still `#727771`
     (`Theme.xcassets/gym/ink-faint.colorset`, `ios/ios-redesign.md`) though iOS draws text in it (planned
     rows, Edit sets numbers).
   - *D5 · Window sizes (owner rulings).* Every screen no board draws uses the bounded column; the
@@ -2274,10 +2292,8 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   `DELETE /v1/me`, then discards its copy, as the web's closure does (`AuthProvider.jsx`
   `closeAccount`). iOS counts the engine's live unsent entries (ready and sent), which leaves out
   pending device work, as the engine's live status does not carry it; Android builds no Delete
-  account (48). The fact's symbols (`iOS / Symbol / icloud.slash`, `Android / Symbol` `cloud_off`)
-  are in the Design System but not published: until the owner publishes, those 8 boards draw local
-  stand-ins named `⟳ DS publish · …`, which
-  `.claude/scratch/android-gym-figma-verify/owner-answers-12/post-publish-swap.js` swaps.
+  account (48). The fact's symbols are the Design System's `iOS / Symbol / icloud.slash` and
+  `Android / Symbol` `cloud_off`.
 - **12n · The sign-in decision names what the phone holds (owner ruling, 2026-10-22).** The words are
   7d's; the nouns are only the kinds present, in this order: workouts, routines, weigh-ins,
   movements, notes, journal pages, and on iOS roadmaps and conversations (Roadmap · iOS 10.7). Sets go with their workout; settings,
@@ -2620,13 +2636,12 @@ Android. It and the product differ in these places.
 - **Board status chips.** The Gym file's Board status set (`802:11855`) has Built, Ready, Archived, In progress and
   Proposal: a 🔨 In dev board wears Ready and a 🚀 In production board wears Built. The WD parts section
   (`2150:11608`) says its parts join Components · Gym web when the build lands; WD1–WD9 are built and the parts stay
-  local. The Shell file's ✅ section *Where to start? · the Roadmap door* (`326:7899`) holds boards named 🔨 In dev
-  (`326:7900`, `326:7971`).
+  local.
 - **The Design System's Select** (`294:129`) draws rows about 100 px tall and no compact variant, where `forms/Select.jsx`
   is a combobox with compact rows and a `compact` variant (a value in tabular figures, the listbox under the trigger's right edge) that
   WD3.2 and WD10 draw as a local part.
 - **The home door's gym accent.** The Design System's `Brand:light/shell/home/gym/accent` is `#137A6C` in the file, as gym's
-  day is verdigris (owner, 2026-11-26); its subscribers see iris until the owner publishes the library.
+  day is verdigris (owner, 2026-11-26); its subscribers see iris until each accepts the library update.
 - **The Shell file's Settings boards.** Board 21 (`2:203`) lags the code (no Back, another Profile section, no Notes
   door), and boards 21 and 30 (`2:464`) show a real account's name and email where boards use example data. The Gym
   file's signed-in WD frames draw the signed-out seat in the head.
@@ -2658,8 +2673,9 @@ Android. It and the product differ in these places.
   13/18 at 400. Each ground's `--text-tertiary` clears 4.5:1 on canvas, card and raised: family cream `#77684E`, family
   night `#8B8984`, journal night `#898A8C`, gym night `#8A8F89`; journal's and gym's days keep `#5E6979` and `#625C58`
   (`guidelines/system-architecture.md`). Where the drawings differ:
-  - The Design System library carries the parts, the `Gym/Web/*` styles and the gym night tertiary, and waits for the
-    owner's Publish. Until then the product files draw Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
+  - The Design System library carries the parts and the gym night tertiary, published; the `Gym/Web/*` styles are the
+    Windmill · Gym library's, whose publish lags its file. Until each product file accepts the updates, the files draw
+    Buttons at 700 (the Gym file's Button `2307:21735` says *Weight is
     always 700*), Tabs at 700, the gym night tertiary at `#898E88`, and no lifted tertiary for roadmap or journal.
   - Still bold in the library, outside the owner's approval, and left as they are in code: the Dialog title, the Tooltip
     and the `Display/*` styles. The Input's field label stays 700 too, and the gym's movement form label

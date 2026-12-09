@@ -61,7 +61,7 @@ class ThemeLiteralTests(unittest.TestCase):
             "List {}.background(Color(.systemGroupedBackground))",
             "let paint = UIColor.secondarySystemBackground",
             'let paint = Color("gym/acent")',
-            'let paint = Color("onboarding/sky-kind")',
+            'let paint = Color("onboarding/rim")',
             'let paint = UIColor(named: "gym/accent")',
             'Text("x").foregroundStyle(scheme == .dark ? Color.white : Color.black)',
             'Text("x").foregroundStyle(scheme == .light ? GymPalette.ink : JournalPalette.ink)',
@@ -113,9 +113,9 @@ class ThemeLiteralTests(unittest.TestCase):
 
     def test_rejects_a_colour_faded_mixed_or_stepped_down_however_it_is_reached(self):
         examples = [
-            "Circle().fill(OnboardingSpecimen.completed.opacity(0.28))",
+            "Circle().fill(RoadmapPalette.kind(hue).opacity(0.28))",
             "var color: Color { JournalPalette.energy }\nlet glow = color.opacity(value == 10 ? 0.78 : 0.45)",
-            "let tone = Color(\"onboarding/branch\")\nlet paint = tone.opacity(fade)",
+            "let tone = Color(\"onboarding/rim\")\nlet paint = tone.opacity(fade)",
             'let paint = Color("gym/accent").opacity(fade)',
             "let paint = JournalPalette.uiLamp.withAlphaComponent(alpha)",
             "let paint = uiInk.withAlphaComponent(0.3)",

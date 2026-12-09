@@ -31,9 +31,10 @@ and [web](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=183-901) p
 They await human review; [proposal notes](design/roadmap-board-proposal.md) describe their scope.
 Gym's iOS page is organized as one section per user flow (see [the flow index](index.md)).
 The organization check does not establish visual acceptance of the screens.
-Superseded boards are deleted, not archived.
-Every board and section name starts with its status: 🚀 In production (matches the app), ✅ Ready for
-dev (final, with a task) or 🚧 In progress (still open; the caption names what).
+Superseded boards stay in place, archived.
+Every board and section name starts with its status: 🚀 In production (matches the app), 🔨 In dev
+(approved and being built), ✅ Ready for dev (final, with a task), 🚧 In progress (still open; the
+caption names what) or 🗄 Archived (superseded).
 
 The library has three variable collections: Brand (Roadmap, Journal, Gym), Theme (Light, Dark),
 and Scale (one Value mode). Theme colour values alias Brand. Theme `ios/*` roles hold iOS

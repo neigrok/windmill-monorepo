@@ -1301,12 +1301,15 @@ fn apple_down_and_the_ledger_down_are_two_issues_each_reported_in_its_own_slot()
     assert_eq!(
         filed,
         [
-            ["store.claim", "api_unreachable"],
-            ["store.hint", "api_unreachable"],
-            ["store.claim", "ledger_unreachable"],
-            ["store.hint", "ledger_unreachable"],
+            &["store.claim", "api_unreachable"][..],
+            &["store.hint", "api_unreachable", "sandbox"],
+            &["store.claim", "ledger_unreachable"],
+            &["store.hint", "ledger_unreachable"],
         ]
-        .map(|fingerprint| fingerprint.map(str::to_owned).to_vec())
+        .map(|fingerprint| fingerprint
+            .iter()
+            .map(|part| part.to_string())
+            .collect::<Vec<_>>())
         .to_vec()
     );
 }

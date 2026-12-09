@@ -25,7 +25,11 @@ request lifetime. It does not introduce a shared runtime crate between the servi
 In `server/src`, `lib.rs` holds the service and both routers. `text.rs`, `live.rs` and
 `pictures.rs` are the call kinds, each with its handler and its pipeline, which the public router
 mounts. `doors/` holds what each door shares (authentication, the reads and the request log) and
-the internal door's grant and correction writes. `telemetry.rs` names once, as types, each
+the internal door's grant and correction writes. Each internal handler takes its credential as its
+first argument, an extractor that refuses any other bearer: `Funder`, `Operator` or
+`BudgetsReader`. `BudgetsReader` admits the operator, and the reader secret only on the route it
+matched being `GET /internal/v1/budgets`, so a handler mounted anywhere else refuses the reader even
+when it asks for `BudgetsReader`. `telemetry.rs` names once, as types, each
 operation its reporters send to Sentry: `Failure` for errors, each ledger operation among them, and
 `Warning` for warnings.
 
@@ -275,7 +279,7 @@ lines carry `client: server` and `tier: background`, except an `accounting_unava
 whose line has no tier. Pre-authentication refusals, rate refusals and `busy` refusals,
 background work's included, are aggregated by code, `busy` also by its reason, with no tier or
 client, and the counts are written once more after the listeners close at exit. The public listener never
-mounts an internal route, and funding and operating use distinct bearer secrets.
+mounts an internal route, and funding, operating and reading use distinct bearer secrets.
 Storage classifies a database error where it is raised (`crates/storage/src/error.rs`): a ledger
 call either refuses with a code or is unavailable for a `cause`, a fixed label or the
 five-character SQLSTATE, never the driver's message, the statement or a value. The server assigns

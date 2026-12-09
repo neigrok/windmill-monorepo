@@ -1,8 +1,8 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions and AI services run from
-# images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy keeps an
-# image whose inputs it does not change (README.md, "What a deploy replaces"). Caddy terminates TLS
-# and routes public doors.
+# provisions each service ledger, and the server, embedder, subscriptions, AI and analytics services
+# run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy
+# keeps an image whose inputs it does not change (README.md, "What a deploy replaces"), and runs the
+# analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except
 # subscription internal doors, which the server alone reaches on internal-doors.
 #
@@ -93,6 +93,39 @@ services:
       - ./subscriptions-db:/subscriptions-db:ro
       - ./ai-db:/ai-db:ro
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_ai", "AI_DB_PASSWORD", "/ai-db/pg_hba.conf"]
+
+  # The analytics service's database, windmill_analytics, and its role of the same name (README.md, "The analytics
+  # service"), provisioned by the script subscriptions-db runs, with ANALYTICS_DB_PASSWORD and the rules in
+  # analytics-db/pg_hba.conf. In the same run, while ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are set, the
+  # script provisions the reader of the backend's database, windmill_analytics_reader, with the rules in
+  # analytics-db/reader.pg_hba.conf and the functions in analytics-db/reader.sql, which count by day in that zone. It
+  # exits 3 when only the reader failed. HBA has one writer at a time; ai-db finishes before this one starts.
+  analytics-db:
+    image: postgres:16
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+      ANALYTICS_READER_DB_PASSWORD: ${ANALYTICS_READER_DB_PASSWORD:-}
+      ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./analytics-db:/analytics-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",
+              "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",
+              "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]
 
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
@@ -339,8 +372,49 @@ services:
       AI_CARRY_KEY: ${AI_CARRY_KEY:-}
       AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}
       AI_OPERATOR_SECRET: ${AI_OPERATOR_SECRET:-}
+      AI_READER_SECRET: ${AI_READER_SECRET:-}
       AI_ANTHROPIC_KEY: ${AI_ANTHROPIC_KEY:-}
       AI_OPENAI_KEY: ${AI_OPENAI_KEY:-}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+
+  # Holds its lock, checks in to Sentry's analytics-cycle monitor, reads the AI service's budgets door and the backend's
+  # database as windmill_analytics_reader, and sends its alerts to Telegram while it holds the three Telegram values
+  # (services/analytics/RUNBOOK.md). No port, and on default alone, which reaches db, ai:8085 and the internet.
+  analytics:
+    image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # 4.5 times the 14.0 MiB it peaked at (services/analytics/RUNBOOK.md, "Memory limit"). Reaching it kills the process;
+    # restart: unless-stopped starts it again.
+    mem_limit: 64m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      analytics-db:
+        condition: service_completed_successfully
+    environment:
+      # ANALYTICS_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      ANALYTICS_DATABASE_URL: postgresql://windmill_analytics:${ANALYTICS_DB_PASSWORD:-}@db:5432/windmill_analytics
+      # The URL arrives only with the reader secret, so the service holds both or neither; neither leaves the AI
+      # source unread.
+      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}
+      AI_READER_SECRET: ${AI_READER_SECRET:-}
+      # The reader's URL arrives only with its password, which is hex and so sits in it unescaped. With the owner's time
+      # zone it lets the service read the backend's database; either empty, or the zone `malformed`, leaves the backend
+      # source unread.
+      ANALYTICS_READER_DATABASE_URL: ${ANALYTICS_READER_DB_PASSWORD:+postgresql://windmill_analytics_reader:${ANALYTICS_READER_DB_PASSWORD}@db:5432/windmill}
+      ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
+      # All three or none, as the deploy renders them; none leaves the service running with nothing sent.
+      ANALYTICS_TELEGRAM_TOKEN: ${ANALYTICS_TELEGRAM_TOKEN:-}
+      ANALYTICS_TELEGRAM_CHAT_ID: ${ANALYTICS_TELEGRAM_CHAT_ID:-}
+      ANALYTICS_TELEGRAM_OWNER_ID: ${ANALYTICS_TELEGRAM_OWNER_ID:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
