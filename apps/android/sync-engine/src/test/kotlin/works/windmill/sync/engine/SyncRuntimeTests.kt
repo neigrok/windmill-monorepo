@@ -34,7 +34,8 @@ class SyncRuntimeTests {
         @Volatile var failToken = false
         val reads = AtomicInteger()
         override fun token(account: String): String? { reads.incrementAndGet(); return if (failToken) error("secret-token/private-content") else values[account] }
-        override fun save(account: String, token: String) { if (failSave) error("secret-token/private-content"); values[account] = token }
+        @Volatile var saving: () -> Unit = {}
+        override fun save(account: String, token: String) { if (failSave) error("secret-token/private-content"); saving(); values[account] = token }
         override fun delete(account: String) { if (failDelete) error("secret-token/private-content"); values.remove(account) }
         override fun accounts() = values.keys.toSet()
     }
@@ -63,11 +64,14 @@ class SyncRuntimeTests {
         // A sleep, by the worker that sleeps it: the runtime names each worker's coroutine for its operation.
         private class Sleep(val worker: String?, val ms: Long, val until: Long) { val woken = CompletableDeferred<Unit>() }
         private val sleeping = CopyOnWriteArrayList<Sleep>()
+        private val started = CopyOnWriteArrayList<String?>()
         override suspend fun sleep(ms: Long) {
             val sleep = Sleep(currentCoroutineContext()[CoroutineName]?.name, ms, clock.wall + ms)
-            sleeping.add(sleep)
+            started.add(sleep.worker); sleeping.add(sleep)
             try { sleep.woken.await() } finally { sleeping.remove(sleep) }
         }
+        // How many sleeps `worker` has begun: once it sleeps, a higher count later shows it has woken and slept again.
+        fun begun(worker: EngineOperation) = started.count { it == worker.name }
         // Waits for a pending sleep of exactly `ms`, and answers when it ends.
         suspend fun pending(ms: Long): Long = withTimeout(2_000) {
             var found = sleeping.firstOrNull { it.ms == ms }
@@ -173,9 +177,11 @@ class SyncRuntimeTests {
                 "as" to (token?.removePrefix("token:")?.let(Json::of) ?: Json.Null), "pages" to Json.array())))
         }
         override suspend fun openLive(token: String): Reply<LiveConnection> {
+            // Taken before the open is counted: a test that saw it and set the next answer has not changed this one's.
+            val answer = liveAnswer; val refusal = liveRefusal
             opening.incrementAndGet()
-            liveAnswer?.let { return it.await() }
-            liveRefusal?.let { return Reply.Failed(it) }
+            answer?.let { return it.await() }
+            refusal?.let { return Reply.Failed(it) }
             if (refuseReopen && opened.isCompleted) return Reply.Unreachable
             if (freshSockets) return Reply.Answer(Socket().also(sockets::add))
             opened.complete(socket); return Reply.Answer(socket)
@@ -1257,9 +1263,11 @@ class SyncRuntimeTests {
             assertFalse("a server's retry-after outlasts the request", fixture.runtime.pullerStep())
             assertTrue(fixture.transport.pulls.tryReceive().isFailure)
             fixture.clock.wall += 10_000
-            assertTrue(fixture.runtime.pullAgain())
+            // The asked-for pull goes at the next step once the retry-after has passed: this one, or the worker's own if a wake still reaches it.
+            val step = async { fixture.runtime.pullerStep() }
             assertEquals(listOf(product.text), fixture.pull().also { it.answer.complete(Reply.Unreachable) }
                 .request.member("scopes").arr().map { it.member("scope").str() })
+            step.await()
             assertFalse(fixture.runtime.pullerStep())
             assertEquals(3, fixture.transport.pulling.get())
             fixture.runtime.connectivity(false)
@@ -1749,6 +1757,30 @@ class SyncRuntimeTests {
         }
     }
 
+    // §7.5: a re-authentication opens the socket once, at once and from the first step, though the live worker wakes while it lands.
+    @Test fun aReauthenticationOpensTheSocketOnceThoughTheLiveWorkerWakesWhileItLands() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            val start = clock.wall
+            fixture.transport.liveRefusal = SyncResponse(503)
+            fixture.runtime.enter()
+            until { fixture.transport.opening.get() == 1 }
+            time.pending(999)
+            // The network reports itself again as the new token is saved, and the live worker takes that wake before the token lands.
+            fixture.tokens.saving = {
+                val woken = time.begun(EngineOperation.live)
+                fixture.runtime.connectivity(true)
+                runBlocking { until { time.begun(EngineOperation.live) > woken } }
+            }
+            fixture.runtime.reauthenticate("token:A")
+            until { fixture.transport.opening.get() >= 2 }
+            time.pending(999)
+            assertEquals(2, fixture.transport.opening.get())
+            assertEquals(start, clock.wall)
+        }
+    }
+
     // §7.5: the open that follows a refused one pulls every scope once it follows them, for what changed while no socket did.
     @Test fun anOpenAfterARefusedOneCatchesUpWithOnePull() = runBlocking {
         val clock = Clock()
@@ -2198,20 +2230,23 @@ class SyncRuntimeTests {
             fixture.transport.freshSockets = true
             fixture.transport.failPull = true
             fixture.runtime.enter()
-            until { fixture.transport.pulling.get() == 1 && time.rests(EngineOperation.pull) }
+            // The fixture's sign-in starts the puller's backoff over, and that start may land after the first failed pull and send one more at once.
+            until { fixture.transport.pulling.get() >= 1 && time.rests(EngineOperation.pull) }
             time.turn(EngineOperation.pull)
-            until { fixture.transport.pulling.get() == 2 && time.rests(EngineOperation.pull) }
+            until { fixture.transport.pulling.get() >= 2 && time.rests(EngineOperation.pull) }
+            val failed = fixture.transport.pulling.get()
             fixture.transport.failPull = false
             fixture.runtime.leave()
             fixture.runtime.enter()
-            until { fixture.transport.pulling.get() >= 3 }
+            until { fixture.transport.pulling.get() > failed }
             assertEquals(1_000L, clock.wall - start)
         }
     }
 
     // A doubted scope whose pull throws keeps its doubt: its next check is scheduled as after any pull of it.
     @Test fun aDoubtedScopeWhosePullThrowsKeepsItsDoubtSchedule() = runBlocking {
-        Fixture().use { fixture ->
+        // Each draw falls just short of its bound: on a still clock the check is not due again, so a later pull a wake starts leaves it be.
+        Fixture(draw = { it - 1 }).use { fixture ->
             fixture.engine.lock.withLock { fixture.engine.doubts.end(product, fixture.clock.wall) { 0 } }
             fixture.transport.failPull = true
             fixture.runtime.enter()
