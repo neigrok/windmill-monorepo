@@ -959,6 +959,30 @@ struct TelemetryTests {
     #expect(rig.engine.core.stuckPulls.withLock { Array($0.reported.keys) } == [PullFailure.Site(scope: PullerTests.overlay, transaction: .pageChunk)])
   }
 
+  // Pages that fail a transaction together and then each land alone show a failure of the pack's own, an engine bug: it
+  // reports `sync_pull` as page_pack, with the pack's failure kind, once per process however many packs fail so.
+  @Test func aPackThatFailsWhileEachOfItsPagesLandsAloneReportsOncePerProcess() async throws {
+    let recorder = Recorder()
+    let failsNext = Mutex(false)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      guard point == .beforeCommit(.pullPage), failsNext.withLock({ fails in defer { fails = false }; return fails }) else { return }
+      throw StoreError.unloaded(.rows)
+    }, telemetry: recorder)
+    try rig.engine.subscribe(PullerTests.tree)
+    for round in Int64(1)...2 {
+      failsNext.withLock { $0 = true }
+      rig.engine.puller.wants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([
+        Rig.rows(seq: round), Rig.rows(in: PullerTests.tree, seq: round), Rig.rows(in: PullerTests.overlay, seq: round),
+      ]))
+      #expect(await rig.engine.puller.step() == PullerTests.applied(Rig.scope, PullerTests.tree, PullerTests.overlay))
+    }
+    await drain(rig.engine.core.telemetry)
+    #expect(recorder.failures == [
+      Recorded(name: "sync_pull", kind: "unloaded", properties: ["pull_step": "page_pack", "unloaded_part": "rows"], durationMs: nil),
+    ])
+  }
+
   // The stuck runs belong to the replica: after a sign-out taken offline and a sign-in as another account, that
   // account's first failure of the same chunk reports again.
   @Test func aStuckRunEndsWithTheReplicaThatHadIt() async throws {

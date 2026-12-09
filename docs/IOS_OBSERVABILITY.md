@@ -70,11 +70,14 @@ the rows, and reports `sync_admission` as malformed, as a 400 answer does; a rec
 the phone. A pull's page chunk, a live frame's own transaction or a settling slice after either (engine §7.5) that fails
 reports `sync_pull` and no `storage_write`, with failure_kind sqlite, storage, unloaded or unexpected (any failure not of
 storage) and `pull_step`, which transaction it was: page_chunk, frame or settle; an unloaded one adds `unloaded_part`:
-rows, spent_ids, entries, notices or journal. A transaction stuck failing reports once per stuck run: a failure like the
+rows, spent_ids, entries, notices or journal. Pages that fail a shared transaction and then each land alone report
+`sync_pull` once a process with `pull_step` page_pack and the shared transaction's failure kind: a failure of the pack's
+own, an engine bug. A transaction stuck failing reports once per stuck run: a failure like the
 one last reported for that transaction of that scope reports nothing until the transaction lands, and a different failure
 reports again. A page chunk or a settling slice is tried again each backoff round and reports once however many rounds
-fail. Pages that share a transaction (engine §7.5 step 2) and fail it report nothing: each goes again in a transaction of
-its own, so the pages ahead of the failing one land and the failing page reports as a page alone does. A page lands only whole: while one of its chunks keeps failing, chunks of it that commit before that one end
+fail. Pages that share a transaction (engine §7.5 step 2) and fail it report nothing then: each goes again in a transaction
+of its own, so the pages ahead of the failing one land and the failing page reports as a page alone does, with no
+page_pack beside it. A page lands only whole: while one of its chunks keeps failing, chunks of it that commit before that one end
 nothing. A failed frame is not tried again; its scope is pulled instead, so a page of the scope landing whole ends the
 frame's run as well as a later frame landing does. A settling slice's run ends when the scope's settling finishes. A
 change of the active replica (a sign-in, a sign-out, a re-identify) ends every run. A `sync_pull` the bounded queue drops

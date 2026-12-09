@@ -47,10 +47,11 @@ package struct PageReport: Sendable, Hashable {
   }
 }
 
-// The puller's transactions a failure names: a chunk of a pull's page, a live frame's own, and a settling slice after
-// either.
+// The puller's transactions a failure names: a chunk of a pull's page, whole pages that shared one and then each landed
+// alone, a live frame's own, and a settling slice after either.
 enum PullTransaction: String, Sendable, Hashable {
   case pageChunk = "page_chunk"
+  case pagePack = "page_pack"
   case frame
   case settle
 }
@@ -178,6 +179,8 @@ package actor Puller {
   var reportedDoubts: Set<ScopeRef> = []
   // Whether the last request was a batch, so a scope that holds joined predictions takes the next turn (§7.7).
   var batchPulledLast = false
+  // Whether a pack's own failure has been reported: once a process.
+  var packFailureReported = false
 
   init(core: EngineCore, transport: any SyncTransport) {
     self.core = core
@@ -255,6 +258,14 @@ package actor Puller {
     guard core.stuckPulls.withLock({ $0.isNew(failure) }) else { return failure }
     core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
     return failure
+  }
+
+  // Pages that failed a transaction together each landed alone: a failure of their pack's own, an engine bug, reported as
+  // `sync_pull` once a process.
+  func reportPackFailure(_ failure: PullFailure) {
+    guard !packFailureReported else { return }
+    packFailureReported = true
+    core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
   }
 
   // MARK: One request
@@ -341,6 +352,8 @@ package actor Puller {
     var replica = meta.replica
     var reports: [PageReport] = []
     var steps = pages.steps(for: answer, to: request, account: meta.account)
+    // A pack that failed, while its pages go again apart: its failure and the pages still to land.
+    var failedPack: (failure: PullFailure, left: Int)?
     while let transaction = steps.nextTransaction(sizes: core.slices.withLock { $0 }, settles: Self.settledWithCursor) {
       if transaction == [.pauseAuth] {
         wants.add(scopes)
@@ -355,17 +368,21 @@ package actor Puller {
                           timing: timing, identities: core.identities)
         }
       } catch {
+        guard let chunkOf else { throw error }
+        guard transaction.count > 1 else { throw reported(error, in: .pageChunk, of: chunkOf) }
         // Pages that failed a transaction together go again apart, so those ahead of the failing one land and it fails
-        // and reports as a page alone does.
-        guard transaction.count == 1 else {
-          steps.retryApart(transaction)
-          continue
-        }
-        throw chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error
+        // and reports as a page alone does; where every one lands, the failure was the pack's own.
+        failedPack = (PullFailure(error, at: PullFailure.Site(scope: chunkOf, transaction: .pagePack)), transaction.count)
+        steps.retryApart(transaction)
+        continue
       }
       let (applied, held) = written
       guard let applied else { return .again }
       replica = applied.replica
+      if let pack = failedPack {
+        failedPack = pack.left > 1 ? (pack.failure, pack.left - 1) : nil
+        if failedPack == nil { reportPackFailure(pack.failure) }
+      }
       steps.putBack(transaction.dropFirst(applied.applied.count))
       // §7.5 step 1: an epoch the replica did not hold wakes the sender, for a slot that waited for one and for the
       // entries an epoch change returned to ready.
