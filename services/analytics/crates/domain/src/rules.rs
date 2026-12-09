@@ -826,7 +826,7 @@ mod tests {
     }
 
     #[test]
-    fn a_level_keeps_its_severity_within_the_margin_and_lowers_or_clears_it_only_after_clear_after_evaluations()
+    fn a_level_keeps_its_severity_within_the_margin_and_lowers_or_clears_it_only_after_clear_after_readings()
      {
         let both = Shares::new(Some(80), Some(95)).unwrap();
         let reset = 86_400;
@@ -866,7 +866,7 @@ mod tests {
                 vec![warning(0, 0); 4],
             ),
             (
-                "a fall from critical to warning after clear_after evaluations the margin below",
+                "a fall from critical to warning after clear_after readings the margin below",
                 sequence(both, &[950, 900, 900, 900]),
                 vec![
                     critical(0, 0),
@@ -876,7 +876,7 @@ mod tests {
                 ],
             ),
             (
-                "an evaluation back within the margin starts the count again",
+                "a reading back within the margin starts the count again",
                 sequence(both, &[950, 900, 900, 901, 900, 900, 900]),
                 vec![
                     critical(0, 0),
@@ -906,7 +906,7 @@ mod tests {
                 ],
             ),
             (
-                "a warning clears after clear_after evaluations the margin below its share",
+                "a warning clears after clear_after readings the margin below its share",
                 sequence(both, &[800, 750, 750, 750]),
                 vec![warning(0, 0), warning(1, 1), warning(2, 2), Seen::Clear],
             ),
@@ -1284,7 +1284,7 @@ mod tests {
     }
 
     #[test]
-    fn an_open_runway_clears_after_clear_after_evaluations_without_the_projection_or_at_once_when_its_period_resets()
+    fn an_open_runway_clears_after_clear_after_readings_without_the_projection_or_at_once_when_its_period_resets()
      {
         let runway = rule(
             Kind::Runway {
