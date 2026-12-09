@@ -19,9 +19,9 @@ inline bool mintsProposal(const std::string& toolName) {
   return toolName.rfind("propose_", 0) == 0;
 }
 
-// The open workout is a device's Coach's alone: no surface draws a card for a connected agent's workout proposal.
-// GymTools declares every other tool to MCP.
-inline bool phoneCoachOnly(const std::string& toolName) { return toolName == "propose_workout_change"; }
+// The open workout is Coach's alone, on every surface it runs: no surface draws a card for a connected agent's workout
+// proposal. GymTools declares every other tool to MCP.
+inline bool coachOnly(const std::string& toolName) { return toolName == "propose_workout_change"; }
 
 // The tools whose answer MCP carries as structuredContent too, held to the ability's `result` as its outputSchema.
 inline bool answersStructured(const std::string& toolName) {

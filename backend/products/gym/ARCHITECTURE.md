@@ -519,7 +519,7 @@ stale admits nothing, opens no transaction and logs no write line. `gym.start` a
 
 What settles: `start` and `importSession`, from a phone or a door; and the reads `log` (`GET
 /v1/gym/sessions`, `list_sessions`), `sessions` (`get_sessions`), `detail` (`GET
-/v1/gym/sessions/{id}`, `get_session`, the import's reply), `openSession`, `statistics` (`GET
+/v1/gym/sessions/{id}`, `get_session`, the import's reply), `statistics` (`GET
 /v1/gym/stats`, `get_stats`), `progress` (`?projection=progress`), `movementRecord` (`GET
 /v1/gym/exercises/{id}/record`), `history` and `shareLog`. The set writes, `gym.finish`, `discard`,
 `gym.correctSession`, `review`, `lastTime`, `lastSets` and both share reads settle nothing.
@@ -1018,9 +1018,9 @@ carry one: GymRules writes it.
 (`packages/api-contract/gym/catalog-3.json`, embedded at configure time): each tool's name, description and
 input schema are the file's, its level its `class`'s, and the four structured answers' `outputSchema` their
 `result`. `adapters/mcp/GymTools` declares and dispatches
-twenty-four of them to MCP. `propose_workout_change` is a device's Coach's alone
-(`phoneCoachOnly`): no surface draws a card for a connected agent's workout proposal, so MCP neither lists it
-nor runs it, and GymTools runs it only for the ability corpus, which records the answers the devices reproduce.
+twenty-four of them to MCP. `propose_workout_change` is Coach's alone, on the web and on the phones
+(`coachOnly`): no surface draws a card for a connected agent's workout proposal, so MCP neither lists it
+nor runs it, and GymTools runs it only for the ability corpus, which records the answers each Coach reproduces.
 The table uses product-local names. External MCP publishes only `gym_<local>` names and accepts
 unambiguous raw compatibility aliases. **The level is declared beside the description**, in the same `ToolDeclaration` the
 gate reads, so a tool cannot be described as one thing and gated as another.

@@ -359,7 +359,8 @@ TEST(pg_gym_a_late_set_continues_a_stale_close_and_never_a_finish) {
   started(h, h.user, "ses_pg000001", t1);
   logged(h, h.user, "ses_pg000001", bench("set_pg000001", 82.5, t1 + 1'000));
   h.clock.now = t1 + 1'000 + kAutoCloseMs;
-  CHECK_EQ(h.training.openSession(h.user), std::optional<Session>());
+  h.training.statistics(h.user);
+  CHECK_EQ(h.repo.log.open(h.user), std::optional<Session>());
   CHECK_EQ(h.repo.log.session(h.user, SessionId{"ses_pg000001"}),
            std::optional<Session>(Session{SessionId{"ses_pg000001"}, h.user, t1, t1 + 1'000, std::nullopt,
                                           std::nullopt, ClosedBy::stale}));
@@ -494,11 +495,13 @@ TEST(pg_gym_log_says_which_row_closed_itself) {
   started(h, h.user, "ses_pg000002", t1 + 10'000'000);
   logged(h, h.user, "ses_pg000002", squat("set_pg000004", 90, 5, t1 + 10'060'000));
   h.clock.now = t1 + 10'060'000 + kAutoCloseMs;
-  REQUIRE(!h.training.openSession(h.user));
+  h.training.statistics(h.user);
+  REQUIRE(!h.repo.log.open(h.user));
   // Abandoned holding no set at all: the same rule ends it at its own start.
   started(h, h.user, "ses_pg000004", t1 + 30'000'000);
   h.clock.now = t1 + 30'000'000 + kAutoCloseMs;
-  REQUIRE(!h.training.openSession(h.user));
+  h.training.statistics(h.user);
+  REQUIRE(!h.repo.log.open(h.user));
   // One set in and still running — started LAST, because only one session is ever open.
   started(h, h.user, "ses_pg000003", t1 + 20'000'000);
   logged(h, h.user, "ses_pg000003", squat("set_pg000005", 60, 10, t1 + 20'060'000));
