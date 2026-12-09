@@ -73,81 +73,75 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
         val device = decode("SELECT payload FROM device WHERE id=1").singleOrNull() ?: throw StoreFailure()
         val active = scalar("SELECT r.id FROM device d JOIN replica r ON d.active_replica=r.handle WHERE d.id=1")
         val replicas = buildList {
-            db.rawQuery("SELECT handle,payload FROM replica ORDER BY id", null).use { cursor ->
-                while (cursor.moveToNext()) {
-                    val id = cursor.getLong(0).toString()
-                    val meta = Json.parse(cursor.getString(1))
-                    val parts = mutableListOf("meta" to meta)
-                    val outbox = decode("SELECT payload FROM outbox WHERE replica=? ORDER BY commit_order", arrayOf(id))
-                    // A notice whose payload does not parse stands in the replica as its id beside that payload's text, which decodes as no
-                    // notice (engine.md §7.6); its row is written only as stored (`syncNotices`).
-                    val notices = buildList {
-                        db.rawQuery("SELECT id,payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id)).use { rows ->
-                            while (rows.moveToNext()) add(parsed(rows.getString(1))
-                                ?: Json.objectOf("id" to Json.of(rows.getString(0)), "unparsed" to Json.of(rows.getString(1))))
-                        }
-                    }
-                    if (outbox.isNotEmpty()) parts.add("outbox" to Json.Arr(outbox))
-                    if (notices.isNotEmpty()) parts.add("notices" to Json.Arr(notices))
-                    for ((name, table) in listOf("cursors" to "cursor", "known" to "known_scope")) {
-                        val entries = buildList {
-                            db.rawQuery("SELECT scope,payload FROM $table WHERE replica=? ORDER BY scope", arrayOf(id)).use { rows ->
-                                while (rows.moveToNext()) add(rows.getString(0) to Json.parse(rows.getString(1)))
-                            }
-                        }
-                        if (entries.isNotEmpty()) parts.add(name to Json.Obj(entries))
-                    }
-                    val spent = buildMap<String, MutableList<Json>> {
-                        db.rawQuery("SELECT scope,payload FROM spent WHERE replica=? ORDER BY scope,type,id", arrayOf(id)).use { rows ->
-                            while (rows.moveToNext()) getOrPut(rows.getString(0)) { mutableListOf() }.add(Json.parse(rows.getString(1)))
-                        }
-                    }
-                    if (spent.isNotEmpty()) parts.add("spentIds" to Json.Obj(spent.map { it.key to Json.Arr(it.value) }))
-                    val local = buildMap<String, MutableList<Pair<String, Json>>> {
-                        db.rawQuery("SELECT product,key,value FROM device_row WHERE replica=? ORDER BY product,key", arrayOf(id)).use { rows ->
-                            while (rows.moveToNext()) getOrPut(rows.getString(0)) { mutableListOf() }.add(rows.getString(1) to Json.parse(rows.getString(2)))
-                        }
-                    }
-                    if (local.isNotEmpty()) parts.add("device" to Json.Obj(local.map { it.key to Json.Obj(it.value) }))
-                    val staging = buildList {
-                        db.rawQuery("SELECT scope,payload FROM row_set WHERE replica=? AND role='staging' ORDER BY scope", arrayOf(id)).use { sets ->
-                            while (sets.moveToNext()) {
-                                val payload = if (sets.isNull(1)) Json.objectOf() else Json.parse(sets.getString(1))
-                                add(sets.getString(0) to payload)
-                            }
-                        }
-                    }
-                    if (staging.isNotEmpty()) parts.add("staging" to Json.Obj(staging))
-                    for (journal in journalTables) {
-                        val records = decode("SELECT payload FROM ${journal.table} WHERE replica=? ORDER BY ${journal.column}", arrayOf(id))
-                        if (records.isNotEmpty()) parts.add(journal.member to Json.Arr(records))
-                    }
-                    add(Json.Obj(parts))
-                }
-            }
+            db.rawQuery("SELECT handle FROM replica ORDER BY id", null).use { cursor -> while (cursor.moveToNext()) add(stored(cursor.getLong(0))) }
         }
         Json.Obj(buildList {
             if (device.obj().isNotEmpty()) add("meta" to device)
             add("active" to (active?.let(Json::of) ?: Json.Null)); add("replicas" to Json.Arr(replicas))
         })
     }
-    // Writes the replica's rows of `table` as `wanted` holds them, a row only where it changed. With `vacated`, every changed row first
-    // takes those columns, so a unique index over some of the rows never meets two on one value mid-write, whatever order they change in.
-    private fun sync(table: String, replica: Long, wanted: Map<String, Json>, key: String, vacated: ContentValues? = null,
-        put: (String, Json) -> ContentValues): Set<String> {
-        val stored = buildMap {
-            db.rawQuery("SELECT $key,payload FROM $table WHERE replica=?", arrayOf(replica.toString())).use { rows ->
-                while (rows.moveToNext()) put(rows.getString(0), rows.getString(1))
+    // The replica of `handle` as the store holds it, in its JSON.
+    private fun stored(handle: Long): Json {
+        val id = handle.toString()
+        val parts = mutableListOf("meta" to (decode("SELECT payload FROM replica WHERE handle=?", arrayOf(id)).singleOrNull() ?: throw StoreFailure()))
+        val outbox = decode("SELECT payload FROM outbox WHERE replica=? ORDER BY commit_order", arrayOf(id))
+        // A notice whose payload does not parse stands in the replica as its id beside that payload's text, which decodes as no
+        // notice (engine.md §7.6); its row is written only as stored (`syncNotices`).
+        val notices = buildList {
+            db.rawQuery("SELECT id,payload FROM notice WHERE replica=? ORDER BY rowid", arrayOf(id)).use { rows ->
+                while (rows.moveToNext()) add(parsed(rows.getString(1))
+                    ?: Json.objectOf("id" to Json.of(rows.getString(0)), "unparsed" to Json.of(rows.getString(1))))
             }
         }
-        for ((id, _) in stored) if (id !in wanted) db.delete(table, "replica=? AND $key=?", arrayOf(replica.toString(), id))
-        val changed = wanted.keys.filter { stored[it] != wanted[it]!!.jcs }.toSet()
-        if (vacated != null) for (id in changed) if (id in stored) db.update(table, vacated, "replica=? AND $key=?", arrayOf(replica.toString(), id))
-        for ((id, payload) in wanted) if (id in changed) {
-            val columns = put(id, payload)
-            if (stored[id] == null) insert(table, columns) else db.update(table, columns, "replica=? AND $key=?", arrayOf(replica.toString(), id))
+        if (outbox.isNotEmpty()) parts.add("outbox" to Json.Arr(outbox))
+        if (notices.isNotEmpty()) parts.add("notices" to Json.Arr(notices))
+        for ((name, table) in listOf("cursors" to "cursor", "known" to "known_scope")) {
+            val entries = buildList {
+                db.rawQuery("SELECT scope,payload FROM $table WHERE replica=? ORDER BY scope", arrayOf(id)).use { rows ->
+                    while (rows.moveToNext()) add(rows.getString(0) to Json.parse(rows.getString(1)))
+                }
+            }
+            if (entries.isNotEmpty()) parts.add(name to Json.Obj(entries))
         }
-        return changed
+        val spent = buildMap<String, MutableList<Json>> {
+            db.rawQuery("SELECT scope,payload FROM spent WHERE replica=? ORDER BY scope,type,id", arrayOf(id)).use { rows ->
+                while (rows.moveToNext()) getOrPut(rows.getString(0)) { mutableListOf() }.add(Json.parse(rows.getString(1)))
+            }
+        }
+        if (spent.isNotEmpty()) parts.add("spentIds" to Json.Obj(spent.map { it.key to Json.Arr(it.value) }))
+        val local = buildMap<String, MutableList<Pair<String, Json>>> {
+            db.rawQuery("SELECT product,key,value FROM device_row WHERE replica=? ORDER BY product,key", arrayOf(id)).use { rows ->
+                while (rows.moveToNext()) getOrPut(rows.getString(0)) { mutableListOf() }.add(rows.getString(1) to Json.parse(rows.getString(2)))
+            }
+        }
+        if (local.isNotEmpty()) parts.add("device" to Json.Obj(local.map { it.key to Json.Obj(it.value) }))
+        val staging = buildList {
+            db.rawQuery("SELECT scope,payload FROM row_set WHERE replica=? AND role='staging' ORDER BY scope", arrayOf(id)).use { sets ->
+                while (sets.moveToNext()) {
+                    val payload = if (sets.isNull(1)) Json.objectOf() else Json.parse(sets.getString(1))
+                    add(sets.getString(0) to payload)
+                }
+            }
+        }
+        if (staging.isNotEmpty()) parts.add("staging" to Json.Obj(staging))
+        for (journal in journalTables) {
+            val records = decode("SELECT payload FROM ${journal.table} WHERE replica=? ORDER BY ${journal.column}", arrayOf(id))
+            if (records.isNotEmpty()) parts.add(journal.member to Json.Arr(records))
+        }
+        return Json.Obj(parts)
+    }
+    // Writes the replica's rows of `table`, keyed by `key`, that `changes` names: those gone are deleted; with `vacated`, every changed row the
+    // store holds then takes those columns, so a unique index over some of the rows never meets two on one value mid-write, whatever order
+    // they change in; and then each changed row is written.
+    private fun write(table: String, replica: Long, key: String, changes: Map<String, Changed>, vacated: ContentValues? = null,
+        put: (String, Json) -> ContentValues) {
+        fun where(id: String) = arrayOf(replica.toString(), id)
+        for ((id, change) in changes) if (change.next == null) db.delete(table, "replica=? AND $key=?", where(id))
+        if (vacated != null) for ((id, change) in changes) if (change.previous != null && change.next != null) db.update(table, vacated, "replica=? AND $key=?", where(id))
+        for ((id, change) in changes) {
+            val columns = put(id, change.next ?: continue)
+            if (change.previous == null) insert(table, columns) else db.update(table, columns, "replica=? AND $key=?", where(id))
+        }
     }
     // Writes the replica's notice rows as `notices` holds them (engine.md §7.6). A notice that decodes is written from its parts where it
     // changed. A row that does not decode is never rewritten or deleted: a stored one stays as it is, one a leaving replica stored is
@@ -178,80 +172,71 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
             if (stored[id] == null) insert("notice", columns) else db.update("notice", columns, "replica=? AND id=?", arrayOf(replica.toString(), id))
         }
     }
-    override fun metadata(value: Json) = guarded {
-        val replicas = value.items("replicas")
-        val ids = replicas.map { it.member("meta").member("replica").str() }.toSet()
-        val old = buildMap {
+    override fun metadata(value: Json) = guarded { metadata(DeviceChange(DeviceState(Json.objectOf("active" to Json.Null)), DeviceState(value))) }
+    override fun metadata(change: DeviceChange) = guarded {
+        val ids = change.replicas.map { it.replica.id }.toSet()
+        val held = buildMap {
             db.rawQuery("SELECT id,handle FROM replica", null).use { rows -> while (rows.moveToNext()) put(rows.getString(0), rows.getLong(1)) }
         }
         // The notice rows of a replica that goes, as stored: one a staying replica now holds (a sign-in adopts the anon replica's) is
         // written to it byte for byte, whether or not it decodes.
         val leaving = buildMap {
-            for ((id, number) in old) if (id !in ids) db.rawQuery("SELECT id,scope,code,at,dismissed,payload FROM notice WHERE replica=?",
+            for ((id, number) in held) if (id !in ids) db.rawQuery("SELECT id,scope,code,at,dismissed,payload FROM notice WHERE replica=?",
                 arrayOf(number.toString())).use { rows ->
                 while (rows.moveToNext()) put(rows.getString(0), values("id" to rows.getString(0), "scope" to rows.getString(1), "code" to rows.getString(2),
                     "at" to rows.getLong(3), "dismissed" to (rows.getLong(4) == 1L), "payload" to rows.getString(5)))
             }
         }
-        for ((id, number) in old) if (id !in ids) {
+        for ((id, number) in held) if (id !in ids) {
             purgeReplica(id)
             db.delete("replica", "handle=?", arrayOf(number.toString()))
         }
-        for (replica in replicas) {
-            val meta = replica.member("meta")
-            val id = meta.member("replica").str()
-            val columns = values("id" to id, "state" to meta.member("state").str(), "account" to meta["account"]?.str(), "payload" to meta.jcs)
-            val number = old[id] ?: scalar("SELECT handle FROM replica WHERE id=?", arrayOf(id))?.toLong()
+        for (written in change.replicas) {
+            val replica = written.replica
+            val id = replica.id
+            val number = held[id]
+            // A replica the transaction did not start with that the store holds, a re-identified one under its new id, changed against what the store holds of it.
+            val parts = if (written.previous == null && number != null) ReplicaChange(ReplicaState(stored(number)), replica) else written
+            val columns = values("id" to id, "state" to replica.state, "account" to replica.account, "payload" to replica.meta.jcs)
             if (number == null) insert("replica", columns) else db.update("replica", columns, "handle=?", arrayOf(number.toString()))
-            val selected = handle(id)
+            val selected = number ?: handle(id)
             // A changed entry first leaves outbox_n, holding no n and no result as `ready` must: sent entries a transaction numbers again
             // (§7.4) then never meet on one n mid-write.
-            val changedEntries = sync("outbox", selected, replica.items("outbox").associateBy { it.member("localId").str() }, "local_id",
-                vacated = values("state" to "ready", "n" to null, "result_seq" to null)) { localId, entry ->
+            write("outbox", selected, "local_id", parts.outbox, vacated = values("state" to "ready", "n" to null, "result_seq" to null)) { localId, entry ->
                 db.delete("outbox_touch", "local_id=?", arrayOf(localId))
                 values("local_id" to localId, "replica" to selected, "gesture_id" to entry.member("gestureId").str(), "lineage" to entry.member("lineage").str(),
                     "scope" to entry.member("scope").str(), "state" to entry.member("state").str(), "commit_order" to entry.member("commitOrder").long(),
                     "release_at" to entry.member("releaseAt").long(), "n" to entry["n"]?.long(), "result_seq" to entry["resultSeq"]?.long(), "payload" to entry.jcs)
             }
-            for (entry in replica.items("outbox")) {
-                val localId = entry.member("localId").str()
-                if (localId !in changedEntries) continue
-                for (effect in Entry(entry).effects) for (key in effect.deltas.map { it.key }.distinct())
-                    db.insertWithOnConflict("outbox_touch", null, values("local_id" to localId, "scope" to effect.scope.text, "type" to key.type, "id" to key.id.text), SQLiteDatabase.CONFLICT_IGNORE)
+            for ((localId, entry) in parts.outbox) for (effect in Entry(entry.next ?: continue).effects) for (key in effect.deltas.map { it.key }.distinct())
+                db.insertWithOnConflict("outbox_touch", null, values("local_id" to localId, "scope" to effect.scope.text, "type" to key.type, "id" to key.id.text), SQLiteDatabase.CONFLICT_IGNORE)
+            if (parts.notices) syncNotices(selected, replica.notices, leaving)
+            for (journal in journalTables) write(journal.table, selected, journal.column, journal.changes(parts)) { record, payload ->
+                values("replica" to selected, journal.column to record, "payload" to payload.jcs)
             }
-            syncNotices(selected, replica.items("notices"), leaving)
-            for (journal in journalTables) sync(journal.table, selected, replica.items(journal.member).associateBy { it.member(journal.id).str() }, journal.column) { id, payload ->
-                values("replica" to selected, journal.column to id, "payload" to payload.jcs)
-            }
-            sync("cursor", selected, replica.fields("cursors"), "scope") { scope, payload -> values("replica" to selected, "scope" to scope, "payload" to payload.jcs) }
-            sync("known_scope", selected, replica.fields("known"), "scope") { scope, payload -> values("replica" to selected, "scope" to scope, "kind" to payload.str(), "payload" to payload.jcs) }
-            val spent = replica.fields("spentIds").flatMap { (scope, rows) -> rows.arr().map { row ->
-                Json.array(Json.of(scope), row.recordKey.json).jcs to row
-            } }.toMap()
-            sync("spent", selected, spent, "key") { key, row ->
+            write("cursor", selected, "scope", parts.cursors) { scope, payload -> values("replica" to selected, "scope" to scope, "payload" to payload.jcs) }
+            write("known_scope", selected, "scope", parts.known) { scope, payload -> values("replica" to selected, "scope" to scope, "kind" to payload.str(), "payload" to payload.jcs) }
+            // A spent id is a row of its own, keyed by its scope and record.
+            fun spent(scope: String, rows: Json?) = rows?.arr().orEmpty().associateBy { row -> Json.array(Json.of(scope), row.recordKey.json).jcs }
+            val spentIds = buildMap { for ((scope, rows) in parts.spent) putAll(ReplicaChange.changed(spent(scope, rows.previous), spent(scope, rows.next))) }
+            write("spent", selected, "key", spentIds) { key, row ->
                 values("replica" to selected, "key" to key, "scope" to Json.parse(key).arr().first().str(), "type" to row.recordKey.type,
                     "id" to row.recordKey.id.text, "payload" to row.jcs)
             }
-            // Device rows have arbitrary JSON values, not an entry envelope.
-            val desired = replica.fields("device").flatMap { (product, rows) -> rows.obj().map { (key, payload) -> Triple(product, key, payload) } }
-            val oldLocal = buildMap<Pair<String, String>, String> {
-                db.rawQuery("SELECT product,key,value FROM device_row WHERE replica=?", arrayOf(selected.toString())).use { rows ->
-                    while (rows.moveToNext()) put(rows.getString(0) to rows.getString(1), rows.getString(2))
-                }
+            // Device rows have arbitrary JSON values, not an entry envelope; each is a row of its own, keyed by its product and key.
+            for ((product, rows) in parts.device) for ((key, row) in ReplicaChange.changed(rows.previous?.obj().orEmpty(), rows.next?.obj().orEmpty())) {
+                val where = arrayOf(selected.toString(), product, key)
+                val next = row.next
+                if (next == null) db.delete("device_row", "replica=? AND product=? AND key=?", where)
+                else if (row.previous == null) insert("device_row", values("replica" to selected, "product" to product, "key" to key, "value" to next.jcs))
+                else db.update("device_row", values("replica" to selected, "product" to product, "key" to key, "value" to next.jcs), "replica=? AND product=? AND key=?", where)
             }
-            val desiredKeys = desired.map { it.first to it.second }.toSet()
-            for ((key, _) in oldLocal) if (key !in desiredKeys) db.delete("device_row", "replica=? AND product=? AND key=?", arrayOf(selected.toString(), key.first, key.second))
-            for ((product, key, payload) in desired) if (oldLocal[product to key] != payload.jcs) {
-                val columnsLocal = values("replica" to selected, "product" to product, "key" to key, "value" to payload.jcs)
-                if ((product to key) !in oldLocal) insert("device_row", columnsLocal)
-                else db.update("device_row", columnsLocal, "replica=? AND product=? AND key=?", arrayOf(selected.toString(), product, key))
-            }
-            val staged = replica.fields("staging")
+            // The store's own staging calls begin and drop staging row sets inside the transaction, so each replica's are written as it holds them.
             val oldStaged = buildSet {
                 db.rawQuery("SELECT scope FROM row_set WHERE replica=? AND role='staging'", arrayOf(selected.toString())).use { rows -> while (rows.moveToNext()) add(rows.getString(0)) }
             }
-            for (scope in oldStaged) if (scope !in staged) dropStaging(id, ScopeRef(scope))
-            for ((scopeText, stage) in staged) {
+            for (scope in oldStaged) if (scope !in replica.staging) dropStaging(id, ScopeRef(scope))
+            for ((scopeText, stage) in replica.staging) {
                 val scope = ScopeRef(scopeText)
                 val set = rowSet(id, scope, true, true)!!
                 db.update("row_set", values("payload" to stage.with("rows" to null).jcs), "id=?", arrayOf(set.toString()))
@@ -262,8 +247,8 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
                 for ((key, row) in wanted) if (current[key] != row) putIn(set, row)
             }
         }
-        val active = value.member("active").orNull()?.str()?.let(::handle) ?: throw StoreFailure()
-        val columns = values("id" to 1, "active_replica" to active, "payload" to (value["meta"] ?: Json.objectOf()).jcs, "ref_index_version" to registry.version)
+        val active = change.after.active?.let(::handle) ?: throw StoreFailure()
+        val columns = values("id" to 1, "active_replica" to active, "payload" to change.after.meta.jcs, "ref_index_version" to registry.version)
         // The replace is a single statement, so aborts cannot publish a partially changed active replica.
         if (db.insertWithOnConflict("device", null, columns, SQLiteDatabase.CONFLICT_REPLACE) == -1L) throw StoreFailure()
     }
@@ -274,17 +259,19 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
         if (found != null || !create) return found
         return db.insertOrThrow("row_set", null, values("replica" to selected, "scope" to scope.text, "role" to role))
     }
+    // A row's key is its type and its id's JCS, and RecordKey orders both by their UTF-8 bytes, as SQLite's BINARY collation orders text: the
+    // primary key gives a set's rows in key order.
     private fun setRows(set: Long, type: String? = null): List<Row> = if (type == null)
-        decode("SELECT payload FROM set_row WHERE row_set=?", arrayOf(set.toString())).map(::Row).sortedBy { it.key }
-        else decode("SELECT payload FROM set_row WHERE row_set=? AND type=?", arrayOf(set.toString(), type)).map(::Row).sortedBy { it.key }
+        decode("SELECT payload FROM set_row WHERE row_set=? ORDER BY type,id", arrayOf(set.toString())).map(::Row)
+        else decode("SELECT payload FROM set_row WHERE row_set=? AND type=? ORDER BY id", arrayOf(set.toString(), type)).map(::Row)
     override fun row(replica: String, scope: ScopeRef, key: RecordKey): Row? = guarded {
         rowSet(replica, scope)?.let { set -> decode("SELECT payload FROM set_row WHERE row_set=? AND type=? AND id=?", arrayOf(set.toString(), key.type, key.id.text)).firstOrNull()?.let(::Row) }
     }
     override fun rows(replica: String, scope: ScopeRef, type: String?) = guarded { rowSet(replica, scope)?.let { setRows(it, type) } ?: emptyList() }
     override fun matching(replica: String, scope: ScopeRef, type: String, field: String, value: RecordID): List<Row> = guarded {
         rowSet(replica, scope)?.let { set -> decode(
-            "SELECT r.payload FROM set_ref i JOIN set_row r ON r.row_set=i.row_set AND r.type=i.type AND r.id=i.id WHERE i.row_set=? AND i.type=? AND i.field=? AND i.target=?",
-            arrayOf(set.toString(), type, field, value.text)).map(::Row).sortedBy { it.key } } ?: emptyList()
+            "SELECT r.payload FROM set_ref i JOIN set_row r ON r.row_set=i.row_set AND r.type=i.type AND r.id=i.id WHERE i.row_set=? AND i.type=? AND i.field=? AND i.target=? ORDER BY i.id",
+            arrayOf(set.toString(), type, field, value.text)).map(::Row) } ?: emptyList()
     }
     override fun scopes(replica: String): Set<ScopeRef> = guarded {
         db.rawQuery("SELECT DISTINCT s.scope FROM row_set s JOIN set_row r ON r.row_set=s.id WHERE s.replica=? AND s.role='confirmed'", arrayOf(handle(replica).toString())).use { cursor ->
@@ -394,15 +381,15 @@ internal class AndroidSqliteStore(private val db: SQLiteDatabase, private val re
             "CREATE TABLE notice(id TEXT PRIMARY KEY,replica INTEGER NOT NULL REFERENCES replica ON DELETE CASCADE,scope TEXT NOT NULL,code TEXT NOT NULL,at INTEGER NOT NULL,dismissed INTEGER NOT NULL CHECK(dismissed IN (0,1)),payload TEXT NOT NULL)",
             "CREATE TABLE device_row(replica INTEGER NOT NULL REFERENCES replica ON DELETE CASCADE,product TEXT NOT NULL,key TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(replica,product,key)) WITHOUT ROWID"
         )
-        private val journalTables = listOf(JournalTable("journal", "reversible_act", "act_id", "actId"),
-            JournalTable("inverses", "inverse_request", "request_id", "requestId"), JournalTable("cancellations", "cancellation", "inverse_act_id", "inverseActId"))
+        private val journalTables = listOf(JournalTable("journal", "reversible_act", "act_id") { it.journal },
+            JournalTable("inverses", "inverse_request", "request_id") { it.inverses }, JournalTable("cancellations", "cancellation", "inverse_act_id") { it.cancellations })
         private val journalSchema = journalTables.map { it.schema }
     }
 }
 
 // K-3: each reversible act, inverse request and cancellation receipt is one row of its replica, keyed by its id and written only when it
-// changes: the replica JSON's `member` array, one record a row of `table`.
-private class JournalTable(val member: String, val table: String, val column: String, val id: String) {
+// changes: the replica JSON's `member` array, one record a row of `table`, and `changes` the records of it a transaction changed.
+private class JournalTable(val member: String, val table: String, val column: String, val changes: (ReplicaChange) -> Map<String, Changed>) {
     val schema: String get() = "CREATE TABLE $table(replica INTEGER NOT NULL REFERENCES replica ON DELETE CASCADE,$column TEXT NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(replica,$column)) WITHOUT ROWID"
 }
 

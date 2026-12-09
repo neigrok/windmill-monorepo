@@ -12,7 +12,7 @@ internal class DeltaBuilder(private val engine: Engine, private val replica: Rep
     val ids = mutableListOf<RecordID?>()
     private fun malformed(label: String): Nothing = throw CommitFailure.malformed(label)
     private fun current(key: RecordKey) = engine.view(replica, scope, key, ViewMode.drawn, gone)
-    private fun taken(type: TypeDef): Set<String> = engine.keys(replica, scope, type.name).mapNotNull { it.id.string }.toSet() +
+    private fun taken(type: TypeDef): Set<String> = engine.sources(replica, scope, type.name).mapNotNull { it.key.id.string }.toSet() +
         replica.spent[scope.text]?.arr()?.filter { it.member("t").str() == type.name }?.mapNotNull { (it.member("id") as? Json.Str)?.value }.orEmpty() + chosen[type.name].orEmpty()
     private fun id(type: TypeDef, new: NewID): RecordID = when (new) {
         is NewID.Given -> new.id
@@ -58,10 +58,8 @@ internal class DeltaBuilder(private val engine: Engine, private val replica: Rep
     }
     private fun placed(type: TypeDef, id: RecordID, values: Map<String, Json>, anchor: OrderAnchor): Map<String, Json> {
         if (type.fields[anchor.field]?.domain?.type != "fracKey" || anchor.field in values) malformed("order-field")
-        val outbox = engine.outboxDeltas(replica, scope)
-        fun members(mode: ViewMode) = engine.keys(replica, scope, type.name).mapNotNull { key ->
-            val record = engine.view(replica, scope, key, mode, gone, outbox[key].orEmpty()) ?: return@mapNotNull null
-            if (!record.isVisible) return@mapNotNull null
+        val sources = engine.sources(replica, scope, type.name)
+        fun members(mode: ViewMode) = sources.mapNotNull { engine.view(it, mode, gone) }.filter { it.isVisible }.mapNotNull { record ->
             record.values[anchor.field]?.str()?.let { ListMember(record.id.json, FractionalKey(it)) }
         }
         val position = try { FractionalKey.dropping(id.json, anchor.below?.json, members(ViewMode.stored), members(ViewMode.drawn)).text }
@@ -239,13 +237,13 @@ internal fun Engine.commitGesture(replica: ReplicaState, scope: ScopeRef, gestur
     if (deepest + 3 > Json.MAX_DEPTH || gesture.local.any { (it.value?.depth ?: 0) > Json.MAX_DEPTH }) malformed("too-deep")
     for (type in deltas.mapNotNull { registry.type(it.key.type) }.distinct()) {
         val cap = type.cap ?: continue
-        val keys = keys(replica, scope, type.name) + deltas.filter { it.key.type == type.name }.map { it.key }
+        val sources = sources(replica, scope, type.name).associateBy { it.key }
         var before = 0; var after = 0
-        val outbox = outboxDeltas(replica, scope)
-        for (key in keys) {
-            val shown = view(replica, scope, key, ViewMode.stored, gone, outbox[key].orEmpty())
+        for (key in sources.keys + deltas.filter { it.key.type == type.name }.map { it.key }) {
+            val record = sources[key] ?: RecordSources(key, null, emptyList())
+            val shown = view(record, ViewMode.stored, gone)
             if (shown?.isVisible == true) before++
-            var lattice = latticeView(replica, scope, key, ViewMode.stored, gone, outbox[key].orEmpty()) ?: Lattice()
+            var lattice = latticeView(record, ViewMode.stored, gone) ?: Lattice()
             val texts = shown?.texts?.mapValues { TextValueState(it.value.text, it.value.merged, it.value.pending) }?.toMutableMap() ?: mutableMapOf()
             for (delta in deltas.filter { it.key == key }) {
                 lattice = Join.record(type, lattice, delta.lattice)
