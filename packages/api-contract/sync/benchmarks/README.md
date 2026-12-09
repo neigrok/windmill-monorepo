@@ -107,7 +107,7 @@ read and client adoption are not server equivalents and are not included in thos
 
 ## Budgets and figures
 
-The budgets each engine meets before roadmap's registry is pinned
+The budgets each engine meets at roadmap's size
 ([roadmap-on-the-engine.md §10](../../../../docs/foundation/roadmap-on-the-engine.md), "Size"). A person
 sees the same phases on each device, so Swift and the Android kernel share the browser's budgets, case
 by case. The reference machine is an Apple M3 Pro Mac. A figure is the median of three runs of the
