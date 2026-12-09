@@ -34,7 +34,6 @@
 #include "products/roadmap/adapters/mcp/RoadmapResources.h"
 #include "products/roadmap/adapters/mcp/RoadmapDoorTools.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
-#include "platform/adapters/http/AiAllowanceApi.h"
 #include "platform/adapters/postgres/PgEventRepository.h"
 #include "platform/adapters/postgres/PgFeedbackRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
@@ -465,7 +464,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     sentry->report("config", "subscription.paid_line", "unknown_store");
   }
 
-  auto aiAllowanceApi = std::make_shared<AiAllowanceApi>(authService, sentry);
   const char* installationModeEnv = std::getenv("AI_INSTALLATIONS_ENABLED");
   const std::string installationMode = installationModeEnv ? installationModeEnv : "false";
   if (installationMode != "true" && installationMode != "1" && installationMode != "false" && installationMode != "0" && !installationMode.empty())
@@ -874,11 +872,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   routes.registerHandler("/v1/ai/installations/current", installationHandler(&AiInstallationApi::current), {drogon::Get});
   routes.registerWriteHandler("ai.installation.bind", "/v1/ai/installations/bind",
       installationHandler(&AiInstallationApi::bind), {drogon::Post});
-  routes.registerHandler(
-      "/v1/ai/allowance",
-      [aiAllowanceApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        aiAllowanceApi->get(req, std::move(cb));
-      }, {drogon::Get});
+  // The backend keeps no AI allowance: a device reads its own from the AI service.
+  routes.retire(drogon::Get, "/v1/ai/allowance");
 
   routes.registerHandler(
       "/v1/subscription",

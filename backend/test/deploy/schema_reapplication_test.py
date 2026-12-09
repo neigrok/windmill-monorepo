@@ -512,166 +512,65 @@ select id||' '||coalesce(parent_tree,'-')||' '||coalesce(parent_step,'-')||' '||
         with self.assertRaisesRegex(RuntimeError, "written once"):
             command([*query, "update trees set depth = 1 where id = 't_00000000000000a1'"])
 
-    def test_ai_output_offer_upgrade_preserves_legacy_rows_and_constraint_identity(self):
+    def test_the_backends_ai_ledger_and_admission_rows_are_dropped_and_the_installations_beside_them_are_unchanged(self):
         self.apply_schema()
+        schema = lambda: re.sub(r"^\\(?:un)?restrict .+\n", "", command(["pg_dump", "--schema-only", "--dbname=" + self.database]),
+                                flags=re.MULTILINE)
+        fresh = schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
         command([*query, """
-alter table ai_budget_reservations drop constraint ai_budget_output_offer;
-alter table ai_budget_reservations drop constraint ai_budget_released_from, drop column released_from;
-alter table ai_budget_reservations drop column input_cost_nanos, drop column output_token_cost_nanos,
-  drop column min_output_tokens, drop column max_output_tokens;
-insert into ai_budget_reservations(id,subject_kind,subject_id,tier,period_start_ms,period_end_ms,
-  admitted_at_ms,amount_nanos,state,actual_nanos)
-select state,'account','legacy-account','logged_in',0,2678400000,1,100,state,actual
-from (values ('reserved',null::bigint),('dispatched',null),('uncertain',null),('settled',50),('released',null)) old(state,actual);
-"""])
-        legacy_query = "select to_jsonb(t)::text from ai_budget_reservations t order by id"
-        legacy_rows = command([*query, legacy_query])
-        self.apply_schema()
-        self.assertEqual(legacy_rows, command([*query, """
-select (to_jsonb(t)-array['input_cost_nanos','output_token_cost_nanos','min_output_tokens','max_output_tokens',
-  'released_from'])::text
-from ai_budget_reservations t order by id;
-"""]))
-        self.assertEqual("5\n", command([*query, """
-select count(*) from ai_budget_reservations where input_cost_nanos is null and output_token_cost_nanos is null
-  and min_output_tokens is null and max_output_tokens is null;
-"""]))
-        insert = """
-insert into ai_budget_reservations(id,subject_kind,subject_id,tier,period_start_ms,period_end_ms,
-  admitted_at_ms,amount_nanos,state,input_cost_nanos,output_token_cost_nanos,min_output_tokens,max_output_tokens)
-values('adaptive','account','new-account','logged_in',0,2678400000,1,{amount},'reserved',{input},{unit},{floor},{ceiling});
-"""
-        for values in [dict(amount=47_500_000, input="null", unit=25_000, floor=1_024, ceiling=2_000),
-                       dict(amount=47_500_001, input=10_000_000, unit=25_000, floor=1_024, ceiling=2_000),
-                       dict(amount=35_575_000, input=10_000_000, unit=25_000, floor=1_024, ceiling=2_000),
-                       dict(amount=60_025_000, input=10_000_000, unit=25_000, floor=1_024, ceiling=2_000),
-                       dict(amount=1, input=0, unit=0, floor=1, ceiling=2),
-                       dict(amount=1, input=0, unit=9_223_372_036_854_775_807, floor=1, ceiling=2)]:
-            with self.subTest(offer=values):
-                with self.assertRaisesRegex(RuntimeError, "ai_budget_output_offer"):
-                    command([*query, insert.format(**values)])
-        command([*query, insert.format(amount=47_500_000, input=10_000_000, unit=25_000, floor=1_024, ceiling=2_000)])
-        constraint = """
-select oid,pg_get_constraintdef(oid),convalidated from pg_constraint
-where conrelid='ai_budget_reservations'::regclass and conname='ai_budget_output_offer';
-"""
-        identity = command([*query, constraint])
-        self.assertRegex(identity, r"^\d+\|CHECK .+\|t\n$")
-        before = self.snapshot()
-        self.apply_schema()
-        self.assertEqual(identity, command([*query, constraint]))
-        self.assertEqual(before, self.snapshot())
-
-    def test_released_holds_stored_before_released_from_record_the_reserved_state_they_left(self):
-        self.apply_schema()
-        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
-        command([*query, """
-alter table ai_budget_reservations drop constraint ai_budget_released_from, drop column released_from;
-insert into ai_budget_reservations(id,subject_kind,subject_id,tier,period_start_ms,period_end_ms,
-  admitted_at_ms,amount_nanos,state,actual_nanos)
-select state,'account','legacy-account','logged_in',0,2678400000,1,100,state,actual
-from (values ('reserved',null::bigint),('dispatched',null),('uncertain',null),('settled',50),('released',null)) old(state,actual);
-"""])
-        legacy_query = "select to_jsonb(t)::text from ai_budget_reservations t order by id"
-        legacy_rows = command([*query, legacy_query])
-        constraint = """
-select oid,pg_get_constraintdef(oid),convalidated from pg_constraint
-where conrelid='ai_budget_reservations'::regclass and conname='ai_budget_released_from';
-"""
-        self.apply_schema()
-        self.assertEqual(legacy_rows, command([*query,
-            "select (to_jsonb(t)-'released_from')::text from ai_budget_reservations t order by id"]))
-        self.assertEqual("dispatched -\nreleased reserved\nreserved -\nsettled -\nuncertain -\n", command([*query,
-            "select id||' '||coalesce(released_from,'-') from ai_budget_reservations order by id"]))
-        identity = command([*query, constraint])
-        self.assertRegex(identity, r"^\d+\|CHECK .+\|t\n$")
-        insert = """
-insert into ai_budget_reservations(id,subject_kind,subject_id,tier,period_start_ms,period_end_ms,
-  admitted_at_ms,amount_nanos,state,actual_nanos,released_from)
-values('{id}','account','new-account','logged_in',0,2678400000,1,100,'{state}',{actual},{left});
-"""
-        for values in [dict(id="unrecorded", state="released", actual="null", left="null"),
-                       dict(id="settled-released", state="settled", actual=50, left="'dispatched'")]:
-            with self.subTest(row=values):
-                with self.assertRaisesRegex(RuntimeError, "ai_budget_released_from"):
-                    command([*query, insert.format(**values)])
-        command([*query, insert.format(id="lapsed", state="released", actual="null", left="'uncertain'")])
-        before = self.snapshot()
-        self.apply_schema()
-        self.assertEqual(identity, command([*query, constraint]))
-        self.assertEqual(before, self.snapshot())
-
-    def test_grants_funded_before_refunds_closed_them_stay_open_and_only_subscription_grants_close(self):
-        self.apply_schema()
-        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
-        command([*query, """
-alter table ai_budget_grants drop constraint ai_budget_grant_closed, drop column closed_at_ms;
+create table ai_usage (id bigserial primary key, ts timestamptz not null default now(), user_id uuid,
+  product text not null, operation text not null, model text not null, cost_nanos bigint);
+create index ai_usage_user_ts on ai_usage (user_id, ts);
+create table ai_budget_grants (id text primary key, account_id text not null, source text not null,
+  funding_reference text not null, period_start_ms bigint not null, period_end_ms bigint not null,
+  amount_nanos bigint not null, closed_at_ms bigint, unique (source, funding_reference));
+create table ai_budget_balances (scope text not null, subject_key text not null, period_start_ms bigint not null,
+  period_end_ms bigint not null, limit_nanos bigint not null, spent_nanos numeric not null default 0,
+  primary key (scope, subject_key, period_start_ms));
+create table ai_budget_reservations (id text primary key, subject_kind text not null, subject_id text not null,
+  grant_id text references ai_budget_grants(id), amount_nanos bigint not null, state text not null);
+create table ai_budget_alerts (id text primary key, scope text not null, subject_key text not null,
+  threshold_percent int not null, next_attempt_ms bigint not null);
+create table ai_installation_network_admissions (installation_id text not null references ai_installations(id),
+  request_id text not null, expires_at_ms bigint not null, primary key (installation_id, request_id));
+insert into ai_installations(id,token_digest,created_at_ms) values ('installation_kept',repeat('a',64),1);
+insert into ai_installation_accounts(device_id,account_id,bound_at_ms)
+  values ('installation_kept','00000000-0000-4000-8000-0000000000e2',2);
+insert into ai_installation_network_limits(network_digest,expires_at_ms,count) values (repeat('b',64),3,1);
+insert into ai_installation_network_admissions values ('installation_kept','request',3);
+insert into ai_usage(user_id,product,operation,model,cost_nanos)
+  values ('00000000-0000-4000-8000-0000000000e2','gym','coach','model',1);
 insert into ai_budget_grants(id,account_id,source,funding_reference,period_start_ms,period_end_ms,amount_nanos)
-values ('subscription-grant','legacy-account','subscription','period-one',0,2678400000,7000000000),
-       ('owner-grant','legacy-account','owner','owner:owner-grant',0,2678400000,7000000000);
+  values ('grant','00000000-0000-4000-8000-0000000000e2','subscription','period',0,1,7000000000);
+insert into ai_budget_balances(scope,subject_key,period_start_ms,period_end_ms,limit_nanos) values ('free_day','pool',0,1,5);
+insert into ai_budget_reservations values ('hold','account','00000000-0000-4000-8000-0000000000e2','grant',1,'settled');
+insert into ai_budget_alerts values ('alert','free_day','pool',50,0);
 """])
-        legacy_rows = command([*query, "select to_jsonb(t)::text from ai_budget_grants t order by id"])
-        constraint = """
-select oid,pg_get_constraintdef(oid),convalidated from pg_constraint
-where conrelid='ai_budget_grants'::regclass and conname='ai_budget_grant_closed';
+        retired = """
+select relname from pg_class where relnamespace='public'::regnamespace and relkind='r' and relname in
+  ('ai_usage','ai_budget_grants','ai_budget_balances','ai_budget_reservations','ai_budget_alerts',
+   'ai_installation_network_admissions')
+order by 1;
 """
-        self.apply_schema()
-        self.assertEqual(legacy_rows, command([*query,
-            "select (to_jsonb(t)-'closed_at_ms')::text from ai_budget_grants t order by id"]))
-        self.assertEqual("owner-grant -\nsubscription-grant -\n", command([*query,
-            "select id||' '||coalesce(closed_at_ms::text,'-') from ai_budget_grants order by id"]))
-        identity = command([*query, constraint])
-        self.assertRegex(identity, r"^\d+\|CHECK .+\|t\n$")
-        for row, closed in [("owner-grant", 1), ("subscription-grant", 2678400001), ("subscription-grant", -1)]:
-            with self.subTest(row=row, closed=closed):
-                with self.assertRaisesRegex(RuntimeError, "ai_budget_grant_closed"):
-                    command([*query, f"update ai_budget_grants set closed_at_ms={closed} where id='{row}'"])
-        command([*query, "update ai_budget_grants set closed_at_ms=2678400000 where id='subscription-grant'"])
-        before = self.snapshot()
-        self.apply_schema()
-        self.assertEqual(identity, command([*query, constraint]))
-        self.assertEqual(before, self.snapshot())
-
-    def test_grants_stored_under_the_one_stretch_rule_keep_their_rows_and_gain_their_statement(self):
-        self.apply_schema()
-        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
-        command([*query, """
-alter table ai_budget_grants drop constraint ai_budget_grant_statement, drop column statement_epoch,
-  drop column statement_seq;
-alter table ai_budget_grants add constraint ai_budget_grants_account_id_source_period_start_ms_period_e_key
-  unique (account_id, source, period_start_ms, period_end_ms);
-insert into ai_budget_grants(id,account_id,source,funding_reference,period_start_ms,period_end_ms,amount_nanos,closed_at_ms)
-values ('refunded','legacy-account','subscription','refunded',0,2678400000,7000000000,0);
-"""])
-        legacy_rows = command([*query, "select to_jsonb(t)::text from ai_budget_grants t order by id"])
-        constraints = """
-select conname from pg_constraint where conrelid='ai_budget_grants'::regclass and contype='u' order by conname;
+        self.assertEqual(6, len(command([*query, retired]).splitlines()))
+        kept_rows = """
+select 'installation '||to_jsonb(t)::text from ai_installations t
+union all select 'binding '||to_jsonb(t)::text from ai_installation_accounts t
+union all select 'limit '||to_jsonb(t)::text from ai_installation_network_limits t
+order by 1;
 """
-        self.apply_schema()
-        self.assertEqual("ai_budget_grants_source_funding_reference_key\n", command([*query, constraints]))
-        self.assertEqual(legacy_rows, command([*query,
-            "select (to_jsonb(t)-'statement_epoch'-'statement_seq')::text from ai_budget_grants t order by id"]))
-        command([*query, """
-insert into ai_budget_grants(id,account_id,source,funding_reference,period_start_ms,period_end_ms,amount_nanos,
-  statement_epoch,statement_seq)
-values ('same-stretch','legacy-account','subscription','same-stretch',0,2678400000,7000000000,'epoch',3);
-"""])
-        insert = """
-insert into ai_budget_grants(id,account_id,source,funding_reference,period_start_ms,period_end_ms,amount_nanos,
-  statement_epoch,statement_seq) values ('{id}','legacy-account','{source}','{id}',0,2678400000,7000000000,{epoch},{seq});
-"""
-        for values in [dict(id="epoch-alone", source="subscription", epoch="'epoch'", seq="null"),
-                       dict(id="seq-alone", source="subscription", epoch="null", seq=3),
-                       dict(id="seq-zero", source="subscription", epoch="'epoch'", seq=0),
-                       dict(id="owner-stated", source="owner", epoch="'epoch'", seq=3)]:
-            with self.subTest(row=values):
-                with self.assertRaisesRegex(RuntimeError, "ai_budget_grant_statement"):
-                    command([*query, insert.format(**values)])
-        before = self.snapshot()
-        self.apply_schema()
-        self.assertEqual(before, self.snapshot())
-
+        before = command([*query, kept_rows])
+        self.assertEqual(3, len(before.splitlines()))
+        migrated = None
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.apply_schema()
+                self.assertEqual("", command([*query, retired]))
+                self.assertEqual(before, command([*query, kept_rows]))
+                self.assertEqual(fresh, schema())
+                migrated = migrated or self.snapshot()
+                self.assertEqual(migrated, self.snapshot())
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

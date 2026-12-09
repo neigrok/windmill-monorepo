@@ -365,7 +365,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/json/JsonSchema.cpp
   platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
-  platform/adapters/http/AiAllowanceApi.cpp
   platform/adapters/http/AuthApi.cpp
   platform/adapters/http/OAuthApi.cpp
   platform/adapters/http/McpKeyApi.cpp
@@ -632,7 +631,6 @@ add_executable(windmill_adapters_tests
   test/platform/subscriptions/SubscriptionApiTest.cpp
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
-  test/platform/adapters/http/AiAllowanceApiTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
   test/platform/adapters/json/JsonSchemaTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp

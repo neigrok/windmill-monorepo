@@ -415,7 +415,8 @@ after the signal and its log. `retired_routes` runs only under `WM_PG_TEST`: it 
 `DATABASE_URL` and asks every route of roadmap's own sync, `/v1/socket`'s upgrade and a plain GET of it, and the
 routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
-line that names no tree, session or body, and none of the kept routes answers 410. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
+line that names no tree, session or body, and none of the kept routes answers 410. It asks the backend's AI allowance
+read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
 counts the tool prints, that they name no roadmap or account, that the tool writes nothing, and that it fails saying so
 when stdout takes nothing. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`

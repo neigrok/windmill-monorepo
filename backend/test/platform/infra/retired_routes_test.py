@@ -166,6 +166,22 @@ class RetiredRoutesTest(unittest.TestCase):
         self.assertEqual([marker for marker in (TREE, PRIVATE, self.secret, self.user) if marker in text], [])
         self.assertEqual(self.sql(f"select count(*) from trees where owner_id = '{self.user}'"), "0")
 
+    # The backend keeps no AI allowance: a device reads its own from the AI service.
+    def test_the_backends_ai_allowance_read_answers_410_before_authentication_with_one_warning_a_request(self):
+        port = self.start()
+        for signed in (False, True):
+            status, headers, body = self.ask(port, "GET", "/v1/ai/allowance", signed)
+            self.assertEqual((status, json.loads(body), headers["content-type"], headers.get("access-control-allow-origin"),
+                              headers.get("access-control-allow-credentials")),
+                             (410, RETIRED_BODY, "application/json; charset=utf-8", ORIGIN, "true"), f"signed={signed}")
+        text, _ = self.stopped()
+        written = [(level, json.loads(line)) for level, line in re.findall(r"\b(DEBUG|INFO|WARN|ERROR) +write (\{.*?\}) - ", text)]
+        self.assertEqual([(level, line["product"], line["door"], line["outcome"]) for level, line in written
+                          if line["operation"] == "platform.GET.v1.ai.allowance"],
+                         [("WARN", "platform", "rest", "client-update-required")] * 2)
+        self.assertEqual(re.findall(r"\b(DEBUG|INFO|WARN|ERROR) +http GET /v1/ai/allowance (\d+) ", text), [("WARN", "410")] * 2)
+        self.assertEqual([marker for marker in (self.secret, self.user) if marker in text], [])
+
     def test_no_route_the_move_keeps_answers_as_retired(self):
         port = self.start()
         retired = [(method, path) for method, path in KEPT_ROUTES if self.ask(port, method, path, signed=False)[0] == 410]

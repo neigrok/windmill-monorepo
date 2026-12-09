@@ -30,9 +30,9 @@ HTTP response codes, engine codes and tool outcomes are read without modifying w
 Refusals without a machine code use `http_NNN` or `refused`. Expected refusals — unavailable
 configuration, a busy gym engine, rate limits, invalid tool arguments and every 4xx, a retired path's
 410 included — never create Issues.
-The AI allowance read's 503 `ai_allowance_disabled`, and the 503 `anonymous_ai_unavailable` the issue door
-(`POST /v1/ai/installations`) and the pass door (`POST /v1/ai/passes`) answer while anonymous AI is off, keep their
-bounded codes on their own routes. Storage failures and unknown 503 responses remain Issues.
+The 503 `anonymous_ai_unavailable` the issue door (`POST /v1/ai/installations`) and the pass door
+(`POST /v1/ai/passes`) answer while anonymous AI is off keeps its bounded code on their own routes. Storage failures
+and unknown 503 responses remain Issues.
 The access log writes one `http …` line per request a handler takes, at the same split: ERROR once the request's write
 observation failed or reported a failure, whatever it answered; otherwise INFO for traffic, WARN for every
 4xx and for a 5xx its route reads as an expected refusal (`writeHttpOutcome` under the route's static
@@ -67,8 +67,9 @@ enters these observations. OAuth admission races return the existing `login_requ
 `invalid_grant` refusal on their existing route completion, without an Issue.
 `WriteRoutes::retire` registers the 20 retired gym write paths and the 14 routes of the server's Coach (the web's
 conversation, the phones' turn wire and anonymous onboarding) listed in `products/gym/routes.cpp`,
-and the four writes and four reads of roadmap's own sync listed in
-`products/roadmap/routes.cpp`; `WriteRoutes::retireSocket` retires `/v1/socket`, its upgrade refused by a gate and a
+the four writes and four reads of roadmap's own sync listed in
+`products/roadmap/routes.cpp`, and the backend's AI allowance read, `GET /v1/ai/allowance`, in `platform/infra/main.cpp`;
+`WriteRoutes::retireSocket` retires `/v1/socket`, its upgrade refused by a gate and a
 plain GET of it answered as a retired read, both under `roadmap.GET.v1.socket`. Each answers 410
 `client-update-required` before authentication with nothing behind it and emits one WARN completion with outcome
 `client-update-required`, without an Issue, and the rate limiter skips it (`retiredRoute`). MCP's `CompositeToolHost`
@@ -208,7 +209,7 @@ signup fork and the erasure of an account a sign-in finds past its grace.
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
 and requires the shared registrar, including handlers in headers and computed method lists; a second
 case requires the registered retired paths to equal the Retire rows of gym's route ledger, and roadmap's routes case
-(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `retired_routes` asks the real server each of them, and reads its
+(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `retired_routes` asks the real server each of them and the backend's AI allowance read, and reads its
 refusal lines back. MCP
 and command tests enumerate the real catalogs and exercise each write through the dispatcher
 or admission. Failure, refusal, asynchronous correlation, exact JSON preservation and callback
@@ -244,6 +245,7 @@ listed separately because their only server writes are authentication refresh or
 | `POST /v1/admin/journal/echo/sweep` (journal; rest) | `journal.POST.v1.admin.journal.echo.sweep` | completion; bounded refusal or result | unexpected |
 | `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}` and `PUT /v1/trees/{tree}/steps/{step}/subtree` (roadmap; rest; retired) | `roadmap.POST.v1.trees`, `roadmap.PATCH.v1.trees.id`, `roadmap.DELETE.v1.trees.id`, `roadmap.PUT.v1.trees.tree.steps.step.subtree` | completion; `client-update-required` | none: expected refusal |
 | `POST /v1/journal/transcribe` (journal; rest; retired) | `journal.POST.v1.journal.transcribe` | completion; `client-update-required` | none: expected refusal |
+| `GET /v1/ai/allowance` (platform; rest; retired) | `platform.GET.v1.ai.allowance` | completion; `client-update-required` | none: expected refusal |
 | `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics`, and `/v1/socket`'s upgrade and plain GET (roadmap; rest; retired) | `roadmap.GET.v1.trees`, `roadmap.GET.v1.trees.id`, `roadmap.GET.v1.trees.id.guides`, `roadmap.GET.v1.trees.id.diagnostics`, `roadmap.GET.v1.socket` | completion; `client-update-required` | none: expected refusal |
 | `POST /v1/trees/{id}/fork` (roadmap; rest) | `roadmap.POST.v1.trees.id.fork` | completion; bounded refusal or result; `not-a-root` for a subtree's id; `bad-request-id` for a request key that could name a part or runs past 128 characters; `busy` (503) for a fork the engine could not take now and `request-conflict` (409) for a key sent before with another fork | unexpected |
 | `PUT /v1/trees/{id}/og-image` (roadmap; rest) | `roadmap.PUT.v1.trees.id.og.image` | completion; bounded refusal or result | unexpected |
@@ -432,7 +434,6 @@ listed separately because their only server writes are authentication refresh or
 | `GET /v1/ai/installations/current` | `ai.installation.read` | HTTP status via access log; a read that fails answers 503 `ai_accounting_unavailable` with an ERROR completion `failed` and an ERROR access line; no credential, balance or identifier | unexpected read failures |
 | `POST /v1/ai/installations/bind` | `ai.installation.bind` | `ok` (a replay included) or bounded binding refusal | unexpected binding failures |
 | Expired network-key sweep | `ai.installation.prune` | committed deletion only | unexpected retention failures |
-| `GET /v1/ai/allowance` (the backend keeps no allowance) | `ai.allowance.read` | HTTP status via access log, WARN for its `ai_allowance_disabled` 503, which every signed-in caller gets | unexpected session-read failures, answered 503 `ai_accounting_unavailable` |
 | `GET /v1/subscription` (`platform/subscriptions/SubscriptionApi.cpp`, read from the entitlement copy) | `subscription.read` | HTTP status via access log, and an ERROR completion `failed` when the copy cannot be read, answered 503 `subscription_unavailable`; no entitlement, store, account or address in telemetry | `failed`: unexpected, with the exception type |
 | `POST /v1/subscription/app-store/claims` (`platform/subscriptions/SubscriptionApi.cpp claimAppStore`: a compact JWS of at most 32 KiB forwarded to the service's internal claim door under the session's account by `SubscriptionServiceClient::claim`, an account's claims one at a time on the four `subscription-claim` worker threads, then a wait of at most 5 s for the follower to bring the copy to the claim's seq; an address is held to 20 claims a minute) | `subscription.claim` | one completion per claim, product `platform`, door `rest`: `ok` (INFO), answered 200 from the copy once it holds the claim; `copy_behind` (WARN), answered 202, the service recorded the claim and the wait ran out; the service's refusal code at WARN: `invalid_transaction`, `bound_to_another_account`, `account_erased` (answered 401), `too_large` (its 413, answered 400), and for its 503s `unavailable`, `store_unavailable`, `store_api_unavailable` and `timeout`, the request it gave up on itself; the door's own refusals at WARN, before the service is asked: `http_401` for a caller not signed in, `malformed` for a body that holds no compact JWS of at most 32 KiB, `unconfigured` while the follower is off, `busy` when the account already has four claims taken or the claim's threads take no more, `expired` for a claim still waiting to be taken 25 s on, `stopping` for one waiting when the process is told to stop; `rate_limited` (WARN, 429) from the per-address limit; `unanswered_<answer>` (WARN) when the service gave no answer the contract describes (`timeout`, `unreachable`, `network`, `tls`, `bad-reply`, an HTTP status, `malformed`); `failed` (ERROR) when the copy cannot be read after the claim. Every 503 answers `subscriptions_unavailable`, which the access log reads as a refusal on this route. No line or report carries the signed transaction, a transaction id, an account id or a seq | `failed`: unexpected, with the exception type. `subscription.claim.unanswered` (`answer=<answer>`, `413` for the service's) once per answer per five minutes, under the request id of the claim that met it first. `subscription.claim.seq_unreached` (`cause=past_the_ledger`) once per five minutes when the service answered a seq past the newest event of the ledger a read begun after the claim found the copy caught up with. A full queue also files `worker_pool.saturated` (`pool=subscription-claim`) once per five minutes, as an Issue |
 | The paid line at start (`platform/infra/main.cpp`, `SUBSCRIPTIONS_PURCHASABLE_STORES`) | `subscription.paid_line` | one ERROR `subscriptions: SUBSCRIPTIONS_PURCHASABLE_STORES names a store the paid line cannot open; it stays closed` line when the variable names a store outside `app_store` and `play_store`, `paddle` included; the server starts and keeps that store closed. Neither the line nor the report carries the value | one report per start, detail `unknown_store` |
