@@ -148,7 +148,10 @@ The allowlist is `analytics_domain::Event`, the names an account's activity is r
 made to their roadmap, journal or training log, or a question they put to its Coach, from the closed sets the clients
 send to `POST /v1/events`; opening a screen, onboarding, sign-in, sync and the app's own lifecycle are left out, and
 so are the events the server records itself, which name no product use and are written in transactions that can
-outlast the cursor's lag.
+outlast the cursor's lag. A name is left out too when it also tells an opening, a cancel or a failure, which a count by
+name cannot tell from a change (`roadmap_step_edit`, `roadmap_board_create`, `roadmap_write`), or when it tells again a
+change another name counts (`gym_activity_set_logged`, recorded beside `gym_set_logged` for a set logged outside the
+app; `gym_ask_outcome` after `gym_ask_started`).
 
 | Name | Product | What it shows | Sent by |
 |---|---|---|---|
