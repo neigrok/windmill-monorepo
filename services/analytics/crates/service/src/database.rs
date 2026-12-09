@@ -2,8 +2,9 @@ use crate::Pace;
 use crate::cycle::Progress;
 use crate::telemetry::{self, Failure};
 use analytics_storage::{Lock, LockAttempt, Store, StoreError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
-use tokio::sync::watch;
+use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
 
 // One stretch of holding the lock or of not holding it, numbered: each take and each loss begins the next (INV-8).
@@ -16,23 +17,68 @@ struct Tenure {
     held: bool,
 }
 
-// The lock loop's side of the lock: it publishes each take and each loss.
-pub struct Lease(watch::Sender<Tenure>);
+// The lock's own session while it is held. Every write to an alert commits on it, one at a time, so it commits only
+// while this process holds the lock (INV-8).
+type Session = Arc<Mutex<Option<Lock>>>;
+
+// The lock loop's side of the lock: it keeps the lock's session, and publishes each take and each loss.
+pub struct Lease {
+    tenure: watch::Sender<Tenure>,
+    session: Session,
+}
 
 // What a loop that acts reads of the lock: the term it holds the lock in now, and whether it still does as it commits,
 // so whatever it began under a term a loss ended is never committed, even once the lock is taken again (INV-8).
 #[derive(Clone)]
-pub struct Holding(watch::Receiver<Tenure>);
+pub struct Holding {
+    tenure: watch::Receiver<Tenure>,
+    session: Session,
+}
+
+// What became of work fenced to a term: done on the lock's session, dropped because the term ended first, or failed.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Fenced<T> {
+    Done(T),
+    Dropped,
+    Failed(StoreError),
+}
 
 impl Default for Lease {
     fn default() -> Self {
-        Self(watch::Sender::new(Tenure::default()))
+        Self {
+            tenure: watch::Sender::new(Tenure::default()),
+            session: Session::default(),
+        }
     }
 }
 
 impl Lease {
     pub fn holding(&self) -> Holding {
-        Holding(self.0.subscribe())
+        Holding {
+            tenure: self.tenure.subscribe(),
+            session: self.session.clone(),
+        }
+    }
+
+    // Keeps the session that took the lock, for its beats and for the work fenced to its terms.
+    pub async fn keep(&self, lock: Lock) {
+        *self.session.lock().await = Some(lock);
+    }
+
+    // Beats the heartbeat on the lock's session, after any fenced work under way.
+    pub async fn beat(&self) -> Result<(), StoreError> {
+        match self.session.lock().await.as_mut() {
+            Some(lock) => lock.beat().await,
+            None => Err(StoreError::Connection),
+        }
+    }
+
+    // Ends the lock's session, which releases the lock, once any fenced work under way is done.
+    pub async fn release(&self) {
+        let lock = self.session.lock().await.take();
+        if let Some(lock) = lock {
+            lock.release().await;
+        }
     }
 
     // The lock's session was proven: a term of holding begins, unless one is already under way.
@@ -46,7 +92,7 @@ impl Lease {
     }
 
     fn begin(&self, held: bool) {
-        self.0.send_if_modified(|tenure| {
+        self.tenure.send_if_modified(|tenure| {
             if tenure.held == held {
                 return false;
             }
@@ -62,7 +108,7 @@ impl Lease {
 impl Holding {
     // The term the lock is held in now, or None while it is not held.
     pub fn term(&self) -> Option<Term> {
-        let tenure = *self.0.borrow();
+        let tenure = *self.tenure.borrow();
         tenure.held.then_some(tenure.term)
     }
 
@@ -72,8 +118,28 @@ impl Holding {
 
     // Waits until the lock is held. Once the lock loop has ended the service is ending, and it waits on.
     pub async fn taken(&mut self) {
-        if self.0.wait_for(|tenure| tenure.held).await.is_err() {
+        if self.tenure.wait_for(|tenure| tenure.held).await.is_err() {
             std::future::pending::<()>().await;
+        }
+    }
+
+    // Runs `work` on the lock's own session while the lock is held in `term`, so whatever it commits commits only while
+    // this process holds the lock (INV-8). `within` bounds the work; the wait for the session is for at most the one
+    // beat or fenced work ahead of it.
+    pub async fn fenced<T>(
+        &self,
+        term: Term,
+        within: Duration,
+        work: impl AsyncFnOnce(&mut Lock) -> Result<T, StoreError>,
+    ) -> Fenced<T> {
+        let mut session = self.session.lock().await;
+        let Some(lock) = session.as_mut().filter(|_| self.holds(term)) else {
+            return Fenced::Dropped;
+        };
+        match tokio::time::timeout(within, work(lock)).await {
+            Err(_) => Fenced::Failed(StoreError::Timeout),
+            Ok(Err(error)) => Fenced::Failed(error),
+            Ok(Ok(done)) => Fenced::Done(done),
         }
     }
 }
@@ -125,16 +191,17 @@ pub async fn hold_lock(
         match take(&store, pace, &stop).await {
             None => return,
             Some(Err((failure, error))) => telemetry::report_failure(failure, error.cause()),
-            Some(Ok(mut lock)) => {
+            Some(Ok(lock)) => {
                 tracing::info!(
                     operation = "lock.held",
                     product = "analytics",
                     "holds the lock"
                 );
-                let lost = prove(&mut lock, pace, &lease, &progress, &stop).await;
+                lease.keep(lock).await;
+                let lost = prove(pace, &lease, &progress, &stop).await;
                 lease.lose();
+                lease.release().await;
                 let Some(error) = lost else {
-                    lock.release().await;
                     return;
                 };
                 tracing::warn!(
@@ -186,14 +253,13 @@ async fn take(
 
 // Beats the heartbeat on the lock's session until a beat fails, which it returns, or `stop`.
 async fn prove(
-    lock: &mut Lock,
     pace: Pace,
     lease: &Lease,
     progress: &Progress,
     stop: &CancellationToken,
 ) -> Option<StoreError> {
     loop {
-        match stop.run_until_cancelled(lock.beat()).await {
+        match stop.run_until_cancelled(lease.beat()).await {
             None => return None,
             Some(Err(error)) => return Some(error),
             Some(Ok(())) => {}

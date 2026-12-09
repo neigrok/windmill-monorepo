@@ -1,5 +1,8 @@
+#[path = "../../telegram/tests/support/fake_bot_api.rs"]
+mod fake_bot_api;
 mod support;
 
+use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use std::io::{BufRead, BufReader, Read};
@@ -7,12 +10,13 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 use support::{
-    Collector, Database, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
+    Collector, Database, FakeDoor, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
     without_timestamp,
 };
 
-// The binary on its own environment and temporary folder; a failed assertion still stops it.
+// The binary on its own environment, in a folder of its own holding its rules file; a failed assertion still stops it.
 struct Service {
     child: Child,
     lines: Lines,
@@ -31,9 +35,15 @@ struct Stopped {
 
 impl Service {
     fn start(environment: &[(&str, &str)]) -> Self {
+        Self::with_rules(environment, include_str!("../../../config/rules.toml"))
+    }
+
+    fn with_rules(environment: &[(&str, &str)], rules: &str) -> Self {
         let folder = std::env::temp_dir().join(unique("analytics_service"));
-        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir_all(folder.join("config")).unwrap();
+        std::fs::write(folder.join("config/rules.toml"), rules).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .current_dir(&folder)
             .env_clear()
             .envs(environment.iter().copied())
             .env("TMPDIR", &folder)
@@ -136,7 +146,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
         ("ANALYTICS_DATABASE_URL", &database.url),
         ("SENTRY_RELEASE", "0123abcd"),
     ]);
-    service.logged("lock.held", 1).await;
+    service.logged("samples.retain", 1).await;
     until("the service reports ready", Duration::from_secs(10), || {
         service.health().status.success()
     })
@@ -152,11 +162,14 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false}),
+                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false,
+                       "telegram": false, "rules": 0}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
                        "product": "analytics"}),
+                json!({"level": "INFO", "message": "retained", "operation": "samples.retain",
+                       "product": "analytics", "door": "clock", "outcome": "ok", "days": 0, "daily": 0, "deleted": 0}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -245,7 +258,8 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "sentry": false, "ai": false, "backend": false}),
+                       "product": "analytics", "sentry": false, "ai": false, "backend": false,
+                       "telegram": false, "rules": 0}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -326,7 +340,8 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     let zone = "Pacific/Chatham";
     let started = |backend: bool| {
         json!({"level": "INFO", "message": "started", "operation": "service.start",
-               "product": "analytics", "sentry": false, "ai": false, "backend": backend})
+               "product": "analytics", "sentry": false, "ai": false, "backend": backend,
+               "telegram": false, "rules": 0})
     };
     let migrated = json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                           "product": "analytics", "outcome": "ok"});
@@ -385,7 +400,11 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
         // A backend that is read is read as the lock is taken.
         tokio::time::sleep(Duration::from_secs(1)).await;
         let text = service.lines.text();
-        let stopped = service.stop();
+        let mut stopped = service.stop();
+        // Retention runs on a clock of its own, so its line falls anywhere after the lock's.
+        stopped
+            .lines
+            .retain(|line| line["operation"] != "samples.retain");
 
         assert_eq!(
             stopped,
@@ -406,7 +425,8 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
 fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
     let reader = "s3cret-reader_0123456789abcdefghijk";
-    let cases: [(&[(&str, &str)], &str); 9] = [
+    let token = "123456:s3cret-token_0123456789";
+    let cases: [(&[(&str, &str)], &str); 15] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -464,6 +484,59 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
             ],
             "ANALYTICS_READER_DATABASE_URL",
         ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "s3cret-chat"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", "s3cret token/with a path"),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+                ("ANALYTICS_TELEGRAM_API_URL", "http://s3cret.example.com"),
+            ],
+            "ANALYTICS_TELEGRAM_API_URL",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+                ("ANALYTICS_TELEGRAM_API_URL", "http://8.8.8.8:8081"),
+            ],
+            "ANALYTICS_TELEGRAM_API_URL",
+        ),
     ];
 
     for (environment, variable) in cases {
@@ -481,4 +554,188 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
             (Some(1), format!("analytics: {variable}\n"), Vec::new())
         );
     }
+}
+
+#[test]
+fn a_rules_file_the_service_cannot_take_stops_it_with_one_line_naming_the_problem_and_never_a_value()
+ {
+    let level = |warning: &str| {
+        format!(
+            "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\nsubject = \"free_day\"\n\
+             warning = {warning}\ncritical = 95\n"
+        )
+    };
+    let cases = [
+        (None, json!({"cause": "unreadable"})),
+        (
+            Some("[rules]\ns3cret = 1\n".to_owned()),
+            json!({"cause": "layout", "line": 1}),
+        ),
+        (
+            Some(level("\"s3cret\"")),
+            json!({"cause": "invalid", "rule": 0, "id": "ai.free_day.level", "field": "warning"}),
+        ),
+        (
+            Some(format!("{}{}", level("80"), level("80"))),
+            json!({"cause": "duplicate_id", "rule": 1, "id": "ai.free_day.level"}),
+        ),
+    ];
+
+    for (rules, told) in cases {
+        let folder = std::env::temp_dir().join(unique("analytics_rules"));
+        std::fs::create_dir_all(folder.join("config")).unwrap();
+        if let Some(rules) = &rules {
+            std::fs::write(folder.join("config/rules.toml"), rules).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .current_dir(&folder)
+            .env_clear()
+            .env(
+                "ANALYTICS_DATABASE_URL",
+                "postgresql://analytics:s3cret@db:5432/analytics",
+            )
+            .env("TMPDIR", &folder)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+
+        let mut line = json!({"level": "ERROR", "message": "config.load failed", "operation": "config.load",
+                              "product": "analytics"});
+        line.as_object_mut()
+            .unwrap()
+            .extend(told.as_object().unwrap().clone());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                String::from_utf8(output.stderr).unwrap(),
+                parse_lines(&stdout)
+                    .into_iter()
+                    .map(without_timestamp)
+                    .collect::<Vec<_>>()
+            ),
+            (Some(1), "analytics: config.load\n".to_owned(), vec![line])
+        );
+        assert!(!stdout.contains("s3cret"), "{stdout}");
+    }
+}
+
+// The AI's budgets with the free day's pool at `used` percent of its $5 limit, all of it spent.
+fn ledger(used: u32) -> Value {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let hour = 3_600_000;
+    json!({
+        "budgets": [{"id": 1, "kind": "free_day", "period": {"start": now - hour, "end": now + 10 * hour},
+                     "limit": "5", "spent": format!("{}", f64::from(5 * used) / 100.0), "held": "0"}],
+        "fuses": [
+            {"provider": "anthropic", "spent": "0", "limit": "20", "paused": false},
+            {"provider": "openai", "spent": "0", "limit": "20", "paused": false},
+        ],
+        "backgroundHour": {"spent": "0", "held": "0", "limit": "1"},
+    })
+}
+
+#[tokio::test]
+async fn an_alert_whose_message_telegram_took_before_the_service_was_killed_is_sent_again_by_the_next_and_never_opened_twice()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96));
+    let fake = FakeBotApi::start();
+    let taken = r#"{"ok":true,"result":{"message_id":900,"date":1,"chat":{"id":-1001234,"type":"group"},"text":"x"}}"#;
+    fake.reply_after("sendMessage", 200, taken, Duration::from_secs(60));
+    let chat = FakeBotApi::CHAT.to_string();
+    let owner = FakeBotApi::OWNER.to_string();
+    let environment = [
+        ("ANALYTICS_DATABASE_URL", database.url.as_str()),
+        ("AI_INTERNAL_URL", door.url.as_str()),
+        ("AI_READER_SECRET", secret.as_str()),
+        ("ANALYTICS_TELEGRAM_TOKEN", FakeBotApi::TOKEN),
+        ("ANALYTICS_TELEGRAM_CHAT_ID", chat.as_str()),
+        ("ANALYTICS_TELEGRAM_OWNER_ID", owner.as_str()),
+        ("ANALYTICS_TELEGRAM_API_URL", fake.url.as_str()),
+    ];
+    let rules = "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\n\
+                 subject = \"free_day\"\nwarning = 80\ncritical = 95\n";
+    let sends = || {
+        fake.requests()
+            .into_iter()
+            .filter(|(method, _)| method == "sendMessage")
+            .map(|(_, body)| {
+                let head = body["text"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .to_owned();
+                (
+                    head,
+                    body["reply_markup"]["inline_keyboard"][0][0]["callback_data"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let killed = Service::with_rules(&environment, rules);
+    until(
+        "Telegram is given the message",
+        Duration::from_secs(30),
+        || !sends().is_empty(),
+    )
+    .await;
+    let killed_text = killed.lines.text();
+    drop(killed);
+    let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    let unrecorded: Vec<(i64, Option<String>, Option<i64>)> =
+        sqlx::query_as("SELECT id, sent_state, message_id FROM alerts")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let next = Service::with_rules(&environment, rules);
+    next.logged("sink.send", 1).await;
+    // A send's line is written before its record.
+    let started = Instant::now();
+    let recorded = loop {
+        let recorded: Vec<(i64, Option<String>, Option<i64>)> =
+            sqlx::query_as("SELECT id, sent_state, message_id FROM alerts")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        if recorded.iter().all(|(_, state, _)| state.is_some())
+            || started.elapsed() > Duration::from_secs(10)
+        {
+            break recorded;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let next = next.stop();
+    admin.close().await.unwrap();
+
+    let critical = (
+        "<b>Critical</b> · <code>ai.free_day.level</code>".to_owned(),
+        json!("1"),
+    );
+    assert_eq!(sends(), [critical.clone(), critical]);
+    assert_eq!(unrecorded, [(1, None, None)]);
+    assert_eq!(recorded, [(1, Some("open".to_owned()), Some(501))]);
+    assert_eq!((next.code, next.stderr.as_str()), (Some(0), ""));
+    let operations: Vec<&str> = next
+        .lines
+        .iter()
+        .map(|line| line["operation"].as_str().unwrap())
+        .filter(|operation| operation.starts_with("alert.") || operation.starts_with("sink."))
+        .collect();
+    assert_eq!(operations, ["sink.send"]);
+    let text = format!(
+        "{killed_text}{}",
+        serde_json::to_string(&next.lines).unwrap()
+    );
+    for private in [FakeBotApi::TOKEN, &chat[1..], &owner, &secret, "Used:"] {
+        assert!(!text.contains(private), "the lines hold {private}");
+    }
+    database.finish().await;
 }

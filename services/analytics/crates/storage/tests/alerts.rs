@@ -166,6 +166,7 @@ async fn an_alert_round_trips_through_its_row_with_each_kind_of_facts_and_what_w
         Some(Shown {
             message: 501,
             severity: Severity::Critical,
+            button: false,
         }),
     );
     lock.commit(delivery).await.unwrap();
@@ -366,6 +367,7 @@ async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows
         Some(Shown {
             message: 501,
             severity: Severity::Warning,
+            button: true,
         }),
     );
     lock.commit(first).await.unwrap();
@@ -376,6 +378,7 @@ async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows
         Some(Shown {
             message: 502,
             severity: Severity::Critical,
+            button: true,
         }),
     );
     lock.commit(escalation).await.unwrap();
@@ -386,6 +389,7 @@ async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows
         Some(Shown {
             message: 502,
             severity: Severity::Warning,
+            button: true,
         }),
     );
     lock.commit(fell).await.unwrap();
@@ -395,9 +399,21 @@ async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows
         highest: Severity::Critical,
         repeat_at: None,
     };
-    let mut edited_without_a_button = Batch::default();
-    edited_without_a_button.deliver(id, last, None);
-    lock.commit(edited_without_a_button).await.unwrap();
+    // The acknowledgement's edit found its message gone and was sent anew, without a button.
+    let mut sent_anew = Batch::default();
+    sent_anew.deliver(
+        id,
+        last,
+        Some(Shown {
+            message: 503,
+            severity: Severity::Warning,
+            button: false,
+        }),
+    );
+    lock.commit(sent_anew).await.unwrap();
+    let mut resolution = Batch::default();
+    resolution.deliver(id, last, None);
+    lock.commit(resolution).await.unwrap();
     let pressed = [
         lock.pressed(id, 501).await.unwrap(),
         lock.pressed(id, 502).await.unwrap(),
@@ -414,7 +430,7 @@ async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows
             sent: Some(last),
             ..acknowledged
         },
-        message: Some(502),
+        message: Some(503),
     };
     assert_eq!(stored, expected);
     assert_eq!(

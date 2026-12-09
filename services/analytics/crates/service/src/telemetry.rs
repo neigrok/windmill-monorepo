@@ -1,5 +1,5 @@
 use crate::{Config, Pace};
-use analytics_domain::Source;
+use analytics_domain::{Alert, AlertId, Change, Source};
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
 use sentry::protocol::{
@@ -44,29 +44,87 @@ const SENTRY_SEND: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Failure {
+    ConfigLoad,
     StoreConnect,
     StoreMigrate,
     StoreLock,
     StoreRead,
     StoreRecord,
+    StoreRetain,
     HealthWrite,
     ServiceStop,
     SourceRead(Source),
+    SinkTelegram,
+    SinkUnsent,
 }
 
 impl Failure {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ConfigLoad => "config.load",
             Self::StoreConnect => "store.connect",
             Self::StoreMigrate => "store.migrate",
             Self::StoreLock => "store.lock",
             Self::StoreRead => "store.read",
             Self::StoreRecord => "store.record",
+            Self::StoreRetain => "store.retain",
             Self::HealthWrite => "health.write",
             Self::ServiceStop => "service.stop",
             Self::SourceRead(_) => "source.read",
+            Self::SinkTelegram => "sink.telegram",
+            Self::SinkUnsent => "sink.unsent",
         }
     }
+}
+
+// What a write answers to (spec §11): a source's reading, the owner's press in Telegram, or the service's own clock. A
+// message names the door that woke the sender's pass: an evaluation's change, an acknowledgement, or its own clock (a
+// repeat due, a backoff ended, its cycle, a lock taken).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Door {
+    Poll,
+    Telegram,
+    Clock,
+}
+
+impl Door {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Poll => "poll",
+            Self::Telegram => "telegram",
+            Self::Clock => "clock",
+        }
+    }
+}
+
+// The line of an alert that opened (`None`) or changed: rose, fell, or resolved for `reason`. A change that held the
+// alert's severity has none.
+pub fn alert_line(
+    door: Door,
+    id: AlertId,
+    alert: &Alert,
+    change: Option<Change>,
+    reason: Option<&str>,
+) {
+    let (operation, severity) = match change {
+        None => ("alert.open", alert.severity()),
+        Some(Change::Rose) => ("alert.escalate", alert.severity()),
+        Some(Change::Fell) => ("alert.fall", alert.severity()),
+        Some(Change::Resolved) => ("alert.resolve", alert.peak),
+        Some(Change::Held | Change::Unchanged) => return,
+    };
+    tracing::info!(
+        operation,
+        product = "analytics",
+        door = door.as_str(),
+        alert = id.0,
+        rule = alert.rule.as_str(),
+        metric = alert.subject.key(),
+        subject = alert.subject.subject(),
+        severity = severity.as_str(),
+        reason,
+        "{operation}"
+    );
 }
 
 pub fn json_lines<S, W>(writer: W) -> impl Layer<S>

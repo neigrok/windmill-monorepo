@@ -15,12 +15,13 @@ pub struct Stored {
     pub message: Option<i64>,
 }
 
-// The message the sink took for an alert with its Acknowledge button: a new one, or an edit of the one last sent, and
-// the severity it now shows, which a press on its button covers (spec §6.1).
+// The message the sink took for an alert, a new one or an edit of the one last sent, which later edits change; the
+// severity it now shows, which a press on its Acknowledge button covers (spec §6.1); and whether it carries the button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shown {
     pub message: i64,
     pub severity: Severity,
+    pub button: bool,
 }
 
 // The writes one transaction on the lock's session commits, so they commit only while the process holds the lock
@@ -196,7 +197,7 @@ impl Lock {
                 .bind(shown.map(|shown| shown.message))
                 .fetch_one(&mut *transaction)
                 .await?;
-                if let Some(shown) = shown {
+                if let Some(shown) = shown.filter(|shown| shown.button) {
                     sqlx::query(
                         "INSERT INTO alert_messages (alert, message_id, severity) VALUES ($1, $2, $3) \
                          ON CONFLICT (alert, message_id) DO UPDATE SET severity = excluded.severity",

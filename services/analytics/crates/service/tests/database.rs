@@ -1,9 +1,10 @@
 mod support;
 
+use analytics_domain::{Backoff, Rules, UNSENT_AFTER};
 use analytics_service::cycle::Health;
-use analytics_service::database::Lease;
-use analytics_service::{Pace, database, telemetry};
-use analytics_storage::Store;
+use analytics_service::database::{Fenced, Lease};
+use analytics_service::{Pace, Service, database, telemetry};
+use analytics_storage::{LockAttempt, Store};
 use sentry::protocol::{EnvelopeItem, MonitorCheckIn, MonitorCheckInStatus};
 use sentry::test::TestTransport;
 use sentry::{ClientOptions, Envelope, Hub};
@@ -53,17 +54,25 @@ async fn after_its_lock_session_ends_the_holder_stops_checking_in_and_takes_the_
         migration: Duration::from_secs(5),
         read_ai: Duration::from_millis(100),
         read_backend: Duration::from_millis(100),
+        retain_every: Duration::from_secs(3600),
+        retain_within: Duration::from_secs(5),
+        backoff: Backoff::DELIVERY,
+        unsent_after: UNSENT_AFTER,
     };
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        None,
-        None,
-        pace,
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: None,
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace,
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
 
     let mut envelopes = Vec::new();
     until("the lock is held", Duration::from_secs(10), holding(1)).await;
@@ -192,6 +201,10 @@ async fn a_migration_that_outlasts_its_deadline_is_logged_as_a_timeout_each_time
         migration: Duration::from_millis(300),
         read_ai: Duration::from_millis(100),
         read_backend: Duration::from_millis(100),
+        retain_every: Duration::from_secs(3600),
+        retain_within: Duration::from_secs(5),
+        backoff: Backoff::DELIVERY,
+        unsent_after: UNSENT_AFTER,
     };
     let store = Store::new(&database.url).unwrap();
     let migrated =
@@ -268,4 +281,59 @@ fn a_term_a_loss_ended_never_holds_again_even_once_the_lock_is_taken_anew() {
         ),
         (None, true, (None, false), false, true, false)
     );
+}
+
+#[tokio::test]
+async fn work_fenced_to_a_term_a_loss_ended_is_dropped_unrun_even_on_the_session_of_the_lock_taken_anew()
+ {
+    let database = Database::new().await;
+    let store = Store::new(&database.url).unwrap();
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    session.migrate().await.unwrap();
+    let LockAttempt::Held(lock) = session.try_lock().await.unwrap() else {
+        panic!("the lock is free");
+    };
+    let lease = Lease::default();
+    let holding = lease.holding();
+    let ran = std::cell::Cell::new(Vec::new());
+    let work = |name: &'static str| {
+        let ran = &ran;
+        async move |lock: &mut analytics_storage::Lock| {
+            let open = lock.open_alerts().await?;
+            ran.set([ran.take(), vec![name]].concat());
+            Ok(open.len())
+        }
+    };
+    lease.keep(lock).await;
+    lease.hold();
+    let first = holding.term().unwrap();
+    let held = holding
+        .fenced(first, Duration::from_secs(2), work("first"))
+        .await;
+    lease.lose();
+    lease.hold();
+    let second = holding.term().unwrap();
+    let ended = holding
+        .fenced(first, Duration::from_secs(2), work("ended"))
+        .await;
+    let anew = holding
+        .fenced(second, Duration::from_secs(2), work("second"))
+        .await;
+    lease.lose();
+    lease.release().await;
+    let released = holding
+        .fenced(second, Duration::from_secs(2), work("released"))
+        .await;
+
+    assert_eq!(
+        (held, ended, anew, released, ran.take()),
+        (
+            Fenced::Done(0),
+            Fenced::Dropped,
+            Fenced::Done(0),
+            Fenced::Dropped,
+            vec!["first", "second"]
+        )
+    );
+    database.finish().await;
 }

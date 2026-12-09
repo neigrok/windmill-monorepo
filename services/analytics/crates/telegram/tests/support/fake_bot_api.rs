@@ -93,6 +93,11 @@ impl FakeBotApi {
         replies.push_back((status, body.into(), delay));
     }
 
+    // Drops every scripted reply not given yet, so each method answers as Telegram does again.
+    pub fn heal(&self) {
+        self.bot.state.lock().unwrap().replies.clear();
+    }
+
     pub fn push(&self, update: Value) {
         let mut state = self.bot.state.lock().unwrap();
         state.tail = state.tail.max(update["update_id"].as_i64().unwrap() + 1);
@@ -106,6 +111,15 @@ impl FakeBotApi {
         let requests = state.requests.iter();
         requests
             .map(|(method, body, _)| (method.clone(), body.clone()))
+            .collect()
+    }
+
+    // Each request's method and the instant it arrived.
+    pub fn arrivals(&self) -> Vec<(String, Instant)> {
+        let state = self.bot.state.lock().unwrap();
+        let requests = state.requests.iter();
+        requests
+            .map(|(method, _, at)| (method.clone(), *at))
             .collect()
     }
 

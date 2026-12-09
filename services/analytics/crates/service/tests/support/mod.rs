@@ -213,9 +213,13 @@ pub fn parse_lines(text: &str) -> Vec<Value> {
 }
 
 // Each line's operation and cause, with a run of identical pairs kept once: retries repeat at a pace tests do not fix.
+// The service's steps in order, a repeated step once; retention runs on a clock of its own, so its line is left out.
 pub fn steps(lines: &[Value]) -> Vec<(String, Option<String>)> {
     let mut steps: Vec<(String, Option<String>)> = Vec::new();
-    for line in lines {
+    for line in lines
+        .iter()
+        .filter(|line| line["operation"] != "samples.retain")
+    {
         let step = (
             line["operation"].as_str().unwrap().to_owned(),
             line["cause"].as_str().map(str::to_owned),

@@ -1,8 +1,8 @@
 mod support;
 
-use analytics_domain::{Reading, Source, UnixMillis};
+use analytics_domain::{Backoff, Reading, Rules, Source, UNSENT_AFTER, UnixMillis};
 use analytics_service::cycle::Health;
-use analytics_service::{Pace, telemetry};
+use analytics_service::{Pace, Service, telemetry};
 use analytics_sources::{AiSource, BackendSource, ReaderSecret, TimeZone};
 use analytics_storage::{Recorded, Store};
 use sentry::protocol::EnvelopeItem;
@@ -58,6 +58,10 @@ fn pace() -> Pace {
         migration: Duration::from_secs(5),
         read_ai: Duration::from_millis(100),
         read_backend: Duration::from_millis(100),
+        retain_every: Duration::from_secs(3600),
+        retain_within: Duration::from_secs(5),
+        backoff: Backoff::DELIVERY,
+        unsent_after: UNSENT_AFTER,
     }
 }
 
@@ -104,14 +108,18 @@ async fn the_ai_source_is_read_only_while_the_lock_is_held_and_a_refused_secret_
     let pace = pace();
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret.clone())).unwrap()),
-        None,
-        pace,
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret.clone())).unwrap()),
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace,
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
 
     until("another holds the lock", Duration::from_secs(10), || {
         lines.text().contains("\"lock.wait\"")
@@ -295,14 +303,18 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
     repeated_fuse["fuses"][1] = repeated_fuse["fuses"][0].clone();
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
-        None,
-        pace(),
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace: pace(),
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     let mut admin = database.admin().await;
 
     until("a reading is kept", Duration::from_secs(10), || {
@@ -421,14 +433,18 @@ async fn a_reading_begun_under_a_lock_since_lost_is_dropped_and_none_is_read_whi
     let pace = pace();
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
-        None,
-        pace,
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace,
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
     let mut thief = sqlx::PgConnection::connect(&database.url).await.unwrap();
 
@@ -539,14 +555,18 @@ async fn a_pool_with_two_budgets_in_its_current_period_is_left_unread_and_the_re
     let door = FakeDoor::start(&secret, &renamed);
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
-        None,
-        pace(),
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace: pace(),
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
 
     until(
         "two partial readings are kept",
@@ -652,14 +672,18 @@ async fn an_ai_reading_slower_than_its_interval_but_within_its_deadline_never_st
     door.delay(Duration::from_secs(3));
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
-        None,
-        pace(),
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+            backend: None,
+            rules: Rules::default(),
+            sink: None,
+            pace: pace(),
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     until("two readings are kept", Duration::from_secs(20), || {
         count(&lines, "source.read", "ok") == 2
     })
@@ -765,20 +789,24 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
                 .await;
         }
         let stop = CancellationToken::new();
-        let service = tokio::spawn(analytics_service::run(
-            Store::new(&database.url).unwrap(),
-            None,
-            Some(
-                BackendSource::new(
-                    &backend.reader,
-                    TimeZone::new("America/New_York".to_owned()),
-                )
-                .unwrap(),
-            ),
-            pace,
-            Health::at(health.clone()),
-            stop.clone(),
-        ));
+        let service = tokio::spawn(
+            Service {
+                store: Store::new(&database.url).unwrap(),
+                ai: None,
+                backend: Some(
+                    BackendSource::new(
+                        &backend.reader,
+                        TimeZone::new("America/New_York".to_owned()),
+                    )
+                    .unwrap(),
+                ),
+                rules: Rules::default(),
+                sink: None,
+                pace,
+                health: Health::at(health.clone()),
+            }
+            .run(stop.clone()),
+        );
         until("the backend is read", Duration::from_secs(10), || {
             reads(&lines, "backend").len() == read
         })
@@ -873,20 +901,24 @@ async fn a_backend_reading_that_fails_is_logged_and_reported_with_its_sqlstate_a
     };
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
-        Some(
-            BackendSource::new(
-                &backend.reader,
-                TimeZone::new("America/New_York".to_owned()),
-            )
-            .unwrap(),
-        ),
-        pace,
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+            backend: Some(
+                BackendSource::new(
+                    &backend.reader,
+                    TimeZone::new("America/New_York".to_owned()),
+                )
+                .unwrap(),
+            ),
+            rules: Rules::default(),
+            sink: None,
+            pace,
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     let outcomes = |outcome: &str| {
         reads(&lines, "backend")
             .iter()
@@ -1079,20 +1111,24 @@ async fn a_backend_reading_whose_counts_the_store_cannot_load_reads_nothing_and_
     };
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        Store::new(&database.url).unwrap(),
-        None,
-        Some(
-            BackendSource::new(
-                &backend.reader,
-                TimeZone::new("America/New_York".to_owned()),
-            )
-            .unwrap(),
-        ),
-        pace,
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: None,
+            backend: Some(
+                BackendSource::new(
+                    &backend.reader,
+                    TimeZone::new("America/New_York".to_owned()),
+                )
+                .unwrap(),
+            ),
+            rules: Rules::default(),
+            sink: None,
+            pace,
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     let mut store = sqlx::PgConnection::connect(&database.url).await.unwrap();
 
     until("the backend is read", Duration::from_secs(10), || {
@@ -1519,23 +1555,27 @@ async fn a_reading_logs_the_samples_and_days_it_kept_not_those_it_read() {
     kept.close().await.unwrap();
     let health = std::env::temp_dir().join(unique("analytics_health"));
     let stop = CancellationToken::new();
-    let service = tokio::spawn(analytics_service::run(
-        store,
-        None,
-        Some(
-            BackendSource::new(
-                &backend.reader,
-                TimeZone::new("America/New_York".to_owned()),
-            )
-            .unwrap(),
-        ),
-        Pace {
-            read_backend: Duration::from_secs(60),
-            ..pace()
-        },
-        Health::at(health.clone()),
-        stop.clone(),
-    ));
+    let service = tokio::spawn(
+        Service {
+            store,
+            ai: None,
+            backend: Some(
+                BackendSource::new(
+                    &backend.reader,
+                    TimeZone::new("America/New_York".to_owned()),
+                )
+                .unwrap(),
+            ),
+            rules: Rules::default(),
+            sink: None,
+            pace: Pace {
+                read_backend: Duration::from_secs(60),
+                ..pace()
+            },
+            health: Health::at(health.clone()),
+        }
+        .run(stop.clone()),
+    );
     until("the backend is read", Duration::from_secs(10), || {
         reads(&lines, "backend").len() == 1
     })

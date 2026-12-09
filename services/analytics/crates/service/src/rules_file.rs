@@ -84,6 +84,44 @@ impl fmt::Display for RulesFileError {
 
 impl std::error::Error for RulesFileError {}
 
+impl Problem {
+    // The problem's name from a closed set, as `config.load` reports it.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Unreadable => "unreadable",
+            Self::Layout { .. } => "layout",
+            Self::UnknownField { .. } => "unknown_field",
+            Self::Invalid(_) => "invalid",
+            Self::Missing(_) => "missing",
+            Self::NotTaken { .. } => "not_taken",
+            Self::UnknownKind => "unknown_kind",
+            Self::UnknownMetric => "unknown_metric",
+            Self::UnknownSubject => "unknown_subject",
+            Self::WrongMetric => "wrong_metric",
+            Self::Shares => "shares",
+            Self::DuplicateId => "duplicate_id",
+        }
+    }
+
+    // The field the problem names, by the loader's own name for it.
+    pub fn field(&self) -> Option<&'static str> {
+        match self {
+            Self::Invalid(field) | Self::Missing(field) | Self::NotTaken { field, .. } => {
+                Some(field)
+            }
+            _ => None,
+        }
+    }
+
+    // The line the problem is on, when only a line can tell it.
+    pub fn line(&self) -> Option<usize> {
+        match self {
+            Self::Layout { line } | Self::UnknownField { line } => Some(*line),
+            _ => None,
+        }
+    }
+}
+
 // The rules file (spec §5.1): one [[rules]] table for each rule.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
