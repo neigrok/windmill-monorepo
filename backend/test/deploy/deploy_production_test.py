@@ -1777,12 +1777,15 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("on:\n  workflow_dispatch:\n\npermissions:", backup)
         self.assertIn("group: deploy-vps\n  cancel-in-progress: false", backup)
 
-    def test_workflow_requires_an_image_commit_reachable_from_main(self):
+    def test_workflow_requires_an_image_commit_reachable_from_main_and_no_older_than_the_rollback_floor(self):
         workflow = SCRIPT.parents[2] / ".github/workflows/deploy.yml"
         text = workflow.read_text()
         start = text.index('          if [[ ! "$IMAGE_TAG"')
         end = text.index("          python3 - <<'PY'", start)
         guard = textwrap.dedent(text[start:end])
+        floor = re.search(r"^          IMAGE_FLOOR: ([a-f0-9]{40})$", text, re.MULTILINE).group(1)
+        readme = (SCRIPT.parent / "README.md").read_text()
+        self.assertIn(f"- **Rollback floor**: the oldest image that is safe to run is `{floor[:9]}`", readme)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name) / "repository"
@@ -1793,18 +1796,24 @@ class DeployWorkflowTest(unittest.TestCase):
             return subprocess.run(["git", *arguments], cwd=root, env=environment, check=True,
                                   capture_output=True, text=True).stdout.strip()
         git("init", "-b", "main")
-        git("commit", "--allow-empty", "-m", "main")
-        main = git("rev-parse", "HEAD")
+        commits = []
+        for name in ("below the floor", "the floor", "main"):
+            git("commit", "--allow-empty", "-m", name)
+            commits.append(git("rev-parse", "HEAD"))
+        below, floor, main = commits
         git("update-ref", "refs/remotes/origin/main", main)
         git("switch", "-c", "unreleased")
         git("commit", "--allow-empty", "-m", "unreleased")
         other = git("rev-parse", "HEAD")
-        for image, code, error in (
-                (main, 0, ""), (other, 1, "Refusing deploy: the selected image commit must be reachable from origin/main.\n"),
-                ("latest", 1, "Refusing deploy: image_tag must be a full commit SHA.\n")):
-            result = subprocess.run(["bash", "-euc", guard], cwd=root,
-                                    env={**environment, "IMAGE_TAG": image}, capture_output=True, text=True)
-            self.assertEqual((result.returncode, result.stdout, result.stderr), (code, "", error))
+        older = (1, "Refusing deploy: the selected image is older than the rollback floor this branch deploys over.\n")
+        for image, image_floor, outcome in (
+                (main, floor, (0, "")), (floor, floor, (0, "")), (below, floor, older), (main, "f" * 40, older),
+                (other, floor, (1, "Refusing deploy: the selected image commit must be reachable from origin/main.\n")),
+                ("latest", floor, (1, "Refusing deploy: image_tag must be a full commit SHA.\n"))):
+            with self.subTest(image=image, floor=image_floor):
+                result = subprocess.run(["bash", "-euc", guard], cwd=root, capture_output=True, text=True,
+                                        env={**environment, "IMAGE_TAG": image, "IMAGE_FLOOR": image_floor})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_render_names_the_commit_with_each_units_inputs_and_leaves_the_release_to_the_backends_commit(self):
         root = SCRIPT.parents[2]

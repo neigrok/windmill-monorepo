@@ -153,6 +153,8 @@ jobs:
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
           WINDMILL_MCP_ALLOWED_ORIGINS: ${{ vars.WINDMILL_MCP_ALLOWED_ORIGINS }}
           IMAGE_TAG: ${{ inputs.image_tag || github.event.workflow_run.head_sha }}
+          # The oldest image this branch's compose, .env and schema start (backend/deploy/README.md, "Rollback floor").
+          IMAGE_FLOOR: 35d3d8c70bc79943e38d01bfaba6d946e00168cc
           SYNC_DEPLOY_MODE: ${{ github.event_name == 'workflow_dispatch' && 'manual' || 'automatic' }}
           SYNC_OLD_MINIMUM: ${{ inputs.expected_old_minimum }}
           SYNC_NEW_MINIMUM: ${{ inputs.expected_new_minimum }}
@@ -166,6 +168,10 @@ jobs:
           if ! git cat-file -e "$IMAGE_TAG^{commit}" 2>/dev/null ||
              ! git merge-base --is-ancestor "$IMAGE_TAG" origin/main; then
             echo 'Refusing deploy: the selected image commit must be reachable from origin/main.' >&2
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$IMAGE_FLOOR" "$IMAGE_TAG" 2> /dev/null; then
+            echo 'Refusing deploy: the selected image is older than the rollback floor this branch deploys over.' >&2
             exit 1
           fi
           python3 - <<'PY'

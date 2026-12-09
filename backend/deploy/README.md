@@ -212,10 +212,15 @@ must be public.
   selected image's own `db/schema.sql`.
   A lower minimum is a compatibility change too and requires exact manual acknowledgement. That
   acknowledgement does not make old binaries safe for data written under newer rules.
-- **Rollback floor**: the oldest image that is safe to run is `c0b57e16f`, the first commit whose
-  server serves roadmap on the sync engine: `roadmap-engine.floor` on the host names it, and the deploy
-  refuses an image that does not descend from it, since an older image ignores roadmap's switch
-  ([below](#roadmaps-switch-onto-the-sync-engine)). It descends from the two floors before it: the
+- **Rollback floor**: the oldest image that is safe to run is `35d3d8c70` (`backend · the AI ledger and its
+  provider clients are gone`), the first commit whose server neither requires `AI_ALLOWANCES_ENABLED`, which the
+  run no longer renders, nor reads bindings from `ai_budget_device_accounts`, which the schema renamed
+  `ai_installation_accounts`: an older image refuses to start on the rendered `.env`, and would read every
+  installation as unbound. `IMAGE_FLOOR` in `deploy.yml` names it, and the run refuses an `image_tag` that does
+  not descend from it before anything reaches the host. It descends from `c0b57e16f`, the first commit whose server
+  serves roadmap on the sync engine, which `roadmap-engine.floor` on the host names and the deploy checks too, since
+  an older image ignores roadmap's switch ([below](#roadmaps-switch-onto-the-sync-engine)). That one descends from
+  the two floors before it: the
   commit `backend · purge the retired gym and journal cutover copies`, below which an image's schema
   recreates retired cutover storage its binary depends on, and `0255cb907`, below which an image
   writes `tree_nodes`' `pos_x`, `pos_y` and `pos_hlc` on every tree save, columns no image's schema
