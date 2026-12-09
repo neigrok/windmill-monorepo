@@ -1,9 +1,12 @@
 # Operating the analytics service
 
-The analytics service runs in production with its own database, `windmill_analytics`, and sends nothing: it
-migrates that database, holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it,
-reads its sources and keeps what it read: the AI service's budgets door once a minute while its reader secret is set,
-and the backend's database every 15 minutes while its reader's password and the owner's time zone are set. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
+The analytics service runs in production with its own database, `windmill_analytics`: it migrates that database,
+holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it, reads its sources and keeps
+what it read: the AI service's budgets door once a minute while its reader secret is set, and the backend's database
+every 15 minutes while its reader's password and the owner's time zone are set. After each reading it judges the rules
+of the image's `config/rules.toml`, which ships with none, and while its three Telegram values are set it sends the
+alerts they open to the owner and takes the owner's Acknowledge presses. The deploy passes it no Telegram values, so in
+production it sends nothing. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
 [deployment runbook](../../backend/deploy/README.md#the-analytics-service).
@@ -38,24 +41,39 @@ message or a panic's message.
 
 | `operation` | Level | When | Fields |
 |---|---|---|---|
-| `service.start` | INFO | its signal handlers are in place | `release`, `sentry` (whether a DSN is set), `ai` (whether the AI source is set), `backend` (whether the backend source is set) |
+| `service.start` | INFO | its signal handlers are in place and its rules file loaded | `release`, `sentry` (whether a DSN is set), `ai` (whether the AI source is set), `backend` (whether the backend source is set), `telegram` (whether the Telegram values are set), `rules` (how many rules the file holds) |
+| `config.load` | ERROR | the rules file could not be taken, and the service stops | `cause` (below), `rule` (its index among the `[[rules]]` tables), `id` (when the rule has a valid one), `field` (by the loader's own name) or `line` (for a key it does not know or a layout it cannot parse), `sentry_event_id` |
 | `store.migrate` | INFO | its database is migrated | `outcome: ok`, `duration_ms` |
 | `lock.wait` | INFO | another session holds the lock; it asks again every 5 s and logs this once until it takes it | |
 | `lock.held` | INFO | it took the lock | |
 | `lock.lost` | WARN | a proof of the lock's session failed, so it holds nothing and will ask again 5 s later | |
-| `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name: `lock`, `ai` or `backend` |
+| `cycle.stalled` | WARN | a tick found a loop past its bound, so it did not check in | `stalled`, the loop's name: `lock`, `ai`, `backend`, `sender`, `telegram` or `retention` |
 | `source.read` | INFO | a reading of a source succeeded and was kept | `door: poll`, `source: ai` or `backend`, `outcome: ok`, `samples` (every value it kept, its closed days' and its step's included), `days` (for `backend`, the closed days it kept), `duration_ms` |
 | `source.read` | WARN | a reading left a pool unread, every time; the rest of it is kept | `door: poll`, `source: ai`, `outcome: partial`, `cause: ambiguous_budget`, `ambiguous` (the pools left unread, comma-separated), `samples`, `duration_ms`, `sentry_event_id` when this one was reported |
 | `source.read` | ERROR | a reading failed, every time | `door: poll`, `source: ai` or `backend`, `outcome: failed`, `cause`, `stale` (whether the source is stale after it; absent when its own database could not keep the reading), `duration_ms`, `sentry_event_id` when this one was reported |
 | `source.read` | WARN | a reading was not kept because the lock was lost after it began; never reported | `door: poll`, `source: ai` or `backend`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
-| `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `store.read` is the backend's counts the service holds, which a backend reading starts from and without which it reads nothing; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported; from a source's loop also `door: poll`, `source`, `outcome: failed` and `duration_ms` |
+| `rules.evaluate` | INFO | a kept reading's rules were judged and what they changed committed | `door: poll`, `source`, `outcome: ok`, `judged` (the subjects judged), `unknown` (those that answered unknown), `duration_ms` |
+| `rules.evaluate` | WARN | an evaluation was not kept because the lock was lost after it began; never reported | `door: poll`, `source`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
+| `alert.open`, `alert.escalate`, `alert.fall`, `alert.resolve` | INFO | an alert opened, rose, fell or resolved | `door` (`poll`, or `clock` for a rule retired as the lock was taken), `alert` (its id), `rule`, `metric`, `subject`, `severity` (for `alert.resolve` the highest it reached), `reason` on `alert.resolve`: `clear` or `retired` |
+| `alert.acknowledge` | INFO | a press on an Acknowledge button was taken, with the poll's offset | `door: telegram`, `alert`, and for an alert and message it holds `rule`, `metric`, `subject` and `severity` (what the pressed message showed); `outcome`: `acknowledged`, `covered` (an earlier acknowledgement covers it), `resolved`, `unknown_alert` or `unknown_message`; `duration_ms` |
+| `sink.send` | INFO | Telegram took a message, or a resolution was recorded while the Telegram values are unset | `outcome: sent` with `loud` and `duration_ms`, or `outcome: spared` with `door`, `kind: resolution` and `severity`; a send carries `span: {door, kind, severity}`, the door that woke the pass, `new`, `escalation`, `repeat`, `edit`, `resolution` or `collapsed`, and the alert's severity |
+| `sink.edit` | INFO | Telegram changed a message, or found it unchanged | `outcome: edited` or `unchanged`, `duration_ms`, `span` as above |
+| `sink.send`, `sink.edit` | WARN | Telegram refused a call | `outcome: failed`, `cause`, `retry_after_s` on a `429`, `duration_ms`, `span` |
+| `sink.telegram` | ERROR | a refusal, every time; the alert, or every send, waits out its backoff | `door`, `scope` (`message`: this alert alone; `sink`: every send), `cause`, `backoff_ms`, `sentry_event_id` when this one was reported |
+| `sink.unsent` | WARN | after a pass, while the oldest change not sent has waited past 15 minutes | `door`, `unsent` (how many alerts wait), `oldest_s`, `cause` (the latest refusal's, or `none`), `sentry_event_id` when this one was reported |
+| `telegram.poll` | WARN | a long poll failed; it is tried again 5 s later | `door: telegram`, `step` (`delete_webhook` or `get_updates`), `outcome: failed`, `cause`, `retry_after_s` on a `429`, `duration_ms` |
+| `telegram.update` | INFO, WARN | an update was ignored, or a press accepted; WARN when its answer to Telegram failed | `door: telegram`, `outcome: ignored` with `reason` (`not_callback`, `other_chat`, `other_user`, `bad_data`), or `outcome: accepted` with `answer` (`answered` or the answer's cause), `duration_ms` |
+| `samples.retain` | INFO | a retention pass committed, as the lock was taken and every hour after | `door: clock`, `outcome: ok`, `days` (UTC days rolled), `daily` (daily rows made), `deleted` (samples deleted), `duration_ms` |
+| `samples.retain` | WARN | a retention pass was not kept because the lock was lost after it began; never reported | `door: clock`, `outcome: dropped`, `cause: lock_lost`, `duration_ms` |
+| `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `store.retain`, `health.write`, `service.stop` | ERROR | a failure, every time it happens; `store.read` is the backend's counts the service holds, which a backend reading starts from and without which it reads nothing; `service.stop` is a stop that did not end within 5 s of its signal, and takes the place of the `INFO` line | `cause`, `sentry_event_id` when this one was reported; from a loop that acts also `door` and `outcome: failed`, from a source's loop `source` and `duration_ms` too, and from retention `duration_ms` |
 | `service.panic` | ERROR | a panic | `location`, `sentry_event_id` |
 | `service.stop` | INFO | it stopped on a signal | `signal` |
 
 `cause` is a closed set. For `store.*`: `connection`, `timeout`, `protocol`, `decode`, `migration`,
 `configuration`, `other`, or a five-character SQLSTATE, such as `57P01` for a session the server ended, `55000` for a
 database that takes no connections and `28P01` for a refused password; `timeout` is a connection past 10 s, a
-migration past 30 s, a statement on the lock's session or a reading's write past 2 s. `io` for `health.write`;
+migration past 30 s, a statement on the lock's session, a reading's write or an alert's write past 2 s, a retention
+pass past 30 s. `io` for `health.write`;
 `timeout` for a stop past 5 s. For a failed `source.read` of `ai`: `timeout` (no answer within 10 s), `connect` (no
 connection, an answer cut short, or an answer that is not HTTP), `status_<code>` (the door refused, such as
 `status_401` for a reader secret it does not accept) and `decode` (an answer that is not the door's shape or not exact
@@ -64,7 +82,13 @@ fuses that do not name each provider once, a background hour past 64 bits). For 
 past 60 s, or a statement the server cancelled), `connect` (no session, or one cut off without an answer), `decode`, or
 the five-character SQLSTATE the backend's database answered, which the [section below](#when-the-backend-source-fails-or-goes-stale)
 reads. A partial one has `ambiguous_budget` (two budgets of one pool in the period holding the read), a dropped one
-`lock_lost`.
+`lock_lost`. For Telegram (`sink.*`, `telegram.*`): `timeout`, `connect` (a body cut short included), `decode`
+(Telegram's JSON or its shape), `message_gone`, `chat_not_found`, `too_long`, `parse`, `empty`, `blocked` (the owner
+blocked the bot) and `status_<code>` for any other refusal, never Telegram's description. For `config.load`:
+`unreadable` (no file at `config/rules.toml` in the working directory, or one it cannot read), `layout`,
+`unknown_field`, `invalid`, `missing`, `not_taken` (a field the rule's kind does not take), `unknown_kind`,
+`unknown_metric`, `unknown_subject`, `wrong_metric` (a kind on a metric it cannot watch), `shares` (a level's share
+not above 5 or past 100, or a warning not below its critical) and `duplicate_id`.
 
 A reading the service keeps writes its samples and its source's last good read on a session of its own. When that
 fails, the `store.connect` or `store.record` line, with the reading's `source` and `duration_ms`, is the reading's line
@@ -75,17 +99,22 @@ begun before the process lost the lock is not kept either, even once it holds th
 A value the service cannot use stops it before it logs: `analytics: ANALYTICS_DATABASE_URL`, `analytics:
 SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set without the secret, or not a bare
 `http` or `https` origin) or `analytics: AI_READER_SECRET` (set without the address, or not 32 to 256 letters, digits,
-`_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL) on
-stderr, exit code 1; `analytics: tls` when its HTTP client cannot be built. A loop that ended on its own stops
-it with `analytics: loop_ended`, exit code 1.
+`_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL),
+`analytics: ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics:
+ANALYTICS_TELEGRAM_OWNER_ID` (the first of the three that is unset while another is set, or that it cannot use: a token
+of other than letters, digits, `:`, `_` or `-`, an id that is not an integer), `analytics: ANALYTICS_TELEGRAM_API_URL`
+(not `https://`, nor `http://` to a loopback or private address) on stderr, exit code 1; `analytics: tls` when its
+HTTP client cannot be built. A rules file it cannot take stops it after one `config.load` line, with `analytics:
+config.load` on stderr, exit code 1. A loop that ended on its own stops it with `analytics: loop_ended`, exit code 1.
 
 ## What it reports to Sentry
 
 The service shares the backend's Sentry project and `SENTRY_ENVIRONMENT`; its release is the commit its
 image was built from.
 
-- **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `health.write` and `service.stop`, each an
-  event whose message is the name, tagged `operation` and `cause` and grouped by the two. `source.read`, from a failed
+- **Issues.** `store.connect`, `store.migrate`, `store.lock`, `store.read`, `store.record`, `store.retain`,
+  `health.write`, `service.stop`, `config.load`, `sink.telegram` and `sink.unsent`, each an event whose message is the
+  name, tagged `operation` and `cause` and grouped by the two. `source.read`, from a failed
   or a partial reading, is tagged `source` too and grouped by the three. Each is reported at once, then at most once an
   hour for its operation, source and cause while it lasts: a source that fails for a day sends 24 events, and a cause
   it changes to is reported when it first appears. The log line is written every time.
@@ -112,6 +141,7 @@ docker inspect --format '{{json .State.Health}}' "$(docker compose ps -q analyti
 docker compose logs --since 1h analytics
 docker compose logs --since 1h analytics | grep -E '"operation":"(lock\.|store\.|cycle\.|service\.)'
 docker compose logs --since 1h analytics | grep '"operation":"source.read"' | tail -5
+docker compose logs --since 24h analytics | grep -E '"operation":"(rules\.|alert\.|sink\.|telegram\.|samples\.)'
 ```
 
 A healthy container has logged `service.start`, `store.migrate` and either `lock.held` or `lock.wait`, and, holding
@@ -129,7 +159,16 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   select day, metric, subject, value, to_timestamp(closes_at_ms / 1000.0) as closed from day_counts
   where day >= current_date - 3 order by day, metric, subject"
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "select event_id from events_cursor"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select id, rule, subject, severity, peak, acknowledged_severity, to_timestamp(resolved_at_ms / 1000.0) as resolved,
+         sent_state, sent_severity, message_id from alerts order by id desc limit 20"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "select * from telegram_offset"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select day, count(*) from daily_samples group by day order by day desc limit 5"
 ```
+
+An alert whose `sent_state` differs from what it is (`resolved` once `resolved` is set, else `acknowledged` while
+`acknowledged_severity` covers `severity`, else `open`) is still owed a message; the sender's lines say why it waits.
 
 ## When `analytics-cycle` misses
 
@@ -141,7 +180,8 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "selec
    everything else has deployed. A container started by an earlier deploy keeps running on what it was given;
    stop it with `docker compose stop analytics` when the service is meant to be off.
 2. **Is it running?** `docker compose ps analytics`. A container that restarts in a loop says why on stderr:
-   a variable's name, `loop_ended` or a panic's `service.panic` line. `docker inspect --format
+   a variable's name, `config.load` (its `config.load` line names the problem), `loop_ended` or a panic's
+   `service.panic` line. `docker inspect --format
    '{{.State.OOMKilled}}'` on it is `true` when it reached its memory limit.
 3. **Did it migrate?** A container that logs `store.migrate` with a `cause` and no `outcome: ok` has not
    migrated and is not ready; it tries again 5 s after each failure. `timeout` there means an attempt passed
@@ -169,6 +209,37 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "selec
 7. **Did the check-in leave?** A running service that holds the lock and logs no `cycle.stalled` sends a
    check-in each minute. `sentry` is `false` on `service.start` when the container has no `SENTRY_DSN`; a DSN
    Sentry does not accept, or a host that cannot reach Sentry, leaves no trace in the service's log.
+
+## When the rules file does not load
+
+The service stops at start with `analytics: config.load` and one `config.load` line naming the problem by `cause`, the
+rule by `rule`, its index among the `[[rules]]` tables counted from 0, and `id`, and the field by `field` or the place by
+`line`. The image carries `config/rules.toml` in `/srv/analytics`, so `unreadable` means an image built without it or a
+container whose working directory was changed. Any other cause is the file in the commit the image was built from; fix
+it there, since the image is the only copy the container reads.
+
+## When an alert is not delivered
+
+The sender writes `sink.telegram` for each refusal, with `scope` and `cause`, and reports it at once, then at most once
+an hour for its cause. With `scope: message` only that alert waits, backing off 5 s, 10 s, 20 s and so on to 5 minutes,
+while the others are sent; with `scope: sink` every send waits the same way. Each alert's latest state is sent once
+Telegram takes it, so an alert that opened and resolved meanwhile arrives as one quiet resolution saying the highest
+severity it reached. Past 15 minutes unsent, `sink.unsent` says how many wait and for how long. By `cause`:
+
+- **`status_401`**: the token was revoked in BotFather or is not a bot's. Set a new one as `ANALYTICS_TELEGRAM_TOKEN`.
+- **`blocked`** or **`status_403`**: the owner blocked the bot, or the bot may not write to the chat. Unblock it in
+  Telegram; sends resume at the next try.
+- **`chat_not_found`**: `ANALYTICS_TELEGRAM_CHAT_ID` is not a chat the bot can write to; the owner must have started a
+  chat with the bot. It backs off each alert alone, so every alert waits.
+- **`status_429`**: Telegram holds the chat longer than 5 s; the backoff owns the wait.
+- **`timeout`**, **`connect`** or **`status_5xx`**: Telegram or the host's network. Nothing to do; it retries.
+- **`too_long`**, **`parse`** or **`empty`**: a message the renderer made that Telegram refused, a defect: the line's
+  span names the kind and severity, and that alert waits while others are sent.
+
+A press on Acknowledge is one `telegram.update` with `outcome: accepted` and one `alert.acknowledge`. A press made while
+the service was down or waiting for the lock is taken once it holds the lock, while Telegram still keeps it, for 24
+hours; past that it is lost, and pressing again takes it. `telegram.update` with `reason: other_user` or `other_chat`
+is a press from someone else or another chat, ignored.
 
 ## When the AI source fails, reads in part or goes stale
 

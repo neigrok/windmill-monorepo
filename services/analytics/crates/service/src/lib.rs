@@ -138,8 +138,8 @@ pub struct Pace {
     pub read_ai: Duration,
     // BACKEND_READ_EVERY (spec §13).
     pub read_backend: Duration,
-    // How often samples are rolled into daily rows and the oldest past SAMPLE_RETENTION deleted, and how long one such
-    // pass may take (spec §4).
+    // RETAIN_EVERY (spec §13): how often samples are rolled into daily rows and the oldest past SAMPLE_RETENTION
+    // deleted (spec §4); then how long one such pass may take.
     pub retain_every: Duration,
     pub retain_within: Duration,
     // How the sender backs off after refused sends, and how long a change may wait unsent before it says so (spec §6.2).

@@ -296,6 +296,7 @@ pub struct Backoff {
 }
 
 impl Backoff {
+    // DELIVERY_BACKOFF (spec §13).
     pub const DELIVERY: Self = Self {
         first: Duration::from_secs(5),
         most: Duration::from_secs(5 * 60),
