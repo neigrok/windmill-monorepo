@@ -1,8 +1,10 @@
 mod support;
 
+use analytics_domain::Source;
+use analytics_service::telemetry::{Cadence, Failure};
 use analytics_service::{Config, SentryConfig, telemetry};
 use serde_json::json;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use support::{Collector, Lines, until, without_timestamp};
 
 #[tokio::test]
@@ -17,6 +19,7 @@ async fn a_panic_reports_its_place_to_the_logs_and_to_sentry_and_never_its_messa
             environment: "test".to_owned(),
         }),
         release: Some("0123abcd".to_owned()),
+        ai: None,
     };
     let sentry = telemetry::start(&config, move || writer.clone());
 
@@ -78,4 +81,34 @@ async fn a_panic_reports_its_place_to_the_logs_and_to_sentry_and_never_its_messa
         assert!(!lines.text().contains(leak), "the log line carries {leak}");
         assert!(!collector.text().contains(leak), "Sentry receives {leak}");
     }
+}
+
+#[test]
+fn a_failure_reports_at_once_and_then_at_most_once_an_hour_for_each_operation_source_and_cause() {
+    let mut cadence = Cadence::default();
+    let start = Instant::now();
+    let read = Failure::SourceRead(Source::Ai);
+    let mut due = |failure, cause, minutes: u64| {
+        cadence.due(failure, cause, start + Duration::from_secs(minutes * 60))
+    };
+
+    let reports = [
+        due(read, "status_401", 0),
+        due(read, "status_401", 1),
+        due(read, "timeout", 30),
+        due(Failure::StoreConnect, "status_401", 30),
+        due(read, "timeout", 31),
+        due(read, "status_401", 59),
+        due(read, "status_401", 60),
+        due(read, "status_401", 119),
+        due(read, "timeout", 90),
+        due(read, "status_401", 120),
+    ];
+
+    assert_eq!(
+        reports,
+        [
+            true, false, true, true, false, false, true, false, true, true
+        ]
+    );
 }

@@ -1,13 +1,15 @@
 pub mod cycle;
 pub mod database;
+pub mod poll;
 pub mod telemetry;
 
+use analytics_sources::{AiSource, ReaderSecret, SetupFailure};
 use analytics_storage::Store;
 use cycle::{Health, Liveness};
+use database::Lease;
 use sentry::types::Dsn;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -18,6 +20,8 @@ pub struct Config {
     pub database_url: String,
     pub sentry: Option<SentryConfig>,
     pub release: Option<String>,
+    // The AI source, read while both its address and its reader secret are set; neither leaves it unread (§10.2).
+    pub ai: Option<AiSource>,
 }
 
 // A DSN always comes with the environment its check-ins and Issues belong to.
@@ -36,10 +40,25 @@ impl Config {
                 environment: optional("SENTRY_ENVIRONMENT").ok_or("SENTRY_ENVIRONMENT")?,
             }),
         };
+        let ai = match (optional("AI_INTERNAL_URL"), optional("AI_READER_SECRET")) {
+            (None, None) => None,
+            (Some(_), None) => return Err("AI_READER_SECRET"),
+            (None, Some(_)) => return Err("AI_INTERNAL_URL"),
+            (Some(url), Some(secret)) => {
+                Some(AiSource::new(&url, ReaderSecret::new(secret)).map_err(
+                    |failure| match failure {
+                        SetupFailure::Url => "AI_INTERNAL_URL",
+                        SetupFailure::Secret => "AI_READER_SECRET",
+                        SetupFailure::Tls => "tls",
+                    },
+                )?)
+            }
+        };
         Ok(Self {
             database_url: optional("ANALYTICS_DATABASE_URL").ok_or("ANALYTICS_DATABASE_URL")?,
             sentry,
             release: optional("SENTRY_RELEASE"),
+            ai,
         })
     }
 }
@@ -52,6 +71,8 @@ pub struct Pace {
     // How long a statement on the lock's session may take: a proof of the session, or an attempt to take the lock.
     pub statement: Duration,
     pub migration: Duration,
+    // AI_READ_EVERY (spec §13).
+    pub read_ai: Duration,
 }
 
 impl Pace {
@@ -61,12 +82,15 @@ impl Pace {
         retry: Duration::from_secs(5),
         statement: Duration::from_secs(2),
         migration: Duration::from_secs(30),
+        read_ai: Duration::from_secs(60),
     };
 }
 
-// Migrates its database, then holds the lock and runs the cycle loop until `stop`; a loop that ends first ends it.
+// Migrates its database, then holds the lock and runs the cycle loop, and the AI source's loop when it is set, until
+// `stop`; a loop that ends first ends it.
 pub async fn run(
     store: Store,
+    ai: Option<AiSource>,
     pace: Pace,
     health: Health,
     stop: CancellationToken,
@@ -75,12 +99,24 @@ pub async fn run(
         return Ok(());
     }
     let liveness = Arc::new(Liveness::default());
-    let (held, holding) = watch::channel(false);
+    let lease = Lease::default();
+    let holding = lease.holding();
     let mut loops = JoinSet::new();
+    if let Some(ai) = ai {
+        loops.spawn(poll::read_ai(
+            ai,
+            store.clone(),
+            pace,
+            holding.clone(),
+            // A tick's read and write each end within their deadlines, well inside the next tick.
+            liveness.register("ai", pace.read_ai * 2),
+            stop.clone(),
+        ));
+    }
     loops.spawn(database::hold_lock(
         store,
         pace,
-        held,
+        lease,
         // A holder's session is proven at least this often, so past it the lock may be another's (INV-8).
         liveness.register("lock", pace.probe + pace.statement),
         stop.clone(),

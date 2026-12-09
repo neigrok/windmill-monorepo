@@ -1,9 +1,9 @@
+use crate::database::Holding;
 use crate::telemetry::{self, Failure};
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
@@ -95,7 +95,7 @@ fn unix_millis(at: SystemTime) -> u128 {
 pub async fn run(
     every: Duration,
     liveness: Arc<Liveness>,
-    held: watch::Receiver<bool>,
+    holding: Holding,
     health: Health,
     stop: CancellationToken,
 ) {
@@ -109,7 +109,7 @@ pub async fn run(
         if health.beat(SystemTime::now() + every * 2).is_err() {
             telemetry::report_failure(Failure::HealthWrite, "io");
         }
-        if !*held.borrow() {
+        if holding.term().is_none() {
             continue;
         }
         match liveness.stalled(Instant::now()) {

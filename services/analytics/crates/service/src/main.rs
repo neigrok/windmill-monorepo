@@ -49,11 +49,13 @@ async fn run() -> Result<(), &'static str> {
         product = "analytics",
         release = config.release.as_deref(),
         sentry = config.sentry.is_some(),
+        ai = config.ai.is_some(),
         "started"
     );
     let stop = CancellationToken::new();
     let mut service = tokio::spawn(analytics_service::run(
         store,
+        config.ai,
         Pace::PRODUCTION,
         Health::in_temp_dir(),
         stop.clone(),

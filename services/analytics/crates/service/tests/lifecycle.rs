@@ -152,7 +152,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "release": "0123abcd", "sentry": false}),
+                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
@@ -245,7 +245,7 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "sentry": false}),
+                       "product": "analytics", "sentry": false, "ai": false}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -320,7 +320,8 @@ async fn a_database_that_refuses_the_password_is_reported_without_the_url_or_the
 #[test]
 fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
-    let cases: [(&[(&str, &str)], &str); 4] = [
+    let reader = "s3cret-reader_0123456789abcdefghijk";
+    let cases: [(&[(&str, &str)], &str); 8] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -339,6 +340,36 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
                 ("SENTRY_DSN", "https://public@sentry.invalid/1"),
             ],
             "SENTRY_ENVIRONMENT",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("AI_INTERNAL_URL", "http://ai:8085"),
+            ],
+            "AI_READER_SECRET",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("AI_READER_SECRET", reader),
+            ],
+            "AI_INTERNAL_URL",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("AI_INTERNAL_URL", "http://ai:8085/internal/v1/budgets"),
+                ("AI_READER_SECRET", reader),
+            ],
+            "AI_INTERNAL_URL",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("AI_INTERNAL_URL", "http://ai:8085"),
+                ("AI_READER_SECRET", "s3cret too short"),
+            ],
+            "AI_READER_SECRET",
         ),
     ];
 
