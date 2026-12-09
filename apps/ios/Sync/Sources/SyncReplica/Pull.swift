@@ -401,8 +401,8 @@ public struct PageApplier: Sendable {
       return (.notFound, false)
     case .rows(let rows):
       guard let cursor = Cursor(decoding: rows.cursor) else { throw JSONError.shape("the page cursor \(rows.cursor) does not decode") }
-      try applyChunk(Array(rows.rows[chunk.rows]), of: scope, first: chunk.isFirst, requestedUnder: requested, record: &record,
-                     to: &replica)
+      try applyChunk(rows.rows[chunk.rows], hashed: rows.rowDigests[chunk.rows], of: scope, first: chunk.isFirst, requestedUnder: requested,
+                     record: &record, to: &replica)
       guard chunk.isLast else {
         replica.apply(.putCursor(scope, record))
         return (nil, false)
@@ -413,16 +413,20 @@ public struct PageApplier: Sendable {
     }
   }
 
-  // A chunk's rows into staging or the confirmed rows, `behind` until the last; a null-cursor page's first chunk restages.
-  func applyChunk(_ rows: [Row], of scope: ScopeRef, first: Bool, requestedUnder requested: String?, record: inout CursorRecord,
-                  to replica: inout LoadedReplica) throws {
+  // A chunk's rows, each with its hash, into staging or the confirmed rows, `behind` until the last; a null-cursor page's first
+  // chunk restages.
+  func applyChunk(_ rows: ArraySlice<Row>, hashed hashes: ArraySlice<ScopeDigest>, of scope: ScopeRef, first: Bool,
+                  requestedUnder requested: String?, record: inout CursorRecord, to replica: inout LoadedReplica) throws {
+    precondition(rows.count == hashes.count, "each row of a chunk comes with its hash")
     record.behind = true
     replica.apply(.putCursor(scope, record))
     if first && requested == nil && !replica.rows(scope).isEmpty { replica.apply(.beginStaging(scope)) }
     let booting = requested == nil || requested.flatMap(Cursor.init(decoding:))?.mode == .boot
     let staged = booting && replica.staging[scope] != nil
     var digest = staged ? replica.staging[scope]!.digest : record.digest
-    for row in rows { digest = try receive(row, into: scope, staged: staged, digest: digest, in: &replica) }
+    for (row, hash) in zip(rows, hashes) {
+      digest = try receive(row, hashed: hash, into: scope, staged: staged, digest: digest, in: &replica)
+    }
     if staged { replica.apply(.stagingDigest(scope, digest)) } else { record.digest = digest }
     let stamps = rows.flatMap(\.stamps)
     replica.update { meta in
@@ -456,8 +460,10 @@ public struct PageApplier: Sendable {
 
   // A row replaces the stored one by seq (§3.4); a dead row deletes it, a dead derived row adds a spent id, and a dead
   // governing record makes its tree and overlay known gone, which §7.1 step 2 refuses, and ends them for the outbox. An
-  // alive governing record deletes a not-found record of either (`rejoins`). The target's digest after the row.
-  func receive(_ row: Row, into scope: ScopeRef, staged: Bool, digest: ScopeDigest, in replica: inout LoadedReplica) throws -> ScopeDigest {
+  // alive governing record deletes a not-found record of either (`rejoins`). The target's digest after the row, whose own hash
+  // `hash` is; the stored row it replaces is hashed here.
+  func receive(_ row: Row, hashed hash: ScopeDigest, into scope: ScopeRef, staged: Bool, digest: ScopeDigest,
+               in replica: inout LoadedReplica) throws -> ScopeDigest {
     let previous = staged ? replica.staging[scope]!.rows.row(row.key) : replica.rows(scope).row(row.key)
     if let previous, row.seq < previous.seq { return digest }
     guard row.isAlive else {
@@ -471,11 +477,11 @@ public struct PageApplier: Sendable {
         try replica.endProjections(in: governed)
       }
       if previous != nil { replica.apply(staged ? .deleteStagedRow(scope, row.key) : .deleteRow(scope, row.key)) }
-      return digest.replacing(previous?.json, with: nil)
+      return digest - ScopeDigest(row: previous?.json)
     }
     for rejoined in rejoins([row], in: replica) { replica.apply(.deleteKnown(rejoined)) }
     replica.apply(staged ? .putStagedRow(scope, row) : .putRow(scope, row))
-    return digest.replacing(previous?.json, with: row.json)
+    return digest - ScopeDigest(row: previous?.json) + hash
   }
 
   // §7.5 step 4: a match clears mismatchReset; a first mismatch resets the scope; a second stops checks at this app

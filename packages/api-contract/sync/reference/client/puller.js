@@ -2,7 +2,7 @@
 // staging, settling and the digest check. The client reads its cursors' mode, key and seq, which §7.5
 // needs.
 
-import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
+import { RowHashes, ZERO_DIGEST } from '../core/digest.js';
 import { moveEntry } from '../core/machines.js';
 import { compactRow, isAlive, recordKey, stampsOf } from '../core/rows.js';
 import { Cursor } from '../core/wire.js';
@@ -209,11 +209,22 @@ function forget(replica, ctx, scope, kind) {
   }
 }
 
-// A row into a set of rows (confirmed, or a boot's staging) with its digest: replace by seq (§3.4),
-// a dead row deletes, a dead derived row adds a spent id. A dead governing record makes its tree and
-// overlay known gone, which §7.1 step 2 refuses; an alive one clears a `not-found` record of either,
+// A chunk's rows as the replica stores and hashes them (§6.12), each hashed into `hashes`. It reads nothing of the
+// replica, so an engine may make them before it takes the writer, and the chunk's transaction hashes none of the rows
+// it brings.
+export function storedRows(rows, hashes) {
+  return rows.map((row) => {
+    const stored = compactRow(row);
+    hashes.of(stored);
+    return stored;
+  });
+}
+
+// A stored row into a set of rows (confirmed, or a boot's staging) with its digest: replace by seq
+// (§3.4), a dead row deletes, a dead derived row adds a spent id. A dead governing record makes its tree
+// and overlay known gone, which §7.1 step 2 refuses; an alive one clears a `not-found` record of either,
 // so the scope is subscribed and pulled again (§7.9).
-function receiveRow(replica, ctx, scope, target, row) {
+function receiveRow(replica, ctx, scope, target, row, hashes) {
   const key = recordKey(row.t, row.id);
   const previous = target.rows[key];
   if (previous && row.seq < previous.seq) return;
@@ -227,19 +238,21 @@ function receiveRow(replica, ctx, scope, target, row) {
       endScopeProjections(replica, ctx, ref);
     }
     delete target.rows[key];
-    target.digest = replaceRow(target.digest, previous, undefined);
+    target.digest = hashes.replace(target.digest, previous, undefined);
     return;
   }
   for (const ref of governed) if (replica.known[ref] === 'not-found') delete replica.known[ref];
-  target.rows[key] = compactRow(row);
-  target.digest = replaceRow(target.digest, previous, target.rows[key]);
+  target.rows[key] = row;
+  target.digest = hashes.replace(target.digest, previous, row);
 }
 
-// One chunk of a rows page (§7.5 step 2): its rows, whole and in page order, into staging or the
-// confirmed rows with their digest, spent ids and known scopes, their stamps observed. The first chunk
-// of a page requested with the null cursor starts a boot's staging afresh, and a later boot page's
-// chunks join it. `behind` is the last chunk's to decide; until then the rows may be past the cursor.
-export function applyChunk(replica, ctx, requested, page, rows, first) {
+// One chunk of a rows page (§7.5 step 2): its rows as `storedRows` makes them, whole and in page order,
+// into staging or the confirmed rows with their digest, spent ids and known scopes, their stamps
+// observed. The first chunk of a page requested with the null cursor starts a boot's staging afresh,
+// and a later boot page's chunks join it. `behind` is the last chunk's to decide; until then the rows
+// may be past the cursor. `hashes` holds the rows' hashes, and takes those of the stored rows they
+// replace.
+export function applyChunk(replica, ctx, requested, page, rows, first, hashes) {
   const { scope } = page;
   const record = replica.cursorOf(scope);
   const booting = requested === null || Cursor.decode(requested).m === 'boot';
@@ -247,7 +260,7 @@ export function applyChunk(replica, ctx, requested, page, rows, first) {
   replica.cursors[scope] = record;
   const confirmed = { rows: replica.confirmed[scope] ?? {}, digest: record.digest };
   const target = booting && replica.staging[scope] ? replica.staging[scope] : confirmed;
-  for (const row of rows) receiveRow(replica, ctx, scope, target, row);
+  for (const row of rows) receiveRow(replica, ctx, scope, target, row, hashes);
   replica.confirmed[scope] = confirmed.rows;
   record.digest = confirmed.digest;
   record.behind = true;
@@ -290,14 +303,15 @@ export function applyPage(replica, ctx, requested, page, budget = { ...WHOLE }, 
   }
 
   const size = Math.max(1, budget.chunkRows);
+  const hashes = new RowHashes();
   let from = 0;
   for (; from + size < page.rows.length; from += size) {
     if (budget.left <= 0) return 'partial';
-    applyChunk(replica, ctx, requested, page, page.rows.slice(from, from + size), from === 0);
+    applyChunk(replica, ctx, requested, page, storedRows(page.rows.slice(from, from + size), hashes), from === 0, hashes);
     budget.left -= 1;
   }
   if (budget.left <= 0) return 'partial';
-  applyChunk(replica, ctx, requested, page, page.rows.slice(from), from === 0);
+  applyChunk(replica, ctx, requested, page, storedRows(page.rows.slice(from), hashes), from === 0, hashes);
   let unsettled = finishPage(replica, ctx, requested, page, budget.settle);
   budget.left -= 1;
   while (unsettled) {
