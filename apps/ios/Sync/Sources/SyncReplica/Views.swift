@@ -46,14 +46,24 @@ public struct ScopeView: Sendable {
   // The types this view holds whole as an act's earlier segment left them (`ActViews`), beside what its load read.
   let carriedTypes: Set<String>
   public private(set) var loaded: [RecordKey: ViewRecord]
-  // §7.6 the pending entries' deltas the load found here, in commit order: those the view folded, and a held entry's that a
-  // stored view leaves out.
-  public let pending: [(entry: OutboxEntry, deltas: [Delta])]
 
   // The view of what `replica` loaded; `carried`, a view of the same scope and mode that an act's earlier segment left
   // with nothing written since, gives every record of each type it holds whole, so those types are neither loaded nor
   // folded again.
   public init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry, carrying carried: ScopeView? = nil) throws {
+    try self.init(replica, scope, mode, registry: registry, carrying: carried, folding: replica.pendingDeltas(in: scope))
+  }
+
+  // A reader's view, with §7.6 the pending entries' deltas its load found here in commit order: those the view folded, and
+  // a held entry's that a stored view leaves out. They are the read's, so no view an act carries on holds them.
+  public static func reading(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry) throws
+    -> (view: ScopeView, pending: [(entry: OutboxEntry, deltas: [Delta])]) {
+    let pending = replica.pendingDeltas(in: scope)
+    return (try ScopeView(replica, scope, mode, registry: registry, carrying: nil, folding: pending), pending)
+  }
+
+  init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry, carrying carried: ScopeView?,
+       folding pending: [(entry: OutboxEntry, deltas: [Delta])]) throws {
     precondition(carried.map { $0.scope == scope && $0.mode == mode } ?? true, "a view carries a view of its own scope and mode")
     self.scope = scope
     self.mode = mode
@@ -64,7 +74,6 @@ public struct ScopeView: Sendable {
     self.carriedTypes = carriedTypes
     loaded = carried?.loaded.filter { carriedTypes.contains($0.key.type) } ?? [:]
     for (key, row) in coverage.loaded where !carriedTypes.contains(key.type) { loaded[key] = ViewRecord(row) }
-    pending = replica.pendingDeltas(in: scope)
     for (entry, deltas) in pending where entry.state != .held || mode == .drawn {
       for delta in deltas where !carriedTypes.contains(delta.key.type) { try fold(delta) }
     }
