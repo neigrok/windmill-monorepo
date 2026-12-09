@@ -121,6 +121,15 @@ analytics_left_out=
 if [[ -n "$analytics_password" && ! "$analytics_password" =~ ^[0-9a-f]{64}$ ]]; then
   analytics_left_out='ANALYTICS_DB_PASSWORD is not 64 lowercase hex characters'
 fi
+# The analytics service's reader of the backend's database, windmill_analytics_reader, is provisioned by analytics-db
+# while ANALYTICS_READER_DB_PASSWORD is set. A password that is not hex leaves the reader out of the deploy as it is:
+# the live .env keeps its line, analytics-db runs without it, `reader_left_out` says why, and the run turns red once
+# every other unit has passed.
+reader_password=$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' rendered.env)
+reader_left_out=
+if [[ -n "$reader_password" && ! "$reader_password" =~ ^[0-9a-f]{64}$ ]]; then
+  reader_left_out='ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters'
+fi
 candidate_env=.env.next
 verification=$(mktemp -d)
 trap 'rm -f "$candidate_env"; rm -rf "$verification"' EXIT
@@ -132,17 +141,20 @@ write_candidate() {
   printf '%s=%s\n' "$1" "$2" >> "$verification/candidate.env"
   mv "$verification/candidate.env" "$candidate_env"
 }
-# A service left out keeps every line the live deployment holds for it, so nothing of it changes.
-keep_live_analytics() {
+# What is left out keeps every line the live deployment holds for it, so nothing of it changes: the analytics service
+# its own lines and its reader's, and the reader alone its password.
+keep_live() {
   local key
-  for key in ANALYTICS_DB_PASSWORD ANALYTICS_INPUTS ANALYTICS_IMAGE; do
+  for key in "$@"; do
     sed "/^$key=/d" "$candidate_env" > "$verification/candidate.env"
     [[ ! -f .env ]] || grep "^$key=" .env >> "$verification/candidate.env" || true
     mv "$verification/candidate.env" "$candidate_env"
   done
 }
+analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_INPUTS ANALYTICS_IMAGE)
 cp rendered.env "$candidate_env"
-[[ -z "$analytics_left_out" ]] || keep_live_analytics
+[[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
+[[ -z "$reader_left_out" ]] || keep_live ANALYTICS_READER_DB_PASSWORD
 prior_pg=$(live POSTGRES_PASSWORD | head -1)
 [[ -z "$prior_pg" ]] || write_candidate POSTGRES_PASSWORD "$prior_pg"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
@@ -278,7 +290,7 @@ fi
 if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
   analytics_left_out=$unpinned
-  [[ -z "$analytics_left_out" ]] || keep_live_analytics
+  [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
 
 # The inspected images and sync minimum are approved before any migration or container changes.
@@ -465,10 +477,12 @@ start_subscriptions() {
 # does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
 # ai-db after subscriptions-db, read above, and analytics-db after ai-db. None waits on another service. Compose leaves
 # a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
-# first, `replacing` says how long, with nothing printed meanwhile.
+# first, `replacing` says how long, with nothing printed meanwhile. Any arguments after `replacing` are assignments the
+# one-shot's `up` alone runs under.
 start_beside() {
   local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome running container health
-  if ! docker compose up -d --no-deps --pull never "$provisioning"; then
+  shift 5
+  if ! env "$@" docker compose up -d --no-deps --pull never "$provisioning"; then
     printf 'FAIL %s database provisioning did not start; the backend is deployed and serving\n' "$name" >&2
     return 1
   fi
@@ -520,7 +534,9 @@ start_analytics() {
     printf "FAIL analytics database provisioning waits on the AI database's, which did not succeed; the backend is deployed and serving\n" >&2
     return 1
   fi
-  start_beside analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop'
+  # A reader left out keeps what it has: analytics-db runs without its password, so it provisions no reader.
+  start_beside analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop' \
+    ${reader_left_out:+ANALYTICS_READER_DB_PASSWORD=}
 }
 # Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
 # any command that fails in it ends that step.
@@ -537,14 +553,23 @@ if [[ -n "$analytics_left_out" ]]; then
 elif [[ -n "$analytics_password" ]]; then
   (set -e; start_analytics)
   analytics_status=$?
+  [[ -n "$reader_password" ]] ||
+    printf 'NOTE analytics reader: ANALYTICS_READER_DB_PASSWORD is not set, so windmill_analytics_reader is not provisioned\n'
 else
   printf 'NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not started\n'
+fi
+reader_status=0
+if [[ -n "$reader_left_out" ]]; then
+  printf 'FAIL analytics reader: %s, so windmill_analytics_reader is not provisioned; the backend is deployed and serving\n' \
+    "$reader_left_out" >&2
+  reader_status=1
 fi
 set -e
 failed=
 [[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
 [[ $ai_status -eq 0 ]] || failed="${failed:+$failed, }the AI service"
 [[ $analytics_status -eq 0 ]] || failed="${failed:+$failed, }the analytics service"
+[[ $reader_status -eq 0 ]] || failed="${failed:+$failed, }the analytics reader"
 if [[ -n "$failed" ]]; then
   [[ "$failed" != *', '* ]] || failed="${failed%, *} and ${failed##*, }"
   printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
