@@ -341,8 +341,7 @@ add_executable(windmill_domain_tests
   test/products/gym/domain/RecordTest.cpp
   test/products/gym/domain/ReadReceiptTest.cpp
   test/products/gym/domain/NoteTest.cpp
-  test/products/gym/domain/BodyweightTest.cpp
-  test/products/gym/coach/AbilityCatalogTest.cpp)
+  test/products/gym/domain/BodyweightTest.cpp)
 target_link_libraries(windmill_domain_tests PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
 # The corpus and the product registries are read from the contract at run time, so the tests see every file the
 # contract holds; the gym domain vectors (gym/domain), roadmap's read vectors
@@ -492,7 +491,6 @@ target_sources(windmill_gym PRIVATE
   products/gym/adapters/http/BodyweightApi.cpp
   products/gym/adapters/mcp/GymTools.cpp
   products/gym/adapters/mcp/GymToolCatalog.cpp
-  products/gym/coach/AbilityCatalog.cpp
   products/gym/routes.cpp)
 
 # One process serves REST, the sync engine and MCP. main.cpp is the

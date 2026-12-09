@@ -360,8 +360,8 @@ Each of these is retired:
 
 - **The turn wire:** `POST /v1/gym/coach/turns`, its resume, results and stop routes are tombstones (§8). The
   server's loop and gate that were in `backend/products/gym/coach/`, the tombstones of stopped turns, the sweep and
-  the server-origin door `interrupt` are deleted. `AbilityCatalog`, which holds the catalog's class, agent rule and
-  seats beside the MCP tools, stays.
+  the server-origin door `interrupt` are deleted, and so is `AbilityCatalog`. MCP lists catalog/3 through
+  `GymToolCatalog`, and `CatalogContractTest` holds what it lists to `catalog-3.json`.
 - **The web's server Coach:** `POST /v1/gym/ask` and the threads, attachments, stop and routine-confirm
   routes are tombstones (§8), and its code, its question ration, its tests and its tables with the conversations in
   them (R-6) are deleted. Nothing sets a proposal's `threadId`. The receipts of a saved note and of an edited movement

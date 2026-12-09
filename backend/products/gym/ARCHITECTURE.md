@@ -45,12 +45,8 @@ adapters/     json/{GymJson,HistoryJson} · postgres/PgGymRows.h + six Pg reposi
               mcp/{GymToolCatalog,GymTools}
 sync/         GymRules · GymProduct (registry + binding) · GymState · PgGym ·
               GymDoor · GymTrainingDoor · GymRecordDoor · GymDoorHash
-coach/        AbilityCatalog: Appendix C of docs/foundation/mobile/gym_coach.md over catalog/3's
-              declarations, the class, agent rule and seats of every ability
 routes.h/.cpp gym::GymDeps + gym::registerRoutes(app, deps)
 ```
-
-`AbilityCatalogTest` pins the class, agent rule and seats of each ability to `catalog-3.json`.
 
 Ports are cut by **aggregate**: the log, the catalog, the program (routines and the ledger
 together), the settings row, the notes, the weigh-ins. The split is not table
@@ -1177,7 +1173,7 @@ documentation.
 ## 12. Coach
 
 Gym Coach runs on the device on every surface ([gym Coach on the AI service](../../../docs/foundation/gym-coach-on-ai-service.md)).
-The server keeps the ability catalog every door shares (`coach/`, §9) and the read receipt every gym tool answers
+The server lists catalog/3 to MCP through `GymToolCatalog` (§9) and keeps the read receipt every gym tool answers
 with (§12.1). The server's Coach is gone: the web's conversation (`POST /v1/gym/ask` and the `/v1/gym/threads`
 routes), the phones' turn wire (`/v1/gym/coach/turns`) and anonymous onboarding (`/v1/gym/coach/onboarding`) are
 tombstones (§8.1), and the conversations and onboarding requests it kept are deleted (§3.8).
