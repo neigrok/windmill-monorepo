@@ -212,22 +212,31 @@ public struct ReplicaLifecycle: Sendable {
       }
     }
     instance.actor = try identities.actor()
-    var reidentified = false
-    if backup != .notKept {
-      if let forkGuard = device.meta.forkGuard, backup != .held(forkGuard) {
-        for replica in device.replicas { try device.modify(replica.id) { try reidentify(&$0, identities: identities) } }
-        reidentified = true
-      }
-      if device.meta.forkGuard == nil || reidentified {
-        var meta = device.meta
-        meta.forkGuard = try identities.forkGuard()
-        device.setMeta(meta, active: device.active)
-      }
+    let reidentified = forks(device.meta, backup: backup)
+    if reidentified {
+      for replica in device.replicas { try device.modify(replica.id) { try reidentify(&$0, identities: identities) } }
+    }
+    if backup != .notKept && (device.meta.forkGuard == nil || reidentified) {
+      var meta = device.meta
+      meta.forkGuard = try identities.forkGuard()
+      device.setMeta(meta, active: device.active)
     }
     let unsettled: [InverseRequest] = device.activeReplica.journal.inverses.filter { $0.state != .settled }
     return EngineStart(
       actor: instance.actor, reidentified: reidentified, forkGuard: device.meta.forkGuard, pendingSignIn: device.meta.pendingSignIn,
       unsettledInverses: unsettled.count, oldestInverseRequestedAt: unsettled.map(\.requestedAt).min())
+  }
+
+  // What engine start reads of each replica's outbox: the held gestures it releases, and every entry where the fork guard
+  // re-identifies the replicas, which moves each sent entry.
+  public func entries(startingFrom meta: DeviceMeta, backup: BackupCopy) -> EntrySelection {
+    forks(meta, backup: backup) ? .every : EntrySelection(heldGestures: true)
+  }
+
+  // §7.11 a native store's forkGuard differs from its backup-excluded copy, or the copy is missing.
+  func forks(_ meta: DeviceMeta, backup: BackupCopy) -> Bool {
+    guard backup != .notKept, let forkGuard = meta.forkGuard else { return false }
+    return backup != .held(forkGuard)
   }
 
   // MARK: Sign-in
@@ -592,16 +601,25 @@ public struct ReplicaLifecycle: Sendable {
 
   // §7.9 before a reconcile: the not-found of every tree no product holds open and no entry writes, either of them in the
   // tree or its overlay, goes. It is all a tree the person may not read leaves, and once the tree is closed nothing needs its id on the
-  // device. A gone stays: it refuses a write into the account's own dead tree.
-  public func forgetClosedTrees(_ replica: inout LoadedReplica, opened: [ScopeRef]) {
+  // device. A gone stays: it refuses a write into the account's own dead tree. Whether an entry writes there reads every
+  // entry, so a reconcile that finds a closed tree's not-found over a load of part of the outbox plans again over all of it.
+  public func forgetClosedTrees(_ replica: inout LoadedReplica, opened: [ScopeRef]) throws {
+    let closed = replica.known.filter { scope, kind in
+      guard kind == .notFound, let tree = scope.tree else { return false }
+      return ![ScopeRef.tree(tree), .overlay(tree)].contains(where: opened.contains)
+    }
+    guard !closed.isEmpty else { return }
+    try replica.requireEveryEntry()
     let written = Set(replica.outbox.flatMap(\.scopes))
-    for (scope, kind) in replica.known.sorted(by: { $0.key < $1.key }) where kind == .notFound {
-      guard let tree = scope.tree, ![ScopeRef.tree(tree), .overlay(tree)].contains(where: { opened.contains($0) || written.contains($0) }) else {
-        continue
-      }
+    for scope in closed.keys.sorted() {
+      guard let tree = scope.tree, ![ScopeRef.tree(tree), .overlay(tree)].contains(where: written.contains) else { continue }
       replica.apply(.deleteKnown(scope))
     }
   }
+
+  // What a reconcile reads of the outbox beside the entries that touch its rows: the scopes uncovered projections target,
+  // which the set joins, and every acked entry, whose effects outside the set end.
+  public var reconciledEntries: EntrySelection { EntrySelection(projectionTargets: true, acked: true) }
 
   // A scope outside `subscribed` is forgotten, and every acked effect outside it ends, pulled or not: a legacy entry
   // resolves, an opted one's projection is covered. A scope the replica knows gone or not found is outside it: it was
@@ -614,7 +632,7 @@ public struct ReplicaLifecycle: Sendable {
       replica.apply(.forgetScope(scope))
       try replica.endProjections(in: scope)
     }
-    for entry in replica.outbox where entry.state == .acked {
+    for entry in replica.ackedEntries {
       for scope in entry.scopes where !followed.contains(scope) { try replica.endProjections(in: scope) }
     }
     return followed

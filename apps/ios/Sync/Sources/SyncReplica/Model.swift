@@ -745,10 +745,13 @@ public struct EntrySelection: Sendable, Hashable {
   // What numbering reads (§7.4): every sent and held entry, every orphan awaiting its result, and the first `numbering`
   // ready entries in commit order.
   public var numbering: Int?
+  // Every acked entry, found through the state index: what ends where a scope leaves the subscription set (§7.9), and what
+  // holds the joined predictions a pull's plan reads (§7.7).
+  public var acked: Bool
 
   public init(all: Bool = false, heldGestures: Bool = false, numbered: Set<Int64> = [], covered: CoveredEntries? = nil,
               scopes: Set<ScopeRef> = [], projectionTargets: Bool = false, localIds: Set<String> = [], records: Set<RecordAddress> = [],
-              numbering: Int? = nil) {
+              numbering: Int? = nil, acked: Bool = false) {
     self.all = all
     self.heldGestures = heldGestures
     self.numbered = numbered
@@ -758,6 +761,7 @@ public struct EntrySelection: Sendable, Hashable {
     self.localIds = localIds
     self.records = records
     self.numbering = numbering
+    self.acked = acked
   }
 
   public static let every = EntrySelection(all: true)

@@ -215,11 +215,12 @@ public struct StoreTransaction {
       """), arguments: [handle.value]) == true
   }
 
-  // Every replica with its notices: what the lifecycle planners read. `rows` loads every row too.
-  public func device(rows: Bool = false) throws -> LoadedDevice {
+  // Every replica with its notices and what `entries` names of its outbox: what the lifecycle planners read. `rows` loads
+  // every row and every entry too.
+  public func device(rows: Bool = false, entries: EntrySelection = .every) throws -> LoadedDevice {
     guard let device = try deviceMeta() else { throw StoreError.noDevice }
     let replicas = try replicaIDs().map { id in
-      rows ? try wholeReplica(id) : try replica(id, notices: true)!
+      rows ? try wholeReplica(id) : try replica(id, entries: entries, notices: true)!
     }
     return LoadedDevice(meta: device.meta, active: device.active, replicas: replicas)
   }
@@ -429,6 +430,9 @@ public struct StoreTransaction {
         SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)
         WHERE held.replica = ?1 AND held.state = 'held' AND gesture.replica = ?1
         """, [handle.value]))
+    }
+    if selection.acked {
+      queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state = 'acked'", [handle.value]))
     }
     for localId in selection.localIds {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND local_id = ?", [handle.value, localId]))

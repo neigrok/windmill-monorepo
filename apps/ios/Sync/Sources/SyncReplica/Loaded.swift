@@ -144,6 +144,20 @@ public struct LoadedReplica: Sendable {
     }
   }
 
+  // The acked entries, in commit order; reading them after a load that left some unread is a loader bug.
+  public var ackedEntries: [OutboxEntry] {
+    unloadedReads.require(entrySelection.all || entrySelection.acked, .entries, "the acked entries of \(meta.replica) were read but not loaded")
+    return loadedEntries.map(\.entry).filter { $0.state == .acked }
+  }
+
+  // The acked entries with effects in a scope, in commit order: a load of the scope's entries holds them, and so does a
+  // load of every acked entry.
+  public func ackedEntries(in scope: ScopeRef) -> [OutboxEntry] {
+    unloadedReads.require(entrySelection.all || entrySelection.acked || entrySelection.scopes.contains(scope), .entries,
+                          "the acked entries of \(scope) were read but not loaded")
+    return loadedEntries.map(\.entry).filter { $0.state == .acked && $0.scopes.contains(scope) }
+  }
+
   // Every entry of each gesture that holds a held entry, in commit order.
   public var heldGestures: [OutboxEntry] {
     unloadedReads.require(entrySelection.all || entrySelection.heldGestures, .entries, "the held gestures of \(meta.replica) were read but not loaded")
@@ -501,7 +515,7 @@ public struct LoadedReplica: Sendable {
   // A scope's end, or its leaving the subscription set (§7.5, §7.9): an acked legacy entry of it resolves, and an acked
   // opted entry's projection into it is covered, the entry resolving once every one is.
   public mutating func endProjections(in scope: ScopeRef) throws {
-    for entry in entries(in: scope) where entry.state == .acked {
+    for entry in ackedEntries(in: scope) {
       guard var predictions = entry.predictions else {
         if entry.scope == scope { try move(entry.localId, .resolve) }
         continue

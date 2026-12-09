@@ -141,6 +141,22 @@ public struct PageApplier: Sendable {
                     waiting: waiting)
   }
 
+  // What a plan of `scopes` reads: each tree and overlay scope's governing record, whose entries say whether it waits.
+  public func reads(planning scopes: [ScopeRef]) -> [ScopeRef: RowSelection] {
+    var reads: [ScopeRef: RowSelection] = [:]
+    for governing in scopes.compactMap(registry.governingRecord(of:)) {
+      reads[governing.scope, default: RowSelection()].keys.insert(governing.key)
+    }
+    return reads
+  }
+
+  // What a plan reads of the outbox beside the entries its reads touch: for scopes pulled apart, the acked entries, whose
+  // joined predictions say which scopes go alone.
+  public func entries(planning joined: JoinedPull) -> EntrySelection {
+    guard case .apart = joined else { return EntrySelection() }
+    return EntrySelection(acked: true)
+  }
+
   // §7.9: a subscribed scope is pulled, and followed live, unless the replica knows it gone or not found, or it waits
   // for its governing record's create.
   public func pulls(_ scope: ScopeRef, in replica: LoadedReplica) -> Bool {

@@ -264,10 +264,14 @@ extension Store {
     try onActive(tx, entries: EntrySelection(heldGestures: true), journal: .unread) { replica in try planners.hold.releaseAll(in: &replica) }
   }
 
-  // §7.3 and §7.11 at engine start: holds released, a new actor, and the fork guard checked.
+  // §7.3 and §7.11 at engine start: holds released, a new actor, and the fork guard checked. It reads of each outbox the
+  // held gestures, and all of it only where the fork guard re-identifies, so a start costs the same whatever is queued.
   public func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> Written<EngineStart> {
-    try onDevice(.engineStart) { device in
-      try planners.lifecycle.start(&device, backup: backup, instance: &instance, identities: identities)
+    try write(.engineStart) { tx in
+      guard let meta = try tx.deviceMeta()?.meta else { throw StoreError.noDevice }
+      var device = try tx.device(entries: planners.lifecycle.entries(startingFrom: meta, backup: backup))
+      let started = try planners.lifecycle.start(&device, backup: backup, instance: &instance, identities: identities)
+      return Planned(started, device.batch)
     }
   }
 
@@ -356,10 +360,14 @@ extension Store {
 
   // MARK: Pulling (§7.5, §7.9)
 
-  // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active.
+  // What the scopes asked make of `replica`'s next request; nil when the replica is no longer active. It reads the
+  // governing records of the scopes asked with the entries that touch them, and for scopes pulled apart the acked
+  // entries, so a plan costs the same whatever is queued.
   public func pullPlan(_ scopes: [ScopeRef], replica id: String, joined: JoinedPull = .together) throws -> PullPlan? {
     try read { tx in
-      guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let replica = try tx.replica(id, journal: .unread) else { return nil }
+      guard try tx.activeReplica().utf8.elementsEqual(id.utf8),
+            let replica = try tx.replica(id, reads: planners.pages.reads(planning: scopes), entries: planners.pages.entries(planning: joined),
+                                         journal: .unread) else { return nil }
       return planners.pages.plan(scopes, in: replica, joined: joined)
     }
   }
@@ -440,14 +448,23 @@ extension Store {
 
   // The active replica's subscription set, read in this transaction (§7.9): a closed tree's not-found goes first, then a
   // scope that left the set is forgotten, and acked entries outside it resolve. Answers the set, in the order the puller
-  // pulls it.
+  // pulls it. It reads the entries the set and its ends read, and plans again over every entry where a closed tree's
+  // not-found asks whether any writes there.
   public func reconcile(_ subscribed: SubscriptionSet) throws -> Written<[ScopeRef]> {
     try write(.subscriptions) { tx in
-      var replica = try loaded(try tx.activeReplica(), in: tx, reads: planners.lifecycle.reads(of: subscribed))
-      planners.lifecycle.forgetClosedTrees(&replica, opened: subscribed.opened)
-      let set = try planners.lifecycle.subscriptionSet(of: replica, subscribed)
-      try planners.lifecycle.reconcile(&replica, subscribed: Set(set))
-      return Planned(set, replica.batch)
+      let active = try tx.activeReplica()
+      let plan = { (entries: EntrySelection) throws -> Planned<[ScopeRef]> in
+        var replica = try self.loaded(active, in: tx, reads: self.planners.lifecycle.reads(of: subscribed), entries: entries)
+        try self.planners.lifecycle.forgetClosedTrees(&replica, opened: subscribed.opened)
+        let set = try self.planners.lifecycle.subscriptionSet(of: replica, subscribed)
+        try self.planners.lifecycle.reconcile(&replica, subscribed: Set(set))
+        return Planned(set, replica.batch)
+      }
+      do {
+        return try plan(planners.lifecycle.reconciledEntries)
+      } catch is LoadShort {
+        return try plan(.every)
+      }
     }
   }
 
@@ -468,12 +485,13 @@ extension Store {
     try onActive(.authResume) { replica in try planners.lifecycle.reauthenticate(&replica) }
   }
 
+  // It reads of each outbox the held gestures it releases.
   public func beginSignIn(account: String) throws -> Written<Void> {
-    try onDevice(.signInBegin) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
+    try onDevice(.signInBegin, entries: EntrySelection(heldGestures: true)) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
   }
 
   public func cancelSignIn(account: String) throws -> Written<String> {
-    try onDevice(.signInCancel) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
+    try onDevice(.signInCancel, entries: EntrySelection()) { device in try planners.lifecycle.cancelSignIn(&device, account: account) }
   }
 
   // The corpus's sign-in step: complete when every due decision is answered, and each pin in `counted` still holds; else
@@ -562,10 +580,10 @@ extension Store {
     }
   }
 
-  // A planner over every replica of the device, which reads no rows.
-  func onDevice<Value>(_ tx: TxName, _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
+  // A planner over every replica of the device, which reads no rows: every entry, or what `entries` names of each outbox.
+  func onDevice<Value>(_ tx: TxName, entries: EntrySelection = .every, _ plan: (inout LoadedDevice) throws -> Value) throws -> Written<Value> {
     try write(tx) { transaction in
-      var device = try transaction.device()
+      var device = try transaction.device(entries: entries)
       let value = try plan(&device)
       return Planned(value, device.batch)
     }
