@@ -412,6 +412,29 @@ test('a past workout or a correction that enters a load under the floor is a ref
   assert.deepEqual(failures, []);
 });
 
+test('a load past ±2,000 kg is refused in the screen’s own words and written nowhere, never a failure; at the bound it lands', async (t) => {
+  const { api, engine, events, failures } = await open(t);
+  await assert.rejects(api.importSession({ ...trainingInput, sets: [{ ...trainingInput.sets[0], weightKg: 1e300 }] }),
+    { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+  assert.equal(engine.device.activeReplica.entries().length, 0, 'nothing is written');
+  await api.importSession(trainingInput);
+  const owed = engine.device.activeReplica.entries().length;
+  await assert.rejects(api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000.01 }),
+    { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+  const correction = { requestId: 'request00001', startedAt: 100, finishedAt: 900, routineName: null,
+    sets: [{ ...trainingInput.sets[0], setNumber: 1, weightKg: 2000.005 }] };
+  await assert.rejects(api.correctSession(trainingInput.id, correction), { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+  assert.equal(engine.device.activeReplica.entries().length, owed, 'nothing is written');
+  await api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000 });
+  assert.deepEqual((await api.session(trainingInput.id)).sets, [{ ...trainingInput.sets[0], weightKg: 2000, note: '' }]);
+  assert.deepEqual(events, [
+    { operation: 'session-import', outcome: 'refused' }, { operation: 'session-import', outcome: 'saved-local' },
+    { operation: 'set-correct', outcome: 'refused' }, { operation: 'session-correct', outcome: 'refused' },
+    { operation: 'set-correct', outcome: 'saved-local' },
+  ]);
+  assert.deepEqual(failures, []);
+});
+
 test('offline corrections retain named sets and keep confirmed serials until admission after restart', async (t) => {
   const { api, engine, reopen } = await open(t);
   const sets = [

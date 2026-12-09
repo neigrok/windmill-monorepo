@@ -25,8 +25,8 @@ Only a deployed build reports as `environment: production`. `scripts/test.mjs` d
 Sentry, though a branch that predates that rule can still report from CI as `development`: read production's failures under
 `environment:production`.
 
-Gym load validation accepts finite normalized values without a fixed kg cap; explicit zero remains
-distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
+Gym load validation accepts finite normalized values within ±2,000 kg; a load past it is a domain refusal
+with its bounded `refused` outcome, never a technical failure. Explicit zero remains distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
 existing unavailable slots, and creates no technical failure or event. Existing set, target, fix and
 import actions retain their bounded outcome events and storage/transport failure reporters. Fresh
 sender hellos use the existing sync diagnostics. Loads, numeric buffers, metric values and raw
