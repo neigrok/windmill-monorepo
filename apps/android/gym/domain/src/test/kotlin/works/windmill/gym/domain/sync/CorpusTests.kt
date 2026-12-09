@@ -21,7 +21,7 @@ import works.windmill.sync.testing.Vector
 class CorpusTests {
     val book = GymRules.book
     val corpus = ProductCorpus(book)
-    // The replica executor claims catalog/3's corpora; catalog/2's are the server's until they retire (gym Coach on the AI service §9).
+    // The replica executor claims catalog/3's corpora, as every executor does (gym Coach on the AI service §3).
     val catalog = Catalog(Contract.json("gym/catalog-3.json"))
     val paths = listOf("gym/domain/rules.json", "gym/domain/values.json", "gym/domain/notes-actions.json",
         "gym/domain/bodyweight-actions.json", "gym/domain/routines-actions.json", "gym/domain/catalogue-actions.json",
@@ -34,19 +34,16 @@ class CorpusTests {
 
     @Test fun everyProductFileIsClaimedAndEveryVectorPasses() {
         val files = Contract.files("gym")
-        // The server turn wire's stories, which this phone no longer speaks: its turn runs on the Coach engine, held to agent/turns/.
-        val turnWire = files.filter { it.startsWith("gym/turns/") }
         val readByCatalogTests = "gym/catalog-3.json"
         // A Coach message's shapes are no vectors: the model server admits a message's calls and receipt only in them, as ServerCorpusTests replays the gym admit vectors.
         val readByModelServer = "gym/domain/coach-message.schema.json"
-        val catalog2 = files.filter { it == "gym/catalog.json" || it.startsWith("gym/abilities/") }
         // The words Coach's model reads are no vectors: :gym's CoachWordsAssetsTests reads them from its assets.
         val coachWords = files.filter { it.startsWith("gym/coach/") }
         // The web's recovery of a start that lost a race, whose design on the phones is open (local-first open problems LP-6).
         val refusedStart = files.filter { it == "gym/domain/refused-start-actions.json" }
         // The web's Settings rows for the default rest and the rest sound, which no phone sets.
         val restSettings = files.filter { it == "gym/domain/rest-settings-actions.json" }
-        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + turnWire + catalog2 + coachWords + refusedStart + restSettings).sorted(), files)
+        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + coachWords + refusedStart + restSettings).sorted(), files)
         val failures = mutableListOf<String>()
         try { RuleBookParity.check(book, paths[0]) } catch (error: Exception) {
             failures += "${paths[0]} · ${error.message}"
@@ -74,8 +71,8 @@ class CorpusTests {
         val run = abilityCases - unseeded.toSet()
         val notOffered = run.count { abilityExpected(it)["refused"]?.str() == AbilityRefusal.notOffered.code }
         val refused = run.count { it.expect["refused"] != null } - notOffered
-        val notApplicable = catalog2.size + turnWire.size + coachWords.size + refusedStart.size + restSettings.size
-        println("Gym corpus: ${paths.size + abilities.size + 1}/${files.size} files, $cases cases, ${run.size} ability cases (${run.size - notOffered - refused} results byte-equal, $refused refused alike, $notOffered withheld or shares refused on the phone), ${unseeded.size} minting cases with no seeded id, $notApplicable explicitly not applicable (catalog/2, the turn wire, the words, the refused start, the rest settings), no unclaimed file")
+        val notApplicable = coachWords.size + refusedStart.size + restSettings.size
+        println("Gym corpus: ${paths.size + abilities.size + 1}/${files.size} files, $cases cases, ${run.size} ability cases (${run.size - notOffered - refused} results byte-equal, $refused refused alike, $notOffered withheld or shares refused on the phone), ${unseeded.size} minting cases with no seeded id, $notApplicable explicitly not applicable (the words, the refused start, the rest settings), no unclaimed file")
     }
 
     // gym Coach §3.5, INV-1, INV-2: the case's call through the executor's action over its records as its seat at its moment, beside a thread and a running Coach message of this replica's turn. A minting call's id is the server gate's seeded id (G-7): the turn is its seed, and the calls before it the ordinal's admitted predecessors, refused by their rule.

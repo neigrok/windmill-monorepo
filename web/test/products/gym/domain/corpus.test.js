@@ -53,16 +53,11 @@ const valuesFile = 'gym/domain/values.json';
 const ladderFile = 'gym-ladder.json';
 /** @type {string[]} */
 const pending = [];
-// The replica executor claims catalog/3's corpora; catalog/2's are the iPhone's and the server's until they retire (gym
-// Coach on the AI service §9), and the scripted turns are the server's turn wire. The web speaks neither, as Android does
-// not: its Coach runs on the device over catalog/3.
+// The replica executor claims catalog/3's corpora, as every executor does: Coach runs on the device over catalog/3.
 const catalog = new Catalog(Contract.json('gym/catalog-3.json'));
 const abilityFiles = Contract.files('gym/abilities-3');
 /** @type {Record<string, string>} */
 const notApplicable = {
-  ...Object.fromEntries(Contract.files('gym').filter((path) => path === 'gym/catalog.json' || path.startsWith('gym/abilities/'))
-    .map((path) => [path, 'catalog/2, which the web never speaks: its executor runs catalog/3 alone'])),
-  ...Object.fromEntries(Contract.files('gym').filter((path) => path.startsWith('gym/turns/')).map((path) => [path, 'the server turn wire, which the web never speaks'])),
   ...Object.fromEntries(Contract.files('gym').filter((path) => path.startsWith('gym/coach/'))
     .map((path) => [path, 'the words Coach\'s model reads are no vectors: coach/profile.test.js reads them'])),
   'gym/domain/coach-message.schema.json': 'the shape the server and the sync reference admit a Coach message\'s calls and receipt in, which holds no vectors',

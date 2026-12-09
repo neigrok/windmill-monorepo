@@ -10,11 +10,6 @@
 #include "platform/ai_service/AiGrantsClient.h"
 #include "platform/ai_service/AiServiceClient.h"
 #include "platform/ai_installations/PgAiInstallations.h"
-#include "products/gym/onboarding/PgOnboardingRepository.h"
-#include "products/gym/onboarding/OnboardingService.h"
-#include "products/gym/coach/AnthropicCoachModel.h"
-#include "products/gym/coach/CoachWords.h"
-#include "products/gym/coach/TurnService.h"
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/email/ResendClient.h"
 #include "platform/adapters/email/ResendEmailSender.h"
@@ -766,35 +761,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                   *gymProgram, *gymNotes,
                                                   *gymBodyweight, appBaseUrl);
 
-  // The words Coach's model reads parse here, so a malformed contract file stops the start rather than a turn.
-  gym::coach::CoachWords::shipped();
-
-  // The phone Coach's turn wire and anonymous onboarding run on ANTHROPIC_API_KEY, at COACH_ANTHROPIC_BASE_URL when
-  // set, under the platform's fuse, sink and budget.
-  const char* anthropicKey = std::getenv("ANTHROPIC_API_KEY");
-  const std::string coachBaseUrl = std::getenv("COACH_ANTHROPIC_BASE_URL") ? std::getenv("COACH_ANTHROPIC_BASE_URL") : kAnthropicBaseUrl;
-  auto gymCoachModel = std::make_shared<gym::coach::AnthropicCoachModel>(anthropicKey ? anthropicKey : "", coachBaseUrl,
-                                                                         sentry, aiFuse, aiSpendSink, aiCallBudget);
-  auto gymTurns = std::make_shared<gym::coach::TurnService>(gymCoachModel, gym::coach::gymCatalogs(), *gymTools, *gymDoor,
-                                                            *entitlements, aiInstallations, *systemClock,
-                                                            gym::coach::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")), sentry);
-  gymTurns->start();
-  lifetime.onStop([gymTurns] { gymTurns->stop(); }, gymCoachModel, gymTools, gymTrainingService, gymLog, gymProgram,
-                  gymCatalog, gymNotes, gymBodyweight, gymDoor, entitlements, entitlementCopy, aiUsageRepo, aiInstallations,
-                  tokens, systemClock, sentry, aiFuse, aiSpendSink, aiCallBudget);
-
-  std::shared_ptr<gym::OnboardingService> gymOnboarding;
-  if (aiInstallations) {
-    auto repository = std::make_shared<gym::PgOnboardingRepository>(pool);
-    auto messages = std::make_shared<AnthropicClient>(anthropicKey ? anthropicKey : "", coachBaseUrl);
-    auto model = std::make_shared<gym::AnthropicOnboarding>(messages, aiCallBudget, aiSpendSink, sentry);
-    gymOnboarding = std::make_shared<gym::OnboardingService>(repository, model, gymCatalog, aiInstallations,
-                                                            *tokens, *systemClock, sentry);
-    lifetime.watch(gymOnboarding, repository, model, messages, gymCatalog, aiInstallations, tokens, systemClock,
-                   sentry, aiCallBudget, aiSpendSink);
-    gymOnboarding->startRetention();
-  }
-
   // Every product's module behind one host, filtered by the grant the credential carries. A
   // duplicate tool name across two products refuses to boot.
   const std::vector<ToolModule> mcpModules{{*mcpTools, roadmapInstructions()},
@@ -1280,9 +1246,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                        .preferences = gymPreferences,
                        .bodyweight = gymBodyweight,
                        .authService = authService,
-                       .appBaseUrl = appBaseUrl,
-                       .onShutdown = [&lifetime](std::function<void()> stop) { lifetime.onStop(std::move(stop)); },
-                       .onboarding = gymOnboarding, .installations = aiInstallationApi, .turns = gymTurns, .failures = sentry};
+                       .appBaseUrl = appBaseUrl};
   gym::registerRoutes(app, gymDeps);
 
   const auto& syncRegistry = syncCatalog->registry();

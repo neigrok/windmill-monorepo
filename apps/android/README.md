@@ -33,8 +33,9 @@ Screens read colour from `MaterialTheme.colorScheme` and the room's own `Materia
 Dynamic colour is off: the brand palette is fixed.
 The app is portrait-only. Shared gym rules live in
 [backend architecture](../../backend/products/gym/ARCHITECTURE.md), UI rules in
-[brand foundations](../../docs/design/brand-foundations.md) and the Gym Figma file, and Coach's turn, wire and picture rules in
-[Gym Coach on the client](../../docs/foundation/mobile/gym_coach.md).
+[brand foundations](../../docs/design/brand-foundations.md) and the Gym Figma file. Coach's turn is in
+[Gym Coach on the AI service](../../docs/foundation/gym-coach-on-ai-service.md) §4, and its abilities, gate, records
+and pictures in [Gym Coach on the client](../../docs/foundation/mobile/gym_coach.md).
 
 ## Build
 

@@ -58,7 +58,6 @@ def server_config(environment=".env", state=None):
         switch = {}
     return {"image": env.get("SERVER_IMAGE", "ghcr.io/neigrok/windmill-monorepo:" + env.get("BACKEND_TAG", "latest")), "environment": {
         "AI_ALLOWANCES_ENABLED": env.get("AI_ALLOWANCES_ENABLED", "false"),
-        "COACH_MAX_OUTPUT_TOKENS": env.get("COACH_MAX_OUTPUT_TOKENS", "2000"),
         "AI_INSTALLATIONS_ENABLED": env.get("AI_INSTALLATIONS_ENABLED", "false"),
         "AI_INSTALLATION_PROXY_MODE": env.get("AI_INSTALLATION_PROXY_MODE", "cloudflare"),
         "AI_INSTALLATION_IP_HMAC_KEY": env.get("AI_INSTALLATION_IP_HMAC_KEY", ""),
@@ -1188,9 +1187,9 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(None, "FAIL required host command unavailable: docker compose\n",
                                               [["compose", "version"]])
 
-    def test_enabled_allowances_and_custom_cap_match_the_running_process_after_readiness(self):
+    def test_enabled_allowances_match_the_running_process_after_readiness(self):
         with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nCOACH_MAX_OUTPUT_TOKENS=1536\n")
+            out.write("AI_ALLOWANCES_ENABLED=true\n")
         self.state(healthFailures=1, healthResponses=["302"])
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
@@ -1358,7 +1357,6 @@ class DeployProductionTest(unittest.TestCase):
             ({"serverImage": "PRIVATE_DEPLOY_SECRET"}, "running server image differs from intended image"),
             ({"serverImageId": "sha256:old"}, "running server image differs from intended image"),
             ({"serverEnvironment": {"AI_ALLOWANCES_ENABLED": "true"}}, "running server AI_ALLOWANCES_ENABLED differs from intended configuration"),
-            ({"serverEnvironment": {"COACH_MAX_OUTPUT_TOKENS": "8000"}}, "running server COACH_MAX_OUTPUT_TOKENS differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATION_PROXY_MODE": "direct"}}, "running server AI_INSTALLATION_PROXY_MODE differs from intended configuration"),
             ({"unhealthy": True}, "running server did not advertise the candidate sync compatibility")]:
@@ -1883,7 +1881,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "services/analytics/crates/service/src/main.rs",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
-                   "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog.json",
+                   "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
                    "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
@@ -1908,7 +1906,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/embedder/server.js", {"BACKEND"}),
             ("packages/api-contract/sync/gym.registry.json", {"BACKEND"}),
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
-            ("packages/api-contract/gym/catalog.json", {"BACKEND"}),
+            ("packages/api-contract/gym/catalog-3.json", {"BACKEND"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS"}),
@@ -2215,7 +2213,7 @@ class DeployWorkflowTest(unittest.TestCase):
         root = SCRIPT.parents[2]
         workflow = (root / ".github/workflows/backend.yml").read_text()
         probes = [line for line in workflow.splitlines() if "curl " in line and "/v1/sync/hello" in line]
-        self.assertEqual(len(probes), 3)
+        self.assertEqual(len(probes), 2)
         versions = [int(re.search(r"Sync-Schema: (\d+)", line).group(1)) for line in probes]
         registries = [json.loads(path.read_text()) for path in (root / "packages/api-contract/sync").glob("*.registry.json")]
         minimum = max(registry["minVersion"] for registry in registries)

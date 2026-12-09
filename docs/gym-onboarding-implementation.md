@@ -1,11 +1,10 @@
 # Gym Coach onboarding
 
-Gym setup uses the existing Coach room. A signed-in lifter's Coach runs the phone's turn
-([gym Coach](foundation/mobile/gym_coach.md)), where `create_routine` lands a new routine at once;
-anonymous iOS requests use a server-issued installation credential and bounded conversation
-context. Coach can return text without routines. An anonymous request's routines remain drafts until
-the human reviews and saves them, and confirmation imports the returned collection atomically on
-the phone.
+Gym setup uses the existing Coach room. A lifter's Coach, signed in or signed out, runs the phone's turn
+([gym Coach](foundation/mobile/gym_coach.md)), where `create_routine` lands a new routine at once. Coach can
+return text without routines. A signed-out answer an earlier version kept on the phone holds its routines as
+drafts until the person applies them on the card under it, which imports the collection atomically on the
+phone.
 
 ## Design sources
 
@@ -61,8 +60,7 @@ immediately restores capacity. Admission remains server-controlled.
 
 Silence between streamed deltas is not a connection failure. Reconnecting indicates an actual
 transport failure; recovery resumes the same logical turn and clears the warning. Terminal failure
-preserves partial output and offers retry. Anonymous Stop cancels local waiting, explains that the
-request may still finish, and keeps the same request recoverable.
+preserves partial output and offers retry.
 
 ## Structure
 
@@ -72,22 +70,20 @@ request may still finish, and keeps the same request recoverable.
   retained pending routine drafts. Clients never infer creation from generated prose.
 - Signed-in Coach creates a routine under the id it minted, so a lost reply replays the same routine;
   a routine that already stands changes only through a proposal the lifter applies.
-- Anonymous requests carry bounded recent conversation context and inline image data when supplied.
-  Installation identity, request recovery and account identity remain separate boundaries.
-- The Gym domain imports an explicitly confirmed anonymous routine collection and its replay
+- Signed out, the turn runs under the phone's installation credential
+  ([gym Coach](foundation/mobile/gym_coach.md) §8). Installation identity and account identity remain separate
+  boundaries.
+- The Gym domain imports an archived signed-out answer's confirmed routine collection and its replay
   receipt in one Plan. Account adoption owns the resulting local routines. Local Coach history and
   photos follow the same Add/Discard decision, without promising cloud chat backup.
 
 Installation credentials are separate from account credentials, so ordinary sign-out cannot reset
 the trial. Binding waits for credential issuance already in flight. IPv6 rate limits group a /64.
 Technical request slots remain separate from lifetime USD balance; a temporary free-pool pause
-must not permanently consume trial access. Recovery tombstones prevent a second dispatch.
+must not permanently consume trial access.
 
-A retained response survives local persistence failure and can be saved again without another
-provider request. Seat checks guard both response handling and the domain commit. Disabling new
-anonymous admission preserves account binding and saved-result recovery. A rejected installation
-credential does not reopen the trial; transport or accounting failures still prevent dispatch until
-binding can be resolved.
+Seat checks guard both an archived answer's apply and the domain commit. A rejected installation
+credential does not reopen the trial.
 
 ## Verification boundary
 
@@ -110,7 +106,8 @@ does not inherit a previous release's test totals, live-provider run or TestFlig
 
 ## Release compatibility and maintenance
 
-A build that still asks the retired server Coach (`POST /v1/gym/ask`) is answered 410
+A build that still asks the retired server Coach (`POST /v1/gym/ask`, the turn wire under
+`/v1/gym/coach/turns` or anonymous onboarding under `/v1/gym/coach/onboarding`) is answered 410
 `client-update-required` before anything is read ([gym ARCHITECTURE](../backend/products/gym/ARCHITECTURE.md) §8.1).
 
 Keep setup within the Coach conversation and reuse one receipt shape for single or multiple

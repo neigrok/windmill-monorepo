@@ -611,24 +611,8 @@ create table if not exists ai_installation_network_admissions (
 );
 create index if not exists ai_installation_network_admissions_expiry on ai_installation_network_admissions (expires_at_ms);
 
-create table if not exists gym_coach_onboarding (
-  device_id text not null references ai_installations(id),
-  request_id text not null,
-  input_hash text not null check (length(input_hash) = 64),
-  result_id text not null,
-  state text not null check (state in ('pending', 'completed', 'failed', 'expired')),
-  payload jsonb,
-  error_code text not null default '',
-  created_at_ms bigint not null,
-  lease_until_ms bigint not null,
-  expires_at_ms bigint not null,
-  terminal_at_ms bigint not null default 0,
-  primary key (device_id, request_id),
-  check ((state = 'completed') = (payload is not null))
-);
-create index if not exists gym_coach_onboarding_active_expiry on gym_coach_onboarding (expires_at_ms) where state <> 'expired';
-create index if not exists gym_coach_onboarding_pending_lease on gym_coach_onboarding (lease_until_ms) where state = 'pending';
-create index if not exists gym_coach_onboarding_device_created on gym_coach_onboarding (device_id, created_at_ms);
+-- Anonymous onboarding's requests go with the server's Coach (gym Coach on the AI service §8, §9).
+drop table if exists gym_coach_onboarding;
 
 
 create table if not exists ai_budget_balances (

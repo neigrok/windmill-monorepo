@@ -141,7 +141,7 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   const auto principal = installations->authenticate(token);
   REQUIRE(principal);
   CHECK_EQ(principal->boundAccount(), std::optional<std::string>{account.id.str()});
-  CHECK_EQ(installations->admitGeneration(*principal, "request", "127.0.0.1"), AiInstallationCode::DeviceBound);
+  CHECK_EQ(installations->admitPass(*principal, "127.0.0.1"), AiInstallationCode::DeviceBound);
   CHECK_EQ(installations->bind(*principal, UserId{"55555555-5555-5555-5555-555555555555"}), AiBudgetCode::Conflict);
   rows.fail = true;
   api.current(request(installation), [&](const auto& value) { response = value; });
@@ -209,7 +209,7 @@ TEST(ai_installation_binding_survives_disabled_anonymous_admission_without_a_net
     REQUIRE(principal);
     expected["allowance"] = aiAllowanceJson(disabled->allowance(*principal));
     CHECK(*response->getJsonObject() == expected);
-    CHECK_EQ(disabled->admitGeneration(*principal, "request", "192.0.2.1"), AiInstallationCode::Unavailable);
+    CHECK_EQ(disabled->admitPass(*principal, "192.0.2.1"), AiInstallationCode::Unavailable);
   }
   api.issue(request(""), [&](const auto& value) { response = value; });
   CHECK_EQ(response->getStatusCode(), drogon::k503ServiceUnavailable);

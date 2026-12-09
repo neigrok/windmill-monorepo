@@ -83,7 +83,7 @@ std::string privacySafeLogBody(const std::string& body, const std::string& sourc
       "RetentionSweep.h", "ClosedAccountSweep.h", "ResendWebhookApi.cpp", "PgSweepMutex.h", "EventsApi.cpp",
       "FeedbackApi.cpp", "OAuthApi.cpp", "ForkSignup.cpp", "EchoSweep.cpp", "NudgeSweep.cpp",
       "EchoDerivations.cpp", "AppleOAuthClient.cpp", "AnthropicStream.cpp", "AiCallBudget.cpp",
-      "TurnService.cpp", "PhoneToolHost.cpp", "OwnerFollows.cpp", "GalleryApi.cpp",
+      "OwnerFollows.cpp", "GalleryApi.cpp",
       "DoorForks.cpp", "FeedFollower.cpp", "AiBudgetService.cpp",
       "UnbindSweep.cpp", "AiServiceClient.cpp", "GrantSweep.cpp", "ServerEventResender.cpp"};
   const std::string safeSource = privacySafeLogSource(source);

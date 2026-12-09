@@ -35,11 +35,6 @@ class GymHttpCompatibilityTest(unittest.TestCase):
                   ("POST", "/sessions/fixture01/share"), ("DELETE", "/sessions/fixture01/share"),
                   ("GET", "/shared/" + "A" * 43), ("GET", "/history"), ("POST", "/log-shares"),
                   ("GET", "/log-shares"), ("DELETE", "/log-shares/fixture01"), ("GET", "/shared-logs/" + "A" * 43)]
-        if os.environ.get("WM_GYM_HTTP_VENDOR") == "1":
-            routes += [("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
-                       ("POST", "/coach/turns/fixture01/results"), ("POST", "/coach/turns/fixture01/stop")]
-        if os.environ.get("WM_GYM_HTTP_ONBOARDING") == "1":
-            routes += [("POST", "/coach/onboarding"), ("GET", "/coach/onboarding/fixture01")]
         registry = Path(__file__).resolve().parents[3] / "packages/api-contract/sync/gym.registry.json"
         old = str(json.loads(registry.read_text())["minVersion"] - 1)
         for method, path in routes:
@@ -58,7 +53,10 @@ class GymHttpCompatibilityTest(unittest.TestCase):
                    ("DELETE", "/threads/fixture01"), ("PUT", "/threads/fixture01/attachments/fixture01"),
                    ("GET", "/threads/fixture01/attachments/fixture01"),
                    ("POST", "/threads/fixture01/generations/fixture01/stop"),
-                   ("POST", "/threads/fixture01/generations/fixture01/routines/fixture01/confirm")]
+                   ("POST", "/threads/fixture01/generations/fixture01/routines/fixture01/confirm"),
+                   ("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"), ("POST", "/coach/turns/fixture01/results"),
+                   ("POST", "/coach/turns/fixture01/stop"), ("POST", "/coach/onboarding"),
+                   ("GET", "/coach/onboarding/fixture01")]
         for schema in [None, "malformed", SCHEMA]:
             for method, path in retired:
                 with self.subTest(method=method, path=path, schema=schema):
@@ -76,17 +74,6 @@ class GymHttpCompatibilityTest(unittest.TestCase):
             headers = {name.lower(): value for name, value in headers.items()}
             self.assertEqual(headers["access-control-allow-origin"], os.environ["WM_GYM_HTTP_ORIGIN"])
             self.assertIn("sync-schema", headers["access-control-allow-headers"])
-
-    def test_absent_conditional_routes_remain_404(self):
-        routes = []
-        if os.environ.get("WM_GYM_HTTP_VENDOR") != "1":
-            routes += [("POST", "/coach/turns"), ("GET", "/coach/turns/fixture01"),
-                       ("POST", "/coach/turns/fixture01/results"), ("POST", "/coach/turns/fixture01/stop")]
-        if os.environ.get("WM_GYM_HTTP_ONBOARDING") != "1":
-            routes += [("POST", "/coach/onboarding"), ("GET", "/coach/onboarding/fixture01")]
-        for method, path in routes:
-            with self.subTest(method=method, path=path):
-                self.assertEqual(self.request(method, "/v1/gym" + path)[0], 404)
 
 
 if __name__ == "__main__":

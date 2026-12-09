@@ -8,11 +8,10 @@
 #include <functional>
 #include <set>
 #include <string>
-#include <utility>
 #include <vector>
 
 // packages/api-contract/gym/catalog-3.json is the catalog of every door (gym-coach-on-ai-service.md §3, R-11), and MCP
-// lists its tools byte for byte; catalog.json is catalog/2, which released builds open turns with until the cutover.
+// lists its tools byte for byte.
 using namespace wm;
 using namespace wm::gym;
 
@@ -21,11 +20,6 @@ namespace {
 const Json::Value& catalog() {
   static const Json::Value parsed = sync::parseJson(catalog3Text());
   return parsed;
-}
-
-// Both files the server serves, each with the version it names.
-std::vector<std::pair<std::string, Json::Value>> servedFiles() {
-  return {{"catalog/2", sync::parseJson(catalog2Text())}, {"catalog/3", catalog()}};
 }
 
 // The abilities the server declares a tool for: every entry but those marked `"declared": false`.
@@ -56,37 +50,33 @@ std::vector<std::string> openObjects(const Json::Value& schema) {
 
 }
 
-TEST(gym_catalog_files_name_their_version_and_every_ability_carries_exactly_the_declared_fields) {
-  for (const auto& [version, file] : servedFiles()) {
-    REQUIRE_EQ(file["catalog"].asString(), version);
-    REQUIRE(file["abilities"].isArray());
-    const std::set<std::string> fields{"name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui"};
-    std::set<std::string> names;
-    for (const Json::Value& ability : file["abilities"]) {
-      std::set<std::string> carried;
-      for (const std::string& field : ability.getMemberNames()) carried.insert(field);
-      if (ability.isMember("declared")) {
-        CHECK(ability["declared"] == Json::Value(false));
-        carried.erase("declared");
-      }
-      if (ability.isMember("since")) {
-        CHECK(ability["since"] == Json::Value("catalog/2"));
-        carried.erase("since");
-      }
-      // Whether a device turn declares the tool strict to the provider: catalog/3's word, every ability's.
-      CHECK_EQ(ability.isMember("strict"), version == "catalog/3");
-      if (ability.isMember("strict")) {
-        CHECK(ability["strict"].isBool());
-        carried.erase("strict");
-      }
-      CHECK(carried == fields);
-      CHECK(names.insert(ability["name"].asString()).second);
-      CHECK((std::set<std::string>{"read", "add", "change", "remove"}.contains(ability["class"].asString())));
-      CHECK((std::set<std::string>{"runs", "proposes", "withheld"}.contains(ability["agent"].asString())));
-      CHECK((std::set<std::string>{"any", "bound"}.contains(ability["seats"].asString())));
-      CHECK(!ability["phrase"].asString().empty() && !ability["phrase"].asString().ends_with('.'));
-      CHECK(!ability["ui"].asString().empty());
+TEST(gym_catalog_names_its_version_and_every_ability_carries_exactly_the_declared_fields) {
+  const Json::Value& file = catalog();
+  REQUIRE_EQ(file["catalog"].asString(), std::string("catalog/3"));
+  REQUIRE(file["abilities"].isArray());
+  const std::set<std::string> fields{"name", "description", "input", "result", "class", "agent", "seats", "phrase", "ui",
+                                     "strict"};
+  std::set<std::string> names;
+  for (const Json::Value& ability : file["abilities"]) {
+    std::set<std::string> carried;
+    for (const std::string& field : ability.getMemberNames()) carried.insert(field);
+    if (ability.isMember("declared")) {
+      CHECK(ability["declared"] == Json::Value(false));
+      carried.erase("declared");
     }
+    if (ability.isMember("since")) {
+      CHECK(ability["since"] == Json::Value("catalog/2"));
+      carried.erase("since");
+    }
+    // Whether a device turn declares the tool strict to the provider.
+    CHECK(ability["strict"].isBool());
+    CHECK(carried == fields);
+    CHECK(names.insert(ability["name"].asString()).second);
+    CHECK((std::set<std::string>{"read", "add", "change", "remove"}.contains(ability["class"].asString())));
+    CHECK((std::set<std::string>{"runs", "proposes", "withheld"}.contains(ability["agent"].asString())));
+    CHECK((std::set<std::string>{"any", "bound"}.contains(ability["seats"].asString())));
+    CHECK(!ability["phrase"].asString().empty() && !ability["phrase"].asString().ends_with('.'));
+    CHECK(!ability["ui"].asString().empty());
   }
 }
 
@@ -103,9 +93,8 @@ TEST(gym_catalog_derived_result_metrics_admit_explicit_null) {
       collect(schema[key]);
     }
   };
-  for (const auto& [version, file] : servedFiles())
-    for (const auto& ability : file["abilities"]) collect(ability["result"]);
-  CHECK_EQ(metrics.size(), std::size_t(23));
+  for (const auto& ability : catalog()["abilities"]) collect(ability["result"]);
+  CHECK_EQ(metrics.size(), std::size_t(12));
   const auto expected = sync::parseJson(R"({"type":["number","null"]})");
   for (const auto& schema : metrics) {
     CHECK_EQ(schema, expected);
@@ -141,40 +130,6 @@ TEST(gym_catalog_3_is_what_mcp_lists_byte_for_byte) {
   }
   for (const auto& [name, ability] : abilities)
     ::testing::fail(("catalog-3.json declares " + name + ", which the server does not list").c_str(), __FILE__, __LINE__);
-}
-
-// The two files hold one set of abilities, each of one class, agent rule and seats: catalog/3 moved inputs, says which
-// tools a device turn declares strict, and answers list_sessions with a row that names its lifts and holds no plan.
-// Every other ability returns the same in both.
-TEST(gym_catalog_2_and_catalog_3_differ_in_what_they_take_and_in_the_log_row) {
-  const Json::Value second = sync::parseJson(catalog2Text());
-  REQUIRE_EQ(second["abilities"].size(), catalog()["abilities"].size());
-  for (Json::ArrayIndex i = 0; i < second["abilities"].size(); ++i) {
-    Json::Value older = second["abilities"][i];
-    Json::Value newer = catalog()["abilities"][i];
-    for (const char* moved : {"input", "description"}) {
-      older.removeMember(moved);
-      newer.removeMember(moved);
-    }
-    newer.removeMember("strict");
-    if (newer["name"] == "list_sessions") {
-      // catalog/3's row drops the frozen plan, adds a line per movement and names the top set's movement; the rest is catalog/2's.
-      const auto without = [](const Json::Value& names, const std::string& name) {
-        Json::Value kept(Json::arrayValue);
-        for (const Json::Value& each : names)
-          if (each.asString() != name) kept.append(each);
-        return kept;
-      };
-      Json::Value& olderRow = older["result"]["properties"]["sessions"]["items"];
-      Json::Value& newerRow = newer["result"]["properties"]["sessions"]["items"];
-      olderRow["properties"].removeMember("plan");
-      newerRow["properties"].removeMember("movements");
-      newerRow["required"] = without(newerRow["required"], "movements");
-      newerRow["properties"]["topSet"]["properties"].removeMember("exerciseId");
-      newerRow["properties"]["topSet"]["required"] = without(newerRow["properties"]["topSet"]["required"], "exerciseId");
-    }
-    CHECK_EQ(sync::jcs(older), sync::jcs(newer));
-  }
 }
 
 // A read is a `read`-level tool, a removal a `delete`-level one, and only a `propose_*` tool proposes (INV-6, INV-7).

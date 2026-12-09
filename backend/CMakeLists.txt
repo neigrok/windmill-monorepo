@@ -177,11 +177,6 @@ target_link_libraries(windmill_journal PUBLIC windmill_platform)
 # --- gym domain, application and sync binding. Other adapters join this library below.
 # Depends on windmill_platform only, never another product.
 add_library(windmill_gym
-  products/gym/onboarding/Onboarding.cpp
-  products/gym/onboarding/PgOnboardingRepository.cpp
-  products/gym/onboarding/AnthropicOnboarding.cpp
-  products/gym/onboarding/OnboardingService.cpp
-  products/gym/onboarding/OnboardingApi.cpp
   products/gym/domain/Training.cpp
   products/gym/domain/Preferences.cpp
   products/gym/domain/Routine.cpp
@@ -215,14 +210,8 @@ wm_register_sync_product(windmill_journal wm::journal::engine journal.registry.j
 wm_register_sync_product(windmill_roadmap wm::roadmap::engine roadmap.registry.json)
 file(READ "${WM_API_CONTRACT_DIR}/sync/composition.json" WM_COMPOSITION)
 wm_validate_sync_composition("${WM_COMPOSITION}" "${WM_BOUND_REGISTRIES}")
-# The gym ability catalogs the tool declarations are read from: catalog/3, every door's, and catalog/2, which the turns
-# of builds released before it open until the cutover (gym-coach-on-ai-service.md §3, §8).
+# The gym ability catalog the tool declarations are read from: catalog/3, every door's (gym-coach-on-ai-service.md §3).
 wm_embed_registry(windmill_gym wm::gym catalog3Text "${WM_API_CONTRACT_DIR}/gym/catalog-3.json")
-wm_embed_registry(windmill_gym wm::gym catalog2Text "${WM_API_CONTRACT_DIR}/gym/catalog.json")
-# The words a Coach turn's model reads (gym/coach/README.md), the same files every app ships.
-wm_embed_registry(windmill_gym wm::gym::coach coachPromptText "${WM_API_CONTRACT_DIR}/gym/coach/prompt.md")
-wm_embed_registry(windmill_gym wm::gym::coach coachFirstContentText "${WM_API_CONTRACT_DIR}/gym/coach/first-content.json")
-wm_embed_registry(windmill_gym wm::gym::coach coachRefusalsText "${WM_API_CONTRACT_DIR}/gym/coach/refusals.json")
 # The shapes a Coach message's calls and receipt take, which gym's binding admits them by (gym/domain/README.md).
 wm_embed_registry(windmill_gym wm::gym::engine coachMessageSchemaText "${WM_API_CONTRACT_DIR}/gym/domain/coach-message.schema.json")
 
@@ -255,7 +244,6 @@ include_directories(BEFORE SYSTEM "${WM_DROGON_PREFIX}/include")
 find_package(libpqxx CONFIG REQUIRED)
 find_package(OpenSSL REQUIRED)  # magic-link token entropy + digests (platform/adapters/crypto)
 find_package(CURL REQUIRED)
-find_package(ZLIB REQUIRED)
 if(NOT TARGET JsonCpp::JsonCpp)
   find_package(jsoncpp CONFIG REQUIRED)
 endif()
@@ -342,9 +330,6 @@ add_executable(windmill_domain_tests
   test/products/gym/sync/GymRulesTest.cpp
   test/products/journal/sync/JournalRulesTest.cpp
   test/products/journal/sync/JournalFeedTest.cpp
-  test/products/gym/onboarding/OnboardingTest.cpp
-  test/products/gym/onboarding/OnboardingServiceTest.cpp
-  test/products/gym/onboarding/AnthropicOnboardingTest.cpp
   test/products/gym/domain/TrainingTest.cpp
   test/products/gym/domain/PreferencesTest.cpp
   test/products/gym/domain/RoutineTest.cpp
@@ -356,19 +341,14 @@ add_executable(windmill_domain_tests
   test/products/gym/domain/RecordTest.cpp
   test/products/gym/domain/ReadReceiptTest.cpp
   test/products/gym/domain/NoteTest.cpp
-  test/products/gym/domain/BodyweightTest.cpp
-  test/products/gym/coach/AbilityCatalogTest.cpp
-  test/products/gym/coach/CoachWordsTest.cpp
-  test/products/gym/coach/TurnGateTest.cpp
-  test/products/gym/coach/TurnServiceTest.cpp)
+  test/products/gym/domain/BodyweightTest.cpp)
 target_link_libraries(windmill_domain_tests PRIVATE windmill_roadmap windmill_probe windmill_product_sync)
 # The corpus and the product registries are read from the contract at run time, so the tests see every file the
-# contract holds; the gym turn exchanges (gym/turns), the gym domain vectors (gym/domain), roadmap's read vectors
+# contract holds; the gym domain vectors (gym/domain), roadmap's read vectors
 # (roadmap/domain), the roadmap's web addresses (roadmap-addresses.json) and the link urls a person is shown
 # (roadmap-link-urls.json) the same way.
 target_compile_definitions(windmill_domain_tests PRIVATE WM_SYNC_CONTRACT_DIR="${WM_API_CONTRACT_DIR}/sync"
-  WM_GYM_TURNS_DIR="${WM_API_CONTRACT_DIR}/gym/turns" WM_GYM_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/gym/domain"
-  WM_GYM_RELEASED_TURN_TOOLS="${CMAKE_SOURCE_DIR}/test/products/gym/coach/released-turn-tools.json"
+  WM_GYM_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/gym/domain"
   WM_ROADMAP_ADDRESSES="${WM_API_CONTRACT_DIR}/roadmap-addresses.json"
   WM_ROADMAP_DOMAIN_DIR="${WM_API_CONTRACT_DIR}/roadmap/domain"
   WM_ROADMAP_LINK_URLS="${WM_API_CONTRACT_DIR}/roadmap-link-urls.json"
@@ -387,7 +367,6 @@ add_test(NAME deploy_stop_grace COMMAND ${CMAKE_COMMAND} -DCOMPOSE=${CMAKE_SOURC
 
 # The adapters, folded straight into windmill_platform / windmill_roadmap / windmill_journal / windmill_gym, so a
 # product is one library with its vendor edges in it.
-target_link_libraries(windmill_gym PUBLIC ZLIB::ZLIB)
 # Platform adapters: the vendor edges + the MCP transport engine (McpServer/McpHttpEndpoint) —
 # transport-agnostic, product-neutral. Resources rides here because the engine reads its catalog.
 target_sources(windmill_platform PRIVATE
@@ -510,17 +489,8 @@ target_sources(windmill_gym PRIVATE
   products/gym/adapters/http/PreferencesApi.cpp
   products/gym/adapters/http/NotesApi.cpp
   products/gym/adapters/http/BodyweightApi.cpp
-  products/gym/adapters/http/CoachImage.cpp
   products/gym/adapters/mcp/GymTools.cpp
   products/gym/adapters/mcp/GymToolCatalog.cpp
-  products/gym/coach/Turn.cpp
-  products/gym/coach/AbilityCatalog.cpp
-  products/gym/coach/CoachWords.cpp
-  products/gym/coach/TurnGate.cpp
-  products/gym/coach/PhoneToolHost.cpp
-  products/gym/coach/AnthropicCoachModel.cpp
-  products/gym/coach/TurnService.cpp
-  products/gym/coach/TurnApi.cpp
   products/gym/routes.cpp)
 
 # One process serves REST, the sync engine and MCP. main.cpp is the
@@ -580,9 +550,9 @@ add_test(NAME roadmap_routes COMMAND ${Python3_EXECUTABLE}
 set_tests_properties(roadmap_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 add_test(NAME auth_differential COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/e2e/auth_differential_test.py)
-add_test(NAME anonymous_coach COMMAND ${Python3_EXECUTABLE}
-  -m unittest -v anonymous_coach_test gym_http_test)
-set_tests_properties(anonymous_coach PROPERTIES
+add_test(NAME gym_http COMMAND ${Python3_EXECUTABLE}
+  -m unittest -v gym_http_test)
+set_tests_properties(gym_http PROPERTIES
   WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/test/e2e"
   ENVIRONMENT "WM_API_CONTRACT_DIR=${WM_API_CONTRACT_DIR}")
 # deploy-production.sh against a modeled Docker host: promotion, the kept database password, Caddy's proof and refusals.
@@ -622,7 +592,6 @@ target_link_libraries(windmill_mcp_tests PRIVATE windmill_roadmap windmill_produ
 target_compile_definitions(windmill_mcp_tests PRIVATE
   WM_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus.json"
   WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
-  WM_GYM_ABILITIES_DIR="${WM_API_CONTRACT_DIR}/gym/abilities"
   WM_GYM_ABILITIES_3_DIR="${WM_API_CONTRACT_DIR}/gym/abilities-3")
 add_test(NAME mcp COMMAND windmill_mcp_tests)
 
@@ -745,17 +714,11 @@ add_executable(windmill_adapters_tests
   test/products/gym/adapters/http/PreferencesApiTest.cpp
   test/products/gym/adapters/http/NotesApiTest.cpp
   test/products/gym/adapters/http/BodyweightApiTest.cpp
-  test/products/gym/adapters/http/CoachImageTest.cpp
-  test/products/gym/onboarding/PgOnboardingRepositoryTest.cpp
-  test/products/gym/onboarding/OnboardingApiTest.cpp
-  test/products/gym/coach/TurnApiTest.cpp
-  test/products/gym/coach/AnthropicCoachModelTest.cpp
   test/products/gym/application/TrainingServiceTest.cpp
   test/products/gym/application/TrainingReadsCorpusTest.cpp
   test/products/gym/sync/GymProgramDoorTest.cpp
   test/products/gym/sync/GymCatalogDoorTest.cpp
   test/products/gym/sync/GymNotesDoorTest.cpp
-  test/products/gym/sync/GymCoachDoorTest.cpp
   test/products/gym/adapters/postgres/PgLogHistoryTest.cpp
   test/products/gym/adapters/postgres/PgLogRepositoryTest.cpp
   test/products/gym/adapters/postgres/PgCatalogRepositoryTest.cpp
