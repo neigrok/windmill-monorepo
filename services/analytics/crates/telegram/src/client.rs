@@ -49,6 +49,18 @@ pub enum Failure {
 
 // The client parses every body itself, so reqwest's errors, a body cut short among them, are the transport's.
 impl Failure {
+    // Whether the failure is the sink's rather than one message's: a transport failure, a 5xx, a 429 or a refused token
+    // stops every send until it passes, while any other refusal is the message's alone.
+    pub fn stops_sending(self) -> bool {
+        match self {
+            Self::Timeout | Self::Connect | Self::Decode | Self::Blocked => true,
+            Self::Status(code) => matches!(code, 401 | 403 | 429 | 500..=599),
+            Self::MessageGone | Self::ChatNotFound | Self::TooLong | Self::Parse | Self::Empty => {
+                false
+            }
+        }
+    }
+
     fn transport(error: reqwest::Error) -> Self {
         let error = error.without_url();
         if error.is_timeout() {
@@ -200,6 +212,11 @@ pub struct Telegram {
 
 impl Telegram {
     pub const API: &str = "https://api.telegram.org";
+    // The longest a send or an edit takes: its turn's wait, then one request.
+    pub const LONGEST_CALL: Duration = LONGEST_WAIT.saturating_add(REQUEST_TIMEOUT);
+    // The longest a poll takes: deleting a webhook, the long poll, and answering what it brought.
+    pub const POLL_DEADLINE: Duration =
+        POLL_TIMEOUT.saturating_add(REQUEST_TIMEOUT.saturating_mul(3));
 
     pub fn new(
         api: &str,
@@ -326,6 +343,7 @@ impl Telegram {
     // A webhook set on the bot stops polling (§8): it is deleted before the first poll and again after a 409.
     pub async fn poll(&self, offset: Offset) -> Result<Updates, Failure> {
         let started = Instant::now();
+        let deadline = started + Self::POLL_DEADLINE;
         let fetched: Result<Vec<Update>, (&str, Refusal)> = async {
             if !self.webhook_deleted.load(Ordering::Acquire) {
                 self.call::<IgnoredAny>(&self.endpoints.delete_webhook, json!({}), REQUEST_TIMEOUT)
@@ -390,13 +408,21 @@ impl Telegram {
                     continue;
                 }
             };
-            let answered = self
-                .call::<IgnoredAny>(
-                    &self.endpoints.answer_callback_query,
-                    json!({"callback_query_id": callback.query}),
-                    REQUEST_TIMEOUT,
-                )
-                .await;
+            // Answers share what is left of the poll's deadline; an acknowledgement unanswered still counts.
+            let left = deadline
+                .saturating_duration_since(Instant::now())
+                .min(REQUEST_TIMEOUT);
+            let answered = match left.is_zero() {
+                true => Err(Refusal::Failed(Failure::Timeout)),
+                false => {
+                    self.call::<IgnoredAny>(
+                        &self.endpoints.answer_callback_query,
+                        json!({"callback_query_id": callback.query}),
+                        left,
+                    )
+                    .await
+                }
+            };
             let duration_ms = started.elapsed().as_millis() as u64;
             match answered {
                 Ok(_) => tracing::info!(

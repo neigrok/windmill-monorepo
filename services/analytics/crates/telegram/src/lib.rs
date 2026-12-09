@@ -1,7 +1,9 @@
 mod client;
 mod message;
+mod render;
 mod updates;
 
+pub use analytics_domain::AlertId;
 pub use client::{BotToken, Failure, SetupFailure, Sound, Telegram};
 pub use message::Message;
 pub use updates::{Acknowledgement, Ignored, Offset, Updates};
@@ -15,6 +17,3 @@ pub struct UserId(pub i64);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct MessageId(pub i64);
-
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct AlertId(pub u64);
