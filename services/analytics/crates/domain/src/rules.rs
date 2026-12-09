@@ -1,4 +1,4 @@
-use crate::{Metric, Pool, ReadState, Sample, Source, Unit, UnixMillis};
+use crate::{Alert, AlertId, Metric, Pool, ReadState, Sample, Source, Unit, UnixMillis};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -230,6 +230,19 @@ impl Rule {
         }
     }
 
+    // Whether the alert is this rule's: its id, one of its subjects, and facts of its kind. A rule whose subjects or
+    // kind changed in the file no longer watches the alerts it opened before.
+    pub fn watches(&self, alert: &Alert) -> bool {
+        let kind = matches!(
+            (self.kind, alert.firing.facts),
+            (Kind::Level { .. }, Facts::Level { .. })
+                | (Kind::Runway { .. }, Facts::Runway { .. })
+                | (Kind::Flag { .. }, Facts::Flag)
+                | (Kind::Count { .. }, Facts::Count { .. })
+        );
+        alert.rule == self.id && self.subjects.contains(&alert.subject) && kind
+    }
+
     // `open` is how the subject's open alert last fired; a stale source answers unknown (spec §5.2).
     pub fn evaluate(
         &self,
@@ -292,6 +305,44 @@ impl Rules {
 
     pub fn all(&self) -> &[Rule] {
         &self.0
+    }
+
+    // The rules judged after each reading of `source`.
+    pub fn of(&self, source: Source) -> impl Iterator<Item = &Rule> {
+        self.0.iter().filter(move |rule| rule.source == source)
+    }
+
+    // What judging every rule of `source` at `now` reads: each metric any of them reads, from the earliest lookback.
+    pub fn reads(&self, source: Source, now: UnixMillis) -> Reads {
+        let mut reads = Reads {
+            metrics: Vec::new(),
+            since: now,
+        };
+        for rule in self.of(source) {
+            for &subject in &rule.subjects {
+                let read = rule.reads(subject, now);
+                reads.since = reads.since.min(read.since);
+                for metric in read.metrics {
+                    if !reads.metrics.contains(&metric) {
+                        reads.metrics.push(metric);
+                    }
+                }
+            }
+        }
+        reads
+    }
+
+    // Each open alert no rule watches any more, resolved at `now`: its rule left the file, or no longer watches its
+    // subject, or is of another kind.
+    pub fn retire(&self, open: &[(AlertId, Alert)], now: UnixMillis) -> Vec<(AlertId, Alert)> {
+        open.iter()
+            .filter(|(_, alert)| !self.0.iter().any(|rule| rule.watches(alert)))
+            .map(|(id, alert)| {
+                let mut alert = alert.clone();
+                alert.update(Verdict::Clear, now);
+                (*id, alert)
+            })
+            .collect()
     }
 }
 
@@ -1884,6 +1935,76 @@ mod tests {
                     since: since(86_400),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn the_rules_of_a_source_read_each_metric_any_of_them_reads_from_the_earliest_lookback() {
+        let now = at(0);
+        let rules = Rules::new(vec![
+            Rule::new(
+                RuleId::new("level").unwrap(),
+                Kind::Level {
+                    shares: Shares::new(Some(80), Some(95)).unwrap(),
+                },
+                vec![Metric::PoolSpent(Pool::FreeDay)],
+            )
+            .unwrap(),
+            Rule::new(
+                RuleId::new("runway").unwrap(),
+                Kind::Runway {
+                    window: minutes(60),
+                    lead: minutes(60),
+                    severity: Severity::Warning,
+                },
+                vec![Metric::PoolSpent(Pool::FreeDay)],
+            )
+            .unwrap(),
+            Rule::new(
+                RuleId::new("refund").unwrap(),
+                Kind::Count {
+                    window: minutes(24 * 60),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::OnePeriodsRefunded],
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+
+        assert_eq!(
+            [
+                rules.reads(Source::Ai, now),
+                rules.reads(Source::Backend, now),
+                Rules::default().reads(Source::Ai, now),
+            ],
+            [
+                Reads {
+                    metrics: vec![
+                        Metric::PoolSpent(Pool::FreeDay),
+                        Metric::PoolHeld(Pool::FreeDay),
+                        Metric::PoolLimit(Pool::FreeDay),
+                        Metric::PoolResetsAt(Pool::FreeDay),
+                    ],
+                    since: at(-3_600),
+                },
+                Reads {
+                    metrics: vec![Metric::OnePeriodsRefunded],
+                    since: at(-86_400),
+                },
+                Reads {
+                    metrics: vec![],
+                    since: now,
+                },
+            ]
+        );
+        assert_eq!(
+            rules
+                .of(Source::Ai)
+                .map(|rule| rule.id().as_str())
+                .collect::<Vec<_>>(),
+            ["level", "runway"]
         );
     }
 }

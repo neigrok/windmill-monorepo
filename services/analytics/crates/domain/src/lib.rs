@@ -6,7 +6,10 @@ mod rules;
 mod samples;
 
 pub use ai::{BackgroundHour, Budget, Fuse, Period, SharedLedger};
-pub use alerts::{Acknowledgement, Alert, Change, Message, Owed, REPEAT_EVERY, Sent, Sink, State};
+pub use alerts::{
+    Acknowledgement, Alert, AlertId, Backoff, Change, Judgement, Message, Owed, REPEAT_EVERY, Sent,
+    Sink, State, UNSENT_AFTER, Unsent,
+};
 pub use backend::{
     BACKEND_READ_EVERY, CURSOR_LAG, ClosedDay, Counted, CountedDay, CursorMove, DAY_SETTLE,
     DAYS_BACK, Day, EVENT_STEP_MAX, EventId, EventStep,
@@ -17,6 +20,6 @@ pub use rules::{
     Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
 };
 pub use samples::{
-    Answer, Cause, Event, Metric, Pool, Product, Provider, ReadState, Reading, Sample, Source,
-    Sqlstate, Unit, UnixMillis,
+    Answer, Cause, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider, ReadState, Reading,
+    Retention, SAMPLE_RETENTION, Sample, Source, Sqlstate, Unit, UnixMillis,
 };

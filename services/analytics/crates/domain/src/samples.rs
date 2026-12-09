@@ -26,6 +26,12 @@ impl Source {
     }
 }
 
+// SAMPLE_RETENTION (spec §13): how long raw samples are kept; a day's daily row is kept for as long as the service runs.
+pub const SAMPLE_RETENTION: Duration = Duration::from_secs(35 * 24 * 60 * 60);
+// How long after a UTC day ends its daily row is made, past any reading still committing as it ended.
+pub const DAILY_SETTLE: Duration = Duration::from_secs(60 * 60);
+const UTC_DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
 // An instant in milliseconds since the Unix epoch, as the sources write their periods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnixMillis(pub i64);
@@ -309,6 +315,26 @@ impl Metric {
         }
     }
 
+    // A closed day's count (spec §3.2): kept once in day_counts, standing at the instant its day closed in the owner's
+    // time zone. Every other metric is a sample, standing at the instant of the reading that took it.
+    pub fn counts_a_day(self) -> bool {
+        matches!(
+            self,
+            Self::AccountsCreated
+                | Self::AccountsActive(_)
+                | Self::OnePeriodsStarted
+                | Self::OnePeriodsRefunded
+        )
+    }
+
+    // How a UTC day of the metric's samples is kept as its daily row (spec §4).
+    pub fn daily(self) -> Daily {
+        match self {
+            Self::EventsCounted(_) => Daily::Sum,
+            _ => Daily::Last,
+        }
+    }
+
     // The source whose readings give the metric.
     pub fn source(self) -> Source {
         match self {
@@ -325,6 +351,34 @@ impl Metric {
             | Self::OnePaying
             | Self::OnePeriodsStarted
             | Self::OnePeriodsRefunded => Source::Backend,
+        }
+    }
+}
+
+// A daily row holds a level's last value of the day, or the day's sum of a count of what happened, such as each step's
+// count of events.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Daily {
+    Last,
+    Sum,
+}
+
+// What a retention pass at an instant may do to samples (spec §4): roll each whole UTC day that ended DAILY_SETTLE before
+// it, by `rolled_by`, into its daily row, and delete the samples of whole UTC days that ended by `cutoff`, the start of
+// the UTC day SAMPLE_RETENTION ago.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Retention {
+    pub rolled_by: UnixMillis,
+    pub cutoff: UnixMillis,
+}
+
+impl Retention {
+    pub fn at(now: UnixMillis) -> Self {
+        let span = |duration: Duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX);
+        let start_of_day = |at: i64| at.div_euclid(UTC_DAY_MS) * UTC_DAY_MS;
+        Self {
+            rolled_by: UnixMillis(now.0.saturating_sub(span(DAILY_SETTLE))),
+            cutoff: UnixMillis(start_of_day(now.0.saturating_sub(span(SAMPLE_RETENTION)))),
         }
     }
 }
@@ -448,8 +502,11 @@ impl ReadState {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cause, Event, Metric, Pool, Product, Provider, ReadState, Source, Sqlstate, UnixMillis,
+        Cause, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider, ReadState, Retention,
+        SAMPLE_RETENTION, Source, Sqlstate, UnixMillis,
     };
+    use crate::{ClosedDay, CountedDay, Day};
+    use std::time::Duration;
 
     #[test]
     fn each_metric_names_its_key_subject_unit_and_source_as_the_spec_lists_them() {
@@ -740,6 +797,62 @@ mod tests {
                 never.stale(read_at),
             ],
             [false, false, false, true, false, true]
+        );
+    }
+
+    #[test]
+    fn the_metrics_counted_by_the_day_are_those_a_counted_day_holds_and_only_events_are_summed_by_day()
+     {
+        let day = CountedDay::new(
+            ClosedDay {
+                day: Day(20_000),
+                closes_at: UnixMillis(0),
+            },
+            1,
+            |_| 2,
+            3,
+            4,
+        );
+        let counted: Vec<Metric> = day.samples.iter().map(|sample| sample.metric).collect();
+        let summed: Vec<Metric> = Metric::every()
+            .into_iter()
+            .filter(|metric| metric.daily() == Daily::Sum)
+            .collect();
+
+        assert_eq!(
+            Metric::every()
+                .into_iter()
+                .filter(|metric| metric.counts_a_day())
+                .collect::<Vec<_>>(),
+            counted
+        );
+        assert_eq!(summed, Event::ALL.map(Metric::EventsCounted).to_vec());
+    }
+
+    #[test]
+    fn retention_keeps_every_sample_of_a_utc_day_until_it_ended_sample_retention_ago_and_rolls_a_day_an_hour_after_it_ends()
+     {
+        // 2026-12-09 13:00 UTC, and the UTC midnight that began 2026-11-04, 35 days and 13 hours before it.
+        let afternoon = UnixMillis(1_796_821_200_000);
+        let midnight = UnixMillis(1_796_774_400_000);
+        let hour = 3_600_000;
+
+        assert_eq!(
+            [Retention::at(afternoon), Retention::at(midnight)],
+            [
+                Retention {
+                    rolled_by: UnixMillis(afternoon.0 - hour),
+                    cutoff: UnixMillis(1_793_750_400_000),
+                },
+                Retention {
+                    rolled_by: UnixMillis(midnight.0 - hour),
+                    cutoff: UnixMillis(1_793_750_400_000),
+                },
+            ]
+        );
+        assert_eq!(
+            (SAMPLE_RETENTION, DAILY_SETTLE),
+            (Duration::from_secs(35 * 86_400), Duration::from_secs(3_600))
         );
     }
 }
