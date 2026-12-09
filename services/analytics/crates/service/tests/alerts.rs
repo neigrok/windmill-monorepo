@@ -441,6 +441,15 @@ async fn while_telegram_is_down_an_alert_that_opened_rose_and_resolved_is_sent_o
         .await;
     door.answer(&ledger(20, 10));
     running.until("it resolves", "alert.resolve", 1).await;
+    // A refused pass ends, so the second refusal after the resolution is a pass that loaded the alert resolved.
+    let refusals = running.operations("sink.telegram").len();
+    running
+        .until(
+            "a pass after the resolution is refused",
+            "sink.telegram",
+            refusals + 2,
+        )
+        .await;
     let refused = fake.requests().len();
     fake.heal();
     running.sent("the collapse is sent", 1).await;
