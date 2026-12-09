@@ -61,6 +61,8 @@ RoutineWriteOutcome GymDoor::createRoutine(const UserId& user, const RoutineWrit
     if (recordTaken(txn, incoming.user, "routine", incoming.id.str())) return refuse(RoutineWriteError::idTaken, sync::code::idTaken);
     const std::vector<Exercise> catalog = catalog_.catalog(incoming.user);
     if (!knownEntries(catalog, incoming.entries)) return refuse(RoutineWriteError::unknownExercise, "unknown-exercise");
+    refused.pastBound = firstPastBound(changesBetween({}, incoming.entries));
+    if (refused.pastBound) return refuse(RoutineWriteError::pastBound, "load-bound");
     refused.belowFloor = firstBelowFloor(changesBetween({}, incoming.entries), catalog);
     if (refused.belowFloor) return refuse(RoutineWriteError::belowFloor, "load-floor");
     Json::Value fields(Json::objectValue);
@@ -133,6 +135,8 @@ ProposalMintOutcome GymDoor::mintProposal(const UserId& user, const ProposalId& 
     if (recordTaken(txn, user, "proposal", id.str())) return refuse(ProposalMintError::idTaken, sync::code::idTaken);
     const std::vector<Exercise> catalog = catalog_.catalog(user);
     if (!knownEntries(catalog, lines)) return refuse(ProposalMintError::unknownExercise, "unknown-exercise");
+    refused.pastBound = firstPastBound(proposal->changes);
+    if (refused.pastBound) return refuse(ProposalMintError::pastBound, "load-bound");
     refused.belowFloor = firstBelowFloor(proposal->changes, catalog);
     if (refused.belowFloor) return refuse(ProposalMintError::belowFloor, "load-floor");
     Json::Value built = intent(); built["d"].append(delta("proposal", id.str(), proposalFields(*proposal), true));
@@ -175,6 +179,8 @@ WorkoutProposalOutcome GymDoor::proposeWorkout(const UserId& user, const Workout
     }
     if (proposal.changeCount == 0) return refuse(WorkoutProposalError::noChange, "no-change");
     if (recordTaken(txn, user, "workoutProposal", incoming.id.str())) return refuse(WorkoutProposalError::idTaken, sync::code::idTaken);
+    outcome.pastBound = firstPastBound(proposal.changes);
+    if (outcome.pastBound) return refuse(WorkoutProposalError::pastBound, "load-bound");
     outcome.belowFloor = firstBelowFloor(proposal.changes, catalog_.catalog(user));
     if (outcome.belowFloor) return refuse(WorkoutProposalError::belowFloor, "load-floor");
     Json::Value fields(Json::objectValue);
@@ -191,7 +197,7 @@ WorkoutProposalOutcome GymDoor::proposeWorkout(const UserId& user, const Workout
     built["d"].append(delta("workoutProposal", incoming.id.str(), fields, true));
     return built;
   }, &refusedCode);
-  if (outcome.error != WorkoutProposalError::none) return {std::nullopt, outcome.error, std::nullopt, outcome.belowFloor};
+  if (outcome.error != WorkoutProposalError::none) return {std::nullopt, outcome.error, std::nullopt, outcome.belowFloor, outcome.pastBound};
   const std::string code = refusal(result);
   const auto refused = [](WorkoutProposalError error) { return WorkoutProposalOutcome{std::nullopt, error, std::nullopt}; };
   if (code == "id-taken" || code == "id-spent") return refused(WorkoutProposalError::idTaken);

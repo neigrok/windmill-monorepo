@@ -113,6 +113,9 @@ void TrainingApi::importSession(const drogon::HttpRequestPtr& req, HttpCallback&
       // Never-existed and someone else's are one answer.
       cb(error(drogon::k404NotFound, "no such routine"));
       return;
+    case BatchLogError::pastBound:
+      cb(error(drogon::k400BadRequest, where + "weightKg must be from -2000 to 2000 kg", "load-bound"));
+      return;
     case BatchLogError::notFound:
     case BatchLogError::finished:
     case BatchLogError::deleted:

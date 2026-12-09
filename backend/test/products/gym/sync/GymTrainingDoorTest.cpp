@@ -616,28 +616,35 @@ TEST(gym_training_engine_set_doors_refuse_a_load_past_the_bound) {
   const SessionImport kept{SessionId{"session_bound3"}, at - 9'000'000, at - 8'000'000, std::nullopt,
       {setAt("set_bound0002", at - 8'500'000)}};
   REQUIRE_EQ(h.door.importSession(h.user, kept).error, BatchLogError::none);
-  const auto sentence = [](const auto& write) {
-    try { write(); } catch (const InvalidTraining& refused) { return std::string(refused.what()); }
-    return std::string("admitted");
-  };
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& completion) { lines.push_back(completion.operation + " " + completion.outcome); });
   for (const double load : {2000.01, -2000.01, 1e300}) {
     SetWrite past = setAt("set_bound0001", at - 500'000);
     past.weightKg = load;
     SetWrite historical = past;
     historical.completedAtMs = at - 4'000'000;
     for (const ImportOrigin origin : {ImportOrigin::recorded, ImportOrigin::entered}) {
-      const SessionImport imported{SessionId{"session_bound2"}, at - 7'200'000, at - 3'600'000, std::nullopt, {historical}, origin};
-      CHECK_EQ(sentence([&] { h.door.importSession(h.user, imported); }),
-               std::string("sets[0] (set_bound0001): weightKg must be from -2000 to 2000 kg"));
+      const BatchLogOutcome imported = h.door.importSession(h.user, SessionImport{SessionId{"session_bound2"}, at - 7'200'000,
+          at - 3'600'000, std::nullopt, {setAt("set_bound0003", at - 5'000'000), historical}, origin});
+      CHECK_EQ(imported.error, BatchLogError::pastBound);
+      CHECK_EQ(imported.errorIndex, std::optional<std::size_t>(1));
     }
-    CHECK_EQ(sentence([&] { h.door.append(h.user, session, past); }), std::string("weightKg must be from -2000 to 2000 kg"));
-    CHECK_EQ(sentence([&] { h.door.appendSets(h.user, session, {past}); }),
-             std::string("sets[0] (set_bound0001): weightKg must be from -2000 to 2000 kg"));
+    CHECK_EQ(h.door.append(h.user, session, past).error, AppendError::pastBound);
+    const BatchLogOutcome appended = h.door.appendSets(h.user, session, {setAt("set_bound0004", at - 550'000), past});
+    CHECK_EQ(appended.error, BatchLogError::pastBound);
+    CHECK_EQ(appended.errorIndex, std::optional<std::size_t>(1));
     CHECK_EQ(GymDoor::refusal(rawAppend(h, h.user, session, past)), "invalid");
     const Json::Value correction = correctionOf("session_bound3", "correct_bound01", at - 9'000'000, at - 8'000'000, "",
         {lineOf("set_bound0002", "dip", 1, load, 5, at - 8'500'000)});
     CHECK_EQ(GymDoor::refusal(h.door.command(h.user, "gym.correctSession", correction)), "invalid");
   }
+  installWriteSink({});
+  const std::vector<std::string> oneLoad{"sync.admit ok", "gym.server_call load-bound", "sync.admit ok", "gym.server_call load-bound",
+      "sync.admit ok", "gym.server_call load-bound", "sync.admit ok", "gym.server_call load-bound", "sync.admit invalid", "gym.server_call invalid",
+      "sync.command.gym.correctSession invalid", "sync.admit invalid", "gym.server_call invalid"};
+  std::vector<std::string> expected;
+  for (int load = 0; load < 3; ++load) expected.insert(expected.end(), oneLoad.begin(), oneLoad.end());
+  CHECK_EQ(lines, expected);
   CHECK_EQ(h.repo.log.setsOf(session), std::vector<Set>{});
   CHECK_EQ(h.repo.log.session(h.user, SessionId{"session_bound2"}), std::optional<Session>());
   CHECK_EQ(h.repo.log.setsOf(SessionId{"session_bound3"}), (std::vector<Set>{

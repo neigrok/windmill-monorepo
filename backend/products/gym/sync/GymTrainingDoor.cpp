@@ -162,7 +162,11 @@ AppendOutcome GymDoor::append(const UserId& user, const SessionId& session, cons
       return std::nullopt;
     }
     canonical.weightKg = sync::Quantum{0.01}.round(canonical.weightKg);
-    if (!withinLoadBound(canonical.weightKg)) throw InvalidTraining("weightKg must be from -2000 to 2000 kg");
+    if (!withinLoadBound(canonical.weightKg)) {
+      answer.error = AppendError::pastBound;
+      refusedCode = "load-bound";
+      return std::nullopt;
+    }
     answer.belowFloorOf = movementBelowFloor(canonical, catalog_.catalog(user));
     if (answer.belowFloorOf) {
       answer.error = AppendError::belowFloor;
@@ -216,10 +220,24 @@ BatchLogOutcome GymDoor::appendSets(const UserId& user, const SessionId& session
       const bool late = standing.finishedAtMs && lateSetLands(standing, set.completedAtMs);
       if (standing.finishedAtMs && !late) { answer.error = BatchLogError::finished; return std::nullopt; }
       if (!visibleMovement(sql, user, set.exercise)) { answer.error = BatchLogError::unknownExercise; return std::nullopt; }
-      answer.belowFloorOf = movementBelowFloor(set, catalog);
-      if (answer.belowFloorOf) { answer.error = BatchLogError::belowFloor; refusedCode = "load-floor"; return std::nullopt; }
       if (late) standing.finishedAtMs = std::max(*standing.finishedAtMs, set.completedAtMs);
       value["d"].append(delta("set", set.id.str(), setFields(set), true));
+    }
+    for (std::size_t index = 0; index < batch.sets.size(); ++index) {
+      if (replayed[index] || withinLoadBound(batch.sets[index].weightKg)) continue;
+      answer.errorIndex = index;
+      answer.error = BatchLogError::pastBound;
+      refusedCode = "load-bound";
+      return std::nullopt;
+    }
+    for (std::size_t index = 0; index < batch.sets.size(); ++index) {
+      if (replayed[index]) continue;
+      answer.belowFloorOf = movementBelowFloor(batch.sets[index], catalog);
+      if (!answer.belowFloorOf) continue;
+      answer.errorIndex = index;
+      answer.error = BatchLogError::belowFloor;
+      refusedCode = "load-floor";
+      return std::nullopt;
     }
     answer.errorIndex.reset();
     answer.replayed = value["d"].empty();
@@ -298,9 +316,21 @@ BatchLogOutcome GymDoor::importSession(const UserId& user, const SessionImport& 
       answer.errorIndex = i;
       if (deletedFromLog(sql, user, set.id)) { answer.error = BatchLogError::deleted; return std::nullopt; }
       if (!visibleMovement(sql, user, set.exercise)) { answer.error = BatchLogError::unknownExercise; return std::nullopt; }
-      if (incoming.origin == ImportOrigin::recorded) continue;
-      answer.belowFloorOf = movementBelowFloor(set, catalog);
-      if (answer.belowFloorOf) { answer.error = BatchLogError::belowFloor; refusedCode = "load-floor"; return std::nullopt; }
+    }
+    for (std::size_t i = 0; i < batch.sets.size(); ++i) {
+      if (withinLoadBound(batch.sets[i].weightKg)) continue;
+      answer.errorIndex = i;
+      answer.error = BatchLogError::pastBound;
+      refusedCode = "load-bound";
+      return std::nullopt;
+    }
+    for (std::size_t i = 0; i < batch.sets.size() && incoming.origin != ImportOrigin::recorded; ++i) {
+      answer.belowFloorOf = movementBelowFloor(batch.sets[i], catalog);
+      if (!answer.belowFloorOf) continue;
+      answer.errorIndex = i;
+      answer.error = BatchLogError::belowFloor;
+      refusedCode = "load-floor";
+      return std::nullopt;
     }
     answer.errorIndex.reset();
     return intent("gym.importSession", args);

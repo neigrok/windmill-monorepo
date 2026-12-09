@@ -117,8 +117,16 @@ bool writerEnded(const Row& message) {
 }
 constexpr std::array<const char*, 5> kCoachRegisters{"replica", "state", "truncated", "receipt", "calls"};
 constexpr std::array<const char*, 4> kFinalRegisters{"state", "text", "receipt", "calls"};
-// What the admission's line names a refusal of a Coach message's calls or receipt by, so those refusals can be counted.
-const WriteMetadataField kShapeRule{"rule", {"coach-message-shape"}};
+// What the admission's line names a rule's refusal by, so those refusals can be counted: a Coach message's calls or
+// receipt out of shape, or a load past the load bound.
+const WriteMetadataField kRefusalRule{"rule", {"coach-message-shape", "load-bound"}};
+
+// A.2's load bound refuses a load a write enters past ±2,000 kg, and names itself on the admission's line.
+void holdLoadBound(const Json::Value& load) {
+  if (!load.isNumeric() || withinLoadBound(load.asDouble())) return;
+  labelCurrentWrite(kRefusalRule, "load-bound");
+  throw Refusal(code::invalid);
+}
 
 std::vector<Delta> staleClose(const GymFacts& facts, Ms now) {
   for (const Row& row : facts.rows) {
@@ -344,8 +352,7 @@ bool heldAsItStood(const Json::Value& before, const Json::Value& entry) {
 void checkLoadBound(const Json::Value& before, const Json::Value& after) {
   for (const Json::Value& entry : after) {
     if (heldAsItStood(before, entry)) continue;
-    for (const Json::Value& set : entry["sets"])
-      if (set["weightKg"].isNumeric() && !withinLoadBound(set["weightKg"].asDouble())) throw Refusal(code::invalid);
+    for (const Json::Value& set : entry["sets"]) holdLoadBound(set["weightKg"]);
   }
 }
 
@@ -510,8 +517,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
         const auto supplied = after.v.find("setNumber");
         if (supplied != after.v.end() && (supplied->second.asInt64() < 1 || supplied->second.asInt64() > 2'147'483'647)) throw Refusal(code::invalid);
       }
-      const Json::Value load = value(&after, "weightKg");
-      if ((created(change) || changed(change, "weightKg")) && load.isNumeric() && !withinLoadBound(load.asDouble())) throw Refusal(code::invalid);
+      if (created(change) || changed(change, "weightKg")) holdLoadBound(value(&after, "weightKg"));
       if (!created(change)) {
         for (const Delta& delta : intent.d) {
           if (delta.t == "set" && delta.id == after.id && delta.lattice.f.contains("completedAt") && change.stored) throw Refusal(code::invalid);
@@ -703,7 +709,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
       static const JsonSchema shapes{parseJson(coachMessageSchemaText())};
       if (shapes.violation(written)) {
-        labelCurrentWrite(kShapeRule, "coach-message-shape");
+        labelCurrentWrite(kRefusalRule, "coach-message-shape");
         throw Refusal(code::invalid);
       }
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;

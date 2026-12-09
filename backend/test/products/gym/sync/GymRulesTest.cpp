@@ -66,9 +66,10 @@ TEST(gym_additive_correction_keeps_more_than_two_hundred_standing_sets) {
   CHECK_EQ(jcs(wm::sync::test::gymAdmitVector(world, input)["state"]), jcs(after["state"]));
 }
 
-// A refusal of a Coach message's calls or receipt names its rule on the admission's line, so those refusals can be
-// counted; another refusal of the same code names none, and no line carries any part of the message.
-TEST(gym_coach_message_shape_refusal_names_its_rule_on_the_admission_line) {
+// A refusal of a Coach message's calls or receipt, or of a load past the load bound, names its rule on the admission's
+// line, so those refusals can be counted; another refusal of the same code names none, and no line carries any part of
+// the message or the load.
+TEST(gym_a_named_rule_refusal_names_its_rule_on_the_admission_line) {
   std::map<std::string, Json::Value> inputs;
   for (const auto& vector : corpus::readCorpusFile(WM_SYNC_CONTRACT_DIR "/corpus/gym/admit.json")) inputs[vector["name"].asString()] = vector["input"];
   wm::sync::test::FakeWorld world(sync::test::WorldProduct::gym);
@@ -81,11 +82,14 @@ TEST(gym_coach_message_shape_refusal_names_its_rule_on_the_admission_line) {
     lines.push_back(jcs(line));
   });
   for (const char* name : {"a receipt result whose id ends in a line break is refused invalid", "a call whose round is of another form is refused invalid",
+                           "a new set of 2000.01 kg is invalid", "a fix moving a set's load past the bound is invalid",
+                           "a routine created with a target of -2000.01 kg is invalid",
+                           "apply of a workout proposal stored with a line past the bound is refused invalid",
                            "a lifter message beyond 8,000 bytes is refused invalid"})
     CHECK_EQ(wm::sync::test::gymAdmitVector(world, inputs.at(name))["result"]["code"].asString(), std::string("invalid"));
   installWriteSink({});
-  CHECK_EQ(lines, (std::vector<std::string>{
-                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"coach-message-shape"})",
-                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"coach-message-shape"})",
-                      R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym"})"}));
+  const std::string shape = R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"coach-message-shape"})";
+  const std::string bound = R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym","rule":"load-bound"})";
+  CHECK_EQ(lines, (std::vector<std::string>{shape, shape, bound, bound, bound, bound,
+                                            R"({"door":"sync","operation":"sync.admit","outcome":"invalid","product":"gym"})"}));
 }

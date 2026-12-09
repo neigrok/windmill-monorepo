@@ -91,11 +91,12 @@ struct ProposalWrite {
 // client-minted id is already spent, never by whom. alreadyOpen is reachable only by a caller that
 // said it would not join. unknownRoutine is a creating start naming a plan this account cannot read.
 // `deleted` names a set the lifter took out of the log — never answer it as idTaken, whose repair
-// (mint a fresh id and resend) would bring the deleted set back. `belowFloor` is a new set's load under its movement's
-// load floor, the movement named by `belowFloorOf`; a set that already landed replays whatever it holds. An append's
-// `clockAhead` is a new set completed more than kMaxClockAheadMs past the log's now, as a start's is.
+// (mint a fresh id and resend) would bring the deleted set back. `pastBound` is a new set's load past the load bound,
+// and `belowFloor` one under its movement's load floor, the movement named by `belowFloorOf`; a set that already landed
+// replays whatever it holds. An append's `clockAhead` is a new set completed more than kMaxClockAheadMs past the log's
+// now, as a start's is.
 enum class StartError { none, idTaken, alreadyOpen, unknownRoutine, clockAhead };
-enum class AppendError { none, notFound, finished, idTaken, unknownExercise, deleted, belowFloor, clockAhead };
+enum class AppendError { none, notFound, finished, idTaken, unknownExercise, deleted, pastBound, belowFloor, clockAhead };
 enum class FinishError { none, notFound, badInstant };
 // `open` refuses to delete a workout still being logged into, whose queued sets are in flight.
 enum class DiscardOutcome { done, notFound, open };
@@ -118,9 +119,9 @@ struct FinishOutcome {
   FinishError error;
 };
 
-// `overlap` is an import's alone: its span crosses a finished session, which `overlapping` names. `belowFloor` is an
-// append's or an entered import's, for the set at `errorIndex`.
-enum class BatchLogError { none, notFound, idTaken, unknownExercise, unknownRoutine, finished, deleted, payloadConflict, overlap, belowFloor };
+// `overlap` is an import's alone: its span crosses a finished session, which `overlapping` names. `pastBound` is an
+// append's or any import's, `belowFloor` an append's or an entered import's, each for the set at `errorIndex`.
+enum class BatchLogError { none, notFound, idTaken, unknownExercise, unknownRoutine, finished, deleted, payloadConflict, overlap, pastBound, belowFloor };
 
 struct RecordedSet {
   SetId id;
@@ -139,27 +140,30 @@ struct BatchLogOutcome {
   std::optional<Exercise> belowFloorOf;
 };
 
-// idTaken: the id is spent on a row this account does not own, never whose. belowFloor: a target under its movement's
-// load floor, which `belowFloor` names.
-enum class RoutineWriteError { none, idTaken, unknownExercise, belowFloor };
+// idTaken: the id is spent on a row this account does not own, never whose. pastBound: a target past the load bound,
+// which `pastBound` names. belowFloor: a target under its movement's load floor, which `belowFloor` names.
+enum class RoutineWriteError { none, idTaken, unknownExercise, pastBound, belowFloor };
 
 struct RoutineWriteOutcome {
   std::optional<Routine> routine;
   RoutineWriteError error;
   std::optional<BelowFloor> belowFloor = std::nullopt;
+  std::optional<PastBound> pastBound = std::nullopt;
 };
 
 // A spent id splits three ways: `idTaken` is an id spent on a proposal this account cannot see; the
 // caller's own id carrying the SAME document is the replay and reads back the stored proposal
 // untouched; the caller's own id carrying a DIFFERENT document is `idReused`. `unknownRoutine` is
 // absent and another account's alike. `noChange` — a document identical to what the routine already
-// says — is decided before a row is built. `belowFloor` is a changed target under its movement's load floor.
-enum class ProposalMintError { none, idTaken, idReused, unknownRoutine, unknownExercise, noChange, belowFloor };
+// says — is decided before a row is built. `pastBound` is a changed target past the load bound, `belowFloor` one under
+// its movement's load floor.
+enum class ProposalMintError { none, idTaken, idReused, unknownRoutine, unknownExercise, noChange, pastBound, belowFloor };
 
 struct ProposalMintOutcome {
   std::optional<RoutineProposal> proposal;
   ProposalMintError error;
   std::optional<BelowFloor> belowFloor = std::nullopt;
+  std::optional<PastBound> pastBound = std::nullopt;
 };
 
 // The whole plan the open workout would take on, in order; the caller mints the id as for a routine proposal.
@@ -174,14 +178,16 @@ struct WorkoutProposalWrite {
 // The spent-id split of ProposalMintError, and the workout's own refusals: `unknownSession` is absent and another
 // account's alike, `noPlan` a workout started with no routine, `finished` a closed one, `planLogged` a change to a
 // movement with a logged set (`exercise` names it), `invalidPlan` a plan the rules refuse otherwise, as a second entry
-// of a movement the workout plans once, `belowFloor` a changed target under its movement's load floor.
-enum class WorkoutProposalError { none, idTaken, idReused, unknownSession, noPlan, finished, unknownExercise, planLogged, invalidPlan, noChange, belowFloor };
+// of a movement the workout plans once, `pastBound` a changed target past the load bound, `belowFloor` one under its
+// movement's load floor.
+enum class WorkoutProposalError { none, idTaken, idReused, unknownSession, noPlan, finished, unknownExercise, planLogged, invalidPlan, noChange, pastBound, belowFloor };
 
 struct WorkoutProposalOutcome {
   std::optional<WorkoutProposal> proposal;
   WorkoutProposalError error;
   std::optional<ExerciseId> exercise;
   std::optional<BelowFloor> belowFloor = std::nullopt;
+  std::optional<PastBound> pastBound = std::nullopt;
 };
 
 // A seed's slug and another lifter's custom id are both simply taken.
