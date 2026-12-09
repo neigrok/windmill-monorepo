@@ -360,18 +360,22 @@ PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose
 
 Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's
 `memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104
-bytes (13.5 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
+bytes (13.5 MiB) in a container that started, migrated, took the lock, checked in,
 read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting it to
 Sentry once, until the source went stale; 8.1 MiB of it was the process's own. With the backend source alone, it
 reached at most 13,516,800 bytes (12.9 MiB) in a container that read the backend's database as it took the lock,
-counting 35 closed days, was started again to fail with `42703`, and again to read the events recorded since. Both were
-measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most four database sessions,
-the lock's, an AI reading's write, a backend reading's on its own database and its reader's on the backend's, one
-answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
-most 30 envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.7 times the peak for what
-that queue holds while Sentry is slow and for an answer near 4 MiB; the measurement read answers under 1 KB.
-Reaching the limit kills the process, `docker inspect --format '{{.State.OOMKilled}}'` turns `true`, and
-`restart: unless-stopped` starts it again. Measure again, the same way, when the service starts sending:
+counting 35 closed days, was started again to fail with `42703`, and again to read the events recorded since. Sending,
+it reached at most 14,725,120 bytes (14.0 MiB) in a container run as compose runs it, against a fake AI door and a fake
+Bot API, that read the AI source each minute, opened a critical alert and sent it, took an Acknowledge press and a
+repeated one, edited the message, and resolved the alert three readings later with its edit and quiet message. All three
+were measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most seven database
+sessions, the lock's, one for each source's loop on its own database, its reader's on the backend's, the sender's, the
+Telegram poller's and retention's; one answer of the AI door, which it refuses past 4 MiB; one Telegram call and one
+long poll; and Sentry's queue, which holds at most 30 envelopes and drops the next while each send gives up after 2 s.
+The limit leaves 4.5 times the highest peak for what that queue holds while Sentry is slow and for an answer near 4 MiB;
+the measurements read answers under 1 KB. Reaching the limit kills the process, `docker inspect --format
+'{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts it again. Measure again, the same way, after a
+change to what the service holds:
 
 ```sh
 docker exec "$(docker compose ps -q analytics)" cat /sys/fs/cgroup/memory.peak
