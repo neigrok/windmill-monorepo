@@ -1094,7 +1094,7 @@ extension Catalog {
                         "type": "integer",
                       ],
                       "weightKg": [
-                        "description": "Load for THIS set in kg. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
                         "type": "number",
                       ],
                     ],
@@ -1322,7 +1322,7 @@ extension Catalog {
                         "type": "integer",
                       ],
                       "weightKg": [
-                        "description": "Load for THIS set in kg. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
                         "type": "number",
                       ],
                     ],
@@ -1602,7 +1602,7 @@ extension Catalog {
                         "type": "integer",
                       ],
                       "weightKg": [
-                        "description": "Load for THIS set in kg. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
                         "type": "number",
                       ],
                     ],
@@ -1824,7 +1824,7 @@ extension Catalog {
           "reps": ["description": "Reps completed (1\u{2013}500).", "type": "integer"],
           "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
           "weightKg": [
-            "description": "Load in kg. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
+            "description": "Load in kg, from -2000 to 2000. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
             "type": "number",
           ],
         ],
@@ -1882,7 +1882,7 @@ extension Catalog {
                 ],
                 "reps": ["description": "Reps completed (1\u{2013}500).", "type": "integer"],
                 "weightKg": [
-                  "description": "Load in kg, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
+                  "description": "Load in kg, from -2000 to 2000, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
                   "type": "number",
                 ],
               ],
@@ -1962,7 +1962,7 @@ extension Catalog {
                 ],
                 "reps": ["description": "Reps completed (1\u{2013}500).", "type": "integer"],
                 "weightKg": [
-                  "description": "Load in kg, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
+                  "description": "Load in kg, from -2000 to 2000, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance.",
                   "type": "number",
                 ],
               ],

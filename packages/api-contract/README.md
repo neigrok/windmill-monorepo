@@ -132,12 +132,13 @@ adherence holds the rest, so the grammar the provider compiles stays one it acce
   empty) and the same `expect`, but for `list_sessions`, whose results are `catalog/3`'s row and which
   adds a case for each part of it: the heaviest set and the best estimate on different movements, a
   tie across movements, and each source of `routineName`. The files also hold a refusal for each
-  value just outside every bound that moved out of a schema. The fields `list_routines` answers with
+  value just outside every bound that moved out of a schema, and just outside the load bound (±2,000 kg),
+  which no schema states. The fields `list_routines` answers with
   that a write ignores are not in `catalog/3`'s write schemas, so no case sends them; that a day read
   back over MCP is a day sent is the server doors' own tests (`GymToolsTest.cpp`, `TurnGateTest.cpp`).
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
-  are withheld from Coach; their files hold the refusals of their moved bounds alone, for the server
-  executor, which runs them for MCP.
+  are withheld from Coach; their files hold the refusals of their moved bounds and the load bound alone,
+  for the server executor, which runs them for MCP.
 - The server executor claims every case, by SHA-256 of canonical bytes, in
   `backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp`, and holds each answer to the
   ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,

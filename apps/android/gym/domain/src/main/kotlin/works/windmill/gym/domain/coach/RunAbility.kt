@@ -173,7 +173,7 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
                 "get_stats" -> AbilityRun(LogRead(LogRead.Query.Stats(f.optionalRef("exerciseId", Exercise))))
                 "list_notes" -> AbilityRun(NotesRead())
                 "list_bodyweight" -> AbilityRun(BodyweightRead(f.optionalString("from"), f.optionalString("to")))
-                "create_routine" -> AbilityRun(CreateRoutineCall(Routine(given("id", f, Routine), f.string("name"), f.int("position"), f.list("entries", RoutineEntry))))
+                "create_routine" -> AbilityRun(CreateRoutineCall(Routine(given("id", f, Routine), f.string("name"), f.int("position"), lines(f))))
                 "create_exercise" -> {
                     val equipment = f.string("equipment")
                     AbilityRun(CreateExerciseCall(Exercise(given("id", f, Exercise), f.string("name"), f.string("pattern"), equipment,
@@ -189,13 +189,22 @@ class RunAbility(val request: AbilityRequest, val message: Id<CoachMessage>, sea
                     AbilityRun(SaveNoteAbility(note))
                 }
                 "propose_routine_change" -> AbilityRun(ProposeRoutineCall(ProposeRoutine(given("id", f, Proposal), f.ref("routineId", Routine), f.optionalString("name"),
-                    f.list("entries", RoutineEntry), f.string("summary", "")), appBaseUrl))
+                    lines(f), f.string("summary", "")), appBaseUrl))
                 "propose_routine_removal" -> AbilityRun(ProposeRoutineCall(ProposeRoutine(given("id", f, Proposal), f.ref("routineId", Routine), null, emptyList(),
                     f.string("summary", ""), removing = true), appBaseUrl))
                 "propose_workout_change" -> AbilityRun(ProposeWorkoutCall(ProposeWorkout(given("id", f, WorkoutProposal), f.ref("sessionId", Session),
-                    f.list("entries", RoutineEntry), f.string("summary", ""))))
+                    lines(f), f.string("summary", ""))))
                 else -> throw DecodeError(request.name, "name", "no replica ability")
             }
+        }
+
+        // A call's lines, each load held to its rule's bound once the rule rounds it to the cent.
+        private fun lines(f: Fields): List<RoutineEntry> {
+            val lines = f.list("entries", RoutineEntry)
+            try {
+                lines.flatMap { it.sets.orEmpty() }.forEach { RoutineRules.targetWeight.applyOptional(it.weightKg, Path("weightKg")) }
+            } catch (_: Violation) { throw DecodeError(Routine.type, "entries", "a load past its bound") }
+            return lines
         }
 
         // Coach G-7, kit §4 "given": the id the turn minted for the call's new record, in the shape the registry admits.
