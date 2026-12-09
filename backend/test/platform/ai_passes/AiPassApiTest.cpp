@@ -4,7 +4,6 @@
 #include "test/DrogonLoopback.h"
 #include "platform/adapters/http/Caller.h"
 #include "test/platform/Fakes.h"
-#include "test/platform/FakeAiBudgetRepository.h"
 #include "test/platform/ai_installations/FakeAiInstallationRepository.h"
 #include "test/testing.h"
 #include <openssl/evp.h>
@@ -29,11 +28,8 @@ struct PassFixture {
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint, revocations, "https://windmill.works");
-  FakeAiBudgetRepository budgetRows;
-  std::shared_ptr<AiBudgetService> budgets = std::make_shared<AiBudgetService>(budgetRows, [] { return AiBudgetLimits{}; }, [this] { return clock.now; });
   FakeEntitlementCopy subscriptions;
-  FakeAiUsageRepository usage;
-  std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(subscriptions, clock, usage, Allowlists{}, budgets);
+  std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(subscriptions, clock);
   FakeAiInstallationRepository rows;
   std::shared_ptr<AiInstallations> installations = std::make_shared<AiInstallations>(rows, tokens, clock, std::string(32, 'k'));
   std::shared_ptr<AiPasses> passes = std::make_shared<AiPasses>("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":2})");
@@ -46,7 +42,7 @@ struct PassFixture {
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"private@example.test"}, "Private name", {}};
 
   explicit PassFixture(Allowlists lists = {})
-      : entitlements(std::make_shared<Entitlements>(subscriptions, clock, usage, std::move(lists), budgets)) {
+      : entitlements(std::make_shared<Entitlements>(subscriptions, clock, std::move(lists))) {
     clock.now = 1'800'000'000'000;
     accounts.usersById[account.id.str()] = account;
     accounts.insertSession(authTokens.digestOf("session"), account.id, clock.now + 1'000'000, "", "", clock.now);
@@ -180,7 +176,7 @@ TEST(ai_pass_rate_limits_and_technical_failures_are_distinct) {
   CHECK_EQ(fixture.completions.back().outcome, "failed");
 }
 
-TEST(ai_pass_entitlement_claims_do_not_fund_owner_or_sandbox_allowances) {
+TEST(ai_pass_an_owner_and_a_sandbox_tester_are_claimed_one_and_owner_granted) {
   for (const bool owner : {false, true}) {
     PassFixture fixture{owner ? Allowlists{.owners = EmailList{"private@example.test"}} : Allowlists{.sandboxTesters = EmailList{"private@example.test"}}};
     if (!owner) fixture.subscriptions.plant(fixture.account.id, std::nullopt, fixture.clock.now + 60'000);
@@ -189,7 +185,6 @@ TEST(ai_pass_entitlement_claims_do_not_fund_owner_or_sandbox_allowances) {
     Json::Value expected;
     std::istringstream(R"({"aud":"ai","env":"development","iat":1800000000000,"exp":1800000600000,"sub":{"account":"44444444-4444-4444-4444-444444444444"},"plan":"one","ownerGrant":true,"client":"web"})") >> expected;
     CHECK(claims(response) == expected);
-    CHECK(fixture.budgetRows.grants.empty());
   }
 }
 

@@ -26,14 +26,6 @@ struct FollowerTiming {
   int pageLimit = 500;
 };
 
-// The consumers after the copy (§6.1): those writing through the page's transaction, each entry through them in order,
-// then those writing in short transactions of their own, each handed the page. A later node adds its consumer here, and
-// the follower is unchanged.
-struct FurtherConsumers {
-  std::vector<std::reference_wrapper<FeedEntryConsumer>> inPage;
-  std::vector<std::reference_wrapper<FeedPageSideConsumer>> beside;
-};
-
 // What one read of the feed came to.
 enum class FollowStep {
   applied,      // a page's entries went through every consumer and the cursor moved past them
@@ -59,8 +51,11 @@ class FeedFollower {
 public:
   using Now = std::function<std::chrono::steady_clock::time_point()>;
 
-  FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy, FurtherConsumers further, FailureReporter& reporter,
-               FollowerTiming timing = {}, Now now = [] { return std::chrono::steady_clock::now(); });
+  // `further` are the consumers after the copy (§6.1), each entry through them in order in the page's transaction. A
+  // later node adds its consumer there, and the follower is unchanged.
+  FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy, std::vector<std::reference_wrapper<FeedEntryConsumer>> further,
+               FailureReporter& reporter, FollowerTiming timing = {},
+               Now now = [] { return std::chrono::steady_clock::now(); });
   ~FeedFollower() { stop(); }
   FeedFollower(const FeedFollower&) = delete;
   FeedFollower& operator=(const FeedFollower&) = delete;
@@ -76,8 +71,7 @@ public:
   Reach reach(Seq seq, std::chrono::milliseconds wait);
 
 private:
-  // The page's one transaction toward `to`: every entry through the page's consumers in order, the page through the
-  // side consumers, then the commit. Nothing applies when another follower moved the cursor since `from` was read. A
+  // The page's one transaction toward `to`: every entry through the page's consumers in order, then the commit. Nothing applies when another follower moved the cursor since `from` was read. A
   // rebuild is one such page, holding the whole ledger.
   FollowStep apply(const FeedCursor& from, const std::vector<FeedEntry>& entries, const FeedCursor& to, bool rebuilding,
                    WriteObservation& observation);
@@ -92,7 +86,6 @@ private:
   SubscriptionFeed& feed_;
   EntitlementCopy& copy_;
   std::vector<std::reference_wrapper<FeedEntryConsumer>> inPage_;
-  std::vector<std::reference_wrapper<FeedPageSideConsumer>> beside_;
   const FollowerTiming timing_;
   const Now now_;
   FailureReporter& reporter_;

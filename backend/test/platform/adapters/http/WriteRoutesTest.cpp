@@ -254,7 +254,7 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
            std::string("not-a-root"));
 }
 
-TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issues) {
+TEST(write_http_ai_allowance_and_installation_refusals_keep_their_codes_without_issues) {
   HttpWriteCapture capture;
   installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
   struct Refusal {
@@ -294,9 +294,9 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
     drogon::HttpStatusCode status = drogon::k503ServiceUnavailable;
   };
   std::vector<Failure> failures{
-      {"platform.POST.v1.unrelated", "free_day_exhausted"},
+      {"platform.POST.v1.unrelated", "ai_allowance_disabled"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
-      {"platform.GET.v1.ai.allowance", "free_day_exhausted", drogon::k500InternalServerError}};
+      {"platform.GET.v1.ai.allowance", "ai_allowance_disabled", drogon::k500InternalServerError}};
   for (const auto* operation : {"platform.GET.v1.ai.allowance"})
     for (const auto* code : {"ai_accounting_unavailable", "PRIVATE UNKNOWN CODE", ""})
       failures.push_back({operation, code});

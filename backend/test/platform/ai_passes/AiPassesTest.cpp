@@ -28,15 +28,24 @@ TEST(ai_pass_claims_are_generated_from_one_principal_without_profile_or_account_
   AiPasses signer("nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":2})");
   Json::Value expected;
   std::istringstream(R"({"aud":"ai","env":"development","iat":1800000000000,"exp":1800000600000,"sub":{"account":"account-vector"},"plan":"one","ownerGrant":true,"installation":"installation-vector","client":"web"})") >> expected;
-  CHECK(signer.claims({{AiBudgetSubjectKind::Account, "account-vector"}, AiBudgetTier::WindmillOne, true}, "installation-vector", "web", 1'800'000'000'000) == expected);
+  CHECK(signer.claims(AiPassPrincipal::account(UserId{"account-vector"}, subscriptions::Standing{.owner = true}), "installation-vector", "web", 1'800'000'000'000) == expected);
   expected.removeMember("ownerGrant");
   expected.removeMember("installation");
   expected["plan"] = "none";
-  CHECK(signer.claims({{AiBudgetSubjectKind::Account, "account-vector"}, AiBudgetTier::LoggedIn}, std::nullopt, "web", 1'800'000'000'000) == expected);
+  CHECK(signer.claims(AiPassPrincipal::account(UserId{"account-vector"}, {}), std::nullopt, "web", 1'800'000'000'000) == expected);
   expected.removeMember("plan");
   expected["sub"].removeMember("account");
   expected["sub"]["installation"] = "installation-vector";
-  CHECK(signer.claims({{AiBudgetSubjectKind::Device, "installation-vector"}, AiBudgetTier::Anonymous}, std::nullopt, "web", 1'800'000'000'000) == expected);
+  CHECK(signer.claims(AiPassPrincipal::installation("installation-vector"), std::nullopt, "web", 1'800'000'000'000) == expected);
+  // An id outside the subject alphabet, an owner grant without the plan, and an installation holding a plan are refused.
+  for (const AiPassPrincipal& invalid : {AiPassPrincipal{AiPassPrincipal::Kind::Account, "account vector"},
+                                         AiPassPrincipal{AiPassPrincipal::Kind::Account, "account-vector", false, true},
+                                         AiPassPrincipal{AiPassPrincipal::Kind::Installation, "installation-vector", true}}) {
+    bool refused = false;
+    try { signer.claims(invalid, std::nullopt, "web", 1'800'000'000'000); }
+    catch (const std::invalid_argument&) { refused = true; }
+    CHECK(refused);
+  }
   CHECK_EQ(signer.refusal({"web", "gym.coach", 1}), "client-update-required");
   CHECK_EQ(signer.refusal({"web", "unknown", 2}), "invalid_request");
   CHECK_EQ(signer.refusal({"web", "gym.coach", 2}), "");
@@ -66,7 +75,7 @@ TEST(the_server_pass_states_the_account_as_background_work_and_nothing_else) {
   // The pass door reaches no server pass: its request refuses the client, and its claims throw for it.
   CHECK_FALSE(AiPassRequest::parse(R"({"client":"server","use":"gym.coach","version":1})"));
   bool refused = false;
-  try { signer.claims({{AiBudgetSubjectKind::Account, "account-vector"}, AiBudgetTier::LoggedIn}, std::nullopt, "server", 1'800'000'000'000); }
+  try { signer.claims(AiPassPrincipal::account(UserId{"account-vector"}, {}), std::nullopt, "server", 1'800'000'000'000); }
   catch (const std::invalid_argument&) { refused = true; }
   CHECK(refused);
 }

@@ -66,7 +66,6 @@ add_library(windmill_platform
   platform/subscriptions/FeedFollower.cpp
   platform/subscriptions/GrantRecorder.cpp
   platform/subscriptions/GrantSweep.cpp
-  platform/subscriptions/PeriodFunding.cpp
   platform/subscriptions/PeriodGrants.cpp
   platform/subscriptions/PgEntitlementCopy.cpp
   platform/subscriptions/PgLifecycleEvents.cpp
@@ -76,9 +75,6 @@ add_library(windmill_platform
   platform/subscriptions/SubscriptionServiceClient.cpp
   platform/subscriptions/UnbindSweep.cpp
   platform/subscriptions/WindmillOne.cpp
-  platform/domain/AiFuse.cpp
-  platform/domain/AiUsage.cpp
-  platform/domain/AiBudget.cpp
   platform/domain/Auth.cpp
   platform/domain/Mail.cpp
   platform/domain/MailArming.cpp
@@ -102,7 +98,6 @@ add_library(windmill_platform
   platform/domain/sync/Restore.cpp
   platform/application/AuthService.cpp
   platform/application/Entitlements.cpp
-  platform/application/AiBudgetService.cpp
   platform/application/LiveSessions.cpp
   platform/application/OAuthService.cpp
   platform/application/McpKeyService.cpp
@@ -251,8 +246,6 @@ target_link_libraries(windmill_platform PUBLIC Trantor::Trantor JsonCpp::JsonCpp
 
 add_executable(windmill_domain_tests
   test/main.cpp
-  test/platform/domain/AiUsageTest.cpp
-  test/platform/domain/AiBudgetTest.cpp
   test/platform/domain/IdsTest.cpp
   test/platform/domain/NfcTest.cpp
   test/platform/domain/sync/JcsTest.cpp
@@ -279,8 +272,6 @@ add_executable(windmill_domain_tests
   test/platform/application/AuthServiceTest.cpp
   test/platform/application/AppleLinkingTest.cpp
   test/platform/application/EntitlementsTest.cpp
-  test/platform/application/AiBudgetServiceTest.cpp
-  test/platform/application/AiBudgetAlertsTest.cpp
   test/platform/application/LiveSessionsTest.cpp
   test/platform/application/OAuthServiceTest.cpp
   test/platform/application/McpKeyServiceTest.cpp
@@ -374,7 +365,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/json/JsonSchema.cpp
   platform/adapters/http/PageShell.cpp
   platform/adapters/http/Caller.cpp
-  platform/adapters/json/AiBudgetJson.cpp
   platform/adapters/http/AiAllowanceApi.cpp
   platform/adapters/http/AuthApi.cpp
   platform/adapters/http/OAuthApi.cpp
@@ -383,8 +373,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/FeedbackApi.cpp
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
-  platform/adapters/postgres/PgAiUsageRepository.cpp
-  platform/adapters/postgres/PgAiBudgetRepository.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
   platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
@@ -394,10 +382,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgServerErrorRepository.cpp
   platform/adapters/crypto/OpenSslTokenGenerator.cpp
   platform/adapters/email/ResendClient.cpp
-  platform/adapters/llm/AnthropicClient.cpp
-  platform/adapters/llm/AiCallBudget.cpp
-  platform/adapters/llm/AgentLoop.cpp
-  platform/adapters/llm/AnthropicStream.cpp
   platform/adapters/email/ResendEmailSender.cpp
   platform/adapters/email/ResendSignature.cpp
   platform/adapters/email/ResendWebhookApi.cpp
@@ -412,7 +396,6 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/AccessLog.cpp
   platform/adapters/http/LogFormat.cpp
   platform/adapters/amplitude/AmplitudeClient.cpp
-  platform/adapters/amplitude/AmplitudeUsageSink.cpp
   platform/adapters/mcp/McpServer.cpp
   platform/adapters/mcp/McpHttpEndpoint.cpp
   platform/adapters/mcp/CompositeToolHost.cpp
@@ -644,14 +627,12 @@ add_executable(windmill_adapters_tests
   test/platform/ai_installations/PgAiInstallationsTest.cpp
   test/platform/subscriptions/FeedFollowerTest.cpp
   test/platform/subscriptions/GrantSweepTest.cpp
-  test/platform/subscriptions/PeriodFundingTest.cpp
   test/platform/subscriptions/PgEntitlementCopyTest.cpp
   test/platform/subscriptions/PgLifecycleEventsTest.cpp
   test/platform/subscriptions/SubscriptionApiTest.cpp
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
   test/platform/adapters/http/AiAllowanceApiTest.cpp
-  test/platform/adapters/json/AiBudgetJsonTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
   test/platform/adapters/json/JsonSchemaTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp
@@ -672,10 +653,7 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/oidc/IdTokenTest.cpp
   test/platform/adapters/sentry/LogTeeTest.cpp
   test/platform/adapters/sentry/ObservedToolTest.cpp
-  test/platform/adapters/amplitude/AmplitudeUsageSinkTest.cpp
   test/platform/adapters/amplitude/AmplitudeClientTest.cpp
-  test/platform/adapters/postgres/PgAiUsageRepositoryTest.cpp
-  test/platform/adapters/postgres/PgAiBudgetRepositoryTest.cpp
   test/platform/adapters/postgres/PgAuthRepositoryTest.cpp
   test/platform/adapters/postgres/PgAccountClosureTest.cpp
   test/platform/adapters/postgres/PgMcpKeyRepositoryTest.cpp
@@ -694,9 +672,6 @@ add_executable(windmill_adapters_tests
   test/products/roadmap/adapters/http/OgVideoApiTest.cpp
   test/products/roadmap/adapters/http/RemindersApiTest.cpp
   test/products/roadmap/RoutesTest.cpp
-  test/platform/adapters/llm/AiCallBudgetTest.cpp
-  test/platform/adapters/llm/AgentLoopTest.cpp
-  test/platform/adapters/llm/AnthropicStreamTest.cpp
   test/products/journal/adapters/http/JournalApiTest.cpp
   test/products/journal/adapters/http/NudgeApiTest.cpp
   test/products/journal/adapters/http/EchoApiTest.cpp

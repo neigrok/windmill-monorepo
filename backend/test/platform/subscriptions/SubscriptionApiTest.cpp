@@ -153,11 +153,11 @@ struct Door {
                                                                     footprint, revocations, "https://windmill.works");
   fake::FakeClock clock;
   PgEntitlementCopy copy{pgTestPool()};
-  fake::FakeAiUsageRepository usage;
   std::shared_ptr<Reports> reports = std::make_shared<Reports>();
   FakeFeed feed;
   std::shared_ptr<FakeClaims> service = std::make_shared<FakeClaims>();
-  std::shared_ptr<FeedFollower> follower = std::make_shared<FeedFollower>(feed, copy, FurtherConsumers{}, *reports);
+  std::shared_ptr<FeedFollower> follower = std::make_shared<FeedFollower>(
+      feed, copy, std::vector<std::reference_wrapper<FeedEntryConsumer>>{}, *reports);
   std::shared_ptr<WorkerPool> workers = std::make_shared<WorkerPool>("subscription-claim", 2, 8);
   std::chrono::milliseconds wait = 5s;
   std::atomic<std::chrono::steady_clock::rep> ahead{0};
@@ -239,7 +239,7 @@ struct Door {
   }
 
   drogon::HttpResponsePtr read(const std::string& account, Allowlists lists, const std::string& purchasableStores) {
-    auto entitlements = std::make_shared<Entitlements>(copy, clock, usage, std::move(lists));
+    auto entitlements = std::make_shared<Entitlements>(copy, clock, std::move(lists));
     SubscriptionApi api{auth, entitlements, PaidLine{purchasableStores}, reports};
     auto request = drogon::HttpRequest::newHttpRequest();
     request->setMethod(drogon::Get);
@@ -287,7 +287,7 @@ private:
   SubscriptionApi& followingDoor() {
     if (!following_)
       following_ = std::make_unique<SubscriptionApi>(
-          auth, std::make_shared<Entitlements>(copy, clock, usage, Allowlists{}), PaidLine{"app_store"},
+          auth, std::make_shared<Entitlements>(copy, clock, Allowlists{}), PaidLine{"app_store"},
           reports,
           ClaimForwarding{service, follower, workers, [this] { return stopping.load(); }, wait,
                           [this] { return std::chrono::steady_clock::now() + std::chrono::steady_clock::duration{ahead.load()}; }});
@@ -296,7 +296,7 @@ private:
 
   SubscriptionApi& offDoor() {
     if (!off_)
-      off_ = std::make_unique<SubscriptionApi>(auth, std::make_shared<Entitlements>(copy, clock, usage, Allowlists{}),
+      off_ = std::make_unique<SubscriptionApi>(auth, std::make_shared<Entitlements>(copy, clock, Allowlists{}),
                                                PaidLine{"app_store"}, reports);
     return *off_;
   }
@@ -375,7 +375,7 @@ TEST(subscription_read_answers_every_contract_example_from_the_copy_s_row) {
     const std::string account = entitlement["accountId"].asString();
     const Allowlists lists{.owners = EmailList{example.listed == Listed::Owners ? address(account) : ""},
                            .sandboxTesters = EmailList{example.listed == Listed::SandboxTesters ? address(account) : ""}};
-    const Entitlements entitlements{door.copy, door.clock, door.usage, lists};
+    const Entitlements entitlements{door.copy, door.clock, lists};
 
     const drogon::HttpResponsePtr reply = door.read(account, lists, example.purchasableStores);
     REQUIRE(reply);

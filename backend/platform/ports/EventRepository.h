@@ -20,17 +20,16 @@ struct FunnelEvent {
   std::string id;
 };
 
-// What only the server records, never a client: the subscription follower's lifecycle events (§10) and the AI spend
-// mirror, and the device keys they are told under. The intake refuses a client event of one of these names and a batch
-// sent under one of these keys, so no client can forge a server event or take its insert_id.
+// What only the server records, never a client: the subscription follower's lifecycle events (§10), and the device keys
+// they are told under. The intake refuses a client event of one of these names and a batch sent under one of these keys,
+// so no client can forge a server event or take its insert_id.
 inline const std::set<std::string> kServerOriginEvents{
     "subscription_started", "subscription_renewed", "subscription_renewal_turned_off", "subscription_payment_failed",
-    "subscription_expired", "subscription_revoked", "ai_spend"};
+    "subscription_expired", "subscription_revoked"};
 inline const std::string kSubscriptionDevicePrefix = "subscription-";
-inline const std::string kServerDevice = "windmill-backend";
 
 inline bool isServerOriginDevice(const std::string& sessionKey) {
-  return sessionKey.rfind(kSubscriptionDevicePrefix, 0) == 0 || sessionKey == kServerDevice;
+  return sessionKey.rfind(kSubscriptionDevicePrefix, 0) == 0;
 }
 
 // A product event the server records itself, with no client present. It is told under the account it is attributed to

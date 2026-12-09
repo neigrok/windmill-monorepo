@@ -12,13 +12,13 @@
 
 namespace wm::subscriptions {
 
-FeedFollower::FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy, FurtherConsumers further,
-                           FailureReporter& reporter, FollowerTiming timing, Now now)
-    : feed_(feed), copy_(copy), inPage_{copy}, beside_(std::move(further.beside)), timing_(timing),
-      now_(std::move(now)), reporter_(reporter),
+FeedFollower::FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy,
+                           std::vector<std::reference_wrapper<FeedEntryConsumer>> further, FailureReporter& reporter,
+                           FollowerTiming timing, Now now)
+    : feed_(feed), copy_(copy), inPage_{copy}, timing_(timing), now_(std::move(now)), reporter_(reporter),
       restores_(reporter, "subscription.follow.restored", std::chrono::minutes(5), now_),
       stalls_(reporter, "subscription.follow.stalled", std::chrono::minutes(5), now_), lastProgress_(now_()) {
-  inPage_.insert(inPage_.end(), further.inPage.begin(), further.inPage.end());
+  inPage_.insert(inPage_.end(), further.begin(), further.end());
 }
 
 void FeedFollower::start() {
@@ -84,7 +84,6 @@ FollowStep FeedFollower::apply(const FeedCursor& from, const std::vector<FeedEnt
   }
   for (const FeedEntry& entry : entries)
     for (FeedEntryConsumer& consumer : inPage_) consumer.consume(*txn, entry);
-  for (FeedPageSideConsumer& consumer : beside_) consumer.consume(*txn, entries);
   txn->commit();
   observation.wrote();
   observation.finish(rebuilding ? "rebuilt" : "ok");
