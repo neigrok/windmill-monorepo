@@ -53,7 +53,7 @@ enum RoomSpace {
   // Every card on a room's canvas, drawn with continuous corners as `.card`.
   static let cardRadius: CGFloat = 22
   static let minimumTarget: CGFloat = 44
-  // A row-height control drawn by hand: a labelled floating act, onboarding's top row, the welcome's Sign in.
+  // A row-height control drawn by hand: a labelled floating act, onboarding's top row.
   static let controlHeight: CGFloat = 52
 }
 

@@ -72,15 +72,66 @@ import XCTest
     XCTAssertEqual(editor.value as? String, page)
   }
 
-  // Shell 02a, Roadmap · iOS 01.2 and 01.5: the third door, the empty room with New Roadmap, three rooms, and a relaunch.
-  func testTheRoadmapDoorOpensTheRoomOnAPhoneWithNoRoadmap() {
+  // Where to start? draws a window a room on one line, Roadmap, Journal and Gym from the left, each one element named by its room, and each opens its room.
+  func testEachWindowOnWhereToStartOpensItsRoom() {
+    for room in ["Roadmap", "Journal", "Gym"] {
+      let app = launch("shell-anonymous")
+      let windows = ["open-roadmap", "open-journal", "open-gym"].map { app.buttons[$0] }
+      XCTAssertTrue(windows[0].waitForExistence(timeout: 30))
+      XCTAssertEqual(windows.map(\.label), ["Roadmap", "Journal", "Gym"])
+      let frames = windows.map(\.frame)
+      XCTAssertTrue(frames[0].maxX < frames[1].minX && frames[1].maxX < frames[2].minX)
+      XCTAssertEqual(frames.map(\.minY), [frames[0].minY, frames[0].minY, frames[0].minY])
+      XCTAssertEqual(frames.map(\.size), [frames[0].size, frames[0].size, frames[0].size])
+      app.buttons["open-" + room.lowercased()].tap()
+      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "room-menu", room)).firstMatch.waitForExistence(timeout: 15))
+      XCTAssertFalse(app.staticTexts["Where to start?"].exists)
+      app.terminate()
+    }
+  }
+
+  // Sign in stands under the windows, as wide as the screen less its 24 pt margins, and opens the account sheet; at an accessibility text size the rooms are rows in a column that scrolls, and Sign in stands whole at the foot of the screen, where the column's end comes to rest above it.
+  func testSignInStandsUnderTheWindowsAndAtTheFootOfTheScreenUnderTheRows() {
     let app = launch("shell-anonymous")
-    let door = app.buttons["open-roadmap"]
-    XCTAssertTrue(door.waitForExistence(timeout: 30))
+    let rooms = ["open-roadmap", "open-journal", "open-gym"].map { app.buttons[$0] }
+    let signIn = app.buttons["Sign in"]
+    XCTAssertTrue(signIn.waitForExistence(timeout: 30))
+    XCTAssertTrue(rooms[0].frame.maxY < signIn.frame.minY)
+    XCTAssertEqual(signIn.frame.minX, 24, accuracy: 0.5)
+    XCTAssertEqual(signIn.frame.width, app.frame.width - 48, accuracy: 0.5)
+    signIn.tap()
+    XCTAssertTrue(app.staticTexts["Pick up where you left off"].waitForExistence(timeout: 10))
+    app.terminate()
+    app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+    app.launch()
+    XCTAssertTrue(rooms[0].waitForExistence(timeout: 30))
+    XCTAssertEqual(rooms.map(\.label), ["Roadmap", "Journal", "Gym"])
+    let frames = rooms.map(\.frame)
+    XCTAssertTrue(frames[0].maxY < frames[1].minY && frames[1].maxY < frames[2].minY)
+    XCTAssertEqual(frames.map(\.minX), [16, 16, 16])
+    XCTAssertEqual(frames.map(\.width), [app.frame.width - 32, app.frame.width - 32, app.frame.width - 32])
+    let pinned = signIn.frame
+    XCTAssertEqual(pinned.minX, 24, accuracy: 0.5)
+    XCTAssertEqual(pinned.width, app.frame.width - 48, accuracy: 0.5)
+    XCTAssertTrue(pinned.maxY < app.frame.maxY - 16 && signIn.isHittable)
+    XCTAssertTrue(frames[2].maxY > pinned.minY)
+    app.swipeUp()
+    app.swipeUp()
+    XCTAssertEqual(signIn.frame, pinned)
+    XCTAssertTrue(rooms[2].frame.maxY < pinned.minY)
+    signIn.tap()
+    XCTAssertTrue(app.staticTexts["Pick up where you left off"].waitForExistence(timeout: 10))
+  }
+
+  // Shell W3, Roadmap · iOS 01.2 and 01.5: the Roadmap window, the empty room with New Roadmap, three rooms, and a relaunch.
+  func testTheRoadmapWindowOpensTheRoomOnAPhoneWithNoRoadmap() {
+    let app = launch("shell-anonymous")
+    let window = app.buttons["open-roadmap"]
+    XCTAssertTrue(window.waitForExistence(timeout: 30))
     XCTAssertTrue(app.buttons["open-journal"].exists && app.buttons["open-gym"].exists)
     XCTAssertTrue(app.staticTexts["Your roadmap, journal and training, no account needed."].exists)
-    XCTAssertEqual(door.label, "Roadmap, See what’s up next")
-    door.tap()
+    XCTAssertEqual(window.label, "Roadmap")
+    window.tap()
     XCTAssertTrue(app.staticTexts["No roadmaps yet"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Plan a goal as steps that unlock each other."].exists)
     XCTAssertEqual(app.buttons["room-menu"].label, "Roadmap")
