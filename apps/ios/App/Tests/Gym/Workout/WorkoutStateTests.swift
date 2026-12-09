@@ -242,11 +242,11 @@ struct StorePastBound: Action {
     #expect(workout.weightKg == 1e300)
     recorder.entries.withLock { $0.removeAll() }
     #expect(!workout.logSet() && workout.message == "Check the values and try again.")
-    workout.weightKg = -2000.01
+    workout.weightKg = 2000.01
     #expect(!workout.logSet() && workout.message == "Check the values and try again.")
-    workout.weightKg = -2000
+    workout.weightKg = 2000
     #expect(workout.logSet() && workout.message == nil)
-    #expect(workout.sets.map(\.weightKg) == [1e300, -2000])
+    #expect(workout.sets.map(\.weightKg) == [1e300, 2000])
     #expect(recorder.failures.withLock { $0.isEmpty })
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_action" }.map(\.properties) }.prefix(2) == [
       ["screen": "gym", "outcome": "refused"], ["screen": "gym", "outcome": "refused"]])
