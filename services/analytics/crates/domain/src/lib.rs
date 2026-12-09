@@ -8,8 +8,8 @@ mod samples;
 pub use ai::{BackgroundHour, Budget, Fuse, Period, SharedLedger};
 pub use alerts::{Acknowledgement, Alert, Change, Message, Owed, REPEAT_EVERY, Sent, Sink, State};
 pub use backend::{
-    BACKEND_READ_EVERY, CURSOR_LAG, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, EventId,
-    EventStep,
+    BACKEND_READ_EVERY, CURSOR_LAG, ClosedDay, Counted, CountedDay, CursorMove, DAY_SETTLE,
+    DAYS_BACK, Day, EVENT_STEP_MAX, EventId, EventStep,
 };
 pub use money::NanoUsd;
 pub use rules::{

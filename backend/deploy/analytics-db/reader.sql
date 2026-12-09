@@ -3,9 +3,9 @@
 -- transaction, as the backend's role, each time analytics-db provisions the reader, with the psql variable `zone`: the
 -- owner's time zone, a name pg_timezone_names holds. Every statement can run again. Each grant and revoke is read from
 -- the catalog and issued only where it changes something, so a run with nothing to change rewrites no table's,
--- column's, schema's or the database's privileges; the functions are made anew on every run. A PL/pgSQL body holds no
--- dependency on a column, so a backend migration that drops or renames one still applies, and the function that reads
--- it fails until this file reads it again.
+-- column's, schema's or the database's privileges. Each function is replaced in place, keeping its identity, so a run
+-- beside a reading never fails the reading. A PL/pgSQL body holds no dependency on a column, so a backend migration
+-- that drops or renames one still applies, and the function that reads it fails until this file reads it again.
 
 -- The definer owns the functions and reads, through them alone, the columns granted to it below. It cannot sign in.
 select 'create role windmill_analytics_definer'
@@ -30,6 +30,7 @@ with wanted (relation, column_name) as (
   values ('public.users'::regclass, 'created_at'::name),
          ('public.events'::regclass, 'id'::name), ('public.events'::regclass, 'ts'::name),
          ('public.events'::regclass, 'name'::name), ('public.events'::regclass, 'user_id'::name),
+         ('public.events'::regclass, 'server_key'::name),
          ('public.account_entitlements'::regclass, 'production_access_until'::name),
          ('public.period_grants'::regclass, 'period_start_ms'::name),
          ('public.period_grants'::regclass, 'refunded_at_ms'::name)
@@ -41,6 +42,7 @@ with wanted (relation, column_name) as (
            as kept
   from pg_attribute attribute, aclexplode(attribute.attacl) as grant_
   where grant_.grantee in ('windmill_analytics_definer'::regrole, 'windmill_analytics_reader'::regrole)
+    and not attribute.attisdropped
 )
 select statement from (
   select 1 as step, format('revoke %s (%I) on table %s from %s', privilege_type, column_name, relation,
@@ -99,16 +101,22 @@ select statement from (
       and not grant_.is_grantable)
 ) as statements order by step \gexec
 
--- The schema holds the functions below and no other, whoever made them: a restore leaves them its own role's. The
--- definer makes them, so it owns them. Each runs as the definer, with a search_path no caller can change, names every
--- table by its schema, waits at most a second for a lock whatever its caller set, and runs in the owner's time zone, so
--- a day runs from its midnight to the next there.
+-- The schema holds the functions below and no other: one no longer defined here is dropped. The definer owns them,
+-- whoever made them, as a restore leaves them its own role's, and replaces each in place. Each runs as the definer,
+-- with a search_path no caller can change, names every table by its schema, waits at most a second for a lock whatever
+-- its caller set, and runs in the owner's time zone, so a day runs from its midnight to the next there.
 select format('drop function %s', oid::regprocedure) from pg_proc
-where pronamespace = 'analytics_reader'::regnamespace \gexec
+where pronamespace = 'analytics_reader'::regnamespace
+  and format('%s(%s)', proname, oidvectortypes(proargtypes)) not in (
+    'accounts_created(date)', 'accounts_active(date, text[])', 'events_cursor(timestamp with time zone)',
+    'events_counted(bigint, bigint, text[])', 'one_paying()', 'one_periods_started(date)',
+    'one_periods_refunded(date)') \gexec
+select format('alter function %s owner to windmill_analytics_definer', oid::regprocedure) from pg_proc
+where pronamespace = 'analytics_reader'::regnamespace and proowner <> 'windmill_analytics_definer'::regrole \gexec
 set local role windmill_analytics_definer;
 
 -- Accounts created on day.
-create function analytics_reader.accounts_created(day date) returns bigint
+create or replace function analytics_reader.accounts_created(day date) returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
@@ -117,7 +125,7 @@ end $$;
 
 -- Accounts that recorded an event named in event_names on day, each counted once: an account id leaves this function
 -- only as part of that count.
-create function analytics_reader.accounts_active(day date, event_names text[]) returns bigint
+create or replace function analytics_reader.accounts_active(day date, event_names text[]) returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
@@ -125,25 +133,31 @@ begin
           where ts >= day::timestamptz and ts < (day + 1)::timestamptz and name = any (event_names));
 end $$;
 
--- The highest id of an event recorded before the minute before_at falls in, or 0: how far a cursor over events may move.
--- It tells an event's time to the minute, never finer.
-create function analytics_reader.events_cursor(before_at timestamptz) returns bigint
+-- The highest id of an event a client recorded before the minute before_at falls in, or 0: how far a cursor over events
+-- may move. It tells an event's time to the minute, never finer. The server's own events are passed by: one it records
+-- late in a long transaction takes that transaction's start as its time, and could carry the cursor past a client's
+-- event not yet committed.
+create or replace function analytics_reader.events_cursor(before_at timestamptz) returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
-  return (select coalesce(max(id), 0) from public.events where ts < date_trunc('minute', before_at));
+  return (select coalesce(max(id), 0) from public.events
+          where ts < date_trunc('minute', before_at) and server_key is null);
 end $$;
 
--- Events named event_name with an id past after_id and up to through_id.
-create function analytics_reader.events_counted(after_id bigint, through_id bigint, event_name text) returns bigint
+-- For each name in event_names with an event past after_id and through through_id, its count, in one scan of the step.
+create or replace function analytics_reader.events_counted(after_id bigint, through_id bigint, event_names text[])
+returns table (name text, counted bigint)
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
-  return (select count(*) from public.events where id > after_id and id <= through_id and name = event_name);
+  return query select event.name, count(*) from public.events event
+               where event.id > after_id and event.id <= through_id and event.name = any (event_names)
+               group by event.name;
 end $$;
 
 -- Accounts whose production access holds now; access holds until its epoch millisecond.
-create function analytics_reader.one_paying() returns bigint
+create or replace function analytics_reader.one_paying() returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
@@ -152,7 +166,7 @@ begin
 end $$;
 
 -- Paid production periods that started on day.
-create function analytics_reader.one_periods_started(day date) returns bigint
+create or replace function analytics_reader.one_periods_started(day date) returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
@@ -162,7 +176,7 @@ begin
 end $$;
 
 -- Paid production periods refunded on day.
-create function analytics_reader.one_periods_refunded(day date) returns bigint
+create or replace function analytics_reader.one_periods_refunded(day date) returns bigint
 language plpgsql stable security definer
 set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin

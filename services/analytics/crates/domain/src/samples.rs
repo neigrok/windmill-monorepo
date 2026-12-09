@@ -429,15 +429,6 @@ pub struct Answer {
     pub events: Option<EventStep>,
 }
 
-impl Answer {
-    // Every sample the answer holds, its days' and its step's included.
-    pub fn sample_count(&self) -> usize {
-        let days: usize = self.days.iter().map(|day| day.samples.len()).sum();
-        let events = self.events.as_ref().map_or(0, |step| step.samples.len());
-        self.samples.len() + days + events
-    }
-}
-
 // What the service knows of a source's readings: when one last succeeded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReadState {

@@ -1,17 +1,13 @@
 use crate::SetupFailure;
 use analytics_domain::{
-    Answer, CURSOR_LAG, Cause, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, Event, EventId,
-    EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
+    Answer, CURSOR_LAG, Cause, ClosedDay, Counted, CountedDay, CursorMove, DAYS_BACK, Day, Event,
+    EventId, EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
 };
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
-
-// A whole reading, its session and every call it makes, ends within this; the reader's own statement_timeout ends each
-// call at 5 s. Counting the DAYS_BACK days after a long outage takes six calls a day.
-const READ_DEADLINE: Duration = Duration::from_secs(60);
 
 // The owner's time zone as Postgres names it, which decides the day a reading closes (spec §7). Neither Debug nor
 // Display, so it can never be printed.
@@ -32,6 +28,10 @@ pub struct BackendSource {
 }
 
 impl BackendSource {
+    // A whole reading, its session and every call it makes, ends within this; the reader's own statement_timeout ends
+    // each call at 5 s. Counting the DAYS_BACK days after a long outage takes six calls a day.
+    pub const READ_DEADLINE: Duration = Duration::from_secs(60);
+
     // `url` names the reader's role, its password and the database `windmill`; it is never printed.
     pub fn new(url: &str, zone: TimeZone) -> Result<Self, SetupFailure> {
         let options = PgConnectOptions::from_str(url)
@@ -41,10 +41,10 @@ impl BackendSource {
         Ok(Self { options, zone })
     }
 
-    // One reading at `at`, from what the service holds of the backend's counts: accounts paying now; the step from the
-    // service's cursor over events to where the backend's stands, CURSOR_LAG before `at`; and each of the DAYS_BACK days
-    // before the owner's today at `at` that the service has not counted, with the instant it closed, both as Postgres
-    // decides them in the owner's zone. Any call that fails fails the reading with one cause.
+    // One reading at `at`, from what the service holds of the backend's counts: accounts paying now; the move of the
+    // service's cursor over events towards where the backend's stands, CURSOR_LAG before `at`; and each of the DAYS_BACK
+    // days before the owner's today at `at` that has settled and the service has not counted, with the instant it closed,
+    // both as Postgres decides them in the owner's zone. Any call that fails fails the reading with one cause.
     pub async fn read(&self, at: UnixMillis, counted: &Counted) -> Result<Answer, Cause> {
         let reading = async {
             let mut session = PgConnection::connect_with(&self.options).await?;
@@ -63,25 +63,27 @@ impl BackendSource {
             let paying: i64 = sqlx::query_scalar("SELECT analytics_reader.one_paying()")
                 .fetch_one(&mut session)
                 .await?;
-            let to: i64 = sqlx::query_scalar(
-                "SELECT analytics_reader.events_cursor(to_timestamp($1 / 1000.0))",
+            let (to, last): (i64, i64) = sqlx::query_as(
+                "SELECT analytics_reader.events_cursor(to_timestamp($1 / 1000.0)), \
+                 analytics_reader.events_cursor('infinity')",
             )
             .bind(at.0 - CURSOR_LAG.as_millis() as i64)
             .fetch_one(&mut session)
             .await?;
-            let mut events = HashMap::new();
-            if let Some((from, to)) = EventStep::span(counted.cursor, EventId(to)) {
-                for event in Event::ALL {
-                    let count: i64 =
-                        sqlx::query_scalar("SELECT analytics_reader.events_counted($1, $2, $3)")
-                            .bind(from.0)
-                            .bind(to.0)
-                            .bind(event.as_str())
-                            .fetch_one(&mut session)
-                            .await?;
-                    events.insert(event, count);
-                }
-            }
+            let cursor = CursorMove::new(counted.cursor, EventId(to), EventId(last));
+            let events: HashMap<String, i64> = match cursor.span() {
+                Some((from, through)) => sqlx::query_as(
+                    "SELECT name, counted FROM analytics_reader.events_counted($1, $2, $3)",
+                )
+                .bind(from.0)
+                .bind(through.0)
+                .bind(Event::ALL.map(Event::as_str).to_vec())
+                .fetch_all(&mut session)
+                .await?
+                .into_iter()
+                .collect(),
+                None => HashMap::new(),
+            };
             let names = Product::ALL.map(|product| {
                 let names: Vec<&str> = Event::ALL
                     .iter()
@@ -95,7 +97,7 @@ impl BackendSource {
                 day: Day(day),
                 closes_at: UnixMillis(closes_at),
             });
-            for closed in counted.days_to_count(closed) {
+            for closed in counted.days_to_count(closed, at) {
                 let created: i64 = sqlx::query_scalar(
                     "SELECT analytics_reader.accounts_created(date '1970-01-01' + $1::int4)",
                 )
@@ -132,13 +134,13 @@ impl BackendSource {
             Ok(Answer {
                 samples: vec![Sample::count(Metric::OnePaying, paying)],
                 days,
-                events: Some(EventStep::new(counted.cursor, EventId(to), |event| {
-                    events.get(&event).copied().unwrap_or(0)
+                events: Some(EventStep::new(cursor, |event| {
+                    events.get(event.as_str()).copied().unwrap_or(0)
                 })),
                 ..Answer::default()
             })
         };
-        tokio::time::timeout(READ_DEADLINE, reading)
+        tokio::time::timeout(Self::READ_DEADLINE, reading)
             .await
             .map_err(|_| Cause::Timeout)?
             .map_err(|error: sqlx::Error| match error {

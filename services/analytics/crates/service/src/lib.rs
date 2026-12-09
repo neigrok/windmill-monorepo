@@ -129,8 +129,7 @@ pub async fn run(
     .into_iter()
     .flatten()
     {
-        // A reading's reads and writes each end within their deadlines, well inside the next tick.
-        let progress = liveness.register(reader.source().as_str(), reader.every(pace) * 2);
+        let progress = liveness.register(reader.source().as_str(), reader.bound(pace));
         loops.spawn(poll::read(
             reader,
             store.clone(),

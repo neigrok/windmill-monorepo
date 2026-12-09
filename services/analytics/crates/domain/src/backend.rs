@@ -10,13 +10,19 @@ pub const CURSOR_LAG: Duration = Duration::from_secs(60);
 // so a day missed while the service was down or the backend could not be read is counted when it returns. It reaches
 // past the month a report compares against.
 pub const DAYS_BACK: i32 = 35;
+// DAY_SETTLE (spec §13): a closed day is counted only once this long has passed since it closed, so a sign-up still
+// committing at midnight and a paid period the subscription feed delivers late are in its count.
+pub const DAY_SETTLE: Duration = Duration::from_secs(6 * 60 * 60);
+// EVENT_STEP_MAX (spec §13): the most event ids one reading's step spans, so a backlog drains over several readings,
+// each one scan that ends well within the reader's statement timeout.
+pub const EVENT_STEP_MAX: i64 = 100_000;
 
 // A day in the owner's time zone, from one midnight to the next (spec §3.2), as days since 1970-01-01.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Day(pub i32);
 
 // An event's id in the backend's `events` table. Ids grow as events are recorded, though a transaction that commits late
-// can make a lower one visible after a higher one, which CURSOR_LAG covers.
+// can make a lower one visible after a higher one, which CURSOR_LAG covers; a restore from a dump takes them back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EventId(pub i64);
 
@@ -58,39 +64,72 @@ impl CountedDay {
     }
 }
 
-// One move of the cursor over events (spec §3.2): from where the service's cursor stood, none before its first reading, to
-// where the backend's stands, with each allowlisted name's count of the events past the one and up to the other. It is
-// kept only while the service's cursor still stands where the step began, so no event is counted twice.
+// How one reading moves the cursor over events (spec §3.2). It never moves back, but after a proven restore.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CursorMove {
+    // The first reading places the cursor where the backend's stands and counts nothing, so events recorded before the
+    // service first read the backend are never counted.
+    Place { at: EventId },
+    // A step counts the events past `from` and through `through`: none when the backend's cursor has not moved past the
+    // service's, and never more than EVENT_STEP_MAX ids.
+    Count { from: EventId, through: EventId },
+    // The backend holds no client event as high as the cursor, so its database was restored from a dump taken before the
+    // cursor passed them. The cursor is placed again where the first reading would place it, and counts nothing.
+    Restore { from: EventId, at: EventId },
+}
+
+impl CursorMove {
+    // From the service's cursor, none before its first reading, to the backend's cursor `to`, CURSOR_LAG behind the
+    // reading, given `last`, the highest id of an event a client recorded at any time.
+    pub fn new(cursor: Option<EventId>, to: EventId, last: EventId) -> Self {
+        let Some(from) = cursor else {
+            return Self::Place { at: to };
+        };
+        if last < from {
+            return Self::Restore { from, at: to };
+        }
+        let through = to.0.clamp(from.0, from.0.saturating_add(EVENT_STEP_MAX));
+        Self::Count {
+            from,
+            through: EventId(through),
+        }
+    }
+
+    // The ids past which, and through which, the move counts events, when it counts any.
+    pub fn span(self) -> Option<(EventId, EventId)> {
+        match self {
+            Self::Count { from, through } if through > from => Some((from, through)),
+            _ => None,
+        }
+    }
+}
+
+// One reading's move of the cursor, with each allowlisted name's count of the events it passed. It is kept only while the
+// service's cursor still stands where the move began, so no event is counted twice.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EventStep {
-    pub from: Option<EventId>,
-    pub to: EventId,
+    pub cursor: CursorMove,
     pub samples: Vec<Sample>,
 }
 
 impl EventStep {
-    // The ids past which, and up to which, a step from `from` to `to` counts events: none on the first reading, which only
-    // places the cursor, so events recorded before the service first read the backend are never counted; and none where
-    // the backend's cursor has not moved past the service's. One behind it, as after the backend's database was restored,
-    // counts nothing, and the cursor follows it back.
-    pub fn span(from: Option<EventId>, to: EventId) -> Option<(EventId, EventId)> {
-        from.filter(|&from| to > from).map(|from| (from, to))
-    }
-
-    // Every step but the first holds each allowlisted name's count over its span, 0 where it has none.
-    pub fn new(from: Option<EventId>, to: EventId, counted: impl Fn(Event) -> i64) -> Self {
-        let spanned = Self::span(from, to).is_some();
-        let samples = match from {
-            None => Vec::new(),
-            Some(_) => Event::ALL
-                .iter()
-                .map(|&event| {
-                    let count = if spanned { counted(event) } else { 0 };
-                    Sample::count(Metric::EventsCounted(event), count)
-                })
-                .collect(),
+    // A step that counts holds each allowlisted name's count over its span, 0 where it has none; a move that places the
+    // cursor holds none.
+    pub fn new(cursor: CursorMove, counted: impl Fn(Event) -> i64) -> Self {
+        let samples = match cursor {
+            CursorMove::Place { .. } | CursorMove::Restore { .. } => Vec::new(),
+            CursorMove::Count { .. } => {
+                let spanned = cursor.span().is_some();
+                Event::ALL
+                    .iter()
+                    .map(|&event| {
+                        let count = if spanned { counted(event) } else { 0 };
+                        Sample::count(Metric::EventsCounted(event), count)
+                    })
+                    .collect()
+            }
         };
-        Self { from, to, samples }
+        Self { cursor, samples }
     }
 }
 
@@ -103,38 +142,111 @@ pub struct Counted {
 }
 
 impl Counted {
-    // Of the days the backend says have closed, those a reading counts: each one not counted yet, in the order given.
-    pub fn days_to_count(&self, closed: impl IntoIterator<Item = ClosedDay>) -> Vec<ClosedDay> {
+    // Of the days the backend says have closed by `at`, those a reading at `at` counts: each one not counted yet that has
+    // settled, in the order given.
+    pub fn days_to_count(
+        &self,
+        closed: impl IntoIterator<Item = ClosedDay>,
+        at: UnixMillis,
+    ) -> Vec<ClosedDay> {
+        let settled =
+            |closed: &ClosedDay| closed.closes_at.0 + DAY_SETTLE.as_millis() as i64 <= at.0;
         closed
             .into_iter()
-            .filter(|closed| !self.days.contains(&closed.day))
+            .filter(|closed| settled(closed) && !self.days.contains(&closed.day))
             .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ClosedDay, CountedDay, Day, EventId, EventStep};
+    use super::{
+        BACKEND_READ_EVERY, ClosedDay, Counted, CountedDay, CursorMove, DAY_SETTLE, Day,
+        EVENT_STEP_MAX, EventId, EventStep,
+    };
     use crate::{Event, Metric, Product, Sample, UnixMillis};
+    use std::time::Duration;
 
     #[test]
-    fn events_are_counted_only_past_the_cursor_the_service_holds_and_only_when_the_backends_moved_past_it()
+    fn the_cursor_is_placed_first_then_steps_forward_at_most_event_step_max_and_moves_back_only_after_a_restore()
      {
-        assert_eq!(EventStep::span(None, EventId(500)), None);
+        let from = Some(EventId(100));
         assert_eq!(
-            [99, 100, 101, 500].map(|to| EventStep::span(Some(EventId(100)), EventId(to))),
+            CursorMove::new(None, EventId(500), EventId(900)),
+            CursorMove::Place { at: EventId(500) }
+        );
+        assert_eq!(
             [
-                None,
-                None,
-                Some((EventId(100), EventId(101))),
-                Some((EventId(100), EventId(500)))
+                40,
+                99,
+                100,
+                101,
+                500,
+                100 + EVENT_STEP_MAX,
+                101 + EVENT_STEP_MAX
             ]
+            .map(|to| CursorMove::new(from, EventId(to), EventId(to.max(100)))),
+            [
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(101)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(500)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100 + EVENT_STEP_MAX)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100 + EVENT_STEP_MAX)
+                },
+            ]
+        );
+        assert_eq!(
+            [99, 100].map(|last| CursorMove::new(from, EventId(40), EventId(last))),
+            [
+                CursorMove::Restore {
+                    from: EventId(100),
+                    at: EventId(40)
+                },
+                CursorMove::Count {
+                    from: EventId(100),
+                    through: EventId(100)
+                }
+            ]
+        );
+        assert_eq!(
+            [
+                CursorMove::Place { at: EventId(500) },
+                CursorMove::new(from, EventId(100), EventId(100)),
+                CursorMove::new(from, EventId(500), EventId(500)),
+                CursorMove::Restore {
+                    from: EventId(100),
+                    at: EventId(40)
+                },
+            ]
+            .map(CursorMove::span),
+            [None, None, Some((EventId(100), EventId(500))), None]
         );
     }
 
     #[test]
-    fn a_step_counts_every_allowlisted_name_except_on_the_first_reading_and_nothing_when_the_backend_did_not_move_on()
-     {
+    fn a_step_counts_every_allowlisted_name_and_a_move_that_places_the_cursor_counts_none() {
         let counted = |event: Event| event.as_str().len() as i64;
         let every = |count: &dyn Fn(Event) -> i64| -> Vec<Sample> {
             Event::ALL
@@ -142,29 +254,73 @@ mod tests {
                 .map(|&event| Sample::count(Metric::EventsCounted(event), count(event)))
                 .collect()
         };
+        let step = |cursor: CursorMove| EventStep::new(cursor, counted);
 
         assert_eq!(
-            EventStep::new(None, EventId(500), counted),
-            EventStep {
-                from: None,
-                to: EventId(500),
-                samples: vec![]
-            }
-        );
-        assert_eq!(
-            EventStep::new(Some(EventId(100)), EventId(500), counted).samples,
+            step(CursorMove::Count {
+                from: EventId(100),
+                through: EventId(500)
+            })
+            .samples,
             every(&counted)
         );
-        for to in [100, 40] {
+        assert_eq!(
+            step(CursorMove::Count {
+                from: EventId(100),
+                through: EventId(100)
+            })
+            .samples,
+            every(&|_| 0)
+        );
+        for cursor in [
+            CursorMove::Place { at: EventId(500) },
+            CursorMove::Restore {
+                from: EventId(100),
+                at: EventId(40),
+            },
+        ] {
             assert_eq!(
-                EventStep::new(Some(EventId(100)), EventId(to), counted),
+                step(cursor),
                 EventStep {
-                    from: Some(EventId(100)),
-                    to: EventId(to),
-                    samples: every(&|_| 0)
+                    cursor,
+                    samples: vec![]
                 }
             );
         }
+    }
+
+    #[test]
+    fn a_day_is_counted_once_it_has_settled_and_only_if_it_is_not_counted_yet() {
+        let closed = |day: i32, closes_at: i64| ClosedDay {
+            day: Day(day),
+            closes_at: UnixMillis(closes_at),
+        };
+        let settle = DAY_SETTLE.as_millis() as i64;
+        let counted = Counted {
+            cursor: None,
+            days: vec![Day(1)],
+        };
+        let days = [closed(1, 0), closed(2, 1_000), closed(3, 2_000)];
+
+        assert_eq!(
+            counted.days_to_count(days, UnixMillis(1_000 + settle)),
+            [closed(2, 1_000)]
+        );
+        assert_eq!(
+            counted.days_to_count(days, UnixMillis(1_999 + settle)),
+            [closed(2, 1_000)]
+        );
+        assert_eq!(
+            counted.days_to_count(days, UnixMillis(2_000 + settle)),
+            [closed(2, 1_000), closed(3, 2_000)]
+        );
+    }
+
+    // REPORT_AT (spec §13) is 09:00 in the owner's zone, at least eight hours after the midnight a day closes at, even on
+    // the morning the clocks go forward an hour: the morning report holds the day before it.
+    #[test]
+    fn a_closed_day_is_counted_before_the_morning_report() {
+        assert!(DAY_SETTLE + BACKEND_READ_EVERY <= Duration::from_secs(8 * 60 * 60));
     }
 
     #[test]

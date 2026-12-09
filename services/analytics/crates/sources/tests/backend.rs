@@ -1,6 +1,6 @@
 use analytics_domain::{
-    Answer, Cause, ClosedDay, Counted, CountedDay, Day, Event, EventId, EventStep, Metric, Product,
-    Sample, Sqlstate, UnixMillis,
+    Answer, Cause, ClosedDay, Counted, CountedDay, CursorMove, Day, EVENT_STEP_MAX, Event, EventId,
+    EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
 };
 use analytics_sources::{BackendSource, SetupFailure, TimeZone};
 use sqlx::{Connection, PgConnection};
@@ -62,32 +62,18 @@ impl Backend {
             source,
             _turn: turn,
         };
-        let psql = |arguments: &[&str]| {
-            let output = Command::new("psql")
-                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."))
-                .args(["-XAq", "-v", "ON_ERROR_STOP=1"])
-                .args(arguments)
-                .arg(&backend.url)
-                .output()
-                .expect("source tests provision the reader with psql");
-            assert!(
-                output.status.success(),
-                "psql failed: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        };
-        psql(&["-f", "backend/db/schema.sql"]);
-        psql(&[
-            "-1",
-            "-v",
-            "VERBOSITY=terse",
-            "-v",
-            "zone=America/New_York",
-            "-c",
-            "set client_min_messages = warning",
-            "-f",
-            "backend/deploy/analytics-db/reader.sql",
-        ]);
+        let schema = psql(&backend.url, &["-f", "backend/db/schema.sql"]);
+        assert!(
+            schema.status.success(),
+            "schema.sql failed: {}",
+            String::from_utf8_lossy(&schema.stderr)
+        );
+        let provisioned = provision(&backend.url);
+        assert!(
+            provisioned.status.success(),
+            "reader.sql failed: {}",
+            String::from_utf8_lossy(&provisioned.stderr)
+        );
         backend
     }
 
@@ -141,6 +127,34 @@ fn closed_in_new_york(day: i32) -> ClosedDay {
         day: Day(day),
         closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 + behind * 3_600_000),
     }
+}
+
+fn psql(url: &str, arguments: &[&str]) -> std::process::Output {
+    Command::new("psql")
+        .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."))
+        .args(["-XAq", "-v", "ON_ERROR_STOP=1"])
+        .args(arguments)
+        .arg(url)
+        .output()
+        .expect("source tests provision the reader with psql")
+}
+
+// reader.sql applied as provision.sh applies it: in one transaction, counting days in New York.
+fn provision(url: &str) -> std::process::Output {
+    psql(
+        url,
+        &[
+            "-1",
+            "-v",
+            "VERBOSITY=terse",
+            "-v",
+            "zone=America/New_York",
+            "-c",
+            "set client_min_messages = warning",
+            "-f",
+            "backend/deploy/analytics-db/reader.sql",
+        ],
+    )
 }
 
 // A closed day's counts: accounts created, accounts active in roadmap, journal and gym, periods started and refunded.
@@ -287,8 +301,7 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
             samples: paying(2),
             days,
             events: Some(EventStep {
-                from: None,
-                to: EventId(11),
+                cursor: CursorMove::Place { at: EventId(11) },
                 samples: vec![]
             }),
             ..Answer::default()
@@ -299,8 +312,10 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
         Ok(Answer {
             samples: paying(2),
             events: Some(EventStep {
-                from: Some(EventId(11)),
-                to: EventId(17),
+                cursor: CursorMove::Count {
+                    from: EventId(11),
+                    through: EventId(17)
+                },
                 samples: counted(&[
                     (Event::GymSetLogged, 2),
                     (Event::JournalLineSaved, 1),
@@ -317,8 +332,10 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
             samples: paying(2),
             days: vec![november_30, december_1],
             events: Some(EventStep {
-                from: Some(EventId(17)),
-                to: EventId(18),
+                cursor: CursorMove::Count {
+                    from: EventId(17),
+                    through: EventId(18)
+                },
                 samples: counted(&[(Event::GymAskStarted, 1)]),
             }),
             ..Answer::default()
@@ -335,10 +352,10 @@ async fn a_day_closes_as_the_next_begins_in_the_owners_zone_ahead_of_utc_and_whe
         TimeZone::new("Pacific/Auckland".to_owned()),
     )
     .unwrap();
-    // 2026-10-10 at 12:00 UTC is 01:00 on 2026-10-11 in Auckland, so 2026-10-10 closed there an hour before.
+    // 2026-10-10 at 18:00 UTC is 07:00 on 2026-10-11 in Auckland, so 2026-10-10 closed there seven hours before.
     let early = ahead
         .read(
-            backend.at("2026-10-10T12:00:00Z").await,
+            backend.at("2026-10-10T18:00:00Z").await,
             &Counted::default(),
         )
         .await;
@@ -379,7 +396,7 @@ async fn a_day_closes_as_the_next_begins_in_the_owners_zone_ahead_of_utc_and_whe
 }
 
 #[tokio::test]
-async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_once_the_day_has_closed()
+async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_once_the_day_has_settled()
  {
     let backend = Backend::new().await;
     backend
@@ -397,10 +414,13 @@ async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_o
     };
 
     let mut readings = Vec::new();
+    // 2026-12-01 closes in New York at 05:00 UTC on 2026-12-02, and settles six hours later.
     for moment in [
         "2026-12-01T15:00:00Z",
         "2026-12-01T21:00:00Z",
         "2026-12-02T06:00:00Z",
+        "2026-12-02T10:59:59.999Z",
+        "2026-12-02T11:00:00Z",
     ] {
         readings.push(source.read(backend.at(moment).await, &before).await);
     }
@@ -411,8 +431,7 @@ async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_o
             samples: paying(0),
             days,
             events: Some(EventStep {
-                from: None,
-                to: EventId(to),
+                cursor: CursorMove::Place { at: EventId(to) },
                 samples: vec![],
             }),
             ..Answer::default()
@@ -422,6 +441,8 @@ async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_o
         readings,
         [
             answer(1, vec![]),
+            answer(3, vec![]),
+            answer(3, vec![]),
             answer(3, vec![]),
             answer(3, vec![closed(20_788, 0, [0, 0, 1], 0, 0)]),
         ]
@@ -457,6 +478,10 @@ async fn an_event_committed_after_a_later_one_is_counted_once_when_its_commit_fa
                   VALUES ('00000000-0000-0000-0000-000000000001', 'gym_set_logged') RETURNING id";
     let mut early = backend.admin().await;
     let step = |answer: Result<Answer, Cause>| answer.unwrap().events.unwrap();
+    let through = |step: &EventStep| match step.cursor {
+        CursorMove::Count { through, .. } => through.0,
+        _ => panic!("a step from a cursor counts"),
+    };
 
     // The earlier transaction takes its id and its time first and commits after a later one, within the lag.
     let mut open = early.begin().await.unwrap();
@@ -470,8 +495,16 @@ async fn an_event_committed_after_a_later_one_is_counted_once_when_its_commit_fa
         .unwrap();
     let within = step(source.read(now(), &counted_through(0)).await);
     open.commit().await.unwrap();
-    let passed = step(source.read(later(3), &counted_through(within.to.0)).await);
-    let after = step(source.read(later(6), &counted_through(passed.to.0)).await);
+    let passed = step(
+        source
+            .read(later(3), &counted_through(through(&within)))
+            .await,
+    );
+    let after = step(
+        source
+            .read(later(6), &counted_through(through(&passed)))
+            .await,
+    );
     // One left open past the lag, as no client's single insert is, is passed by the cursor before it commits.
     let mut open = early.begin().await.unwrap();
     let third: i64 = sqlx::query_scalar(insert)
@@ -482,11 +515,15 @@ async fn an_event_committed_after_a_later_one_is_counted_once_when_its_commit_fa
         .fetch_one(&mut admin)
         .await
         .unwrap();
-    let outlived = step(source.read(later(9), &counted_through(after.to.0)).await);
+    let outlived = step(
+        source
+            .read(later(9), &counted_through(through(&after)))
+            .await,
+    );
     open.commit().await.unwrap();
     let never = step(
         source
-            .read(later(12), &counted_through(outlived.to.0))
+            .read(later(12), &counted_through(through(&outlived)))
             .await,
     );
     early.close().await.unwrap();
@@ -494,33 +531,193 @@ async fn an_event_committed_after_a_later_one_is_counted_once_when_its_commit_fa
     backend.finish().await;
 
     assert_eq!((second, third, fourth), (first + 1, first + 2, first + 3));
+    let step = |from: i64, through: i64, samples: Vec<Sample>| EventStep {
+        cursor: CursorMove::Count {
+            from: EventId(from),
+            through: EventId(through),
+        },
+        samples,
+    };
     assert_eq!(
         [within, passed, after, outlived, never],
         [
+            step(0, 0, counted(&[])),
+            step(0, second, counted(&[(Event::GymSetLogged, 2)])),
+            step(second, second, counted(&[])),
+            step(second, fourth, counted(&[(Event::GymSetLogged, 1)])),
+            step(fourth, fourth, counted(&[])),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_backlog_past_event_step_max_ids_drains_over_readings_each_counting_at_most_event_step_max_ids()
+ {
+    let backend = Backend::new().await;
+    // Ids 1 to 200,005, an hour before the readings: every third a set logged, a birth, and a name the allowlist leaves
+    // out.
+    backend
+        .run(&format!(
+            "INSERT INTO events (id, ts, user_id, name) SELECT n, '2026-12-03T11:00:00Z', \
+             '00000000-0000-0000-0000-000000000001', \
+             (ARRAY['gym_set_logged', 'birth', 'gym_screen_viewed'])[n % 3 + 1] \
+             FROM generate_series(1, {}) AS n",
+            2 * EVENT_STEP_MAX + 5
+        ))
+        .await;
+    let source = backend.source();
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let mut steps = Vec::new();
+    let mut cursor = 0;
+    for _ in 0..4 {
+        let counted = Counted {
+            cursor: Some(EventId(cursor)),
+            days: (20_700..20_800).map(Day).collect(),
+        };
+        let step = source.read(noon, &counted).await.unwrap().events.unwrap();
+        if let CursorMove::Count { through, .. } = step.cursor {
+            cursor = through.0;
+        }
+        steps.push(step);
+    }
+    backend.finish().await;
+
+    let step = |from: i64, through: i64, logged: i64, births: i64| EventStep {
+        cursor: CursorMove::Count {
+            from: EventId(from),
+            through: EventId(through),
+        },
+        samples: counted(&[(Event::GymSetLogged, logged), (Event::Birth, births)]),
+    };
+    assert_eq!(
+        steps,
+        [
+            step(0, 100_000, 33_333, 33_334),
+            step(100_000, 200_000, 33_333, 33_333),
+            step(200_000, 200_005, 2, 2),
+            step(200_005, 200_005, 0, 0),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_backend_restored_to_a_dump_behind_the_cursor_has_the_cursor_placed_again_and_counts_nothing()
+ {
+    let backend = Backend::new().await;
+    backend
+        .run(
+            "INSERT INTO events (ts, user_id, name, server_key) SELECT '2026-12-03T11:00:00Z', \
+             '00000000-0000-0000-0000-000000000001', 'gym_set_logged', NULL FROM generate_series(1, 10); \
+             INSERT INTO events (ts, user_id, name, server_key) VALUES \
+              ('2026-12-03T11:00:00Z', '00000000-0000-0000-0000-000000000001', 'birth', 'k1'), \
+              ('2026-12-03T11:00:00Z', '00000000-0000-0000-0000-000000000001', 'birth', 'k2')",
+        )
+        .await;
+    let source = backend.source();
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let read = |cursor: i64| {
+        let source = &source;
+        async move {
+            let counted = Counted {
+                cursor: Some(EventId(cursor)),
+                days: (20_700..20_800).map(Day).collect(),
+            };
+            source.read(noon, &counted).await.unwrap().events.unwrap()
+        }
+    };
+    // A cursor at 11 or 12 stands past every client's event, as no cursor does but after a restore: the server's own
+    // events are not counted as the backend's.
+    let steps = [read(10).await, read(11).await, read(12).await];
+    backend.finish().await;
+
+    let restored = |from: i64| EventStep {
+        cursor: CursorMove::Restore {
+            from: EventId(from),
+            at: EventId(10),
+        },
+        samples: vec![],
+    };
+    assert_eq!(
+        steps,
+        [
             EventStep {
-                from: Some(EventId(0)),
-                to: EventId(0),
+                cursor: CursorMove::Count {
+                    from: EventId(10),
+                    through: EventId(10)
+                },
+                samples: counted(&[]),
+            },
+            restored(11),
+            restored(12),
+        ]
+    );
+}
+
+// The server records its own events, some late in a transaction begun minutes before, which takes their time from that
+// start: the cursor passes them by, so it never passes a client's event still committing.
+#[tokio::test]
+async fn the_cursor_moves_by_the_clients_events_alone_so_a_server_event_timed_minutes_back_never_carries_it_past_one()
+ {
+    let backend = Backend::new().await;
+    backend
+        .run(
+            "INSERT INTO events (id, ts, user_id, name) VALUES \
+             (1, now() - interval '10 minutes', '00000000-0000-0000-0000-000000000001', 'gym_set_logged'); \
+             SELECT setval('events_id_seq', 1)",
+        )
+        .await;
+    let source = backend.source();
+    let now = || {
+        UnixMillis(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64,
+        )
+    };
+    let from = |cursor: i64| Counted {
+        cursor: Some(EventId(cursor)),
+        days: Vec::new(),
+    };
+    let mut client = backend.admin().await;
+    let mut committing = client.begin().await.unwrap();
+    let logged: i64 = sqlx::query_scalar(
+        "INSERT INTO events (user_id, name) VALUES ('00000000-0000-0000-0000-000000000001', 'gym_set_logged') \
+         RETURNING id",
+    )
+    .fetch_one(&mut *committing)
+    .await
+    .unwrap();
+    backend
+        .run(
+            "INSERT INTO events (ts, user_id, name, server_key) VALUES \
+             (now() - interval '3 minutes', '00000000-0000-0000-0000-000000000001', 'birth', 'k1')",
+        )
+        .await;
+    let during = source.read(now(), &from(1)).await.unwrap().events.unwrap();
+    committing.commit().await.unwrap();
+    client.close().await.unwrap();
+    let later = UnixMillis(now().0 + 3 * 60_000);
+    let after = source.read(later, &from(1)).await.unwrap().events.unwrap();
+    backend.finish().await;
+
+    assert_eq!(logged, 2);
+    assert_eq!(
+        [during, after],
+        [
+            EventStep {
+                cursor: CursorMove::Count {
+                    from: EventId(1),
+                    through: EventId(1)
+                },
                 samples: counted(&[]),
             },
             EventStep {
-                from: Some(EventId(0)),
-                to: EventId(second),
-                samples: counted(&[(Event::GymSetLogged, 2)]),
-            },
-            EventStep {
-                from: Some(EventId(second)),
-                to: EventId(second),
-                samples: counted(&[]),
-            },
-            EventStep {
-                from: Some(EventId(second)),
-                to: EventId(fourth),
+                cursor: CursorMove::Count {
+                    from: EventId(1),
+                    through: EventId(2)
+                },
                 samples: counted(&[(Event::GymSetLogged, 1)]),
-            },
-            EventStep {
-                from: Some(EventId(fourth)),
-                to: EventId(fourth),
-                samples: counted(&[]),
             },
         ]
     );
@@ -611,6 +808,29 @@ async fn a_reading_kept_waiting_on_a_lock_or_whose_session_the_server_ends_fails
 }
 
 #[tokio::test]
+async fn a_call_the_readers_statement_timeout_cancels_fails_the_reading_as_timeout() {
+    let backend = Backend::new().await;
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    backend
+        .run(
+            "INSERT INTO events (ts, user_id, name) SELECT '2026-12-02T12:00:00Z', gen_random_uuid(), 'birth' \
+             FROM generate_series(1, 300000)",
+        )
+        .await;
+    // The reader's next session starts under a timeout no day's count ends within; provisioning sets it back to 5 s.
+    backend
+        .run("ALTER ROLE windmill_analytics_reader SET statement_timeout = '5ms'")
+        .await;
+    let cancelled = backend.source().read(noon, &Counted::default()).await;
+    backend
+        .run("ALTER ROLE windmill_analytics_reader SET statement_timeout = '5s'")
+        .await;
+    backend.finish().await;
+
+    assert_eq!(cancelled, Err(Cause::Timeout));
+}
+
+#[tokio::test]
 async fn a_reader_refused_unreachable_out_of_sessions_or_in_a_zone_postgres_does_not_know_fails_with_a_closed_cause()
  {
     let backend = Backend::new().await;
@@ -654,4 +874,44 @@ async fn a_reader_refused_unreachable_out_of_sessions_or_in_a_zone_postgres_does
         .map(|read| read.unwrap_err().to_string());
     assert_eq!(causes, ["28P01", "connect", "3D000", "22023", "53300"]);
     assert_eq!(malformed, Some(SetupFailure::Url));
+}
+
+#[tokio::test]
+async fn readings_run_whole_while_the_reader_is_provisioned_again_beside_them() {
+    let backend = Backend::new().await;
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let url = backend.url.clone();
+    let provisioning = tokio::task::spawn_blocking(move || {
+        (0..600)
+            .map(|_| provision(&url).status.success())
+            .collect::<Vec<bool>>()
+    });
+    let finished = std::sync::atomic::AtomicBool::new(false);
+    // Each of the reader's two sessions reads every day back, some 200 calls a reading, until provisioning ends.
+    let reading = |source: BackendSource| {
+        let finished = &finished;
+        async move {
+            let mut failed: Vec<String> = Vec::new();
+            while !finished.load(std::sync::atomic::Ordering::Relaxed) {
+                if let Err(cause) = source.read(noon, &Counted::default()).await {
+                    failed.push(cause.to_string());
+                }
+            }
+            failed
+        }
+    };
+    let provisioned = async {
+        let provisioned = provisioning.await.unwrap();
+        finished.store(true, std::sync::atomic::Ordering::Relaxed);
+        provisioned
+    };
+    let (provisioned, one, two) = tokio::join!(
+        provisioned,
+        reading(backend.source()),
+        reading(backend.source())
+    );
+    backend.finish().await;
+
+    assert_eq!(provisioned, vec![true; 600]);
+    assert_eq!([one, two], [Vec::<String>::new(), Vec::new()]);
 }

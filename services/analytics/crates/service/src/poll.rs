@@ -31,6 +31,16 @@ impl Reader {
         }
     }
 
+    // The longest the loop goes without progress: a tick, then a reading that runs to its deadline and keeps what it
+    // read in a statement.
+    pub fn bound(&self, pace: Pace) -> Duration {
+        let deadline = match self {
+            Self::Ai(_) => AiSource::READ_DEADLINE,
+            Self::Backend(_) => BackendSource::READ_DEADLINE,
+        };
+        self.every(pace) + deadline + pace.statement
+    }
+
     // What the source answered at `at`, or why the service's own database left it unread.
     async fn read(
         &self,
@@ -67,6 +77,23 @@ pub async fn read(
 ) {
     let source = reader.source();
     let every = reader.every(pace);
+    // Every failure of the service's own database while reading leaves the reading unkept, and says which.
+    let store_failed = |failure: Failure, error: StoreError, started: Instant| {
+        let operation = failure.as_str();
+        let cause = error.cause();
+        let sentry_event_id = telemetry::report(failure, cause);
+        tracing::error!(
+            operation,
+            product = "analytics",
+            door = "poll",
+            source = source.as_str(),
+            outcome = "failed",
+            cause,
+            duration_ms = started.elapsed().as_millis() as u64,
+            sentry_event_id,
+            "{operation} failed"
+        );
+    };
     let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
@@ -108,13 +135,11 @@ pub async fn read(
             .await;
         match read {
             None => return,
-            Some(Err((failure, error))) => telemetry::report_failure(failure, error.cause()),
+            Some(Err((failure, error))) => store_failed(failure, error, started),
             Some(Ok((reading, recorded))) => {
                 let duration_ms = started.elapsed().as_millis() as u64;
                 // Only the backend counts closed days.
-                let days = |answer: &Answer| {
-                    (source == Source::Backend).then_some(answer.days.len() as u64)
-                };
+                let days = |days: u64| (source == Source::Backend).then_some(days);
                 match (&recorded, &reading.outcome) {
                     (Ok(Recorded::Dropped), _) => tracing::warn!(
                         operation = "source.read",
@@ -126,18 +151,29 @@ pub async fn read(
                         duration_ms,
                         "dropped"
                     ),
-                    (_, Ok(answer)) if answer.ambiguous.is_empty() => tracing::info!(
-                        operation = "source.read",
-                        product = "analytics",
-                        door = "poll",
-                        source = source.as_str(),
-                        outcome = "ok",
-                        samples = answer.sample_count() as u64,
-                        days = days(answer),
-                        duration_ms,
-                        "read"
-                    ),
-                    (_, Ok(answer)) => {
+                    // The store's failure, below, is the line of a reading it could not keep.
+                    (Err(_), Ok(_)) => {}
+                    (
+                        Ok(Recorded::Kept {
+                            samples,
+                            days: kept,
+                            ..
+                        }),
+                        Ok(answer),
+                    ) if answer.ambiguous.is_empty() => {
+                        tracing::info!(
+                            operation = "source.read",
+                            product = "analytics",
+                            door = "poll",
+                            source = source.as_str(),
+                            outcome = "ok",
+                            samples,
+                            days = days(*kept),
+                            duration_ms,
+                            "read"
+                        )
+                    }
+                    (Ok(Recorded::Kept { samples, .. }), Ok(answer)) => {
                         let cause = Cause::AmbiguousBudget.to_string();
                         let sentry_event_id =
                             telemetry::report(Failure::SourceRead(source), &cause);
@@ -151,7 +187,7 @@ pub async fn read(
                             outcome = "partial",
                             cause,
                             ambiguous = ambiguous.join(","),
-                            samples = answer.sample_count() as u64,
+                            samples,
                             duration_ms,
                             sentry_event_id,
                             "partial"
@@ -162,7 +198,7 @@ pub async fn read(
                         let sentry_event_id =
                             telemetry::report(Failure::SourceRead(source), &cause);
                         let stale = match &recorded {
-                            Ok(Recorded::Kept(state)) => Some(state.stale(at)),
+                            Ok(Recorded::Kept { state, .. }) => Some(state.stale(at)),
                             _ => None,
                         };
                         tracing::error!(
@@ -180,7 +216,7 @@ pub async fn read(
                     }
                 }
                 if let Err((failure, error)) = recorded {
-                    telemetry::report_failure(failure, error.cause());
+                    store_failed(failure, error, started);
                 }
             }
         }

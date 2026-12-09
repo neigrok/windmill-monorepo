@@ -1,6 +1,7 @@
 use analytics_domain::{
-    Answer, Cause, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, Event, EventId, EventStep,
-    Metric, NanoUsd, Pool, Product, Provider, ReadState, Reading, Sample, Source, UnixMillis,
+    Answer, Cause, ClosedDay, Counted, CountedDay, CursorMove, DAYS_BACK, Day, Event, EventId,
+    EventStep, Metric, NanoUsd, Pool, Product, Provider, ReadState, Reading, Sample, Source,
+    UnixMillis,
 };
 use analytics_storage::{Lock, LockAttempt, Recorded, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
@@ -285,11 +286,13 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
             ..Answer::default()
         })
     };
-    let kept = |last_ok: Option<i64>| {
-        Recorded::Kept(ReadState {
+    let kept = |last_ok: Option<i64>, samples: u64| Recorded::Kept {
+        state: ReadState {
             source: Source::Ai,
             last_ok: last_ok.map(UnixMillis),
-        })
+        },
+        samples,
+        days: 0,
     };
     let held = || true;
     let lost = || false;
@@ -379,11 +382,11 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
     assert_eq!(
         [never, partial, refused, late, late_failure],
         [
-            kept(None),
-            kept(Some(2_000)),
-            kept(Some(2_000)),
-            kept(Some(2_000)),
-            kept(Some(2_000))
+            kept(None, 0),
+            kept(Some(2_000), 4),
+            kept(Some(2_000), 0),
+            kept(Some(2_000), 1),
+            kept(Some(2_000), 0)
         ]
     );
     assert_eq!(dropped, [Recorded::Dropped, Recorded::Dropped]);
@@ -411,8 +414,8 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
 }
 
 #[tokio::test]
-async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_the_cursor_stands()
-{
+async fn a_closed_day_is_kept_once_and_a_step_only_from_where_the_cursor_stands_and_never_back_but_after_a_restore()
+ {
     let database = Database::new().await;
     let store = migrated(&database).await;
     let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
@@ -421,8 +424,14 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
         closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 + 5 * 3_600_000),
     };
     let day = |day: i32, created: i64| CountedDay::new(closed(day), created, |_| created + 1, 1, 0);
-    let step = |from: Option<i64>, to: i64, count: i64| {
-        EventStep::new(from.map(EventId), EventId(to), |_| count)
+    let count = |from: i64, through: i64, count: i64| {
+        EventStep::new(
+            CursorMove::Count {
+                from: EventId(from),
+                through: EventId(through),
+            },
+            |_| count,
+        )
     };
     let reading = |at: i64, paying: i64, days: Vec<CountedDay>, events: EventStep| Reading {
         source: Source::Backend,
@@ -437,50 +446,71 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
     let held = || true;
 
     let never = session.counted().await.unwrap();
-    let first = session
-        .record(
-            &reading(
-                1_000,
-                2,
-                vec![day(20_400, 3), day(20_401, 5)],
-                step(None, 50, 9),
-            ),
-            held,
-        )
-        .await
-        .unwrap();
+    let mut recorded = Vec::new();
+    let place = EventStep::new(CursorMove::Place { at: EventId(50) }, |_| 9);
+    recorded.push(
+        session
+            .record(
+                &reading(1_000, 2, vec![day(20_400, 3), day(20_401, 5)], place),
+                held,
+            )
+            .await
+            .unwrap(),
+    );
     let after_first = session.counted().await.unwrap();
-    session
-        .record(
-            &reading(
-                2_000,
-                3,
-                vec![day(20_401, 99), day(20_402, 7)],
-                step(Some(50), 80, 4),
-            ),
-            held,
-        )
-        .await
-        .unwrap();
+    recorded.push(
+        session
+            .record(
+                &reading(
+                    2_000,
+                    3,
+                    vec![day(20_401, 99), day(20_402, 7)],
+                    count(50, 80, 4),
+                ),
+                held,
+            )
+            .await
+            .unwrap(),
+    );
     // A second process that read from the same cursor, and counted the same day, in the moment both held the lock.
-    session
-        .record(
-            &reading(3_000, 4, vec![day(20_402, 98)], step(Some(50), 90, 6)),
-            held,
-        )
-        .await
-        .unwrap();
-    session
-        .record(&reading(4_000, 5, vec![], step(Some(80), 70, 0)), held)
-        .await
-        .unwrap();
-    let dropped = session
-        .record(
-            &reading(5_000, 6, vec![day(20_403, 1)], step(Some(70), 100, 1)),
-            || false,
-        )
-        .await
-        .unwrap();
+    recorded.push(
+        session
+            .record(
+                &reading(3_000, 4, vec![day(20_402, 98)], count(50, 90, 6)),
+                held,
+            )
+            .await
+            .unwrap(),
+    );
+    // A step that would take the cursor back, which the domain never makes, is refused all the same.
+    recorded.push(
+        session
+            .record(&reading(4_000, 5, vec![], count(80, 70, 0)), held)
+            .await
+            .unwrap(),
+    );
+    let restore = CursorMove::Restore {
+        from: EventId(80),
+        at: EventId(40),
+    };
+    recorded.push(
+        session
+            .record(
+                &reading(5_000, 6, vec![], EventStep::new(restore, |_| 0)),
+                held,
+            )
+            .await
+            .unwrap(),
+    );
+    recorded.push(
+        session
+            .record(
+                &reading(6_000, 7, vec![day(20_403, 1)], count(40, 100, 1)),
+                || false,
+            )
+            .await
+            .unwrap(),
+    );
     let after = session.counted().await.unwrap();
     session.close().await;
 
@@ -523,34 +553,44 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
             row("one.periods_started", None, 1),
         ]
     };
-    let mut events: Vec<(i64, String, Option<String>, i64)> = Vec::new();
-    for (at, count) in [(2_000, 4), (4_000, 0)] {
-        let mut names: Vec<&str> = Event::ALL.iter().map(|event| event.as_str()).collect();
-        names.sort_unstable();
-        events.extend(names.into_iter().map(|name| {
-            (
-                at,
-                "events.counted".to_owned(),
-                Some(name.to_owned()),
-                count,
-            )
-        }));
-    }
+    let mut names: Vec<&str> = Event::ALL.iter().map(|event| event.as_str()).collect();
+    names.sort_unstable();
     let paying = |at: i64, value: i64| (at, "one.paying".to_owned(), None, value);
     let mut expected_samples = vec![paying(1_000, 2)];
-    expected_samples.extend(events[..12].iter().cloned());
-    expected_samples.push(paying(2_000, 3));
-    expected_samples.push(paying(3_000, 4));
-    expected_samples.extend(events[12..].iter().cloned());
-    expected_samples.push(paying(4_000, 5));
+    expected_samples.extend(names.iter().map(|name| {
+        (
+            2_000,
+            "events.counted".to_owned(),
+            Some((*name).to_owned()),
+            4,
+        )
+    }));
+    expected_samples.extend([
+        paying(2_000, 3),
+        paying(3_000, 4),
+        paying(4_000, 5),
+        paying(5_000, 6),
+    ]);
+    let kept = |at: i64, samples: u64, days: u64| Recorded::Kept {
+        state: ReadState {
+            source: Source::Backend,
+            last_ok: Some(UnixMillis(at)),
+        },
+        samples,
+        days,
+    };
 
     assert_eq!(never, Counted::default());
     assert_eq!(
-        first,
-        Recorded::Kept(ReadState {
-            source: Source::Backend,
-            last_ok: Some(UnixMillis(1_000))
-        })
+        recorded,
+        [
+            kept(1_000, 13, 2),
+            kept(2_000, 19, 1),
+            kept(3_000, 1, 0),
+            kept(4_000, 1, 0),
+            kept(5_000, 1, 0),
+            Recorded::Dropped,
+        ]
     );
     assert_eq!(
         after_first,
@@ -559,15 +599,14 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
             days: vec![Day(20_401), Day(20_400)]
         }
     );
-    assert_eq!(dropped, Recorded::Dropped);
     assert_eq!(
         after,
         Counted {
-            cursor: Some(EventId(70)),
+            cursor: Some(EventId(40)),
             days: vec![Day(20_402), Day(20_401), Day(20_400)]
         }
     );
-    assert_eq!(cursor, [70]);
+    assert_eq!(cursor, [40]);
     assert_eq!(
         days,
         [
