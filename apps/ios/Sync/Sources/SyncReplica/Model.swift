@@ -412,7 +412,7 @@ public struct IndexedEntry: Sendable {
     }
     self.entry = entry
     every = byRecord(entry.effects())
-    active = byRecord(entry.effects(active: true))
+    active = entry.predictions == nil ? every : byRecord(entry.effects(active: true))
   }
 
   // Whether any effect touches a record `coverage` reads in `scope`.
@@ -433,7 +433,7 @@ public struct IndexedEntry: Sendable {
     case .all: return records.values.flatMap { $0 }
     case .some(let keys, let types, _):
       if types.isEmpty && keys.count < records.count { return keys.flatMap { records[$0] ?? [] } }
-      return records.filter { keys.contains($0.key) || types.contains($0.key.type) }.values.flatMap { $0 }
+      return records.flatMap { key, deltas in keys.contains(key) || types.contains(key.type) ? deltas : [] }
     }
   }
 }

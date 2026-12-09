@@ -549,12 +549,14 @@ public struct StoreTransaction {
   }
 
   // The entries of `localIds`, in their order, as their rows store them, each decoded and indexed once a transaction: the
-  // rows of those the transaction holds no copy of are read together, a few hundred a statement.
+  // rows of those the transaction holds no copy of are read together, a few hundred a statement, through a cursor, whose
+  // row finds a column by its name in the statement's index rather than by comparing every column's name.
   func entries(_ localIds: [String]) throws -> [IndexedEntry] {
     let unheld = localIds.filter { decodedEntries.held(Array($0.utf8)) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     for chunk in stride(from: 0, to: unheld.count, by: 500).map({ unheld[$0..<min($0 + 500, unheld.count)] }) {
       let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
-      for record in try GRDB.Row.fetchAll(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk))) {
+      let records = try GRDB.Row.fetchCursor(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk)))
+      while let record = try records.next() {
         let entry = IndexedEntry(try decode(record))
         decodedEntries.hold(entry, as: Array(entry.entry.localId.utf8))
       }
@@ -607,10 +609,12 @@ public struct StoreTransaction {
     return entry
   }
 
+  // Each scope's cursor and staging digest, read through a row cursor as entries are.
   func cursors(of handle: ReplicaHandle) throws -> (records: [ScopeRef: CursorRecord], staging: [ScopeRef: ScopeDigest]) {
     var records: [ScopeRef: CursorRecord] = [:]
     var staging: [ScopeRef: ScopeDigest] = [:]
-    for record in try GRDB.Row.fetchAll(db.cachedStatement(sql: "SELECT * FROM cursor WHERE replica = ?"), arguments: [handle.value]) {
+    let found = try GRDB.Row.fetchCursor(db.cachedStatement(sql: "SELECT * FROM cursor WHERE replica = ?"), arguments: [handle.value])
+    while let record = try found.next() {
       let scope = try ScopeRef(record["scope"] as String)
       records[scope] = CursorRecord(
         cursor: record["cursor"], digest: try ScopeDigest(bytes: [UInt8](record["digest"] as Data)), booted: record["booted"],

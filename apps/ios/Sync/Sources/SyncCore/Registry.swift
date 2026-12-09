@@ -218,7 +218,8 @@ public struct DeviceRowDef: Sendable {
 
 // MARK: - Types
 
-public struct TypeDef: Sendable {
+// A type's definition, one the registry shares: each lookup of the type hands out this definition, not a copy of its parts.
+public final class TypeDef: Sendable {
   public let name: String
   public let scope: ScopeKind
   public let identity: IdentityClass

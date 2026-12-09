@@ -49,7 +49,7 @@ public struct LoadedReplica: Sendable {
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
-  // The rows report their reads to `unloadedReads` too.
+  // The rows report their reads to `unloadedReads` too. The entries sort by position, so the sort moves no entry.
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], excerpts: [EntryExcerpt] = [], entries: EntrySelection = .every,
               unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
@@ -58,7 +58,7 @@ public struct LoadedReplica: Sendable {
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false,
               unloadedReads: UnloadedReads = .outsideATransaction) {
     self.meta = meta
-    loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
+    loadedEntries = outbox.indices.sorted { outbox[$0].entry.commitOrder < outbox[$1].entry.commitOrder }.map { outbox[$0] }
     loadedExcerpts = excerpts.sorted { $0.commitOrder < $1.commitOrder }
     entrySelection = entries
     self.unreadCommitOrder = unreadCommitOrder

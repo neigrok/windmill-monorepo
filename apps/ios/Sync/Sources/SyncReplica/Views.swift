@@ -46,6 +46,9 @@ public struct ScopeView: Sendable {
   // The types this view holds whole as an act's earlier segment left them (`ActViews`), beside what its load read.
   let carriedTypes: Set<String>
   public private(set) var loaded: [RecordKey: ViewRecord]
+  // §7.6 the pending entries' deltas the load found here, in commit order: those the view folded, and a held entry's that a
+  // stored view leaves out.
+  public let pending: [(entry: OutboxEntry, deltas: [Delta])]
 
   // The view of what `replica` loaded; `carried`, a view of the same scope and mode that an act's earlier segment left
   // with nothing written since, gives every record of each type it holds whole, so those types are neither loaded nor
@@ -61,7 +64,8 @@ public struct ScopeView: Sendable {
     self.carriedTypes = carriedTypes
     loaded = carried?.loaded.filter { carriedTypes.contains($0.key.type) } ?? [:]
     for (key, row) in coverage.loaded where !carriedTypes.contains(key.type) { loaded[key] = ViewRecord(row) }
-    for (entry, deltas) in replica.pendingDeltas(in: scope) where entry.state != .held || mode == .drawn {
+    pending = replica.pendingDeltas(in: scope)
+    for (entry, deltas) in pending where entry.state != .held || mode == .drawn {
       for delta in deltas where !carriedTypes.contains(delta.key.type) { try fold(delta) }
     }
   }
@@ -88,10 +92,12 @@ public struct ScopeView: Sendable {
     return loaded[key]
   }
 
-  // Every record of a type, visible or not, in record order.
+  // Every record of a type, visible or not, in record order: by id, the type being one. The sort moves positions, not
+  // records.
   public func records(ofType type: String) -> [ViewRecord] {
     coverage.unloadedReads.require(covers(type: type), .rows, "the records of \(type) were viewed but not loaded")
-    return loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }.sorted { $0.key < $1.key }
+    let records = loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }
+    return records.indices.sorted { records[$0].key.id < records[$1].key.id }.map { records[$0] }
   }
 
   public var all: [ViewRecord] {
