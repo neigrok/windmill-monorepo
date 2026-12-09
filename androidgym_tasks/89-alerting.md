@@ -6,15 +6,10 @@
 
 **Current implementation**
 - The repository has no alert rules or uptime checks. The only alert is `AI_ALLOWANCE_ALERT_EMAIL` (`backend/deploy/docker-compose.yml:74`), plus Docker healthchecks.
-- Only the main pool and `ai-installation-http` get `FailureWindow("worker_pool.saturated")` (`backend/platform/infra/main.cpp:157,519-520`). These gym pools have none:
-  - `gym-sync` (`GymDoor.cpp:21`);
-  - `gym-coach-turn` (`TurnService.h:86`);
-  - `gym-coach-http` (`TurnApi.h:62`);
-  - `gym-onboarding` (`OnboardingService.h:37`);
-  - `gym-onboarding-http` (`OnboardingApi.h:21`).
+- Only the main pool and `ai-installation-http` get `FailureWindow("worker_pool.saturated")` (`backend/platform/infra/main.cpp`). Gym's own pool, `gym-sync` (`GymDoor.cpp`), has none.
 
 **Change**
-- Wire each gym pool to the saturation window, so a saturated pool files one Issue per five minutes, as the main pool does.
+- Wire `gym-sync` to the saturation window, so a saturated pool files one Issue per five minutes, as the main pool does.
 - Alerts, configured where the owner keeps operations (Sentry alert rules on the Logs stream, or the VPS's own checks), with where they are configured recorded in `backend/OBSERVABILITY.md`:
   - the rate of `unavailable` completions and 5xx access-log lines over a window;
   - one external uptime check of `/v1/sync` hello and the web root.

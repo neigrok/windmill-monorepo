@@ -12,12 +12,10 @@
   - `OnboardingFlowTests.mainIntentWithoutLauncherCategoryNeverIntroducesAFreshDevice`: `app/…/OnboardingFlowTests.kt:273`, a 10 s `ComposeTimeoutException` in Release while the gym suites ran alongside.
   - `AccountRouteTests.sameOwnerVerificationChangesKeepRoutesBetweenAccountOpens` (`:264`) and `restoredOverviewKeepsItsRoutesAcrossDelayedStartupAuthentication` (`:222`), both on `StateRestorationTester` + `TemporaryFolder`, with an intermittent `NoSuchFileException` in saved-state restoration.
   - `HeldWeightLifecycleTests.aRefusedReleasedDeleteRestoresTheAuthoritativeRowAndKeepsItsNotice` (`:380`). It was rewritten by 595ddda5 and has not been confirmed since.
-  - Backend `TurnServiceTest.cpp:489` `coach_turn_waiting_on_a_phone_holds_no_vendor_slot` segfaulted once in 19 runs.
 
 **Change**
 - Give every Android `Test` task a timeout (per test class through JUnit, and a task-level `timeout`) well under the workflow limit, so a hang fails in minutes with a thread dump.
 - For each flake: reproduce it under load (repeat runs with `--rerun-tasks` beside a parallel suite), find the race or the wall-clock wait, and fix it with an injected clock and explicit steps. Compose tests wait for a condition, never a moment. Each fix carries a test that forces the race, as #45 did.
-- Backend segfault: run `TurnServiceTest` under AddressSanitizer in a loop until it reproduces, then fix the lifetime it finds.
 - If a flake cannot be reproduced after a fair attempt, record the attempt on its tree node and leave the test running. Do not mark it skipped.
 
 **Done when**

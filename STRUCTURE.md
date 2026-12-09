@@ -125,20 +125,22 @@ contents. Native acceptance and a same-key update check precede publication. See
   (`apps/android/sync-*`) clients;
   [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
   domain is declared on, built in Swift (`apps/ios/Domain`) and Kotlin (`apps/android/domain-kit`); and
-  [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), specified for both phones and spoken
-  by the phone builds released before gym Coach moved onto the device.
+  [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), the ability catalog, executors and records
+  every gym Coach surface shares.
   [The subscription service](docs/foundation/subscriptions.md) for Windmill One is being built; what
   exists is in its [ARCHITECTURE.md](services/subscriptions/ARCHITECTURE.md).
   [The AI service](docs/foundation/ai-service.md), which takes over the AI allowance ledger and every
   provider call, is implemented under `services/ai`; its [architecture](services/ai/ARCHITECTURE.md) names the
-  running boundaries. Existing feature callers remain in the backend until their integrations move.
+  running boundaries. No backend feature calls a provider: the backend's own ledger and provider clients have no
+  caller left.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
   abilities run on the browser's copy of a roadmap, is specified, and of it the contract, the web's
   read abilities and the context Coach is told at the start of a turn are built.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
-  that engine on every surface, is built on the web, on Android and on the iPhone.
+  that engine on every surface, is built on the web, on Android and on the iPhone, and the server's Coach is closed
+  and deleted.
   [Roadmap on the sync engine](docs/foundation/roadmap-on-the-engine.md), which moves roadmap's records and rules
   onto the engine and the domain kit, is built, and production's roadmaps sync through the engine. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
   them, the Swift domain's reads, entities, rule book and actions
@@ -152,9 +154,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   browser's copy, a workout logged on the web, the signed-out gym with its join at sign-in, the journal's reads of its
   own copy and Coach during a workout are built; the web's writing of the rest settings is not. [Echoes on the AI service](docs/foundation/echoes-on-ai-service.md), which
   moves the journal's two background model calls there, is built.
-- [Coach's server contract](docs/gym-coach-contract.md) covers the anonymous Coach dialogue the server
-  still answers. [The iOS app](apps/ios/App/README.md) also documents
-  signed-in routine onboarding.
+- [The iOS app](apps/ios/App/README.md) documents signed-in routine onboarding.
 - [Web rules](web/CLAUDE.md), [iOS](apps/ios/README.md) and [Android](apps/android/README.md).
 - [Product direction](docs/PRODUCT_LOG.md) and [design consistency gaps](docs/design/consistency.md).
   `docs/design/` holds written canon; Figma holds the drawings.

@@ -117,11 +117,10 @@ their own (its `README.md`). `platform/infra/SyncProducts` seals the three into 
 `windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`. The engine is the only writer of
 gym, journal and roadmap client data.
 Every gym write the server makes for a lifter — the MCP gym
-tools, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from,
-and the `interrupted` a dropped phone Coach turn leaves — goes through `GymDoor`, the one `GymWriteDoor`, as a server-origin intent; it builds its own
-admission stack and four-thread worker pool beside the engine's. `GymTools` and the import handler take
-the door directly; `TrainingService` uses it for stale closes and `coach::TurnService` for a dropped turn's
-message. Catalog, program, notes, settings and weigh-in reads use repository ports directly. The gym repositories
+tools, `POST /v1/gym/sessions/import` and the lazy close of a workout walked away from — goes through `GymDoor`,
+the one `GymWriteDoor`, as a server-origin intent; it builds its own admission stack and four-thread worker pool
+beside the engine's. `GymTools` and the import handler take the door directly; `TrainingService` uses it for stale
+closes. Catalog, program, notes, settings and weigh-in reads use repository ports directly. The gym repositories
 only read, but for shares. Every roadmap write the server makes for a person — the MCP
 roadmap tools (`RoadmapDoorTools`), `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
 — is a call of `RoadmapDoor`, on the engine's store and clock, its intents built under their scope's lock; MCP's roadmap

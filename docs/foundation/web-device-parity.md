@@ -185,8 +185,8 @@ and nothing tells the person (R-7; [open problems](local-first-open-problems.md)
   and claims `recovery-actions.json`, `coach-onboarding-actions.json`,
   `coach-conversation-actions.json`, catalog/3 and its abilities, and the collation rules.
 - The list of files a surface leaves out is empty for the web, or names a file its own surface
-  cannot have, with the reason. The web's names catalog/2 and the server's turn wire, which its
-  Coach never speaks, as Android's does, and the words Coach's model reads, which are no vectors.
+  cannot have, with the reason. The web's names the words Coach's model reads, which are no vectors,
+  and the shape a Coach message's calls and receipt are admitted in, which holds none.
 
 ## §9 Testing
 

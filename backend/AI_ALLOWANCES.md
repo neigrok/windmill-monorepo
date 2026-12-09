@@ -1,9 +1,8 @@
 # USD AI allowances
 
 `AI_ALLOWANCES_ENABLED=false` is the default. The enabled backend has durable USD admission,
-funding, installation binding and operational alerts. Anonymous Gym onboarding uses a separate
-server-issued installation credential, network limits and the shared free budgets. Journal Talk is
-the AI service's, charged on its own grants (`docs/foundation/ai-service.md`). Internal money is integer nano-USD; HTTP
+funding, installation binding and operational alerts. A signed-out device holds a server-issued installation
+credential under network limits (below). Journal Talk is the AI service's, charged on its own grants (`docs/foundation/ai-service.md`). Internal money is integer nano-USD; HTTP
 amounts are exact decimal USD strings.
 
 ## Policy
@@ -37,32 +36,21 @@ allowance or move costs into a paid grant. An attempted rebind to another accoun
 | Setting | Default |
 | --- | --- |
 | `AI_ALLOWANCES_ENABLED` | `false` |
-| `AI_INSTALLATIONS_ENABLED` | `false`; controls anonymous issuance and generation, not existing identity or binding |
+| `AI_INSTALLATIONS_ENABLED` | `false`; controls anonymous issuance and signed-out passes, not existing identity or binding |
 | `AI_INSTALLATION_IP_HMAC_KEY` | required private key of at least 32 bytes when installations are enabled |
 | `AI_INSTALLATION_PROXY_MODE` | `direct` locally; fixed `cloudflare` in production Compose |
 | `AI_INSTALLATION_ISSUES_PER_DAY` | `10` per network per UTC day |
-| `AI_INSTALLATION_GENERATIONS_PER_HOUR` | `30` per network per UTC hour |
+| `AI_INSTALLATION_GENERATIONS_PER_HOUR` | `30` signed-out passes per network per UTC hour |
 | `AI_ANONYMOUS_LIFETIME_USD` | `0.25` |
 | `AI_LOGGED_IN_MONTHLY_USD` | `0.50` |
 | `AI_ONE_PERIOD_USD` | `7` |
 | `AI_FREE_MONTHLY_USD` | `100` |
 | `AI_FREE_DAILY_USD` | `5` |
-| `COACH_MAX_OUTPUT_TOKENS` | `2000` |
 
 Amounts are parsed at startup without floating-point conversion. Negative, malformed or
 out-of-range amounts are invalid. A zero free budget closes that budget. Funded grant amounts must
 be positive. Enabled mode requires `RESEND_API_KEY` and `AI_ALLOWANCE_ALERT_EMAIL`; the latter must
 name one address in `WINDMILL_OWNER_EMAILS`.
-
-Coach sends at most `COACH_MAX_OUTPUT_TOKENS` per model round, default 2,000. In enabled mode,
-the locked budget transaction chooses the largest affordable output cap between 1,024 and that
-configured maximum, reserving the full selected output cost plus the conservative input estimate.
-The 1,024-token floor is Coach policy, not a provider API minimum. Insufficient capacity for that
-floor refuses dispatch. Configuration accepts only decimal integers from 1,024 through 8,000;
-invalid values refuse startup. The model is Opus 5 for a phone turn on a bound seat; a
-phone turn on an anonymous seat runs on Sonnet 5 with the onboarding effort and a 2,000-token
-ceiling. A turn whose round reaches the output cap completes marked truncated, with its incurred usage
-reconciled.
 
 Subscription funding comes from one door, and a subscription status or entitlement alone funds
 nothing. The subscription service's feed funds one grant for each production period recorded under
@@ -102,11 +90,11 @@ capacity. In-flight reservations, dispatched calls and uncertain calls occupy th
 concurrency slots across tier changes and device binding until they settle or lapse.
 
 Every Claude round estimates input tokens from its actual request and reserves the estimated input
-cost plus the full output cap sent to the provider. Coach alone opts into an adaptive cap: its
+cost plus the full output cap sent to the provider. A caller may opt into an adaptive cap: its
 provider-neutral input cost, output-token price, minimum and maximum travel into the same locked
 admission transaction. The domain selects capacity from all applicable balances after checking
 funding, debt, device binding and concurrency; no refusal/retry or balance preflight authorizes a
-call. Other products retain their configured maximum. Every round has a server-minted reservation id.
+call. A caller that does not keeps its configured maximum. Every round has a server-minted reservation id.
 Only the first successful durable dispatch claim authorizes sending it. Replaying admission
 returns its original subject, period, grant and selected cap. The original cost offer is persisted;
 a different offer conflicts even when it could produce the same amount. Replaying dispatch cannot
@@ -127,7 +115,7 @@ can clear that liability while retaining actual spend. Periods and grants remain
 month or grant does not fund an old call. Historical debt and in-flight calls continue to affect
 admission after a new funded period begins. Replaying settlement changes and reports nothing.
 
-A round this server stops on purpose — a phone turn's stop, a stopping server — is
+A round this server stops on purpose, as a stopping server does, is
 not ambiguous. It settles at once at what it used, and its slot frees at once: the input the
 vendor reported when the message began, plus the output streamed so far. The output is the
 vendor's own count when one arrived, or, when larger, the stream counted as the request estimate
@@ -167,12 +155,9 @@ at least once; the provider receives a stable idempotency key.
 
 ## Provider coverage and rollout limits
 
-Enabled mode covers each Claude round in gym Coach.
-
-Anonymous Gym Coach previews use the authenticated installation path described below, and so does
-a phone Coach turn opened under an installation credential: every round of a turn (operation
-`turn`) reserves against the installation's lifetime allowance, or against the account's when a
-session opened it.
+No backend code sends a provider request through this admission path: every product's model calls are the AI
+service's ([AI service](../docs/foundation/ai-service.md)), gym Coach's included
+([gym Coach on the AI service](../docs/foundation/gym-coach-on-ai-service.md)).
 
 The supported Claude model allowlist matches the rows of `AiUsage.cpp`. Unknown models, unsupported pricing
 options, server tools and one-hour cache writes refuse admission. Each Claude round locally
@@ -191,7 +176,7 @@ There is no image-dimension parser. These are local heuristics, not an official 
 
 A supported five-minute ephemeral cache marker prices all estimated input at the cache-write
 rate; without one, the ordinary input rate applies. The input estimate retains the complete
-original request, including its maximum-token digit width, when Coach reduces `max_tokens`.
+original request, including its maximum-token digit width, when an adaptive cap reduces `max_tokens`.
 The selected output cap is reserved in full and copied into the dispatched body. Manual thinking
 budgets do not support this adaptation. Malformed request/message/tool/image/cache shapes and estimates above
 one million input tokens refuse admission. The counter also bounds text/structure bytes, traversal
@@ -204,9 +189,6 @@ creates debt that blocks further admission until reconciled. Missing or ambiguou
 the hold until it lapses. A positive remaining balance still does not promise that a particular
 request can fit. For example, an Opus 5 request with an 8,000-token output cap reserves $0.20 for output alone,
 more than the balance of an allowance with $0.10 left.
-Anonymous previews use Sonnet 5 with a bounded input, one provider request and an affordable
-output cap, and an anonymous phone turn runs every round on Sonnet 5 the same way. A bound phone turn
-uses Opus 5.
 
 ## Installation credentials and network admission
 
@@ -239,19 +221,16 @@ Network identifiers are HMAC-SHA256 digests keyed with `AI_INSTALLATION_IP_HMAC_
 by operation and UTC window. Raw addresses, prefixes, digests and credentials never enter telemetry.
 
 Installation HTTP work runs in a bounded worker queue, away from socket event loops.
-Issuance and generation counters are atomic durable writes. Generation admission has one
-installation/request replay key and is called only after the product's durable generation claim;
-HTTP replay cannot consume a second rate slot or dispatch again. The expiry sweep removes network
-counters and their replay keys hourly, and new admission also collects expired rows. Digest keys
-expire at their UTC day/hour boundary and survive at most one additional scheduled hour while the
-service runs. Product generation tombstones independently prevent redispatch after network-key
-expiry. The installation credential digest, its budget ledger and permanent binding remain for
+Issuance and pass counters are atomic durable writes; each signed-out pass takes one slot of its network's hour.
+The expiry sweep removes network counters and their admission rows hourly, and new admission also collects expired
+rows. Digest keys expire at their UTC day/hour boundary and survive at most one additional scheduled hour while the
+service runs. The installation credential digest, its budget ledger and permanent binding remain for
 lifetime accounting. Account erasure does not remove that binding or reopen anonymous admission;
 it leaves an opaque account ID in the accounting relation, without email or other profile content.
 
 `AI_INSTALLATIONS_ENABLED` requires enabled USD allowances and the private network key. When false,
-new installation issuance and anonymous generation return 503 `anonymous_ai_unavailable`.
-Existing credential authentication, allowance reads, account binding and saved result recovery remain
+new installation issuance and signed-out passes return 503 `anonymous_ai_unavailable`.
+Existing credential authentication, allowance reads and account binding remain
 available while USD allowances are enabled, without requiring the network key. This keeps signed-in
 Coach available after anonymous access is disabled. Network limits return 429
 `installation_rate_limited`. Unexpected storage failures return bounded accounting failures and
@@ -274,16 +253,8 @@ an individual monthly reset. It does not guarantee that unresolved holds will be
 Neither endpoint nor telemetry exposes aggregate budget amounts.
 
 `concurrency_exhausted` means the principal's earlier calls hold every slot it has, whether they
-are still running or their cost is not yet confirmed. Coach says so and that each slot frees
-when its cost is confirmed, at most 10 minutes after its call began.
-
-Coach JSON and SSE preserve expected allowance refusal codes and metadata. A request too large
-for positive remaining capacity is distinguished from a fully used allowance by the allowance
-object: a turn's refusal body and the `error` frame of a turn an allowance code ended both carry it,
-with the frame's budget code and the object's own read code side by side.
-
-A turn streams its frames over a persistent HTTP/1.1 connection. HTTP/1.0 or a `Connection: close`
-request receives one body holding every frame, sent when the turn ends.
+are still running or their cost is not yet confirmed. Each slot frees when its cost is confirmed, at most 10
+minutes after its call began.
 
 The `ai_usage` table and existing Amplitude mirror remain reporting surfaces, not the enabled
 admission authority. Disabled mode retains the legacy trailing account window. Enabling the durable ledger does not invent reservations for earlier usage rows.
@@ -307,5 +278,3 @@ admission authority. Disabled mode retains the legacy trailing account window. E
   fallback should be introduced.
 - The permanent device relation lets account reads include associated anonymous cost without
   copying spend into a second ledger or creating transfer/refund arithmetic.
-- Keep connection-specific SSE delivery at the HTTP edge. Buffered and incremental responses carry
-  the same frames of one turn.

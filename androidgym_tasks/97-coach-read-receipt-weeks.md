@@ -10,7 +10,7 @@
 - Android shows the server's number in `coach/CoachSources.kt` (the 48 dp row of task 64).
 
 **Change**
-- The server counts only weeks named by a workout or set the receipt lists, or carries the week list beside the number. Choose one, and record it in `docs/gym-coach-contract.md`.
+- The server counts only weeks named by a workout or set the receipt lists, or carries the week list beside the number. Choose one, and record it in `backend/products/gym/ARCHITECTURE.md` §12.1.
 - Android and web print the provable count, as iOS does. A `get_stats`-only answer reads *Read your movement history* with no number, the iOS wording.
 - The model servers follow if they produce receipts.
 
