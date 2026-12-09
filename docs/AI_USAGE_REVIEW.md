@@ -2,17 +2,13 @@
 
 [USD AI allowances](../backend/AI_ALLOWANCES.md) is the durable accounting contract, including
 policy, funding validation, approximate per-request reservations and rollout requirements.
-`AI_ALLOWANCES_ENABLED` defaults to false in configuration and is enabled in production. Anonymous
-Gym onboarding uses a separate installation credential and one bounded model call. It requires
-`AI_INSTALLATIONS_ENABLED`, durable IP limits and the shared free budgets. Installation resets
+`AI_ALLOWANCES_ENABLED` defaults to false in configuration and is enabled in production. Installation resets
 are not guaranteed to preserve identity. Customer USD screens remain work.
 
 ## Metered work
 
 | Feature | Operation / configured model | Enabled allowance treatment |
 | --- | --- | --- |
-| Gym Coach, a phone's turn | `turn` / `claude-opus-5`, `claude-sonnet-5` on an anonymous seat | Individual and applicable free/funded budgets, an anonymous seat its installation credential's; the process's turn bounds refuse past them `coach-busy`. |
-| Anonymous Gym onboarding | `coach.preview` / `claude-sonnet-5` | Lifetime installation and shared free budgets; one bounded call, public exercises only. |
 | Journal Echoes | `echo.segment`, `echo.curate` / the AI service's `medium` class | Never the person's allowance: the AI service's background budgets of Windmill's own ([Echoes on the AI service](foundation/echoes-on-ai-service.md)). |
 | Journal Talk | the AI service's live door, `journal.talk` / `gpt-live-transcribe` | Never the backend's ledger: the AI service meters the audio it forwards against the account's grants ([AI service](foundation/ai-service.md) §6.6). |
 
@@ -61,8 +57,7 @@ The owner recipient and email transport must be configured when enabling allowan
 
 `GET /v1/ai/allowance` exposes USD limit, used, reserved and remaining; tier; lifetime/calendar/
 billing period; nullable individual reset; and the constrained budget's reset timestamp. It does
-not expose other users or aggregate pool values. Coach JSON/SSE preserve allowance refusals and
-retain a historical refusal snapshot in a stored generation. An accepted retry clears that snapshot.
+not expose other users or aggregate pool values.
 
 The account and product clients still need this USD contract and the distinction between remaining
 capacity and a request that cannot fit. The drawings need lifetime anonymous, monthly free and
@@ -79,7 +74,6 @@ The existing deployment behavior remains available while the feature is off:
 | --- | --- |
 | Active account AI | Internal $25 Free / $50 One ceiling over a trailing 30 days. |
 | Roadmap requests | 30 Free / 300 One per UTC calendar month. |
-| Coach questions | Three-question capacity, refilled continuously at ten per day; zero-model-turn failures return the question. |
 | Process safeguard | $20 over a trailing hour, held in memory. |
 
 These legacy counters do not reserve each later model turn. They must not be described as the

@@ -16,7 +16,7 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM gym_coach_onboarding; DELETE FROM ai_installation_network_admissions; "
+    txn.exec("DELETE FROM ai_installation_network_admissions; "
              "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
              "DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
              "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
@@ -35,16 +35,20 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   REQUIRE(first.principal);
   REQUIRE(second.principal);
   CHECK_EQ(installations.issue("192.0.2.1").code, AiInstallationCode::RateLimited);
-  CHECK_EQ(installations.admitGeneration(*first.principal, "request-one", "192.0.2.1"), AiInstallationCode::Ok);
-  CHECK_EQ(installations.admitGeneration(*first.principal, "request-one", "192.0.2.2"), AiInstallationCode::Replay);
-  CHECK_EQ(installations.admitGeneration(*second.principal, "request-two", "192.0.2.1"), AiInstallationCode::Ok);
+  CHECK_EQ(installations.admitPass(*first.principal, "192.0.2.1"), AiInstallationCode::Ok);
+  CHECK_EQ(installations.admitPass(*second.principal, "192.0.2.1"), AiInstallationCode::Ok);
   PgAiInstallations restartedRows{pgTestPool()};
   AiInstallations restarted{restartedRows, budgets, tokens, clock, std::string(32, 'k'), {2, 2}};
   const auto recovered = restarted.authenticate(first.credential);
   REQUIRE(recovered);
   CHECK_EQ(recovered->id(), first.principal->id());
-  CHECK_EQ(restarted.admitGeneration(*recovered, "request-one", "192.0.2.1"), AiInstallationCode::Replay);
-  CHECK_EQ(restarted.admitGeneration(*recovered, "request-three", "192.0.2.1"), AiInstallationCode::RateLimited);
+  CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.1"), AiInstallationCode::RateLimited);
+  CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.2"), AiInstallationCode::Ok);
+  // An admission the network already counted under its request is a replay, and counts nothing more.
+  const long long now = static_cast<long long>(clock.now);
+  const AiInstallationNetwork elsewhere{std::string(64, 'a'), now + 3'600'000, 2};
+  CHECK_EQ(restartedRows.admit(recovered->id(), "request-one", elsewhere, now), AiInstallationCode::Ok);
+  CHECK_EQ(restartedRows.admit(recovered->id(), "request-one", elsewhere, now), AiInstallationCode::Replay);
   CHECK_FALSE(restarted.authenticate(std::string(43, 'x')));
   {
     PgLease connection{*pgTestPool()};
@@ -56,13 +60,14 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
       CHECK_FALSE(row[0].as<std::string>() == first.credential);
       CHECK_FALSE(row[0].as<std::string>() == second.credential);
     }
-    const auto networks = txn.exec("SELECT network_digest, count FROM ai_installation_network_limits ORDER BY network_digest");
-    CHECK_EQ(networks.size(), std::size_t{2});
-    for (const auto row : networks) {
-      CHECK_EQ(row[0].as<std::string>().size(), std::size_t{64});
-      CHECK_EQ(row[1].as<int>(), 2);
-    }
-    CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_admissions")[0][0].as<int>(), 2);
+    const auto networks = txn.exec("SELECT network_digest, count FROM ai_installation_network_limits ORDER BY count DESC, network_digest");
+    CHECK_EQ(networks.size(), std::size_t{4});
+    for (const auto row : networks) CHECK_EQ(row[0].as<std::string>().size(), std::size_t{64});
+    CHECK_EQ(networks[0][1].as<int>(), 2);
+    CHECK_EQ(networks[1][1].as<int>(), 2);
+    CHECK_EQ(networks[2][1].as<int>(), 1);
+    CHECK_EQ(networks[3][1].as<int>(), 1);
+    CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_admissions")[0][0].as<int>(), 4);
   }
   clock.now += 86'400'000;
   restarted.prune();
@@ -76,12 +81,12 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   CHECK_EQ(restarted.issue("192.0.2.1").code, AiInstallationCode::Ok);
 }
 
-TEST(pg_ai_installation_network_issuance_and_generation_are_atomic_under_races) {
+TEST(pg_ai_installation_network_issuance_and_passes_are_atomic_under_races) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM gym_coach_onboarding; DELETE FROM ai_installation_network_admissions; "
+    txn.exec("DELETE FROM ai_installation_network_admissions; "
              "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations");
     txn.commit();
   }
@@ -114,24 +119,20 @@ TEST(pg_ai_installation_network_issuance_and_generation_are_atomic_under_races) 
   REQUIRE(principal);
   calls.clear();
   std::array<AiInstallationCode, 12> admissions;
-  std::barrier generations{12};
+  std::barrier passes{12};
   for (int index = 0; index < 12; ++index) calls.emplace_back([&, index] {
-    generations.arrive_and_wait();
-    try { admissions[index] = installations.admitGeneration(*principal, "same-request", "192.0.2.44"); }
+    passes.arrive_and_wait();
+    try { admissions[index] = installations.admitPass(*principal, "192.0.2.44"); }
     catch (...) { failures[index] = std::current_exception(); }
   });
   for (auto& call : calls) call.join();
-  int fresh = 0;
-  int replay = 0;
+  int admitted = 0;
   for (int index = 0; index < 12; ++index) {
     CHECK_FALSE(failures[index]);
-    if (admissions[index] == AiInstallationCode::Ok) ++fresh;
-    if (admissions[index] == AiInstallationCode::Replay) ++replay;
+    if (admissions[index] == AiInstallationCode::Ok) ++admitted;
+    else CHECK_EQ(admissions[index], AiInstallationCode::RateLimited);
   }
-  CHECK_EQ(fresh, 1);
-  CHECK_EQ(replay, 11);
-  CHECK_EQ(installations.admitGeneration(*principal, "other-request", "192.0.2.44"), AiInstallationCode::Ok);
-  CHECK_EQ(installations.admitGeneration(*principal, "third-request", "192.0.2.44"), AiInstallationCode::RateLimited);
+  CHECK_EQ(admitted, 2);
 }
 
 TEST(pg_ai_installation_binding_preserves_lifetime_spend_holds_and_account_erasure_tombstones) {
@@ -139,7 +140,7 @@ TEST(pg_ai_installation_binding_preserves_lifetime_spend_holds_and_account_erasu
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM gym_coach_onboarding; DELETE FROM ai_installation_network_admissions; "
+    txn.exec("DELETE FROM ai_installation_network_admissions; "
              "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
              "DELETE FROM ai_budget_alerts; DELETE FROM ai_budget_reservations; DELETE FROM ai_budget_balances; "
              "DELETE FROM ai_budget_grants; DELETE FROM ai_budget_device_accounts");
@@ -189,14 +190,14 @@ TEST(pg_ai_installation_binding_preserves_lifetime_spend_holds_and_account_erasu
   const auto recovered = restarted.authenticate(issued.credential);
   REQUIRE(recovered);
   CHECK_EQ(recovered->boundAccount(), std::optional<std::string>{account.str()});
-  CHECK_EQ(restarted.admitGeneration(*recovered, "after-erasure", "192.0.2.1"), AiInstallationCode::DeviceBound);
+  CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.1"), AiInstallationCode::DeviceBound);
   AiInstallations disabled{restartedRows, budgets, tokens, clock};
   const auto retained = disabled.authenticate(issued.credential);
   REQUIRE(retained);
   CHECK_EQ(retained->boundAccount(), std::optional<std::string>{account.str()});
   CHECK_EQ(disabled.bind(*retained, account), AiBudgetCode::Replay);
   CHECK_EQ(disabled.bind(*retained, UserId{"dddddddd-dddd-4ddd-8ddd-dddddddddddd"}), AiBudgetCode::Conflict);
-  CHECK_EQ(disabled.admitGeneration(*retained, "disabled-after-erasure", "192.0.2.1"), AiInstallationCode::Unavailable);
+  CHECK_EQ(disabled.admitPass(*retained, "192.0.2.1"), AiInstallationCode::Unavailable);
   CHECK_EQ(disabled.issue("192.0.2.1").code, AiInstallationCode::Unavailable);
   CHECK_EQ(disabled.allowance(*retained).code, AiBudgetCode::DeviceBound);
   clock.now = AiBudgetPeriod::at(clock.now)->endMs;

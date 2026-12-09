@@ -69,11 +69,11 @@ signs for itself. Without either, echoes stay dark.
 `AI_INTERNAL_URL` (the service's internal listener, `http://127.0.0.1:8085` locally) and `AI_FUNDING_SECRET`, the
 service's own, arm the grant sweep: each paid production period the feed records is funded as a grant there
 (`subscription.grant.deliver`). Neither leaves each grant recorded owed in `period_grants`; one alone refuses to start.
-An installation alone must be unbound and anonymous admission enabled. Its pass consumes the same
-durable address bucket as legacy generations, 30/hour by default; installation issuance remains
-10/day. A separate principal token bucket allows 30 passes/minute, with burst 30. The route strictly
+An installation alone must be unbound and anonymous admission enabled. Its pass takes a slot of its
+network's durable address bucket, 30/hour by default (`AI_INSTALLATION_GENERATIONS_PER_HOUR`); installation
+issuance remains 10/day. A separate principal token bucket allows 30 passes/minute, with burst 30. The route strictly
 checks header occurrences and JSON keys; cookie sessions require an allowlisted Origin and JSON.
-Every response is `no-store`. Existing installation and Coach routes keep their contracts.
+Every response is `no-store`. Existing installation routes keep their contracts.
 
 ## 3. Build
 
@@ -404,8 +404,8 @@ and explicit server bindings name the same registries without duplicates. `deplo
 Caddyfile forwards every credential line as received, `deploy_stop_grace` that the time the compose
 file gives the server to stop covers the server's own deadline and exit flush, `deploy_production` runs
 `deploy/deploy-production.sh` against a modeled Docker host, `auth_differential` tests the
-authentication differential's comparator (`test/e2e/README.md`), `anonymous_coach` runs the unit
-tests of the Coach end-to-end helpers (`anonymous_coach_test.py`, `gym_http_test.py`), and
+authentication differential's comparator (`test/e2e/README.md`), `gym_http` runs the unit
+tests of the gym HTTP compatibility helper (`gym_http_test.py`), and
 `log_lifecycle` drives the log shutdown of a process that logs as a tool process does (`windmill_log_lifecycle_probe`,
 an MCP stdio loop whose one tool refuses) at stdin EOF, on a fatal signal and with stalled
 stderr. `sync_epoch` checks the restore tool's refusals and bounded logging; under `WM_PG_TEST` it also
@@ -542,34 +542,10 @@ node test/platform/domain/sync/reference_pattern_cases.mjs > /tmp/pattern-cases.
 WM_PATTERN_CASES=/tmp/pattern-cases.json ctest --test-dir build -R domain -V
 ```
 
-## Coach verification
+## Model calls in tests
 
-Tests and automation must not call a real LLM. Coach's committed adapter and service tests use
-deterministic model replies, SSE bytes and repository fixtures. They cover request construction,
-stream parsing, cancellation, receipts, owner isolation and retry persistence without provider
-credentials. From the repository root:
-
-```sh
-cmake --build backend/build -j4
-ctest --test-dir backend/build -R adapters --output-on-failure
-```
-
-Postgres cases additionally require `WM_PG_TEST=1`, an isolated `DATABASE_URL` and an isolated
-`WM_SYNC_DATABASE_URL` initialized with the probe schema, as described in §7. Run the suites serially.
-A local protocol fixture can exercise HTTP and proxy transport without calling a model;
-its replies do not establish actual-model quality or vision understanding.
-
-Actual-model exploration is manual and local only, when the user provides a local key. Use the
-normal local application and isolated account/data; do not turn that interaction into a test,
-scripted acceptance harness, CI job or deployment gate. Keep the key outside tracked files and
-record only the observations needed for review.
-
-Deployment verification checks image/endpoint/asset behavior without model calls. The deploy
-workflow retains normal production `ANTHROPIC_API_KEY` rendering so customer Coach requests keep
-their configured provider. Runtime stream diagnostics contain only HTTP status, numeric libcurl
-result, message-state flags, fixed parser/provider error categories and cancellation/callback flags.
-They do not retain raw bodies, prompts, thinking or credentials. An HTTP 200 can carry an SSE error;
-zero observed tokens on an interrupted call do not prove that the provider billed nothing.
+Tests and automation must not call a real LLM. The provider clients' tests (`test/platform/adapters/llm/`) use
+deterministic replies and SSE bytes, without provider credentials.
 
 ## API contracts
 

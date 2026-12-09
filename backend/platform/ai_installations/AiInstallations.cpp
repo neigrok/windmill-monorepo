@@ -103,33 +103,6 @@ std::optional<AiInstallationPrincipal> AiInstallations::authenticate(const std::
   return AiInstallationPrincipal{row->id, budgets_->boundAccount(row->id)};
 }
 
-AiInstallationCode AiInstallations::admitGeneration(const AiInstallationPrincipal& principal,
-                                                   const std::string& requestId, const std::string& canonicalIp) {
-  WriteObservation observation{"ai.installation.admit", "platform", "rest"};
-  WriteContext context{observation};
-  try {
-    if (!anonymousEnabled()) {
-      observation.finish("anonymous_ai_unavailable");
-      return AiInstallationCode::Unavailable;
-    }
-    if (!validAiBudgetId(requestId)) {
-      observation.finish("invalid");
-      return AiInstallationCode::Invalid;
-    }
-    if (budgets_->boundAccount(principal.id())) {
-      observation.finish("installation_bound");
-      return AiInstallationCode::DeviceBound;
-    }
-    const long long atMs = clock_.nowMs();
-    const auto code = repository_.admit(principal.id(), requestId, network(canonicalIp, atMs, false), atMs);
-    observation.finish(std::string(aiInstallationCodeName(code)));
-    return code;
-  } catch (...) {
-    observation.failUnknown();
-    throw;
-  }
-}
-
 AiInstallationCode AiInstallations::admitPass(const AiInstallationPrincipal& principal, const std::string& canonicalIp) {
   if (!anonymousEnabled()) return AiInstallationCode::Unavailable;
   if (budgets_->boundAccount(principal.id())) return AiInstallationCode::DeviceBound;

@@ -6,8 +6,6 @@
 #include "products/gym/adapters/http/PreferencesApi.h"
 #include "products/gym/adapters/http/ProgramApi.h"
 #include "products/gym/adapters/http/TrainingApi.h"
-#include "products/gym/onboarding/OnboardingApi.h"
-#include "products/gym/coach/TurnApi.h"
 
 #include "products/gym/adapters/http/GymSchema.h"
 #include "products/gym/sync/GymProduct.h"
@@ -27,21 +25,9 @@ namespace wm::gym {
 // six aggregate ports — TrainingApi (the log, its reads, the share), CatalogApi, ProgramApi,
 // PreferencesApi, NotesApi, BodyweightApi — and this file is the ONE place the paths are named, so a route's
 // method, its path and the reason it hangs where it does are read in one column. Every path below is
-// owner-scoped except public shares and installation-scoped Coach onboarding.
+// owner-scoped except the public shares and the retired paths.
 void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
   GymRoutes routes(app, engine::registry().minVersion());
-  if (deps.onboarding && deps.installations) {
-    auto onboarding = std::make_shared<OnboardingApi>(deps.onboarding, deps.installations, deps.failures);
-    if (deps.onShutdown) deps.onShutdown([onboarding] { onboarding->stop(); });
-    routes.registerWriteHandler("gym.coach.onboarding.start", "/v1/gym/coach/onboarding",
-        [onboarding](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-          onboarding->start(req, std::move(cb));
-        }, {drogon::Post});
-    routes.registerHandler("/v1/gym/coach/onboarding/{requestId}",
-        [onboarding](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& requestId) {
-          onboarding->get(req, std::move(cb), requestId);
-        }, {drogon::Get});
-  }
   auto training =
       std::make_shared<TrainingApi>(deps.trainingService, deps.door, deps.authService, deps.appBaseUrl);
   auto catalog =
@@ -77,9 +63,9 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
            {drogon::Put, "/v1/gym/bodyweight/{dateLocal}"},
            {drogon::Delete, "/v1/gym/bodyweight/{dateLocal}"}})
     routes.retire(method, path);
-  // THE SERVER COACH'S CONVERSATIONS, retired (gym Coach on the AI service §9):
-  // no client calls them, and an installed build that still does is told to update rather than shown a Windmill
-  // without Coach. Each answers as the write paths above do.
+  // THE SERVER'S COACH, retired (gym Coach on the AI service §8, §9): the web's conversations, the phones' turn wire
+  // and anonymous onboarding. Coach runs on the device on every surface, and an installed build that still calls one
+  // of these is told to update rather than shown a Windmill without Coach. Each answers as the write paths above do.
   for (const auto& [method, path] : std::vector<std::pair<drogon::HttpMethod, std::string>>{
            {drogon::Post, "/v1/gym/ask"},
            {drogon::Get, "/v1/gym/threads"},
@@ -88,7 +74,13 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
            {drogon::Put, "/v1/gym/threads/{thread}/attachments/{id}"},
            {drogon::Get, "/v1/gym/threads/{thread}/attachments/{id}"},
            {drogon::Post, "/v1/gym/threads/{thread}/generations/{request}/stop"},
-           {drogon::Post, "/v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm"}})
+           {drogon::Post, "/v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm"},
+           {drogon::Post, "/v1/gym/coach/turns"},
+           {drogon::Get, "/v1/gym/coach/turns/{turnId}"},
+           {drogon::Post, "/v1/gym/coach/turns/{turnId}/results"},
+           {drogon::Post, "/v1/gym/coach/turns/{turnId}/stop"},
+           {drogon::Post, "/v1/gym/coach/onboarding"},
+           {drogon::Get, "/v1/gym/coach/onboarding/{requestId}"}})
     routes.retire(method, path);
 
   routes.registerHandler(
@@ -255,27 +247,6 @@ void registerRoutes(drogon::HttpAppFramework& app, const GymDeps& deps) {
       [training](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& token) {
         training->sharedHistory(req, std::move(cb), token);
       }, {drogon::Get});
-
-  // The phone Coach's turn wire (docs/foundation/mobile/gym_coach.md §6), mounted only with a vendor key: no key,
-  // no turn routes. A session opens a `bound` seat, an installation credential an `anon` one.
-  if (!deps.turns || !deps.turns->configured() || !deps.installations) return;
-  auto turns = std::make_shared<coach::TurnApi>(deps.turns, deps.installations, deps.failures);
-  if (deps.onShutdown) deps.onShutdown([turns] { turns->shutdown(); });
-  routes.registerWriteHandler("gym.coach.turn.open", "/v1/gym/coach/turns",
-      [turns](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { turns->open(req, std::move(cb)); },
-      {drogon::Post});
-  routes.registerHandler("/v1/gym/coach/turns/{turnId}",
-      [turns](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& turnId) {
-        turns->resume(req, std::move(cb), turnId);
-      }, {drogon::Get});
-  routes.registerWriteHandler("gym.coach.turn.results", "/v1/gym/coach/turns/{turnId}/results",
-      [turns](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& turnId) {
-        turns->results(req, std::move(cb), turnId);
-      }, {drogon::Post});
-  routes.registerWriteHandler("gym.coach.turn.stop", "/v1/gym/coach/turns/{turnId}/stop",
-      [turns](const drogon::HttpRequestPtr& req, HttpCallback&& cb, const std::string& turnId) {
-        turns->stop(req, std::move(cb), turnId);
-      }, {drogon::Post});
 }
 
 }

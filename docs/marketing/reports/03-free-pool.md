@@ -5,7 +5,7 @@ Optional AI use draws on existing funded capacity. The plan allocates $0 increme
 
 | Production policy | Available capacity |
 |---|---|
-| Anonymous Gym onboarding | $0.25 over the installation credential's lifetime |
+| Signed-out Gym Coach turns | $0.25 over the installation credential's lifetime |
 | Verified free account | $0.50 per UTC calendar month, including applicable current-month anonymous spend |
 | Shared free pool | $5 per UTC day and $100 per UTC month |
 | Funded One period | $7 for its billing period, isolated from the free pool |

@@ -2,11 +2,11 @@
 
 Installation credentials live in a separate sealed preference bundle, so account sign-out cannot reset device access or its bound state. Authentication composes the existing engine lifecycle before scheduling idempotent installation binding in the application scope.
 
-The local Coach archive holds the exact serialized onboarding body, request identity and originating owner/chat/replica before POST. Recovery reads that identity; a retry uses the retained body. Pending work belongs to the application scope and its originating chat, independent of selection.
+The local Coach archive holds the onboarding answers earlier builds retained, with their request identity and originating owner/chat/replica.
 
 Each import result has its own engine device-value key. The engine's Add operation merges device values by key, so separate keys retain unrelated receipts without extending merge behavior. Product records and their receipt share one Plan and storage transaction; fingerprint comparison makes replay independent of a chat's saved-state cache. The shared movement-creation helper retains Other equipment and signed load metadata in routine saves and onboarding batches.
 
-The onboarding route remains the bounded installation-authenticated routine-document API. Android's account Coach continues using its current server executor. Visible signed-out states and postponed action cards have no source changes in this task.
+Visible signed-out states and postponed action cards have no source changes in this task.
 
 The schema-11 composition passes App compilation and the focused domain, platform and Gym gates.
 The opt-in live-wire regression uses real installation HTTP and SQLite: failure on the second routine
