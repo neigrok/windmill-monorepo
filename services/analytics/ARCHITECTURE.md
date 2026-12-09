@@ -169,35 +169,39 @@ stands for every one of them, each watched by an alert of its own. Each kind tak
 | Kind | Watches | Fields |
 |---|---|---|
 | `level` | a pool, named by `metric = "ai.pool.spent"` | `warning`, `critical` or both, whole percent above 5 and at most 100, warning below critical |
-| `runway` | a pool, named the same way | `window`, `lead`, `severity` |
+| `runway` | a pool, named the same way | `window` (at least `SHORTEST_RUNWAY_WINDOW`), `lead`, `severity` |
 | `flag` | a metric whose unit is `flag` | `duration`, `severity` |
 | `count` | a metric whose unit is `count`, except `one.paying` | `window`, `reaches` (at least 1), `severity` |
 
 A span is a whole number with no leading zero and a unit, `min`, `h` or `d`, of at most a year: `60min`, `24h`, `1d`. A
 severity is `warning` or `critical`. A file that does not load is one `RulesFileError`: the rule's index among the tables
-(`rules[2]`) and its id when it has a valid one, and one problem from a closed set, naming at most a field, and only when
-the field's name is plain. No value written in the file is ever repeated, so the error is safe in a log line and in
-Sentry. A serde error is placed by the span toml gives it, matched against where each rule's keys and values sit in the
-text.
+(`rules[2]`) and its id when it has a valid one, and one problem from a closed set. A problem names a field only by the
+loader's own name for it; a key the loader does not know is told by its line. No key or value written in the file is
+repeated, so the error is safe in a log line and in Sentry. A serde error is placed by the span toml gives it, matched
+against where each rule's keys and values sit in the text.
 
 ### Rule kinds
 
+`Rule::new` refuses a rule its kind does not fit (`Unfit::Metric`) and a runway whose window is shorter than
+`SHORTEST_RUNWAY_WINDOW`, ten readings at `AI_READ_EVERY` (`Unfit::Window`), whose gap rule could never pass.
 `Rule::reads(subject, now)` names the metrics an evaluation reads and from when; the caller loads those samples into a
 `History` with the source's `ReadState`, each at the instant it stands for: the reading that took it, or, for a closed
-day's count, the instant that day closed in the owner's time zone. `Rule::evaluate` answers
-`Firing`, `Clear` or `Unknown`. A stale source answers `Unknown` for every kind (spec §5.2), and so does a pool its latest
-reading left unread. Money compares in 128-bit integers (spec INV-4).
+day's count, the instant that day closed in the owner's time zone. `Rule::evaluate` answers `Firing`, `Clear` or
+`Unknown`. A stale source answers `Unknown` for every kind (spec §5.2), and so does a pool its latest reading left unread.
+Money compares in 128-bit integers (spec INV-4).
 
 - **`level`** reads the pool's latest reading. A pool with no `limit` there is not drawn on in its period and clear. It
   fires at the highest share that `spent + held` reaches, judged as the AI service judges its thresholds:
   `used × 100 ≥ limit × share`. An open alert keeps its severity while the level lies above that share less
   `LEVEL_MARGIN` (5 points), so a value hovering at a share's edge keeps the higher severity. After `CLEAR_AFTER` (3)
-  evaluations in a row at least that far below, critical falls to warning; after `CLEAR_AFTER` at least that far below the
+  readings in a row at least that far below, critical falls to warning; after `CLEAR_AFTER` at least that far below the
   lowest share, it clears. A reading at or past the end of the period the alert fired in clears it at once.
 - **`runway`** projects from `spent` alone, from the samples inside its window whose reset is the latest reading's. They
-  must cover half the window with no gap longer than a tenth of it, or the answer is `Unknown`. It fires when, at the rate
-  `spent` grew from the first to the last of them, the limit is reached at least `lead` before the reset the source gave.
-  An open alert clears after `CLEAR_AFTER` evaluations without the projection, or at once on a reading past its period.
+  must cover half the window with no gap longer than a tenth of it, and no `spent` among them may be negative, or the
+  answer is `Unknown`. It fires when, at the rate `spent` grew from the first to the last of them, the limit is reached at
+  least `lead` before the reset the source gave. The projection multiplies with checked 128-bit operations, and one too
+  large for them is `Unknown`. An open alert clears after `CLEAR_AFTER` readings without the projection, or at once on a
+  reading past its period.
 - **`flag`** fires once the flag has been up for `duration`, from the first sample of its run of samples at 1 to the latest
   reading. A gap in the samples is not a fall: two samples at 1 with none at 0 between show it held between them. An open
   alert stays open while the flag is up and clears once a reading says it is down.
@@ -206,33 +210,39 @@ reading left unread. Money compares in 128-bit integers (spec INV-4).
   or a closed day's count at the instant the day closed, so a day's count holds the window for the window's length after
   its day closed, and a reading that counts several missed days at once never sums them into one window.
 
-The counts toward `CLEAR_AFTER` live in the `Firing` an alert keeps (`lower`, toward a fall, and `clear`, toward the
-clear), so a restart keeps them. `Unknown` changes nothing, the counts included.
+A `Firing` keeps the instant of the reading it judged (`read_at`) and the readings in a row toward `CLEAR_AFTER` (`lower`,
+toward a fall, and `clear`, toward the clear), so a restart keeps them. A level or runway evaluated again on the reading
+its open firing judged, after a restart or a failed read, answers that firing unchanged, so `CLEAR_AFTER` counts
+readings, not evaluations. `Unknown` changes nothing, the counts included.
 
 ### The life of an alert
 
 An `Alert` is opened by a rule's first firing for a subject with none open, at its severity (INV-7). `update` takes each
-later verdict: a higher severity rises at once (`Rose`), a lower one falls (`Fell`), the same keeps it with the newer
-reading (`Held`), `Clear` resolves it, and `Unknown` leaves it as it is. A resolved alert stays resolved; the next firing
-opens a new one. `peak` keeps the highest severity it reached. `acknowledge` records the severity it was given at, which
-covers that severity and the ones below: a rise above it leaves the alert open again, and a second acknowledgement
-changes nothing.
+later verdict: a higher severity rises at once (`Rose`), a lower one falls (`Fell`), a newer reading keeps it
+(`Held`), the reading it holds already changes nothing (`Unchanged`), `Clear` resolves it, and `Unknown` leaves it as it
+is. A resolved alert stays resolved; the next firing opens a new one. `peak` keeps the highest severity it reached.
+`acknowledge` records the severity the owner's message shows (`sent`'s, or the alert's own before anything is sent), which
+covers that severity and the ones below: a rise the message never showed leaves the alert open, to be sent and repeated,
+and an acknowledgement of what is covered already changes nothing.
 
 ### What the sink is owed
 
 `Alert::owed(sink, now)` compares the alert with `sent`, what the sink was last given, and answers at most one message,
-the `Sent` record to keep once the sink takes it, and since when it has been owed:
+the `Sent` record to keep once the sink takes it, and since when the sink could have taken it:
 
 - nothing sent yet: a new message, with sound for a critical, or, for an alert that opened and resolved meanwhile, one
   quiet message saying it resolved at the highest severity it reached;
 - a severity above the highest sent: a new message, though the alert was acknowledged below it;
 - a critical not acknowledged whose `repeat_at` has come: the same message again with the latest reading, due again
   `REPEAT_EVERY` (30 min) later; a warning is never repeated;
-- a different state or severity, a fall or an acknowledgement among them: an edit of the message last sent;
-- a resolution: the edit, then one quiet message saying it resolved;
+- a different state or severity, a fall, an acknowledgement or a rise back to a severity already sent among them: an
+  edit of the message last sent; a critical's repetition restarts from that edit;
+- a resolution: the edit, then one quiet message saying it resolved at the highest severity it reached;
 - a resolution recorded: nothing, ever again.
 
-While the sink is not configured an open alert is owed nothing, and a resolution is owed a record with no message, so
-once the sink is configured only what is still open is sent. A sender commits each change to the alert before it asks
-what is owed and records `Sent` only once the sink took the message, so a crash between the two sends that message again
-and never loses one (spec INV-5).
+`Sink::Configured { since }` carries the instant the sender started with the sink configured, and no `Owed.since` is
+earlier, so time the sink could not have taken a message is never counted as unsent. While the sink is not configured an
+open alert is owed nothing, and a resolution is owed a record with no message, so once the sink is configured only what
+is still open is sent. A sender commits each change to the alert before it asks what is owed and calls
+`Alert::delivered` with the record only once the sink took the message, so a crash between the two sends that message
+again and never loses one (spec INV-5).

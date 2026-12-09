@@ -22,7 +22,7 @@ impl State {
     }
 }
 
-// An acknowledgement covers the severity it was given at and every lower one.
+// An acknowledgement covers the severity the owner's message showed when it was given, and every lower one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Acknowledgement {
     pub at: UnixMillis,
@@ -53,10 +53,10 @@ pub enum Change {
     Resolved,
 }
 
-// Whether the sink's credentials are set; while they are not, nothing is sent (spec §6.2).
+// Whether the sink's credentials are set, and since when; while they are not, nothing is sent (spec §6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sink {
-    Configured,
+    Configured { since: UnixMillis },
     Unconfigured,
 }
 
@@ -78,7 +78,7 @@ pub enum Message {
     Collapsed,
 }
 
-// At most one message, the record to keep once the sink takes it, and since when it has been owed.
+// At most one message, the record to keep once the sink takes it, and since when the sink could have taken it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Owed {
     pub message: Option<Message>,
@@ -150,17 +150,26 @@ impl Alert {
         }
     }
 
-    // False, changing nothing, unless the alert is open and not yet acknowledged at its severity.
+    // Covers the severity the owner's message shows, its own before one is sent; false, changing nothing, if covered.
     pub fn acknowledge(&mut self, now: UnixMillis) -> bool {
-        if self.state() != State::Open {
+        let shown = self.sent.map_or(self.severity(), |sent| sent.severity);
+        let covered = self
+            .acknowledged
+            .is_some_and(|acknowledgement| acknowledgement.severity >= shown);
+        if self.resolved_at.is_some() || covered {
             return false;
         }
         self.acknowledged = Some(Acknowledgement {
             at: now,
-            severity: self.severity(),
+            severity: shown,
         });
         self.changed_at = now;
         true
+    }
+
+    // The sink took the message `owed` named, so the record of what it shows moves on.
+    pub fn delivered(&mut self, record: Sent) {
+        self.sent = Some(record);
     }
 
     // The difference between what the alert is and what was last sent for it; a resolution recorded is the last.
@@ -170,6 +179,9 @@ impl Alert {
         }
         let state = self.state();
         let severity = self.severity();
+        let reached = self
+            .sent
+            .map_or(self.peak, |sent| sent.highest.max(self.peak));
         let repeats = state == State::Open && severity == Severity::Critical;
         let every = i64::try_from(REPEAT_EVERY.as_millis()).unwrap_or(i64::MAX);
         let next_repeat = || repeats.then(|| UnixMillis(now.0.saturating_add(every)));
@@ -182,59 +194,58 @@ impl Alert {
             highest,
             repeat_at,
         };
-        let owe = |message, record| {
-            Some(Owed {
-                message,
-                record,
-                since: self.changed_at,
-            })
-        };
-        if sink == Sink::Unconfigured {
+        let Sink::Configured { since: configured } = sink else {
             // Spared rather than sent, so a resolution that came while nothing could be sent is never owed later.
             if state != State::Resolved {
                 return None;
             }
-            return owe(
-                None,
-                record(self.sent.map_or(severity, |sent| sent.highest), None),
-            );
-        }
+            return Some(Owed {
+                message: None,
+                record: record(reached, None),
+                since: self.changed_at,
+            });
+        };
+        let owe = |message, record, since: UnixMillis| {
+            Some(Owed {
+                message: Some(message),
+                record,
+                since: since.max(configured),
+            })
+        };
         let Some(sent) = self.sent else {
             if state == State::Resolved {
                 let collapsed = Sent {
-                    state,
                     severity: self.peak,
-                    highest: self.peak,
-                    repeat_at: None,
+                    ..record(self.peak, None)
                 };
-                return owe(Some(Message::Collapsed), collapsed);
+                return owe(Message::Collapsed, collapsed, self.changed_at);
             }
-            return owe(Some(new), record(severity, next_repeat()));
+            return owe(new, record(severity, next_repeat()), self.changed_at);
         };
         if state == State::Resolved {
-            return owe(Some(Message::Resolution), record(sent.highest, None));
+            return owe(Message::Resolution, record(reached, None), self.changed_at);
         }
         if severity > sent.highest {
-            return owe(Some(new), record(severity, next_repeat()));
+            return owe(new, record(severity, next_repeat()), self.changed_at);
         }
         if let Some(due) = sent.repeat_at.filter(|due| repeats && now >= *due) {
-            return Some(Owed {
-                message: Some(new),
-                record: record(sent.highest, next_repeat()),
-                since: due,
-            });
+            return owe(new, record(sent.highest, next_repeat()), due);
         }
         if (state, severity) == (sent.state, sent.severity) {
             return None;
         }
         let repeat_at = sent.repeat_at.filter(|_| repeats).or_else(next_repeat);
-        owe(Some(Message::Edit), record(sent.highest, repeat_at))
+        owe(
+            Message::Edit,
+            record(sent.highest, repeat_at),
+            self.changed_at,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Alert, Change, Message, Owed, REPEAT_EVERY, Sent, Sink, State};
+    use super::{Acknowledgement, Alert, Change, Message, Owed, REPEAT_EVERY, Sent, Sink, State};
     use crate::{Facts, Firing, Metric, Pool, RuleId, Severity, UnixMillis, Verdict};
 
     // A step in an alert's life: an evaluation's verdict, or the owner pressing Acknowledge.
@@ -269,6 +280,7 @@ mod tests {
                 limit: 1000,
                 resets_at: minute(1440),
             },
+            minute(0),
         )
     }
 
@@ -452,13 +464,14 @@ mod tests {
                 since: minute(since),
             })
         };
+        let configured = Sink::Configured { since: minute(0) };
         let (open, acknowledged, resolved) = (State::Open, State::Acknowledged, State::Resolved);
         let (low, high) = (Severity::Warning, Severity::Critical);
-        let vectors: [(&str, Alert, Sink, i64, Option<Owed>); 17] = [
+        let vectors: Vec<(&str, Alert, Sink, i64, Option<Owed>)> = vec![
             (
                 "a new warning is sent once, without sound",
                 alert(Severity::Warning, |_| {}),
-                Sink::Configured,
+                configured,
                 0,
                 owed(
                     Some(Message::New { sound: false }),
@@ -469,7 +482,7 @@ mod tests {
             (
                 "a new critical is sent with sound and due again after repeat_every",
                 alert(Severity::Critical, |_| {}),
-                Sink::Configured,
+                configured,
                 1,
                 owed(
                     Some(Message::New { sound: true }),
@@ -480,28 +493,28 @@ mod tests {
             (
                 "a warning sent is never repeated",
                 alert(Severity::Warning, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Warning,
                         Severity::Warning,
                         None,
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 600,
                 None,
             ),
             (
                 "a repeat due sends a critical not acknowledged again, with its latest reading",
                 alert(Severity::Critical, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Critical,
                         Severity::Critical,
                         Some(30),
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 30,
                 owed(
                     Some(Message::New { sound: true }),
@@ -512,21 +525,21 @@ mod tests {
             (
                 "a repeat not yet due is owed nothing",
                 alert(Severity::Critical, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Critical,
                         Severity::Critical,
                         Some(30),
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 29,
                 None,
             ),
             (
                 "an acknowledgement edits the message and stops the repeats",
                 alert(Severity::Critical, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Critical,
                         Severity::Critical,
@@ -534,7 +547,7 @@ mod tests {
                     ));
                     alert.acknowledge(minute(10));
                 }),
-                Sink::Configured,
+                configured,
                 40,
                 owed(
                     Some(Message::Edit),
@@ -546,14 +559,14 @@ mod tests {
                 "an acknowledgement already shown is owed nothing, however late",
                 alert(Severity::Critical, |alert| {
                     alert.acknowledge(minute(10));
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Acknowledged,
                         Severity::Critical,
                         Severity::Critical,
                         None,
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 600,
                 None,
             ),
@@ -561,7 +574,7 @@ mod tests {
                 "a rise above the highest severity sent is a new message, though acknowledged below it",
                 alert(Severity::Warning, |alert| {
                     alert.acknowledge(minute(5));
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Acknowledged,
                         Severity::Warning,
                         Severity::Warning,
@@ -569,7 +582,7 @@ mod tests {
                     ));
                     alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(20));
                 }),
-                Sink::Configured,
+                configured,
                 21,
                 owed(
                     Some(Message::New { sound: true }),
@@ -580,7 +593,7 @@ mod tests {
             (
                 "a fall edits the message and sends nothing new",
                 alert(Severity::Critical, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Critical,
                         Severity::Critical,
@@ -588,7 +601,7 @@ mod tests {
                     ));
                     alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(12));
                 }),
-                Sink::Configured,
+                configured,
                 40,
                 owed(Some(Message::Edit), record(open, low, high, None), 12),
             ),
@@ -596,7 +609,7 @@ mod tests {
                 "a rise back to the highest severity sent edits the message and is due again later",
                 alert(Severity::Critical, |alert| {
                     alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(12));
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Warning,
                         Severity::Critical,
@@ -604,14 +617,14 @@ mod tests {
                     ));
                     alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(15));
                 }),
-                Sink::Configured,
+                configured,
                 16,
                 owed(Some(Message::Edit), record(open, high, high, Some(46)), 15),
             ),
             (
                 "a resolution edits the message and says so once, quietly",
                 alert(Severity::Critical, |alert| {
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Open,
                         Severity::Critical,
                         Severity::Critical,
@@ -619,7 +632,7 @@ mod tests {
                     ));
                     alert.update(Verdict::Clear, minute(25));
                 }),
-                Sink::Configured,
+                configured,
                 26,
                 owed(
                     Some(Message::Resolution),
@@ -628,17 +641,38 @@ mod tests {
                 ),
             ),
             (
+                "a resolution after a rise the sink never showed says the highest severity reached",
+                alert(Severity::Warning, |alert| {
+                    alert.delivered(record(
+                        State::Open,
+                        Severity::Warning,
+                        Severity::Warning,
+                        None,
+                    ));
+                    alert.update(Verdict::Firing(firing(Severity::Critical, 990)), minute(3));
+                    alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(9));
+                    alert.update(Verdict::Clear, minute(14));
+                }),
+                configured,
+                40,
+                owed(
+                    Some(Message::Resolution),
+                    record(resolved, low, high, None),
+                    14,
+                ),
+            ),
+            (
                 "a resolution recorded is owed nothing more",
                 alert(Severity::Critical, |alert| {
                     alert.update(Verdict::Clear, minute(25));
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Resolved,
                         Severity::Critical,
                         Severity::Critical,
                         None,
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 600,
                 None,
             ),
@@ -649,7 +683,7 @@ mod tests {
                     alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(9));
                     alert.update(Verdict::Clear, minute(14));
                 }),
-                Sink::Configured,
+                configured,
                 40,
                 owed(
                     Some(Message::Collapsed),
@@ -677,26 +711,46 @@ mod tests {
                 "once configured, a resolution recorded unsent is owed nothing",
                 alert(Severity::Critical, |alert| {
                     alert.update(Verdict::Clear, minute(14));
-                    alert.sent = Some(record(
+                    alert.delivered(record(
                         State::Resolved,
                         Severity::Critical,
                         Severity::Critical,
                         None,
                     ));
                 }),
-                Sink::Configured,
+                configured,
                 40,
                 None,
             ),
             (
-                "once configured, an alert still open is sent",
+                "once configured, an alert still open is sent, owed from when the sink was configured",
                 alert(Severity::Warning, |_| {}),
-                Sink::Configured,
-                40,
+                Sink::Configured {
+                    since: minute(2880),
+                },
+                2880,
                 owed(
                     Some(Message::New { sound: false }),
                     record(open, low, low, None),
-                    0,
+                    2880,
+                ),
+            ),
+            (
+                "a repeat that fell due before the sink was configured is owed from when it was",
+                alert(Severity::Critical, |alert| {
+                    alert.delivered(record(
+                        State::Open,
+                        Severity::Critical,
+                        Severity::Critical,
+                        Some(30),
+                    ));
+                }),
+                Sink::Configured { since: minute(100) },
+                120,
+                owed(
+                    Some(Message::New { sound: true }),
+                    record(open, high, high, Some(150)),
+                    100,
                 ),
             ),
         ];
@@ -727,9 +781,56 @@ mod tests {
             since: minute(0),
         };
 
-        assert_eq!(alert.owed(Sink::Configured, minute(0)), Some(owed(30)));
-        assert_eq!(alert.owed(Sink::Configured, minute(1)), Some(owed(31)));
-        alert.sent = Some(owed(31).record);
-        assert_eq!(alert.owed(Sink::Configured, minute(2)), None);
+        let configured = Sink::Configured { since: minute(0) };
+
+        assert_eq!(alert.owed(configured, minute(0)), Some(owed(30)));
+        assert_eq!(alert.owed(configured, minute(1)), Some(owed(31)));
+        alert.delivered(owed(31).record);
+        assert_eq!(alert.owed(configured, minute(2)), None);
+    }
+
+    #[test]
+    fn an_acknowledgement_covers_the_severity_the_owners_message_shows_and_no_rise_it_never_showed()
+    {
+        let configured = Sink::Configured { since: minute(0) };
+        let mut alert = opened(Severity::Warning);
+        alert.delivered(alert.owed(configured, minute(0)).unwrap().record);
+        alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(5));
+        let pressed = [alert.acknowledge(minute(5)), alert.acknowledge(minute(6))];
+        let after_pressing = (alert.state(), alert.acknowledged);
+        let rise = alert.owed(configured, minute(6));
+        alert.delivered(rise.unwrap().record);
+        let repeat = alert.owed(configured, minute(36));
+        alert.delivered(repeat.unwrap().record);
+        let pressed_on_the_critical = alert.acknowledge(minute(37));
+        let critical = |repeat_at, since| {
+            Some(Owed {
+                message: Some(Message::New { sound: true }),
+                record: record(
+                    State::Open,
+                    Severity::Critical,
+                    Severity::Critical,
+                    Some(repeat_at),
+                ),
+                since: minute(since),
+            })
+        };
+
+        assert_eq!(pressed, [true, false]);
+        assert_eq!(
+            after_pressing,
+            (
+                State::Open,
+                Some(Acknowledgement {
+                    at: minute(5),
+                    severity: Severity::Warning
+                })
+            )
+        );
+        assert_eq!([rise, repeat], [critical(36, 5), critical(66, 36)]);
+        assert_eq!(
+            (pressed_on_the_critical, alert.state()),
+            (true, State::Acknowledged)
+        );
     }
 }

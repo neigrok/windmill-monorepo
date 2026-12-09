@@ -1,11 +1,15 @@
 use crate::{Metric, Pool, ReadState, Sample, Source, Unit, UnixMillis};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
-// Evaluations in a row before an alert's severity falls or it clears (spec §13).
+// Readings in a row before an alert's severity falls or it clears (spec §13).
 pub const CLEAR_AFTER: u8 = 3;
 // Percentage points a level falls below a share before that share stops holding its alert (spec §13).
 pub const LEVEL_MARGIN: u8 = 5;
+// AI_READ_EVERY (spec §13): how often the AI source is read.
+pub const AI_READ_EVERY: Duration = Duration::from_secs(60);
+// A runway allows no gap over a tenth of its window, so a window shorter than ten readings could never be judged.
+pub const SHORTEST_RUNWAY_WINDOW: Duration = Duration::from_secs(10 * AI_READ_EVERY.as_secs());
 
 // How loud an alert is (spec D-7), in rising order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -137,6 +141,15 @@ impl Kind {
     }
 }
 
+// Why a rule cannot be made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unfit {
+    // No subject, subjects of two metrics, or one its kind does not watch.
+    Metric,
+    // A runway whose window is shorter than SHORTEST_RUNWAY_WINDOW.
+    Window,
+}
+
 // One entry of the rules file, watching each of its subjects, all of one metric, through an alert of its own (INV-7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rule {
@@ -147,12 +160,18 @@ pub struct Rule {
 }
 
 impl Rule {
-    // None unless it has a subject, all of one metric, each one its kind watches: a level or a runway its pool's spent.
-    pub fn new(id: RuleId, kind: Kind, subjects: Vec<Metric>) -> Option<Self> {
-        let first = *subjects.first()?;
+    // Its subjects are all of one metric, each one its kind watches: a level or a runway its pool's spent.
+    pub fn new(id: RuleId, kind: Kind, subjects: Vec<Metric>) -> Result<Self, Unfit> {
+        let first = *subjects.first().ok_or(Unfit::Metric)?;
         let fits = subjects
             .iter()
             .all(|subject| subject.key() == first.key() && kind.watches(*subject));
+        if !fits {
+            return Err(Unfit::Metric);
+        }
+        if matches!(kind, Kind::Runway { window, .. } if window < SHORTEST_RUNWAY_WINDOW) {
+            return Err(Unfit::Window);
+        }
         let source = match first {
             Metric::PoolSpent(_)
             | Metric::PoolHeld(_)
@@ -167,7 +186,7 @@ impl Rule {
             | Metric::OnePeriodsStarted
             | Metric::OnePeriodsRefunded => Source::Backend,
         };
-        fits.then_some(Self {
+        Ok(Self {
             id,
             kind,
             subjects,
@@ -235,6 +254,11 @@ impl Rule {
         let Some(at) = history.current(now) else {
             return Verdict::Unknown;
         };
+        // Level and runway count readings toward CLEAR_AFTER, so the reading an open firing judged is not judged again.
+        let counts_readings = matches!(self.kind, Kind::Level { .. } | Kind::Runway { .. });
+        if let Some(open) = open.filter(|open| counts_readings && open.read_at == at) {
+            return Verdict::Firing(*open);
+        }
         let evaluation = Evaluation {
             history,
             now,
@@ -272,12 +296,8 @@ pub struct Rules(Vec<Rule>);
 impl Rules {
     // Err holds the position of the first rule whose id an earlier rule holds.
     pub fn new(rules: Vec<Rule>) -> Result<Self, usize> {
-        let repeated = (0..rules.len()).find(|index| {
-            rules[..*index]
-                .iter()
-                .any(|earlier| earlier.id == rules[*index].id)
-        });
-        if let Some(index) = repeated {
+        let mut ids = HashSet::new();
+        if let Some(index) = rules.iter().position(|rule| !ids.insert(&rule.id)) {
             return Err(index);
         }
         Ok(Self(rules))
@@ -346,20 +366,22 @@ pub enum Verdict {
     Unknown,
 }
 
-// The severity a rule holds its alert at, and the evaluations in a row toward CLEAR_AFTER that would lower or clear it.
+// The severity a rule holds its alert at, the reading it judged, and the readings in a row toward CLEAR_AFTER.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Firing {
     pub severity: Severity,
     pub facts: Facts,
+    pub read_at: UnixMillis,
     pub lower: u8,
     pub clear: u8,
 }
 
 impl Firing {
-    pub fn new(severity: Severity, facts: Facts) -> Self {
+    pub fn new(severity: Severity, facts: Facts, read_at: UnixMillis) -> Self {
         Self {
             severity,
             facts,
+            read_at,
             lower: 0,
             clear: 0,
         }
@@ -447,20 +469,19 @@ impl Evaluation<'_> {
         let reached = shares.reached(used, limit);
         let Some(open) = self.open else {
             return reached.map_or(Verdict::Clear, |severity| {
-                Verdict::Firing(Firing::new(severity, facts))
+                Verdict::Firing(Firing::new(severity, facts, self.at))
             });
         };
         if let Some(severity) = reached.filter(|severity| *severity > open.severity) {
-            return Verdict::Firing(Firing::new(severity, facts));
+            return Verdict::Firing(Firing::new(severity, facts, self.at));
         }
         if shares.holds(open.severity, used, limit) {
-            return Verdict::Firing(Firing::new(open.severity, facts));
+            return Verdict::Firing(Firing::new(open.severity, facts, self.at));
         }
         let lower = open.lower.saturating_add(1);
-        let clear = if shares.holds(shares.lowest(), used, limit) {
-            0
-        } else {
-            open.clear.saturating_add(1)
+        let clear = match shares.holds(shares.lowest(), used, limit) {
+            true => 0,
+            false => open.clear.saturating_add(1),
         };
         if clear >= CLEAR_AFTER {
             return Verdict::Clear;
@@ -470,6 +491,7 @@ impl Evaluation<'_> {
             return Verdict::Firing(Firing {
                 severity: Severity::Warning,
                 facts,
+                read_at: self.at,
                 lower: clear,
                 clear,
             });
@@ -477,6 +499,7 @@ impl Evaluation<'_> {
         Verdict::Firing(Firing {
             severity: open.severity,
             facts,
+            read_at: self.at,
             lower,
             clear,
         })
@@ -515,16 +538,26 @@ impl Evaluation<'_> {
         let unbroken = points
             .windows(2)
             .all(|pair| (pair[1].0 - pair[0].0) * 10 <= window);
-        if !covers_half || !unbroken {
+        let negative = points.iter().any(|(_, value)| *value < 0);
+        if !covers_half || !unbroken || negative {
             return Verdict::Unknown;
         }
         let grown = last - first;
         let elapsed = last_at - first_at;
         let remaining = (i128::from(limit) - last).max(0);
         let before_lead = i128::from(resets_at) - millis(lead) - last_at;
-        let projected = grown > 0 && remaining * elapsed <= before_lead * grown;
-        let reaches_at = (grown > 0)
-            .then(|| last_at + (remaining * elapsed + grown - 1) / grown)
+        // Products of 64-bit amounts and spans can pass 128 bits; a projection too large for them is unknown.
+        let (Some(needed), Some(allowed)) = (
+            remaining.checked_mul(elapsed),
+            before_lead.checked_mul(grown),
+        ) else {
+            return Verdict::Unknown;
+        };
+        let projected = grown > 0 && needed <= allowed;
+        let reaches_at = needed
+            .checked_add(grown - 1)
+            .filter(|_| grown > 0)
+            .and_then(|ceiling| last_at.checked_add(ceiling / grown))
             .and_then(|reaches_at| i64::try_from(reaches_at).ok())
             .map(UnixMillis);
         let facts = Facts::Runway {
@@ -534,7 +567,7 @@ impl Evaluation<'_> {
             reaches_at,
         };
         if projected {
-            return Verdict::Firing(Firing::new(severity, facts));
+            return Verdict::Firing(Firing::new(severity, facts, self.at));
         }
         let Some(open) = self.open else {
             return Verdict::Clear;
@@ -546,6 +579,7 @@ impl Evaluation<'_> {
         Verdict::Firing(Firing {
             severity,
             facts,
+            read_at: self.at,
             lower: clear,
             clear,
         })
@@ -558,7 +592,7 @@ impl Evaluation<'_> {
         if latest == 0 {
             return Verdict::Clear;
         }
-        let firing = Verdict::Firing(Firing::new(severity, Facts::Flag));
+        let firing = Verdict::Firing(Firing::new(severity, Facts::Flag, self.at));
         if self.open.is_some() {
             return firing;
         }
@@ -590,15 +624,15 @@ impl Evaluation<'_> {
             return Verdict::Clear;
         }
         let counted = i64::try_from(counted).unwrap_or(i64::MAX);
-        Verdict::Firing(Firing::new(severity, Facts::Count { counted }))
+        Verdict::Firing(Firing::new(severity, Facts::Count { counted }, self.at))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        CLEAR_AFTER, Facts, Firing, History, Kind, LEVEL_MARGIN, Reads, Rule, RuleId, Rules,
-        Severity, Shares, Verdict,
+        AI_READ_EVERY, CLEAR_AFTER, Facts, Firing, History, Kind, LEVEL_MARGIN, Reads, Rule,
+        RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
     };
     use crate::{Metric, Pool, Product, Provider, ReadState, Sample, Source, UnixMillis};
     use std::time::Duration;
@@ -784,7 +818,8 @@ mod tests {
                     held: 150,
                     limit: 1000,
                     resets_at: at(reset),
-                }
+                },
+                at(0)
             ))
         );
         assert_eq!((CLEAR_AFTER, LEVEL_MARGIN), (3, 5));
@@ -910,6 +945,40 @@ mod tests {
             .map(|(name, _, expected)| (*name, expected.clone()))
             .collect();
         assert_eq!(judged, expected);
+        let level = rule(
+            Kind::Level { shares: both },
+            vec![Metric::PoolSpent(Pool::FreeDay)],
+        );
+        let reading = |seconds, spent| {
+            history(
+                Source::Ai,
+                seconds,
+                &free_day(seconds, spent, 0, Some((1000, reset))),
+            )
+        };
+        assert_eq!(
+            carry(
+                &level,
+                Metric::PoolSpent(Pool::FreeDay),
+                &[
+                    (0, reading(0, 950)),
+                    (60, reading(60, 0)),
+                    (120, reading(60, 0)),
+                    (180, reading(60, 0)),
+                    (240, reading(240, 0)),
+                    (300, reading(300, 0)),
+                ],
+                None
+            ),
+            [
+                critical(0, 0),
+                critical(1, 1),
+                critical(1, 1),
+                critical(1, 1),
+                critical(2, 2),
+                Seen::Clear
+            ]
+        );
     }
 
     #[test]
@@ -929,6 +998,7 @@ mod tests {
                 limit: 1000,
                 resets_at: at(day),
             },
+            read_at: at(day - 120),
             lower: 1,
             clear: 1,
         };
@@ -1067,6 +1137,112 @@ mod tests {
                 Seen::Clear,
             ),
             (
+                "a negative spent",
+                judge(
+                    [
+                        free_day(0, -50, 0, Some((1000, 150 * 60))),
+                        readings(&mut (1..=40), 150),
+                    ]
+                    .concat(),
+                ),
+                Seen::Unknown,
+            ),
+            (
+                "the shortest window, read every AI_READ_EVERY",
+                seen(
+                    rule(
+                        Kind::Runway {
+                            window: SHORTEST_RUNWAY_WINDOW,
+                            lead: minutes(1),
+                            severity: Severity::Warning,
+                        },
+                        vec![Metric::PoolSpent(Pool::FreeDay)],
+                    )
+                    .evaluate(
+                        Metric::PoolSpent(Pool::FreeDay),
+                        &history(
+                            Source::Ai,
+                            now,
+                            &(30..=40)
+                                .flat_map(|minute| {
+                                    free_day(
+                                        minute * 60,
+                                        50 * (minute - 30),
+                                        0,
+                                        Some((1000, 1440 * 60)),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                        at(now),
+                        None,
+                    ),
+                ),
+                warning,
+            ),
+            (
+                "a lead too long to project in 128 bits",
+                seen(
+                    rule(
+                        Kind::Runway {
+                            window: minutes(60),
+                            lead: Duration::from_secs(u64::MAX),
+                            severity: Severity::Warning,
+                        },
+                        vec![Metric::PoolSpent(Pool::FreeDay)],
+                    )
+                    .evaluate(
+                        Metric::PoolSpent(Pool::FreeDay),
+                        &history(
+                            Source::Ai,
+                            now,
+                            &(0..=40)
+                                .flat_map(|minute| {
+                                    free_day(
+                                        minute * 60,
+                                        minute * (i64::MAX / 40),
+                                        0,
+                                        Some((i64::MAX, 150 * 60)),
+                                    )
+                                })
+                                .collect::<Vec<_>>(),
+                        ),
+                        at(now),
+                        None,
+                    ),
+                ),
+                Seen::Unknown,
+            ),
+            (
+                "samples at the ends of 64 bits",
+                seen(
+                    runway.evaluate(
+                        Metric::PoolSpent(Pool::FreeDay),
+                        &History::new(
+                            ReadState {
+                                source: Source::Ai,
+                                last_ok: Some(UnixMillis(i64::MIN + 1 + 5 * 360_000)),
+                            },
+                            [i64::MIN, i64::MIN / 2, 0, 1, i64::MAX / 2, i64::MAX]
+                                .into_iter()
+                                .zip(0..)
+                                .flat_map(|(spent, step)| {
+                                    let sampled = UnixMillis(i64::MIN + 1 + step * 360_000);
+                                    [
+                                        (Metric::PoolSpent(Pool::FreeDay), spent),
+                                        (Metric::PoolLimit(Pool::FreeDay), i64::MAX),
+                                        (Metric::PoolResetsAt(Pool::FreeDay), i64::MAX),
+                                    ]
+                                    .map(|(metric, value)| (sampled, Sample { metric, value }))
+                                }),
+                        ),
+                        UnixMillis(i64::MIN + 1 + 5 * 360_000),
+                        None,
+                    ),
+                ),
+                Seen::Unknown,
+            ),
+            (
                 "a stale source",
                 seen(runway.evaluate(
                     Metric::PoolSpent(Pool::FreeDay),
@@ -1101,7 +1277,8 @@ mod tests {
                     limit: 1000,
                     resets_at: at(150 * 60),
                     reaches_at: Some(at(90 * 60)),
-                }
+                },
+                at(now)
             ))
         );
     }
@@ -1126,6 +1303,7 @@ mod tests {
                     resets_at: at(resets_at),
                     reaches_at: Some(at(90 * 60)),
                 },
+                at(39 * 60),
             )
         };
         let steps = |resets_at: i64, last: i64| -> Vec<(i64, History)> {
@@ -1157,6 +1335,26 @@ mod tests {
         assert_eq!(
             carry(&runway, subject, &steps(150 * 60, 41), Some(open(150 * 60))),
             [Seen::Firing(Severity::Warning, 0, 0); 2]
+        );
+        let readings = steps(149 * 60, 42);
+        assert_eq!(
+            carry(
+                &runway,
+                subject,
+                &[
+                    readings[0].clone(),
+                    (41 * 60, readings[0].1.clone()),
+                    readings[1].clone(),
+                    readings[2].clone(),
+                ],
+                Some(open(149 * 60))
+            ),
+            [
+                Seen::Firing(Severity::Warning, 1, 1),
+                Seen::Firing(Severity::Warning, 1, 1),
+                Seen::Firing(Severity::Warning, 2, 2),
+                Seen::Clear
+            ]
         );
         assert_eq!(
             carry(
@@ -1195,7 +1393,7 @@ mod tests {
             },
             vec![paused],
         );
-        let open = Firing::new(Severity::Critical, Facts::Flag);
+        let open = Firing::new(Severity::Critical, Facts::Flag, at(0));
         let judge = |last_ok: i64, samples: &[(i64, i64)], open: Option<&Firing>| {
             let samples: Vec<(i64, Metric, i64)> = samples
                 .iter()
@@ -1304,8 +1502,13 @@ mod tests {
                 None,
             )
         };
-        let counted =
-            |counted| Verdict::Firing(Firing::new(Severity::Warning, Facts::Count { counted }));
+        let counted = |counted, now| {
+            Verdict::Firing(Firing::new(
+                Severity::Warning,
+                Facts::Count { counted },
+                at(now),
+            ))
+        };
         let vectors = [
             (
                 "a day's count before its day closed",
@@ -1315,12 +1518,12 @@ mod tests {
             (
                 "a day's count at the instant its day closed",
                 judge(1, 0, &[(0, 1)]),
-                counted(1),
+                counted(1, 0),
             ),
             (
                 "a day's count until a day after its day closed",
                 judge(1, day - 1, &[(0, 1)]),
-                counted(1),
+                counted(1, day - 1),
             ),
             (
                 "a day's count a day after its day closed",
@@ -1355,7 +1558,7 @@ mod tests {
                     35 * day + 600,
                     &(1..=35).map(|closed| (closed * day, 1)).collect::<Vec<_>>(),
                 ),
-                counted(1),
+                counted(1, 35 * day + 600),
             ),
             (
                 "steps reaching the number",
@@ -1369,7 +1572,7 @@ mod tests {
                         (day, 1),
                     ],
                 ),
-                counted(3),
+                counted(3, day),
             ),
             (
                 "steps short of the number",
@@ -1427,6 +1630,12 @@ mod tests {
             Rule::new(RuleId::new("rule").unwrap(), kind, subjects.to_vec())
                 .map(|rule| rule.source())
         };
+        let runway_over = |window| Kind::Runway {
+            window,
+            lead: minutes(1),
+            severity: Severity::Warning,
+        };
+        let year_and_more = Duration::from_secs(400 * 86_400);
         let each_provider = Provider::ALL.map(Metric::FusePaused);
 
         assert_eq!(
@@ -1457,26 +1666,50 @@ mod tests {
                     count,
                     &[Metric::OnePeriodsRefunded, Metric::OnePeriodsStarted]
                 ),
+                fits(
+                    runway_over(SHORTEST_RUNWAY_WINDOW),
+                    &[Metric::PoolSpent(Pool::FreeDay)]
+                ),
+                fits(
+                    runway_over(SHORTEST_RUNWAY_WINDOW - Duration::from_millis(1)),
+                    &[Metric::PoolSpent(Pool::FreeDay)]
+                ),
+                fits(
+                    runway_over(year_and_more),
+                    &[Metric::PoolSpent(Pool::FreeDay)]
+                ),
+                fits(
+                    runway_over(Duration::from_secs(60)),
+                    &[Metric::FusePaused(Provider::OpenAi)]
+                ),
             ],
             [
-                Some(Source::Ai),
-                None,
-                None,
-                None,
-                Some(Source::Ai),
-                None,
-                Some(Source::Ai),
-                None,
-                None,
-                Some(Source::Backend),
-                Some(Source::Backend),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
+                Ok(Source::Ai),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Ok(Source::Ai),
+                Err(Unfit::Metric),
+                Ok(Source::Ai),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Ok(Source::Backend),
+                Ok(Source::Backend),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Err(Unfit::Metric),
+                Ok(Source::Ai),
+                Err(Unfit::Window),
+                Ok(Source::Ai),
+                Err(Unfit::Metric),
             ]
+        );
+        assert_eq!(
+            (AI_READ_EVERY, SHORTEST_RUNWAY_WINDOW),
+            (Duration::from_secs(60), Duration::from_secs(600))
         );
     }
 
@@ -1585,7 +1818,7 @@ mod tests {
                 ),
                 reads(
                     Kind::Runway {
-                        window: minutes(5),
+                        window: minutes(10),
                         lead: minutes(5),
                         severity: Severity::Warning
                     },
