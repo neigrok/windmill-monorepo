@@ -896,6 +896,88 @@ TEST(gym_propose_workout_change_refuses_a_target_below_its_load_floor) {
   CHECK(h.failures.messages.empty());
 }
 
+// Coach's workout change is held to the bound before the floor, in words that name the range and never the value.
+TEST(gym_propose_workout_change_refuses_a_target_past_the_load_bound_before_any_floor) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
+  doortest::Harness h;
+  const Agent me{h.tools, h.user};
+  createPushA(h);
+  Json::Value start(Json::objectValue);
+  start["id"] = "ses_00000001";
+  start["startedAt"] = Json::Value::UInt64(h.clock.now);
+  start["routineId"] = "rt_00000001";
+  REQUIRE(!me.call("start_session", start).isError);
+  Json::Value args(Json::objectValue);
+  args["id"] = "wprop_0000001";
+  args["sessionId"] = "ses_00000001";
+  args["entries"] = Json::Value(Json::arrayValue);
+  args["entries"].append(entryOf("bulgarian-split-squat", {SetTarget{10, -4.0}}));
+  args["entries"].append(entryOf("bench-press", {SetTarget{5, 60.0}, SetTarget{5, 2000.01}}));
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& completion) { lines.push_back(completion.operation + " " + completion.outcome); });
+  ReadReceipt run;
+  const ToolResult refused = h.tools.callTool("propose_workout_change", args, ToolCaller{h.user, ToolScope::everything()},
+                                              ProposalSource{ProposalDoor::ask, "", "", std::nullopt}, run);
+  installWriteSink({});
+
+  CHECK(refused.isError);
+  CHECK_EQ(message(refused),
+           std::string("propose_workout_change: set 2 of bench-press targets a load past the bound: a load runs from "
+                       "-2000 to 2000 kg. Nothing was minted, and the workout keeps its plan. Send the whole plan again "
+                       "with that target inside the bound."));
+  CHECK_EQ(toolWriteOutcome(refused), std::string("load-bound"));
+  CHECK_EQ(lines, (std::vector<std::string>{"sync.admit ok", "gym.server_call load-bound"}));
+  CHECK_EQ(stored("select id from gym_workout_proposals"), std::vector<std::string>{});
+  CHECK(h.failures.messages.empty());
+}
+
+// A load past ±2,000 kg is refused on every agent door that takes one, before any floor, in words that name the range a
+// load takes and never the number sent; nothing is written and each refusal is a log line, never an Issue.
+TEST(gym_every_agent_door_refuses_a_load_past_the_bound_naming_the_range_never_the_value) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
+  doortest::Harness h;
+  const Agent me{h.tools, h.user};
+  createPushA(h);
+  me.start("ses_00000001", h.clock.now - 600'000);
+  Json::Value entries(Json::arrayValue);
+  entries.append(entryOf("back-squat", {SetTarget{5, -10.0}}));
+  entries.append(entryOf("dip", {SetTarget{8, 20.0}, SetTarget{8, -2000.01}}));
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& completion) { lines.push_back(completion.operation + " " + completion.outcome); });
+  const ToolResult single = me.logSet("ses_00000001", "set_00000001", "dip", 2000.01, 5, h.clock.now - 500'000);
+  const ToolResult batch = me.call("log_sets", parse(R"({"sessionId":"ses_00000001","sets":[)"
+      R"({"id":"set_00000002","exerciseId":"back-squat","weightKg":-10,"reps":8,"completedAt":)" + std::to_string(h.clock.now - 400'000) + R"(},)"
+      R"({"id":"set_00000003","exerciseId":"dip","weightKg":1e300,"reps":10,"completedAt":)" + std::to_string(h.clock.now - 300'000) + R"(}]})"));
+  const ToolResult imported = me.call("import_session", parse(R"({"id":"ses_00000002","startedAt":2000,"finishedAt":4000,"sets":[)"
+      R"({"id":"set_00000004","exerciseId":"bench-press","weightKg":-2000.01,"reps":5,"completedAt":3000}]})"));
+  const ToolResult created = me.call("create_routine", routineArgs("rt_00000002", "Legs", entries));
+  const ToolResult proposed = me.propose("prop_00000001", "rt_00000001", oneEntry("bench-press", {SetTarget{5, 2000.01}}));
+  installWriteSink({});
+
+  const std::string range = "a load runs from -2000 to 2000 kg";
+  CHECK_EQ(message(single), "log_set: that set's load lies past the bound: " + range + ". Nothing was logged. Send the load that was lifted.");
+  CHECK_EQ(message(batch), "log_sets: sets[1] (set_00000003): its load lies past the bound: " + range +
+                           ". No changes from this batch were committed.");
+  CHECK_EQ(message(imported), "import_session: sets[0] (set_00000004): its load lies past the bound: " + range +
+                              ". No changes from this batch were committed.");
+  CHECK_EQ(message(created), "create_routine: set 2 of dip targets a load past the bound: " + range +
+                             ". Nothing was saved. Send the whole routine again with that target inside the bound.");
+  CHECK_EQ(message(proposed), "propose_routine_change: set 1 of bench-press targets a load past the bound: " + range +
+                              ". Nothing was minted, so the lifter has nothing to apply. Send the whole document again "
+                              "with that target inside the bound.");
+  for (const ToolResult* refused : {&single, &batch, &imported, &created, &proposed}) {
+    CHECK(refused->isError);
+    CHECK_EQ(toolWriteOutcome(*refused), std::string("load-bound"));
+  }
+  std::vector<std::string> expected;
+  for (int door = 0; door < 5; ++door) expected.insert(expected.end(), {"sync.admit ok", "gym.server_call load-bound"});
+  CHECK_EQ(lines, expected);
+  CHECK_EQ(stored("select id from gym_sets"), std::vector<std::string>{});
+  CHECK_EQ(stored("select name from gym_routines"), std::vector<std::string>{"Push A"});
+  CHECK_EQ(stored("select id from gym_proposals"), std::vector<std::string>{});
+  CHECK(h.failures.messages.empty());
+}
+
 // The domain's own sentence, forwarded verbatim rather than flattened into "could not read that set".
 TEST(gym_a_value_the_domain_refuses_reaches_the_agent_as_the_domains_own_sentence) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");

@@ -86,7 +86,7 @@ between squat sets (04.6, 04.7).
 - **Why the system pad.** It brings the locale's decimal separator, dictation, haptics and
   accessibility; a custom keypad would rebuild them. The `±` key covers its one gap.
 - **Refusals.** In Edit sets a target of zero, or one that rounds to zero, refuses in `gym/alarm` under
-  the field; loads stay within −500…500 kg.
+  the field; loads stay within −2000…2000 kg, the load bound.
 
 ## Editing this workout's plan
 

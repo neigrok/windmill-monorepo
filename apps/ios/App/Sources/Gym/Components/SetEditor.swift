@@ -4,11 +4,9 @@ import Observation
 import DomainKit
 import GymDomain
 
-// A load as typed (`TypedNumber`), with a leading minus where the basis is signed, rounded to the hundredth and within 500 kg
-// of zero; nil for anything else, an empty field included.
+// A load as typed (`TypedNumber`), with a leading minus where the basis is signed, rounded to the hundredth and within the
+// load bound (`LoadBound`); nil for anything else, an empty field included.
 nonisolated enum LoadText {
-  static let bound = 500.0
-
   static func parse(_ text: String, signed: Bool, locale: Locale = .app) -> Double? {
     var digits = TypedNumber.plain(text.trimmingCharacters(in: .whitespaces), locale: locale)
     let negative = digits.hasPrefix("-")
@@ -17,7 +15,7 @@ nonisolated enum LoadText {
     guard !negative || signed, digits.contains(where: digit), digits.allSatisfy({ digit($0) || $0 == "." }),
           digits.filter({ $0 == "." }).count <= 1, let magnitude = Double(digits) else { return nil }
     let value = WeightLadder.round(negative ? -magnitude : magnitude)
-    return abs(value) <= bound ? value : nil
+    return abs(value) <= LoadBound.maxKg ? value : nil
   }
 
   // The field's text for a load, in the locale's decimal separator.

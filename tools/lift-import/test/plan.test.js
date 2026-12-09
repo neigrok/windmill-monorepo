@@ -212,14 +212,14 @@ describe('the bands the store enforces', () => {
     strictEqual(plan.counts.sessionsSkippedEverySetRefused, 1);
   });
 
-  it('keeps finite loads beyond the former cap and refuses nonfinite input', () => {
-    for (const weight of [-500.01, 900, Number.MAX_VALUE, -Number.MAX_VALUE]) {
+  it('keeps loads within the load bound once rounded and refuses one past it or nonfinite input', () => {
+    for (const [weight, weightKg] of [[-500.01, -500.01], [900, 900], [2000, 2000], [-2000.004, -2000]]) {
       const plan = planOf([liftSession({ sets: [set({ weight })] })]);
       strictEqual(plan.counts.setsSkippedWeightOutOfBand, 0);
       strictEqual(plan.counts.setsPlanned, 1);
-      strictEqual(plan.sessions[0].sets[0].weightKg, weight);
+      strictEqual(plan.sessions[0].sets[0].weightKg, weightKg);
     }
-    for (const weight of [Infinity, -Infinity, NaN]) {
+    for (const weight of [2000.005, -2000.01, Number.MAX_VALUE, -Number.MAX_VALUE, Infinity, -Infinity, NaN]) {
       const plan = planOf([liftSession({ sets: [set({ weight })] })]);
       strictEqual(plan.counts.setsSkippedWeightOutOfBand, 1);
       strictEqual(plan.counts.setsPlanned, 0);

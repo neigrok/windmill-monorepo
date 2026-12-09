@@ -615,6 +615,10 @@ fun LoggerScreen(
                 if (offer == null) say(state.workoutRefusal?.text(context) ?: checkBeforeLogging)
                 else when (val accepted = events.acceptSet(LogSetCommand(offer.key, offer.id))) {
                     is LogSetAcceptance.Unavailable -> say(accepted.why.text(context))
+                    is LogSetAcceptance.Refused -> {
+                        telemetry.event("gym_action", mapOf("screen" to "workout", "action" to "log_set", "outcome" to "refused"))
+                        say(accepted.why.text(context))
+                    }
                     LogSetAcceptance.Stale -> say(context.getString(R.string.gym_logger_workout_changed_check))
                     is LogSetAcceptance.Accepted -> say(null)
                 }

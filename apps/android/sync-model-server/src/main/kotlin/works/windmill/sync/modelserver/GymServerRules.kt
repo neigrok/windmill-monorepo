@@ -172,6 +172,7 @@ class GymServerRules : ServerRules {
         workoutReason(proposal, c)?.let { throw superseded(it) }
         val session = alive(key("session", value(proposal, "sessionId")!!.str()), c)
         val proposed = document(value(proposal, "changes")!!.arr())
+        checkLoadBound(entries(value(session, "plan")), proposed)
         checkLoadFloor(entries(value(session, "plan")), proposed, c) { c.idState(it).row }
         val plan = Json.objectOf("entries" to Json.Arr(proposed)).with("routine" to value(session, "plan")?.get("routine"))
         c.store("workoutProposalApplies", id, Json.of(true))
@@ -217,6 +218,7 @@ class GymServerRules : ServerRules {
             when (row.key.type) {
                 "set" -> {
                     if (row.isAlive && row.serials["setNumber"]?.long()?.let { it !in 1..2_147_483_647L } == true) throw Refusal("invalid")
+                    if ((created || changed(change, "weightKg")) && (value(row, "weightKg") as? Json.Num)?.value?.let(::withinLoadBound) == false) throw Refusal("invalid")
                     if (!created) { if (before != null && c.deltas.any { it.key == row.key && "completedAt" in it.fields }) throw Refusal("invalid"); continue }
                     val session = (value(row, "sessionId") as? Json.Str)?.let { staged[key("session", it.value)] }
                     if (session?.isAlive == true && "command" !in change.createdBy) {
@@ -253,6 +255,7 @@ class GymServerRules : ServerRules {
                         if (prior == null || plan == null || plan["routine"] != prior["routine"]) throw Refusal("invalid")
                         if (closed(before, records("set"), c.serverNow)) throw Refusal("session-finished")
                         checkPlanShape(entries(prior), entries(plan), ::known)
+                        checkLoadBound(entries(prior), entries(plan))
                     }
                     if ((value(before, "plan") ?: Json.Null) == (value(row, "plan") ?: Json.Null)) continue
                     checkLoggedKept(entries(value(before, "plan")), entries(value(row, "plan")), row.key.id.json, records("set"))
@@ -272,6 +275,7 @@ class GymServerRules : ServerRules {
                         val entries = value(row, "entries")?.arr() ?: throw Refusal("invalid")
                         if (entries.isEmpty() || entries.any { it["sets"]?.arr()?.isEmpty() == true }) throw Refusal("invalid")
                         if (entries.any { !known(it["exerciseId"]) }) throw Refusal("unknown-exercise")
+                        checkLoadBound(if (created) emptyList() else value(before, "entries")?.arr().orEmpty(), entries)
                         checkLoadFloor(if (created) emptyList() else value(before, "entries")?.arr().orEmpty(), entries, c, staged::get)
                     }
                     if (created && value(row, "createdDoor") == Json.of("ask")) {
@@ -325,6 +329,7 @@ class GymServerRules : ServerRules {
                     val routineId = value(row, "routineId")?.str() ?: throw Refusal("unknown-record"); val routine = staged[key("routine", routineId)]?.takeIf { it.isAlive } ?: throw Refusal("unknown-record")
                     if (c.origin.isReplica) for (field in listOf("entries", "name")) if (c.guards.none { it.key == routine.key && it.field == field && it.stamp == routine.lattice.fields[field]?.stamp }) throw Refusal("invalid")
                     val count = checkProposal(row, routine, ::known)
+                    checkLoadBound(value(routine, "entries")!!.arr(), document(value(row, "changes")!!.arr()))
                     checkLoadFloor(value(routine, "entries")!!.arr(), document(value(row, "changes")!!.arr()), c, staged::get)
                     append(PlannedDelta.update(row.key, row.lattice.born, mapOf("baseRevision" to value(routine, "revision")!!,
                         "baseName" to value(routine, "name")!!, "changeCount" to Json.of(count))))
@@ -347,6 +352,7 @@ class GymServerRules : ServerRules {
                     if (proposed.size > 50 || lines != diff(base, proposed)) throw Refusal("invalid")
                     checkPlanShape(base, proposed, ::known)
                     checkLoggedKept(base, proposed, session.key.id.json, records("set"))
+                    checkLoadBound(base, proposed)
                     checkLoadFloor(base, proposed, c, staged::get)
                     append(PlannedDelta.update(row.key, row.lattice.born, mapOf("baseRevision" to planRevision(session), "changeCount" to Json.of(changeCount(base, lines)))))
                     records("workoutProposal").filter { (it.key !in newly || it.key in checked) && it.key != row.key && it.isAlive && proposalState(it) == "pending" && value(it, "sessionId") == Json.of(sessionId) && value(it, "door") == value(row, "door") && (value(it, "connection") ?: Json.of("")) == (value(row, "connection") ?: Json.of("")) }.forEach {
@@ -420,11 +426,20 @@ class GymServerRules : ServerRules {
         val loadCount = value(name, "loadCount")?.orNull() ?: seed?.get("loadCount")?.orNull() ?: Json.of(2)
         return equipment == Json.of("barbell") || (equipment == Json.of("dumbbell") && loadCount != Json.of(1))
     }
+    // An entry whose sets a `before` entry of its movement holds as they stood: the write leaves its targets alone.
+    private fun heldAsItStood(entry: Json, before: List<Json>) = before.any { it["exerciseId"] == entry["exerciseId"] && it["sets"]?.orNull() == entry["sets"]?.orNull() }
+    // A.2's load bound: every load a write enters lies within ±2,000 kg; one already stored stands.
+    private fun withinLoadBound(weightKg: Double) = kotlin.math.abs(weightKg) <= MAX_LOAD_KG
+    private fun checkLoadBound(before: List<Json>, after: List<Json>) {
+        for (entry in after) {
+            if (heldAsItStood(entry, before)) continue
+            if (entry["sets"]?.orNull()?.arr().orEmpty().any { (it["weightKg"] as? Json.Num)?.value?.let(::withinLoadBound) == false }) throw Refusal("invalid")
+        }
+    }
     // An entry whose sets no `before` entry of its movement holds takes its movement's floor.
     private fun checkLoadFloor(before: List<Json>, after: List<Json>, c: RuleContext, current: (RecordKey) -> Row?) {
         for (entry in after) {
-            val held = before.any { it["exerciseId"] == entry["exerciseId"] && it["sets"]?.orNull() == entry["sets"]?.orNull() }
-            if (held || !floored(entry["exerciseId"], c, current)) continue
+            if (heldAsItStood(entry, before) || !floored(entry["exerciseId"], c, current)) continue
             if (entry["sets"]?.orNull()?.arr().orEmpty().any { (it["weightKg"] as? Json.Num)?.value?.let { kg -> kg < 0 } == true }) throw Refusal("invalid")
         }
     }
@@ -464,6 +479,7 @@ class GymServerRules : ServerRules {
         const val STALE_MS = 14_400_000L
         const val MAX_QUESTION_BYTES = 8000
         const val MAX_REVISION = 2_147_483_647L
+        const val MAX_LOAD_KG = 2000.0
         private val WRITER_TERMINAL = listOf("completed", "declined", "failed", "stopped").map(Json::of)
         private val COACH_REGISTERS = listOf("replica", "state", "truncated", "receipt", "calls")
         private val FINAL_REGISTERS = listOf("state", "text", "receipt", "calls")

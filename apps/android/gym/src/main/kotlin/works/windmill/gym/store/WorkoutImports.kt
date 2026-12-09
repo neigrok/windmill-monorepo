@@ -202,7 +202,7 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
             val before = item.member("source")
             val original = if (item["kind"] == Json.of("start")) authored(before) else before
             val candidate = editedFinished(original, corrected, markFinished)
-            floorEdits(item, corrected.signedOut(), reader, now)
+            loadEdits(item, corrected.signedOut(), reader, now)
             if (corrected.session.isOpen) {
                 val readerAt = Reader(reader, scope, Moment(Instant(now), FixedZone(0)), engine.registry)
                 corrected.signedOut().retryRefusal(readerAt.moment, TrainingLog(readerAt).drawnSessions, Catalogue(readerAt))
@@ -213,10 +213,11 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
         } catch (error: Exception) { refusalCode(error) }
     }
 
-    // A load the person changed in the fix editor meets its movement's floor; a load the saved workout first recorded stands as recorded.
-    private fun floorEdits(item: Json, edited: SignedOutWorkout, reader: ScopeReader, now: Long) {
+    // Every load the fix editor leaves lies within the bound, and a load the person changed meets its movement's floor; a load
+    // the saved workout first recorded under the floor stands as recorded.
+    private fun loadEdits(item: Json, edited: SignedOutWorkout, reader: ScopeReader, now: Long) {
         val catalogue = Catalogue(Reader(reader, scope, Moment(Instant(now), FixedZone(0)), engine.registry))
-        edited.floorRefusal(signedOutSource(item, item["original"] ?: item.member("source")), catalogue)?.let { throw RefusedImport(code(it)) }
+        edited.loadRefusal(signedOutSource(item, item["original"] ?: item.member("source")), catalogue)?.let { throw RefusedImport(code(it)) }
     }
 
     // A journal item's workout as the domain reads it.
@@ -1010,7 +1011,7 @@ class WorkoutImports(private val engine: Engine, private val writeAuthority: () 
                 else DeviceWrite(childKey, withItems(childJournal, children))
             }
             val gesture = try {
-                if (corrected != null || correctedOpen != null) floorEdits(item, signedOutSource(item, source), context, context.now)
+                if (corrected != null || correctedOpen != null) loadEdits(item, signedOutSource(item, source), context, context.now)
                 gesture(Item(item.member("seat").str(), kind, id, source), context)
             } catch (error: Exception) {
                 val code = refusalCode(error)

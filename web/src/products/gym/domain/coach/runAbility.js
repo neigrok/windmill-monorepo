@@ -81,6 +81,10 @@ const ArgumentBounds = Object.freeze(/** @type {Record<string, JsonSchema>} */ (
 // Shares are server records: the host calls the Share door for them, and never sends one here (§4.3).
 export const SERVER_RUN = Object.freeze(['share_session', 'share_log', 'revoke_share']);
 
+// A target load rule's refusal in the server tool's word; any other rule's is `refused`.
+/** @type {ReadonlyMap<string, string>} */
+const LoadRuleRefusals = new Map([[RoutineRules.loadFloor, AbilityRefusals.loadFloor], [RoutineRules.loadBound, AbilityRefusals.loadBound]]);
+
 /** @param {Json} value @returns {number} */
 function depth(value) {
   if (Array.isArray(value)) return 1 + Math.max(0, ...value.map(depth));
@@ -229,7 +233,7 @@ export class RunAbility {
     const decided = decision(gate.run, loaded.deciding, ids);
     if (decided.kind === 'refuse') {
       const refusal = decided.refusal;
-      const code = refusal.kind === 'invalid' && refusal.violation.rule === RoutineRules.loadFloor ? AbilityRefusals.loadFloor : AbilityRefusals.refused;
+      const code = refusal.kind === 'invalid' ? LoadRuleRefusals.get(refusal.violation.rule) ?? AbilityRefusals.refused : AbilityRefusals.refused;
       return this.refusing(gate.request, code, gate.request.input, coach, loaded.moment);
     }
     return this.answering(gate.request, decided.result, decided.kind === 'write' ? decided.plan : new Plan(), coach, loaded.moment);

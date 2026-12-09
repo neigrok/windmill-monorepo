@@ -53,6 +53,10 @@ public struct RoutineChange: ValueObject, Equatable {
     try ProposalRules.lines.validate(self, at: path)
   }
 
+  // A line that sets new targets: an added line, or a retargeted line whose sets changed. A kept line or a rest-only
+  // change keeps what it held, and the load rules leave it alone.
+  public var setsNewTargets: Bool { kind == "added" || (kind == "retargeted" && before?.sets != after?.sets) }
+
   // The shared diff rule: each proposed entry in its order, kept or retargeted against the first unmatched base entry of
   // its movement and added when none is left, then every base entry no proposed one matched, removed.
   public static func lines(from base: [RoutineEntry], to proposed: [RoutineEntry]) -> [RoutineChange] {
@@ -334,6 +338,7 @@ public struct ProposeRoutine: Action {
       return .refuse(GymRefusal(Refused(Gym.Codes.unknownExercise, subject: id.ref, path: .predicted)))
     }
     let changes = RoutineChange.lines(from: base.entries, to: proposed)
+    try RoutineRules.bounded(changes)
     try RoutineRules.floored(changes, catalogue: loaded.catalogue)
     if !removing && base.name.utf8.elementsEqual(proposedName.utf8) && JSON.array(base.entries.map(\.json)) == JSON.array(proposed.map(\.json)) { return .unchanged }
     let proposal = try Valid(Proposal(id: id, routineId: base.id, intent: removing ? "remove" : "revise", proposedName: proposedName,
@@ -426,6 +431,7 @@ public struct ApplyProposal: Action {
     guard let proposal = loaded.state.proposal else { return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted))) }
     if proposal.state == "applied" { return .unchanged(()) }
     if proposal.state == "superseded" { return .write(try Plan(running: Command(proposalId: id))) }
+    try RoutineRules.bounded(proposal.changes)
     try RoutineRules.floored(proposal.changes, catalogue: loaded.catalogue)
     var predictions: [Prediction] = [.update(Proposal.self, id, ["state": "applied", "settledAt": JSON(loaded.state.moment.now.ms)])]
     if proposal.intent == "remove" {

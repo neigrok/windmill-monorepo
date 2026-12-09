@@ -160,11 +160,11 @@ public struct WorkoutFix: Equatable, Sendable {
     return SignedOutWorkout(session: session, sets: original.sets.filter { !edited.contains($0.id) } + sets.map { $0.set(in: session.id) })
   }
 
-  // The editor's live line: what this phone would refuse before asking the account. A load the person changed meets its
-  // floor; a landed workout's sets must be valid and on known movements; a whole copy passes what its retry would meet
-  // (`SignedOutWorkout.retryRefusal`).
+  // The editor's live line: what this phone would refuse before asking the account. Every load lies within the bound and
+  // a load the person changed meets its floor; a landed workout's sets must be valid and on known movements; a whole copy
+  // passes what its retry would meet (`SignedOutWorkout.retryRefusal`).
   public func refusal(at moment: Moment, among sessions: [Session], catalogue: Catalogue) -> GymRefusal? {
-    if let refusal = workout.floorRefusal(since: original, catalogue: catalogue) { return refusal }
+    if let refusal = workout.loadRefusal(since: original, catalogue: catalogue) { return refusal }
     if landed {
       for set in sets {
         do throws(Violation) { _ = try Valid(set.set(in: original.session.id), at: moment) } catch { return .invalid(error) }
@@ -194,8 +194,8 @@ public struct DiscardSignedOutWorkout: Action {
 // `intoWorkout` puts the sets inside the workout's window back into it: appended while it is open, else corrected in,
 // numbered after the ones it kept, its times left alone. `separately` makes the sets outside the window a saved copy of
 // their own, from the first to the last, and queues its import, so a refusal of it is that copy's to fix. Either replays
-// what the copy recorded and takes a revised copy, whose changed loads meet their floors and which replaces the saved one
-// only when the retry is queued.
+// what the copy recorded and takes a revised copy, whose loads lie within the bound, whose changed loads meet their floors
+// and which replaces the saved one only when the retry is queued.
 public struct RecoverStrandedSets: Action {
   public enum Placement: Sendable { case intoWorkout, separately }
   public struct Loaded {
@@ -227,7 +227,7 @@ public struct RecoverStrandedSets: Action {
     guard let workout = loaded.workout, !loaded.stranded.isEmpty else { return .unchanged(()) }
     guard let session = loaded.session else { return .refuse(.gone(id.ref, .predicted)) }
     let saved = loaded.backup.first { $0.session.id == id }
-    if let refusal = workout.floorRefusal(since: saved, catalogue: loaded.state.catalogue) { return .refuse(refusal) }
+    if let refusal = workout.loadRefusal(since: saved, catalogue: loaded.state.catalogue) { return .refuse(refusal) }
     let inside = loaded.stranded.filter { set in
       set.completedAt >= session.startedAt && (session.finishedAt.map { set.completedAt <= $0 } ?? true)
     }

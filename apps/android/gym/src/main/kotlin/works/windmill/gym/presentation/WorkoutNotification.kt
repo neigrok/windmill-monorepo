@@ -72,6 +72,8 @@ sealed interface LogSetAcceptance {
     data class Accepted(val setId: String) : LogSetAcceptance
     data object Stale : LogSetAcceptance
     data class Unavailable(val why: Words) : LogSetAcceptance
+    // The log's rules refused the set, in their words: nothing was logged and the workout logs the next one.
+    data class Refused(val why: Words) : LogSetAcceptance
 }
 
 sealed interface WorkoutChange {

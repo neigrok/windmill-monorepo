@@ -123,9 +123,11 @@ export function ImportCoachRoutineBatch({ replica, resultId, fingerprint, receip
         if (routine.entries.some((entry) => !loaded.visible.some((id) => id.equals(entry.exerciseId)) && !movements.some((movement) => movement.id.equals(entry.exerciseId)))) {
           return Decision.refuse(GymRefusals.ofRefused(new Refused('unknown-exercise', routine.id.ref, null, 'predicted')));
         }
+        const path = (/** @type {number} */ line) => new Path('routines').plus(index).plus('entries').plus(line).plus('sets');
+        routine.entries.forEach((entry, line) => SetTarget.bounded(entry.sets ?? [], path(line)));
         routine.entries.forEach((entry, line) => {
           const movement = movementOf(entry.exerciseId);
-          if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, new Path('routines').plus(index).plus('entries').plus(line).plus('sets'));
+          if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, path(line));
         });
         const position = first + index;
         if (position > 2_147_483_647) throw refused('positionExhausted', 'routines');

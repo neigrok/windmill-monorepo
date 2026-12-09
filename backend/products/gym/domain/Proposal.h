@@ -88,6 +88,10 @@ struct RoutineChange {
   std::optional<EntryTargets> after;    // absent for `removed`
   int loggedSets = 0;
 
+  // A line that sets new targets: an added line, or a retargeted line whose scheme moves. A scheme the write keeps keeps
+  // what it held, and the load rules leave it alone.
+  bool setsNewTargets() const { return kind == ChangeKind::added || (kind == ChangeKind::retargeted && before->sets != after->sets); }
+
   bool operator==(const RoutineChange&) const = default;
 };
 
@@ -145,10 +149,22 @@ struct BelowFloor {
   bool operator==(const BelowFloor&) const = default;
 };
 
-// The first target, in change order and then set order, below its movement's floor. An added line takes the floor,
-// and so does a retargeted line whose scheme moves; a scheme the write keeps keeps what it held, and a movement the
-// catalog lacks has no floor here.
+// The first target, in change order and then set order, below its movement's floor, on a line that sets new targets;
+// a movement the catalog lacks has no floor here.
 std::optional<BelowFloor> firstBelowFloor(const std::vector<RoutineChange>& changes, const std::vector<Exercise>& catalog);
+
+// A target a write sets past the load bound: the line's movement, the change line and the set within its scheme (both
+// counted from 0).
+struct PastBound {
+  ExerciseId exercise;
+  std::size_t change;
+  std::size_t set;
+
+  bool operator==(const PastBound&) const = default;
+};
+
+// The first target, in change order and then set order, past the load bound, on a line that sets new targets.
+std::optional<PastBound> firstPastBound(const std::vector<RoutineChange>& changes);
 
 // One line a proposal keeps or retargets, by its place in the base and in the proposal.
 struct PlacedLine {

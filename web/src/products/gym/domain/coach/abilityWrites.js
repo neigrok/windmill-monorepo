@@ -78,9 +78,11 @@ export class CreateRoutineCall {
       return Decision.unchanged(new AbilityAnswer(CoachDocuments.routine(loaded.stored)));
     }
     if (valid.value.entries.some((entry) => loaded.catalogue.find(entry.exerciseId) === null)) return Decision.refuse(predicted('unknown-exercise', this.routine.id));
+    const path = (/** @type {number} */ index) => new Path('entries').plus(index).plus('sets');
+    valid.value.entries.forEach((entry, index) => SetTarget.bounded(entry.sets ?? [], path(index)));
     valid.value.entries.forEach((entry, index) => {
       const movement = loaded.catalogue.find(entry.exerciseId);
-      if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, new Path('entries').plus(index).plus('sets'));
+      if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, path(index));
     });
     const plan = new Plan();
     plan.create(valid);

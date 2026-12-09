@@ -20,6 +20,7 @@ const COACH_MESSAGE_SHAPES = acyclic(JSON.parse(readFileSync(new URL('../../../g
 const DAY_MS = 86_400_000;
 const MAX_SET_NUMBER = 2_147_483_647;
 const MAX_REVISION = 2_147_483_647;
+const MAX_LOAD_KG = 2000;
 
 function valueOf(record, field) {
   return record?.f?.[field]?.[0];
@@ -190,12 +191,27 @@ function floored(ctx, exerciseId, current) {
   return equipment === 'barbell' || (equipment === 'dumbbell' && loadCount !== 1);
 }
 
-// A.2's load floor over a write of targets: an entry whose sets no `before` entry of its movement holds takes its
-// movement's floor, so a scheme the write leaves as it stood keeps what it held.
-function checkLoadFloor(ctx, { before, after, current }) {
-  const held = (entry) => before.some((line) => line.exerciseId === entry.exerciseId && sameJson(line.sets ?? null, entry.sets ?? null));
+// A.2's load rules judge only what a write of targets sets: an entry a write leaves as it stood keeps what it held.
+function heldAsItStood(before, entry) {
+  return before.some((line) => line.exerciseId === entry.exerciseId && sameJson(line.sets ?? null, entry.sets ?? null));
+}
+
+// A.2's load bound: every load lies within ±2,000 kg.
+function withinLoadBound(weightKg) {
+  return weightKg >= -MAX_LOAD_KG && weightKg <= MAX_LOAD_KG;
+}
+
+function checkLoadBound({ before, after }) {
   for (const entry of after) {
-    if (held(entry) || !floored(ctx, entry.exerciseId, current)) continue;
+    if (heldAsItStood(before, entry)) continue;
+    if ((entry.sets ?? []).some((set) => typeof set.weightKg === 'number' && !withinLoadBound(set.weightKg))) throw new Refusal('invalid');
+  }
+}
+
+// A.2's load floor over a write of targets: an entry it sets takes its movement's floor.
+function checkLoadFloor(ctx, { before, after, current }) {
+  for (const entry of after) {
+    if (heldAsItStood(before, entry) || !floored(ctx, entry.exerciseId, current)) continue;
     if ((entry.sets ?? []).some((set) => set.weightKg !== undefined && set.weightKg < 0)) throw new Refusal('invalid');
   }
 }
@@ -529,6 +545,7 @@ export class GymProduct {
     if (reason !== undefined) throw new Refusal('proposal-superseded', { reason });
     const session = ctx.stored('session', valueOf(proposal, 'sessionId'));
     const plan = { routine: valueOf(session, 'plan').routine, entries: documentOf(valueOf(proposal, 'changes')) };
+    checkLoadBound({ before: valueOf(session, 'plan').entries ?? [], after: plan.entries });
     checkLoadFloor(ctx, { before: valueOf(session, 'plan').entries ?? [], after: plan.entries, current: (t, id) => ctx.stored(t, id) });
     setOwn(receipts, proposalId, true);
     return {
@@ -692,6 +709,8 @@ const RULES = {
     const { after } = record;
     if (isAlive(after) && after.v?.setNumber !== undefined
       && (!Number.isInteger(after.v.setNumber) || after.v.setNumber < 1 || after.v.setNumber > MAX_SET_NUMBER)) throw new Refusal('invalid');
+    const load = valueOf(after, 'weightKg');
+    if ((created(record) || changed(record, 'weightKg')) && typeof load === 'number' && !withinLoadBound(load)) throw new Refusal('invalid');
     if (!created(record)) {
       const moved = ctx.deltas.some((delta) => delta.t === 'set' && delta.id === after.id && delta.f?.completedAt !== undefined);
       if (moved && record.original !== undefined) throw new Refusal('invalid');
@@ -746,6 +765,7 @@ const RULES = {
       if (!isSet(before) || !isSet(plan) || !sameJson(plan.routine, before.routine)) throw new Refusal('invalid');
       if (isClosed({ ...ctx, rowsOf }, original)) throw new Refusal('session-finished');
       checkPlanShape(ctx, { before: before.entries ?? [], after: plan.entries, current });
+      checkLoadBound({ before: before.entries ?? [], after: plan.entries });
     }
     if (sameJson(valueOf(original, 'plan') ?? null, valueOf(after, 'plan') ?? null)) return;
     checkLoggedKept({ before: valueOf(original, 'plan')?.entries ?? [], after: valueOf(after, 'plan')?.entries ?? [], sessionId: after.id, rowsOf });
@@ -777,7 +797,9 @@ const RULES = {
       const entries = valueOf(after, 'entries');
       if (!Array.isArray(entries) || entries.length === 0 || entries.some((entry) => entry.sets !== undefined && entry.sets.length === 0)) throw new Refusal('invalid');
       if (entries.some((entry) => !exerciseKnown(ctx, entry.exerciseId, current))) throw new Refusal('unknown-exercise');
-      checkLoadFloor(ctx, { before: isNew ? [] : valueOf(record.original, 'entries') ?? [], after: entries, current });
+      const before = isNew ? [] : valueOf(record.original, 'entries') ?? [];
+      checkLoadBound({ before, after: entries });
+      checkLoadFloor(ctx, { before, after: entries, current });
     }
     if (isNew && valueOf(after, 'createdDoor') === 'ask') {
       if (current('routineCreation', after.id)) throw new Refusal('invalid');
@@ -882,6 +904,7 @@ const RULES = {
       || /^\s*$/.test(valueOf(after, 'proposedName') ?? '') || proposed.some((entry) => entry.sets !== undefined && entry.sets.length === 0))
       || !sameJson(changes, proposalChanges(valueOf(routine, 'entries'), proposed))) throw new Refusal('invalid');
     if (proposed.some((entry) => !exerciseKnown(ctx, entry.exerciseId, current))) throw new Refusal('unknown-exercise');
+    checkLoadBound({ before: valueOf(routine, 'entries'), after: proposed });
     checkLoadFloor(ctx, { before: valueOf(routine, 'entries'), after: proposed, current });
     const name = valueOf(routine, 'name');
     const count = changeCountOf(valueOf(routine, 'entries'), changes) + (name === valueOf(after, 'proposedName') ? 0 : 1);
@@ -918,6 +941,7 @@ const RULES = {
     if (proposed.length > 50 || !sameJson(changes, proposalChanges(base, proposed))) throw new Refusal('invalid');
     checkPlanShape(ctx, { before: base, after: proposed, current });
     checkLoggedKept({ before: base, after: proposed, sessionId, rowsOf });
+    checkLoadBound({ before: base, after: proposed });
     checkLoadFloor(ctx, { before: base, after: proposed, current });
     append({ t: 'workoutProposal', id: after.id, born: after.born, f: {
       baseRevision: [valueOf(session, 'planRevision') ?? 1, null], changeCount: [changeCountOf(base, changes), null],

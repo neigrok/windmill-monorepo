@@ -87,17 +87,18 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
 - An input's text may arrive decomposed. A field `gym/domain/rules.json` marks `nfc` is stored and
   answered in NFC (gym_coach.md §3.3), and a replay or duplicate is matched on that composed form,
   as the decomposed cases in `create_routine` and `save_note` pin.
-- A refusal's code is the server tool's outcome code: `refused` for a rule's refusal, `load-floor`
-  for a target below its movement's load floor, `invalid-arguments` for a malformed input. The files hold a
-  refusal for each value just outside every bound that moved out of a schema into its description, and such a
-  value is refused `invalid-arguments` before any rule reads the store, so a refusal case's records need not make the rest of the
-  call succeed, though each case's do.
+- A refusal's code is the server tool's outcome code: `refused` for a rule's refusal, `load-bound`
+  for a load past ±2,000 kg, `load-floor` for a target below its movement's load floor, `invalid-arguments`
+  for a malformed input. The files hold a refusal for each value just outside every bound that moved out of a
+  schema into its description, and such a value is refused `invalid-arguments` before any rule reads the store,
+  so a refusal case's records need not make the rest of the call succeed, though each case's do. They also hold
+  a refusal just outside the load bound (±2,000 kg), which no schema states.
 - `list_sessions.json` adds a case for each part of its row: the heaviest set and the best estimate on different
   movements, a tie across movements, and each source of `routineName`. The fields `list_routines` answers with
   that a write ignores are not in the write schemas, so no case sends them; that a day read back over MCP is a day
   sent is the server door's own test (`GymToolsTest.cpp`).
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
-  are withheld from Coach; their files hold the refusals of their bounds alone, for the server
+  are withheld from Coach; their files hold the refusals of their bounds and the load bound alone, for the server
   executor, which runs them for MCP.
 
 Every executor claims the corpus. The server executor claims every case, by SHA-256 of canonical bytes, in

@@ -73,9 +73,11 @@ public struct SignedOutWorkout: Equatable, Sendable {
     guard let crossed else { return nil }
     return .sessionOverlap(Refused(Gym.Codes.sessionOverlap, subject: session.id.ref, detail: ["sessionId": crossed.id.json], path: .predicted))
   }
-  // The loads a person changed in this copy since `saved` meet their movements' floors; a load the copy recorded stands.
-  public func floorRefusal(since saved: SignedOutWorkout?, catalogue: Catalogue) -> GymRefusal? {
+  // The loads a retry of this copy enters: each lies within the bound, as the replay that adopts the copy holds every set
+  // it writes, and a load the person changed since `saved` meets its movement's floor, where a load the copy recorded stands.
+  public func loadRefusal(since saved: SignedOutWorkout?, catalogue: Catalogue) -> GymRefusal? {
     do throws(Violation) {
+      for (at, set) in sets.enumerated() { try SetRules.bounded(set, recorded: [], at: Path("sets") + at + "weightKg") }
       for (at, set) in sets.enumerated() {
         try SetRules.floored(set, recorded: saved?.sets ?? [], catalogue: catalogue, at: Path("sets") + at + "weightKg")
       }
@@ -127,9 +129,11 @@ public struct SignedOutWorkout: Equatable, Sendable {
 }
 
 // `prepare` turns a signed-out workout into one import, or a start, before the replica changes hands; a start an older
-// build queued joining is replaced by one that does not. `keep` imports the saved copy as finished at its last set;
-// `restart` resubmits an open one's start with every set it holds, in one plan, or refuses the whole retry. Both replay what the copy recorded and take a revised copy, whose
-// changed loads meet their floors and which replaces the saved one only when the retry is queued.
+// build queued joining is replaced by one that does not. A load the copy recorded past the bound stands in the import,
+// whose refusal by the account leaves the copy saved for `keep`. `keep` imports the saved copy as finished at its last set;
+// `restart` resubmits an open one's start with every set it holds, in one plan, or refuses the whole retry. Both replay
+// what the copy recorded and take a revised copy, whose loads lie within the bound, whose changed loads meet their floors
+// and which replaces the saved one only when the retry is queued.
 public struct AdoptWorkout: Action {
   public enum Mode: Sendable { case prepare, keep, restart }
   public struct Loaded {
@@ -200,7 +204,7 @@ public struct AdoptWorkout: Action {
       guard !loaded.confirmed else { return .refuse(.taken(id.ref, .predicted)) }
       guard let imported = loaded.imported else { return .unchanged(()) }
       let saved = loaded.backup.first { $0.session.id == id }
-      if let refusal = workout.floorRefusal(since: saved, catalogue: imported.state.catalogue) { return .refuse(refusal) }
+      if let refusal = workout.loadRefusal(since: saved, catalogue: imported.state.catalogue) { return .refuse(refusal) }
       if case .restart = mode {
         switch try restart(workout, state: imported.state) {
         case .write(let started, _): plan = started

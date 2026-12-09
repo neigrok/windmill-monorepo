@@ -176,6 +176,38 @@
     }
   },
   {
+    "case": "a load of 2000.01 kg is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": []
+    },
+    "call": {
+      "input": {"finishedAt":1789903600000,"id":"tn7Qm2Kx9Lp4Wz8R-9","sets":[{"completedAt":1789901000000,"exerciseId":"back-squat","id":"tn7Qm2Kx9Lp4Wz8R-8","reps":5,"weightKg":2000.01}],"startedAt":1789900000000},
+      "name": "import_session"
+    },
+    "expect": {
+      "refused": "load-bound"
+    }
+  },
+  {
+    "case": "a load of -2000.01 kg is refused",
+    "seat": "bound",
+    "now": 1790000000000,
+    "zone": "UTC",
+    "given": {
+      "records": []
+    },
+    "call": {
+      "input": {"finishedAt":1789903600000,"id":"tn7Qm2Kx9Lp4Wz8R-9","sets":[{"completedAt":1789901000000,"exerciseId":"back-squat","id":"tn7Qm2Kx9Lp4Wz8R-8","reps":5,"weightKg":-2000.01}],"startedAt":1789900000000},
+      "name": "import_session"
+    },
+    "expect": {
+      "refused": "load-bound"
+    }
+  },
+  {
     "case": "a load finer than a hundredth is refused",
     "seat": "bound",
     "now": 1790000000000,

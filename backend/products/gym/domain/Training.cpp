@@ -195,6 +195,11 @@ bool Exercise::takes(double weightKg) const {
   return !floorKg || weightKg >= *floorKg;
 }
 
+bool withinLoadBound(double weightKg) {
+  const double load = sync::Quantum{0.01}.round(weightKg);
+  return load >= -kMaxLoadKg && load <= kMaxLoadKg;
+}
+
 SetTarget::SetTarget(std::optional<int> reps, std::optional<double> weightKg)
     : reps(reps), weightKg(weightKg) {
   if (this->reps && (*this->reps < 1 || *this->reps > 100))

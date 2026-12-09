@@ -295,6 +295,7 @@ export function gymRefusalError(refused, { kept = null } = {}) {
       return new GymRefusal('load-floor', { sentence: kept === null ? loadFloorLine(floor) : fixLoadFloorLine(floor, kept) });
     }
     if (violation.rule === RoutineRules.loadFloor) return new GymRefusal('load-floor', { sentence: loadFloorLine(violation.reason.min) });
+    if (violation.rule === SetRules.loadBound || violation.rule === RoutineRules.loadBound) return new GymRefusal('load-bound');
     let sentence;
     if (violation.rule === 'weighin.day') sentence = violation.reason.custom === 'future' ? REFUSALS.future : t('gym.runtime.unreadableDate');
     if (violation.rule === 'weighin.kg') sentence = violation.reason.kind === 'notANumber' ? REFUSALS.notNumber : REFUSALS.bounds;
@@ -691,12 +692,18 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
     // whichever.
     saveSignedOutWorkouts: async () => {
       // An open copy's set as its adoption saves it: one the start it was logged on took with it, which the adoption
-      // superseded, is recorded again, and one the act still draws stands.
+      // superseded, is recorded again, and one the act still draws stands. One stored past the load bound stays in the
+      // copy alone, which offers it to fix and restore once the account holds the workout.
       const recordedAgain = (set) => {
         const append = scopedAct(AppendSet(set).recorded);
+        const pastBound = (decided) => decided.kind === 'refuse' && decided.refusal.kind === 'invalid' && decided.refusal.violation.rule === SetRules.loadBound;
         return { refusals: append.refusals,
           load: (act) => ({ drawn: act.inScope(SCOPE, (reader) => reader.repository(TrainingSet).find(set.id, 'drawn') !== null), loaded: append.load(act) }),
-          decide: ({ drawn, loaded }, ids) => (drawn ? ActDecision.unchanged(null) : append.decide(loaded, ids)) };
+          decide: ({ drawn, loaded }, ids) => {
+            if (drawn) return ActDecision.unchanged(null);
+            const decided = append.decide(loaded, ids);
+            return pastBound(decided) ? ActDecision.unchanged(null) : decided;
+          } };
       };
       const saved = () => read((reader) => reader.device(SignedOutWorkout.key));
       const workouts = await boundary('workout-adopt', async () => read((reader) => {

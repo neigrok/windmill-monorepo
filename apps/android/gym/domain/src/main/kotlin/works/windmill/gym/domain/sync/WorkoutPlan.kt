@@ -115,8 +115,10 @@ class WorkoutPlan(val plan: PlanSnapshot, val logged: Set<Id<Exercise>>, val cat
             }
             lines = operation.changed(lines, catalogue)
         }
-        val bounded = WorkoutPlanRules.entries.apply(lines, Path("plan.entries")) { line, path -> if (line.written) line.copy(entry = line.entry.validated(path)) else line }
-        return Revision.Revised(plan.copy(entries = bounded.map { it.entry }))
+        val entries = WorkoutPlanRules.entries.apply(lines, Path("plan.entries")) { line, path -> if (line.written) line.copy(entry = line.entry.validated(path)) else line }
+            .map { it.entry }
+        entries.forEachIndexed { index, entry -> if (!entry.heldIn(plan.entries)) RoutineRules.bounded(entry.sets, Path("plan.entries") + index) }
+        return Revision.Revised(plan.copy(entries = entries))
     }
 }
 

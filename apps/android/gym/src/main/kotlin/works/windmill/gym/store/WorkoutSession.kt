@@ -189,7 +189,8 @@ class WorkoutSession(
         }
     }
 
-    // Persist the set and consumed offer before the engine commit, retaining both if that commit fails.
+    // Persist the set and consumed offer before the engine commit, retaining both if that commit fails. A set the log's
+    // rules refuse leaves the controls with the offer spent, and the rack offers the next set.
     fun acceptSet(command: LogSetCommand): LogSetAcceptance {
         reconcileWorkoutTime()
         if (!seat.workoutAuthorized || isFinishing || !controls.writable || workoutRefusal != null) {
@@ -201,6 +202,10 @@ class WorkoutSession(
                 val entry = requireNotNull(controls.entry(accepted.setId))
                 val committed = try {
                     training.commitAccepted(controls, entry.set, entry.sessionId)
+                } catch (refused: TrainingRefused) {
+                    controls.drop(entry.set.id)
+                    drawFromControls()
+                    return LogSetAcceptance.Refused(refused.words)
                 } catch (failure: Exception) {
                     seat.reportFailure("gym.acceptSet", failure)
                     val reason = workoutRefused()
