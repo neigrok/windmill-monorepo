@@ -1019,8 +1019,16 @@ mod tests {
                 warning,
             ),
             (
-                "a gap longer than a tenth of the window",
-                judge(readings(&mut (0..=20).chain(27..=40), 150)),
+                "a gap a second longer than a tenth of the window",
+                judge(
+                    (0..=20)
+                        .map(|minute| minute * 60 - 1)
+                        .chain((26..=40).map(|minute| minute * 60))
+                        .flat_map(|seconds| {
+                            free_day(seconds, 100 + seconds / 6, 7, Some((1000, 150 * 60)))
+                        })
+                        .collect(),
+                ),
                 Seen::Unknown,
             ),
             (
