@@ -1,4 +1,4 @@
-use analytics_domain::{Kind, LEVEL_MARGIN, Metric, Rule, RuleId, Rules, Severity, Shares};
+use analytics_domain::{Kind, LEVEL_MARGIN, Metric, Rule, RuleId, Rules, Severity, Shares, Unfit};
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fmt;
@@ -21,15 +21,17 @@ pub struct Place {
     pub id: Option<RuleId>,
 }
 
-// A field is named only when its name is plain letters, digits and `_`.
+// A field is named only by the loader's own name for it; one it does not know is told by its line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Problem {
     Unreadable,
     Layout {
         line: usize,
     },
-    UnknownField(Option<String>),
-    Invalid(String),
+    UnknownField {
+        line: usize,
+    },
+    Invalid(&'static str),
     Missing(&'static str),
     NotTaken {
         field: &'static str,
@@ -58,8 +60,7 @@ impl fmt::Display for RulesFileError {
             Problem::Layout { line } => {
                 write!(formatter, "line {line} is not TOML of [[rules]] tables")
             }
-            Problem::UnknownField(None) => formatter.write_str("unknown field"),
-            Problem::UnknownField(Some(name)) => write!(formatter, "unknown field `{name}`"),
+            Problem::UnknownField { line } => write!(formatter, "unknown field on line {line}"),
             Problem::Invalid(name) => {
                 write!(formatter, "field `{name}` holds a value it cannot take")
             }
@@ -90,6 +91,12 @@ struct File {
     #[serde(default)]
     rules: Vec<Entry>,
 }
+
+// The fields a rule may write, by the names the loader tells them by.
+const FIELDS: [&str; 11] = [
+    "id", "kind", "metric", "subject", "warning", "critical", "severity", "window", "lead",
+    "duration", "reaches",
+];
 
 // Every field is optional to serde, so the kind that needs a missing one names it.
 #[derive(Deserialize)]
@@ -127,10 +134,7 @@ pub fn parse(text: &str) -> Result<Rules, RulesFileError> {
     let layout: Layout = toml::from_str(text).map_err(|error| RulesFileError {
         rule: None,
         problem: Problem::Layout {
-            line: error
-                .span()
-                .and_then(|span| text.get(..span.start))
-                .map_or(1, |before| before.matches('\n').count() + 1),
+            line: line(text, error.span().unwrap_or_default().start),
         },
     })?;
     let file: File = toml::from_str(text)
@@ -157,6 +161,9 @@ impl Layout {
     // A serde error's span lies on a field's key when the field is unknown, and on its value when it cannot take it.
     fn locate(&self, text: &str, span: Range<usize>) -> RulesFileError {
         let within = |outer: Range<usize>| outer.start <= span.start && span.end <= outer.end;
+        let unknown = Problem::UnknownField {
+            line: line(text, span.start),
+        };
         for (index, rule) in self.rules.iter().enumerate() {
             let fields = rule.get_ref();
             let id = fields
@@ -169,20 +176,21 @@ impl Layout {
                 if within(key.span()) {
                     return RulesFileError {
                         rule: place,
-                        problem: Problem::UnknownField(plain(key.get_ref())),
+                        problem: unknown,
                     };
                 }
                 if within(value.span()) {
+                    let known = FIELDS.into_iter().find(|field| field == key.get_ref());
                     return RulesFileError {
                         rule: place,
-                        problem: Problem::Invalid(plain(key.get_ref()).unwrap_or_default()),
+                        problem: known.map_or(unknown, Problem::Invalid),
                     };
                 }
             }
         }
         RulesFileError {
             rule: None,
-            problem: Problem::UnknownField(text.get(span).and_then(plain)),
+            problem: unknown,
         }
     }
 }
@@ -203,19 +211,18 @@ impl Entry {
             reaches,
         } = self;
         let id = RuleId::new(id.as_deref().ok_or(Problem::Missing("id"))?)
-            .ok_or(Problem::Invalid("id".to_owned()))?;
+            .ok_or(Problem::Invalid("id"))?;
         let read_severity = || {
             Severity::parse(severity.as_deref().ok_or(Problem::Missing("severity"))?)
-                .ok_or(Problem::Invalid("severity".to_owned()))
+                .ok_or(Problem::Invalid("severity"))
         };
         let read_span = |field: &'static str, written: &Option<String>| {
-            span(written.as_deref().ok_or(Problem::Missing(field))?)
-                .ok_or(Problem::Invalid(field.to_owned()))
+            span(written.as_deref().ok_or(Problem::Missing(field))?).ok_or(Problem::Invalid(field))
         };
         let read_reaches = || match reaches {
             None => Err(Problem::Missing("reaches")),
             Some(number) if number >= 1 => Ok(number),
-            Some(_) => Err(Problem::Invalid("reaches".to_owned())),
+            Some(_) => Err(Problem::Invalid("reaches")),
         };
         let kind = match kind.as_deref().ok_or(Problem::Missing("kind"))? {
             "level" => Kind::Level {
@@ -282,7 +289,10 @@ impl Entry {
         if subjects.is_empty() {
             return Err(Problem::UnknownSubject);
         }
-        Rule::new(id, kind, subjects).ok_or(Problem::WrongMetric)
+        Rule::new(id, kind, subjects).map_err(|unfit| match unfit {
+            Unfit::Metric => Problem::WrongMetric,
+            Unfit::Window => Problem::Invalid("window"),
+        })
     }
 }
 
@@ -303,11 +313,8 @@ fn span(written: &str) -> Option<Duration> {
     (seconds <= 366 * 86_400).then(|| Duration::from_secs(seconds))
 }
 
-fn plain(name: &str) -> Option<String> {
-    let plain = !name.is_empty()
-        && name.len() <= 32
-        && name
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
-    plain.then(|| name.to_owned())
+// The line the text's byte `at` lies on, counted from 1.
+fn line(text: &str, at: usize) -> usize {
+    text.get(..at)
+        .map_or(1, |before| before.matches('\n').count() + 1)
 }

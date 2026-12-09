@@ -163,28 +163,62 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
     let fuse_with = |from: &str, to: &str| fuse.replace(from, to);
     let level_with = |from: &str, to: &str| level.replace(from, to);
     let refund_with = |from: &str, to: &str| refund.replace(from, to);
+    let runway = |window: &str| {
+        format!(
+            "[[rules]]\nid = \"ai.free_day.runway\"\nkind = \"runway\"\nmetric = \"ai.pool.spent\"\nsubject = \"free_day\"\nwindow = \"{window}\"\nlead = \"60min\"\nseverity = \"warning\"\n"
+        )
+    };
+    let unknown_on = |line| Problem::UnknownField { line };
+    let hidden = "3f9a1c0e7b2d48a6905e1f7c2b8d4a60";
     let vectors: Vec<(&str, String, RulesFileError)> = vec![
         (
             "an unknown field",
             format!("{fuse}{}", level_with("warning = 80", "warnin = 80")),
-            at(
-                1,
-                Some("ai.free_day.level"),
-                Problem::UnknownField(Some("warnin".to_owned())),
-            ),
+            at(1, Some("ai.free_day.level"), unknown_on(13)),
         ),
         (
-            "an unknown field whose name is not plain",
+            "an unknown field whose name is not a plain word",
             fuse_with("kind =", "\"Secret Key\" = 1\nkind ="),
-            at(0, Some("ai.fuse.open"), Problem::UnknownField(None)),
+            at(0, Some("ai.fuse.open"), unknown_on(3)),
+        ),
+        (
+            "an unknown field whose name may be a secret",
+            fuse_with("kind =", &format!("{hidden} = 1\nkind =")),
+            at(0, Some("ai.fuse.open"), unknown_on(3)),
         ),
         (
             "a field beside the rules",
             format!("other = \"secret\"\n{fuse}"),
             RulesFileError {
                 rule: None,
-                problem: Problem::UnknownField(Some("other".to_owned())),
+                problem: unknown_on(1),
             },
+        ),
+        (
+            "a field beside the rules whose name may be a secret",
+            format!("{hidden} = 1\n{fuse}"),
+            RulesFileError {
+                rule: None,
+                problem: unknown_on(1),
+            },
+        ),
+        (
+            "a table inside a rule",
+            format!("{fuse}[rules.{hidden}]\nx = 1\n"),
+            at(0, Some("ai.fuse.open"), unknown_on(8)),
+        ),
+        (
+            "a list of tables beside the rules",
+            format!("{fuse}[[{hidden}]]\nx = 1\n"),
+            RulesFileError {
+                rule: None,
+                problem: unknown_on(8),
+            },
+        ),
+        (
+            "a runway window shorter than ten readings",
+            runway("9min"),
+            at(0, Some("ai.free_day.runway"), Problem::Invalid("window")),
         ),
         (
             "an unknown kind",
@@ -257,12 +291,12 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         (
             "an id that is not plain",
             fuse_with("ai.fuse.open", "Secret Id"),
-            at(0, None, Problem::Invalid("id".to_owned())),
+            at(0, None, Problem::Invalid("id")),
         ),
         (
             "an id of the wrong type",
             fuse_with("\"ai.fuse.open\"", "5"),
-            at(0, None, Problem::Invalid("id".to_owned())),
+            at(0, None, Problem::Invalid("id")),
         ),
         (
             "no id",
@@ -277,20 +311,12 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         (
             "a share of the wrong type",
             level_with("80", "\"secret\""),
-            at(
-                0,
-                Some("ai.free_day.level"),
-                Problem::Invalid("warning".to_owned()),
-            ),
+            at(0, Some("ai.free_day.level"), Problem::Invalid("warning")),
         ),
         (
             "a share past its range",
             level_with("95", "300"),
-            at(
-                0,
-                Some("ai.free_day.level"),
-                Problem::Invalid("critical".to_owned()),
-            ),
+            at(0, Some("ai.free_day.level"), Problem::Invalid("critical")),
         ),
         (
             "shares out of order",
@@ -310,35 +336,27 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         (
             "a duration the file does not write",
             fuse_with("1min", "1 secret"),
-            at(
-                0,
-                Some("ai.fuse.open"),
-                Problem::Invalid("duration".to_owned()),
-            ),
+            at(0, Some("ai.fuse.open"), Problem::Invalid("duration")),
         ),
         (
             "a duration of nothing",
             fuse_with("1min", "0min"),
-            at(
-                0,
-                Some("ai.fuse.open"),
-                Problem::Invalid("duration".to_owned()),
-            ),
+            at(0, Some("ai.fuse.open"), Problem::Invalid("duration")),
         ),
         (
             "a window with a leading zero",
             refund_with("1d", "01d"),
-            at(0, Some("one.refund"), Problem::Invalid("window".to_owned())),
+            at(0, Some("one.refund"), Problem::Invalid("window")),
         ),
         (
             "a window longer than a year",
             refund_with("1d", "367d"),
-            at(0, Some("one.refund"), Problem::Invalid("window".to_owned())),
+            at(0, Some("one.refund"), Problem::Invalid("window")),
         ),
         (
             "a unit the file does not write",
             refund_with("1d", "1m"),
-            at(0, Some("one.refund"), Problem::Invalid("window".to_owned())),
+            at(0, Some("one.refund"), Problem::Invalid("window")),
         ),
         (
             "no window",
@@ -348,20 +366,12 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         (
             "an unknown severity",
             fuse_with("\"critical\"", "\"secret\""),
-            at(
-                0,
-                Some("ai.fuse.open"),
-                Problem::Invalid("severity".to_owned()),
-            ),
+            at(0, Some("ai.fuse.open"), Problem::Invalid("severity")),
         ),
         (
             "a count reaching nothing",
             refund_with("reaches = 1", "reaches = 0"),
-            at(
-                0,
-                Some("one.refund"),
-                Problem::Invalid("reaches".to_owned()),
-            ),
+            at(0, Some("one.refund"), Problem::Invalid("reaches")),
         ),
         (
             "text that is not TOML",
@@ -393,7 +403,7 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
     let echoed: Vec<(&str, String)> = vectors
         .iter()
         .map(|(name, _, error)| (*name, error.to_string()))
-        .filter(|(_, told)| told.to_lowercase().contains("secret"))
+        .filter(|(_, told)| told.to_lowercase().contains("secret") || told.contains(hidden))
         .collect();
     assert_eq!(echoed, []);
     let told = |name: &str| {
@@ -404,9 +414,18 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
             .unwrap_or_default()
     };
     assert_eq!(
+        rules_file::parse(&runway("10min")).map(|rules| rules.all()[0].kind()),
+        Ok(Kind::Runway {
+            window: Duration::from_secs(600),
+            lead: Duration::from_secs(3600),
+            severity: Severity::Warning,
+        })
+    );
+    assert_eq!(
         [
             "an unknown field",
             "a field beside the rules",
+            "a runway window shorter than ten readings",
             "an id that is not plain",
             "a field its kind does not take",
             "shares out of order",
@@ -414,8 +433,9 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
         ]
         .map(told),
         [
-            "rules[1] (ai.free_day.level): unknown field `warnin`",
-            "rules file: unknown field `other`",
+            "rules[1] (ai.free_day.level): unknown field on line 13",
+            "rules file: unknown field on line 1",
+            "rules[0] (ai.free_day.runway): field `window` holds a value it cannot take",
             "rules[0]: field `id` holds a value it cannot take",
             "rules[0] (ai.fuse.open): a flag rule takes no field `warning`",
             "rules[0] (ai.free_day.level): its shares are not a warning, a critical or both, each above 5 and at most \
