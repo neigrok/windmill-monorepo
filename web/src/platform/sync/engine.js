@@ -150,7 +150,7 @@ export class BrowserSyncEngine {
     this.pullInFlight = new Set();
     this.deferredFrames = new Map();
     this.pullChunk = new WriterSlice(64, this.limits.WRITER_SLICE_MS);
-    // The hashes of the rows pulled into this engine's store, which a pull chunk takes before the writer (engine.md §2.5).
+    // The hash of each row object this engine hashed: a pull chunk's rows, before the writer, and the stored rows they replace (engine.md §2.5).
     this.rowHashes = new RowHashes();
     this.inFlight = new Set();
     this.live = new LiveChannel({ transport: this.transport, timers, now: monotonic, draw,
@@ -199,8 +199,9 @@ export class BrowserSyncEngine {
   // `change` runs and writes nothing. That refusal, or a body's own `ReplicaChanged` (a product's fence), tells the write's
   // operation `not-writable`. While the page is in the back/forward cache a write waits for the restore that follows, and
   // a restore that fails fails it as the store's failure, which the restore reported; once one has failed, a write fails
-  // at once, as a write the store did not commit.
-  async write(operation, change, scopes = [], { binding } = {}) {
+  // at once, as a write the store did not commit. `measured` hears how long this write's transaction waited for the writer
+  // and held it, once it commits.
+  async write(operation, change, scopes = [], { binding, measured } = {}) {
     if (this.suspended) await this.restored();
     let context;
     let answer;
@@ -242,7 +243,7 @@ export class BrowserSyncEngine {
       throw new CommitError('the device store did not commit', 'store', { cause: error });
     }
     this.actor = context.actor;
-    this.lastWrite = answer.measurement;
+    measured?.(answer.measurement);
     if (operation === 'sync-commit') this.savedAt = this.monotonic();
     try {
       for (const event of context.events) {
@@ -1174,12 +1175,13 @@ export class BrowserSyncEngine {
     const settling = [];
     for (let index = 0, offset = 0; index < pages.length;) {
       const steps = [];
-      for (let room = this.pullChunk.size; index < pages.length && room > 0;) {
+      let taken = 0;
+      while (index < pages.length && taken < this.pullChunk.size) {
         const { page } = pages[index];
         const total = page.kind === 'rows' ? page.rows.length : 0;
-        const rows = page.kind === 'rows' ? storedRows(page.rows.slice(offset, offset + room), this.rowHashes) : [];
+        const rows = page.kind === 'rows' ? storedRows(page.rows.slice(offset, offset + this.pullChunk.size - taken), this.rowHashes) : [];
         steps.push({ index, rows, first: offset === 0, last: offset + rows.length >= total });
-        room -= Math.max(1, rows.length);
+        taken += Math.max(1, rows.length);
         offset += rows.length;
         if (offset >= total) { index++; offset = 0; }
       }
@@ -1202,8 +1204,8 @@ export class BrowserSyncEngine {
           if (page.kind !== 'rows' || this.registry.scopeKindOf(page.scope)?.startsWith('product:')) subscribed = new Set(this.scopes(replica));
         }
         return { decided, finished };
-      }, steps.map(({ index, rows }) => ({ handle, scope: pages[index].page.scope, keys: rows.map((row) => recordKey(row.t, row.id)) })));
-      this.pullChunk.record(steps.reduce((taken, { rows }) => taken + Math.max(1, rows.length), 0), this.lastWrite.writerMs - this.lastWrite.queueMs);
+      }, steps.map(({ index, rows }) => ({ handle, scope: pages[index].page.scope, keys: rows.map((row) => recordKey(row.t, row.id)) })),
+      { measured: ({ writerMs, queueMs }) => this.pullChunk.record(taken, writerMs - queueMs) });
       outcomes = answer.decided;
       settling.push(...answer.finished);
     }

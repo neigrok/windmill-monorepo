@@ -1204,6 +1204,34 @@ test('a pull chunk hashes the rows it brings before it takes the writer, and in 
   engine.close();
 });
 
+test('a pull chunk sizes the next from its own write\'s hold, though another write commits while the chunk publishes', async () => {
+  const env = environment(), engine = await open(env);
+  try {
+    env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
+    let heldMs = 5;
+    const transact = engine.store.transact.bind(engine.store);
+    engine.store.transact = async (...args) => {
+      const answer = await transact(...args);
+      return { ...answer, measurement: { ...answer.measurement, queueMs: 1, writerMs: heldMs } };
+    };
+    let publishing = false;
+    const refresh = engine.refresh.bind(engine);
+    engine.refresh = async (...args) => {
+      if (publishing) { publishing = false; heldMs = 900; await engine.write(null, () => null); }
+      return refresh(...args);
+    };
+    const recorded = [];
+    engine.pullChunk.record = (taken, held) => recorded.push({ taken, held });
+    const rows = Array.from({ length: 3 }, (_, index) => ({ t: 'day', id: `2026-01-0${index + 1}`, seq: 1, rc: 1, ru: 1,
+      life: ['alive', '1:0:srv'], f: { score: [1, '1:0:srv'] } }));
+    const page = { scope: 'self/probe', kind: 'rows', rows, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), more: false, seq: 1,
+      digest: scopeDigest(rows) };
+    publishing = true;
+    assert.deepEqual(await engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page }]), ['applied']);
+    assert.deepEqual({ recorded, publishing }, { recorded: [{ taken: 3, held: 4 }], publishing: false });
+  } finally { engine.close(); }
+});
+
 test('server retry floors and clock-skew backoff survive kicks; sender resends ambiguous work', async () => {
   const env = environment(), engine = await open(env);
   env.transport.account = 'A'; await engine.signIn('A'); await until(() => engine.leader);
@@ -2332,12 +2360,19 @@ test('pages that share a chunk see a board the same answer killed: its tree page
     const replica = engine.device.activeReplica;
     const live = (seq) => Cursor.encode({ e: 'ep-1', m: 'live', s: seq });
     const dead = board(['dead', st(2)], 2), ash = row({ t: 'tag', id: 'ash', life: ['alive', st(2)], born: st(2), seq: 2 });
+    const rowWrites = [];
+    const transact = engine.store.transact.bind(engine.store);
+    engine.store.transact = async (...args) => {
+      const answer = await transact(...args);
+      rowWrites.push(answer.measurement.rowWrites);
+      return answer;
+    };
     const outcomes = await engine.storePages(replica.storageHandle, [
       { cursor: replica.cursorOf('self/probe').cursor, page: { scope: 'self/probe', kind: 'rows', rows: [dead], more: false, seq: 2, cursor: live(2), digest: scopeDigest([]) } },
       { cursor: replica.cursorOf(tree).cursor, page: { scope: tree, kind: 'rows', rows: [ash], more: false, seq: 2, cursor: live(2), digest: scopeDigest([oak, ash]) } },
     ]);
     assert.deepEqual(outcomes, ['applied', 'outside']);
-    assert.equal(engine.lastWrite.rowWrites, 1);
+    assert.deepEqual(rowWrites, [1]);
     assert.deepEqual(engine.device.activeReplica.known, { [tree]: 'gone', 'self/overlay/b_00000001': 'gone' });
     assert.deepEqual(engine.device.activeReplica.confirmedRows(tree).map(({ id }) => id), ['oak']);
   } finally { engine.close(); }

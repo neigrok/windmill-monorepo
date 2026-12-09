@@ -18,7 +18,8 @@ export function frozen(value) {
 // A sliced step's size, from how long the last four held the writer: the next takes what fits the aim, half of
 // WRITER_SLICE_MS, at the dearest a row of those four held it, and at most twice the last size. An IndexedDB commit can
 // wait on work the steps before it left, so one cheap step does not double the next. A transaction's own cost can pass
-// the aim with a handful of rows, so a step never shrinks below the size it started at.
+// the aim with a handful of rows, so a step never shrinks below the size it started at, and a step of fewer rows, such
+// as a small pull's, tells it nothing.
 export class WriterSlice {
   #perRow = [];
 
@@ -28,7 +29,7 @@ export class WriterSlice {
   }
 
   record(taken, heldMs) {
-    if (taken === 0) return;
+    if (taken < this.start) return;
     this.#perRow = [...this.#perRow.slice(-3), heldMs / taken];
     const dearest = Math.max(...this.#perRow);
     const fitting = dearest > 0 ? Math.floor(this.aim / dearest) : Infinity;
