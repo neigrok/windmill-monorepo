@@ -173,6 +173,15 @@ impl Alert {
         let repeats = state == State::Open && severity == Severity::Critical;
         let every = i64::try_from(REPEAT_EVERY.as_millis()).unwrap_or(i64::MAX);
         let next_repeat = || repeats.then(|| UnixMillis(now.0.saturating_add(every)));
+        let new = Message::New {
+            sound: severity == Severity::Critical,
+        };
+        let record = |highest, repeat_at| Sent {
+            state,
+            severity,
+            highest,
+            repeat_at,
+        };
         let owe = |message, record| {
             Some(Owed {
                 message,
@@ -187,86 +196,39 @@ impl Alert {
             }
             return owe(
                 None,
-                Sent {
-                    state,
-                    severity,
-                    highest: self.sent.map_or(severity, |sent| sent.highest),
-                    repeat_at: None,
-                },
+                record(self.sent.map_or(severity, |sent| sent.highest), None),
             );
         }
         let Some(sent) = self.sent else {
             if state == State::Resolved {
-                return owe(
-                    Some(Message::Collapsed),
-                    Sent {
-                        state,
-                        severity: self.peak,
-                        highest: self.peak,
-                        repeat_at: None,
-                    },
-                );
-            }
-            return owe(
-                Some(Message::New {
-                    sound: severity == Severity::Critical,
-                }),
-                Sent {
+                let collapsed = Sent {
                     state,
-                    severity,
-                    highest: severity,
-                    repeat_at: next_repeat(),
-                },
-            );
+                    severity: self.peak,
+                    highest: self.peak,
+                    repeat_at: None,
+                };
+                return owe(Some(Message::Collapsed), collapsed);
+            }
+            return owe(Some(new), record(severity, next_repeat()));
         };
         if state == State::Resolved {
-            return owe(
-                Some(Message::Resolution),
-                Sent {
-                    state,
-                    severity,
-                    highest: sent.highest,
-                    repeat_at: None,
-                },
-            );
+            return owe(Some(Message::Resolution), record(sent.highest, None));
         }
         if severity > sent.highest {
-            return owe(
-                Some(Message::New {
-                    sound: severity == Severity::Critical,
-                }),
-                Sent {
-                    state,
-                    severity,
-                    highest: severity,
-                    repeat_at: next_repeat(),
-                },
-            );
+            return owe(Some(new), record(severity, next_repeat()));
         }
         if let Some(due) = sent.repeat_at.filter(|due| repeats && now >= *due) {
             return Some(Owed {
-                message: Some(Message::New { sound: true }),
-                record: Sent {
-                    state,
-                    severity,
-                    highest: sent.highest,
-                    repeat_at: next_repeat(),
-                },
+                message: Some(new),
+                record: record(sent.highest, next_repeat()),
                 since: due,
             });
         }
         if (state, severity) == (sent.state, sent.severity) {
             return None;
         }
-        owe(
-            Some(Message::Edit),
-            Sent {
-                state,
-                severity,
-                highest: sent.highest,
-                repeat_at: sent.repeat_at.filter(|_| repeats).or_else(next_repeat),
-            },
-        )
+        let repeat_at = sent.repeat_at.filter(|_| repeats).or_else(next_repeat);
+        owe(Some(Message::Edit), record(sent.highest, repeat_at))
     }
 }
 
