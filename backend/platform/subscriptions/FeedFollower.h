@@ -53,9 +53,9 @@ public:
 
   // `further` are the consumers after the copy (§6.1), each entry through them in order in the page's transaction. A
   // later node adds its consumer there, and the follower is unchanged.
-  FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy, std::vector<std::reference_wrapper<FeedEntryConsumer>> further,
-               FailureReporter& reporter, FollowerTiming timing = {},
-               Now now = [] { return std::chrono::steady_clock::now(); });
+  FeedFollower(SubscriptionFeed& feed, EntitlementCopy& copy,
+               std::vector<std::reference_wrapper<FeedEntryConsumer>> further, FailureReporter& reporter,
+               FollowerTiming timing = {}, Now now = [] { return std::chrono::steady_clock::now(); });
   ~FeedFollower() { stop(); }
   FeedFollower(const FeedFollower&) = delete;
   FeedFollower& operator=(const FeedFollower&) = delete;
@@ -71,8 +71,9 @@ public:
   Reach reach(Seq seq, std::chrono::milliseconds wait);
 
 private:
-  // The page's one transaction toward `to`: every entry through the page's consumers in order, then the commit. Nothing applies when another follower moved the cursor since `from` was read. A
-  // rebuild is one such page, holding the whole ledger.
+  // The page's one transaction toward `to`: every entry through the page's consumers in order, then the commit.
+  // Nothing applies when another follower moved the cursor since `from` was read. A rebuild is one such page, holding the
+  // whole ledger.
   FollowStep apply(const FeedCursor& from, const std::vector<FeedEntry>& entries, const FeedCursor& to, bool rebuilding,
                    WriteObservation& observation);
   FollowStep rebuild(const FeedCursor& from, const std::string& cause, WriteObservation& observation);
