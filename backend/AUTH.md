@@ -235,8 +235,8 @@ trees are gone, so no reader is served one and no fork copies one. The delete of
 here or when an empty account is folded into another, records the unbind the account owes the
 subscription service through a trigger, and the subscriptions share wakes the service's sweep once the
 erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). Four kinds of row stay: the
-AI accounting relations keep the account's id, with no address or content
-([AI_ALLOWANCES.md](AI_ALLOWANCES.md)); pending sign-in credentials belong to the address and go
+AI relations keep the account's id, with no address or content, so an installation stays bound to the account that
+signed in on it (`platform/ai_installations/`); pending sign-in credentials belong to the address and go
 at their expiry; account-closure receipts retain their narrow result until their 35-day expiry; the
 owed unbind keeps the id alone until the subscription service takes it.
 The retention sweep collects both expiring kinds. `PgAuthRepositoryTest` inventories every table

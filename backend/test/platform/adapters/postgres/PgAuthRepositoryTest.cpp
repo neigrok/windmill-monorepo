@@ -206,9 +206,9 @@ TEST(pg_auth_erasing_a_closed_account_leaves_no_row_any_product_keys_to_it) {
                         {roadmapAccountErasure(), subscriptions::unbindOnErasure([&] { ++unbindsOwed; })}};
   eraseLeftovers(repo);
   unbindsOwed = 0;
-  // Kept on purpose: the AI accounting relations keep an opaque account id with no address or content
-  // (AI_ALLOWANCES.md); sign-in credentials and closure receipts are collected at their own expiry; the unbind the
-  // erasure owes the subscription service keeps the id until the service takes it (subscriptions.md §6.4).
+  // Kept on purpose: the AI relations keep an opaque account id with no address or content (AUTH.md); sign-in
+  // credentials and closure receipts are collected at their own expiry; the unbind the erasure owes the subscription
+  // service keeps the id until the service takes it (subscriptions.md §6.4).
   const std::set<std::string> kept = {"ai_usage", "ai_budget_grants", "ai_installation_accounts", "ai_budget_balances",
                                       "ai_budget_reservations", "ai_budget_alerts", "magic_links", "apple_tickets", "account_closures",
                                       "owed_subscription_unbinds"};

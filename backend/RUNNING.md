@@ -218,15 +218,12 @@ A phone claims through the backend, never the internal port: the backend forward
 under the account its session names and answers from its copy once the follower has brought it there
 ([subscriptions.md](../docs/foundation/subscriptions.md) §5.3). With the service running with its key and
 Apple as above and the purchase posted without its hint, start the backend beside it in place of the
-internal claim. The follower needs the AI ledger, whose alerts need an owner and a mail key, and the test
-signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
+internal claim. The test signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
 `db/schema.sql` built (§2):
 
 ```sh
 SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" \
-  AI_ALLOWANCES_ENABLED=true WINDMILL_OWNER_EMAILS=owner@example.com AI_ALLOWANCE_ALERT_EMAIL=owner@example.com \
-  RESEND_API_KEY=local RESEND_BASE_URL=http://127.0.0.1:8100 WINDMILL_SANDBOX_EMAILS=ios-dev@example.com \
-  WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
+  WINDMILL_SANDBOX_EMAILS=ios-dev@example.com WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
 ```
 
 Sign `ios-dev@example.com` in with a code as [the engine server](#engine-server-for-the-ios-simulator) does,
@@ -276,7 +273,7 @@ WM_ENGINE_PORT=8088
 createdb -h /tmp "$WM_ENGINE_DB"
 export DATABASE_URL="postgresql:///$WM_ENGINE_DB?host=/tmp"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
-RESEND_API_KEY= ANTHROPIC_API_KEY= JOURNAL_EMBEDDER_URL= \
+RESEND_API_KEY= JOURNAL_EMBEDDER_URL= \
   WINDMILL_HOST=127.0.0.1 WINDMILL_APP_URL="http://127.0.0.1:$WM_ENGINE_PORT" \
   PORT="$WM_ENGINE_PORT" ./build/windmill_server
 ```
@@ -448,7 +445,7 @@ WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
 ```
 
-`period_grants` follows feed pages into `period_grants` and the backend's AI ledger, drives the grant sweep through
+`period_grants` follows feed pages into `period_grants`, drives the grant sweep through
 outages, lost answers, restores and erasures in flight, and checks what `period_grants` and the AI service's ledger come
 to. Its sweep brings a model of the AI service's ledger along (`test/platform/subscriptions/PgPeriodGrantsTest.cpp`).
 Where `WM_AI_GRANTS_URL` names the internal listener of a running `windmill-ai`, it brings that service's own ledger
@@ -544,8 +541,8 @@ WM_PATTERN_CASES=/tmp/pattern-cases.json ctest --test-dir build -R domain -V
 
 ## Model calls in tests
 
-Tests and automation must not call a real LLM. The provider clients' tests (`test/platform/adapters/llm/`) use
-deterministic replies and SSE bytes, without provider credentials.
+Tests and automation must not call a real LLM. The backend calls no provider; its clients of the AI service are tested
+against a loopback service that answers scripted replies (`test/platform/ai_service/`), without credentials.
 
 ## API contracts
 

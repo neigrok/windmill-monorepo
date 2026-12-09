@@ -307,14 +307,17 @@ a `bound` seat's as it holds the rest of the account's gym records. Pictures sta
 
 ### §8.1 Flow
 
-1. `POST /v1/ai/installations` issues a 256-bit opaque credential and its lifetime USD allowance.
+1. `POST /v1/ai/installations` issues a 256-bit opaque credential. Its reply's `allowance` is the anonymous
+   tier's lifetime amount, unspent, whatever the installation has spent: what it has left is the AI service's
+   (`GET /v1/allowance`).
 2. The client stores the credential securely and sends it in `X-Windmill-Installation` for
    installation reads and a signed-out device's passes. The server stores only a digest of
    the token.
-3. `GET /v1/ai/installations/current` reads binding and allowance without issuing a replacement.
+3. `GET /v1/ai/installations/current` reads the binding, with the same fixed `allowance`, without issuing a
+   replacement.
 4. After verified sign-in, `POST /v1/ai/installations/bind` carries both the account credential and
-   installation credential. Binding attributes usage independently of Add/Discard content choices.
-   Repeating the same binding is idempotent; another account cannot rebind it.
+   installation credential. The binding is the backend's, independent of Add/Discard content choices, and its
+   passes carry it to the AI service. Repeating the same binding is idempotent; another account cannot rebind it.
 
 ### §8.2 iOS
 
@@ -343,7 +346,7 @@ not proof of a unique physical phone.
 - The subject is an opaque installation identity, absent from telemetry. Its backend binding to
   one account is permanent and cannot be changed to replenish free usage.
 - Signing in retains lifetime usage, closes anonymous admission for that device and includes its
-  current-month anonymous spend in the account's free allowance. Unresolved calls remain held.
+  current-month anonymous spend in the account's free allowance (AI service §5.6).
 - A caller that erases or deliberately omits the installation signal cannot be associated with it
   by this mechanism. No reset-proof or account-association guarantee is made for such a caller.
 - Issuance and signed-out passes have durable IP limits. Only the configured trusted proxy's client-IP
@@ -352,7 +355,7 @@ not proof of a unique physical phone.
 
 ### §8.5 Deployment secrets
 
-`AI_INSTALLATIONS_ENABLED` requires durable USD allowances and `AI_INSTALLATION_IP_HMAC_KEY`.
+`AI_INSTALLATIONS_ENABLED` requires `AI_INSTALLATION_IP_HMAC_KEY`.
 Production fixes `AI_INSTALLATION_PROXY_MODE=cloudflare` behind the Cloudflare-only Caddy gate;
 the server has no public host port. Defaults are ten credential issues per IP per UTC day and
 thirty signed-out passes per IP per UTC hour (`AI_INSTALLATION_GENERATIONS_PER_HOUR`). Secrets and credentials never appear in logs.

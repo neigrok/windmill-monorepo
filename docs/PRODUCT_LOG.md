@@ -19,16 +19,17 @@ its readiness gates into public claims and acquisition work.
   per product and permission level.
 - Ordinary use of the editor, journal and training log remains free. Products share one paid
   entitlement, Windmill One, rather than defining independent subscriptions.
-- All AI provider cost, including automatic Journal processing, counts against the applicable
-  USD allowance. Anonymous access has a $0.25 lifetime installation allowance; verified free
+- Hosted AI a person asks for counts against their USD allowance, which the AI service keeps
+  ([AI service](foundation/ai-service.md) §3); work nobody waits on, as Journal Echoes, is paid from
+  Windmill's own budgets. Anonymous access has a $0.25 lifetime installation allowance; verified free
   accounts have $0.50 per calendar month; funded Windmill One periods have $7. Free access also
   shares $5 daily and $100 monthly budgets, separate from paid funding.
 
 Windmill One cannot be bought yet. It goes on sale first as a monthly App Store subscription inside the
 iOS app ([subscription service](foundation/subscriptions.md)); a web checkout and Google Play come later,
 with no date. The web holds no checkout.
-[AI usage and billing](AI_USAGE_REVIEW.md) records the implemented limits and the gaps a shared usage
-screen must resolve.
+The [AI service](foundation/ai-service.md) states the limits (§3) and the refusals and allowance a usage screen
+shows (§6.3); the screen is undrawn ([consistency ledger](design/consistency.md) 6u).
 
 ## Roadmap
 

@@ -28,4 +28,4 @@ the product event stream. [Pilot scorecard](../funnels.md)
 **Later money measurement.** Before a paid test, verify the App Store purchase, grant and refund lifecycle and
 reconcile net receipts, refunds and AI costs. Allocate settled provider costs and unresolved holds correctly
 to their period and funding source. Pricing enquiries and owner-funded grants do not establish purchases.
-[Billing and usage contract](../../AI_USAGE_REVIEW.md) · [One readiness](04-gym-demo-and-checkout.md)
+[Billing and usage contract](../../foundation/ai-service.md) · [One readiness](04-gym-demo-and-checkout.md)

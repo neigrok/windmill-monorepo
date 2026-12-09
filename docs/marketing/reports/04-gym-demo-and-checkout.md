@@ -43,7 +43,7 @@ wording out of public creative until One is on sale. [Product principles](../../
 2. Rehearse purchase and subsequent account access in the App Store sandbox with an allowlisted account. Confirm both the shared
    entitlement and a funded allowance for the correct account and billing period. Check renewal,
    cancellation, refund and revocation, including adjustments to funding. The accounting review identifies
-   open gaps in refunds and customer billing management. [Billing and funding](../../AI_USAGE_REVIEW.md)
+   open gaps in refunds and customer billing management. [Billing and funding](../../foundation/ai-service.md)
 3. After the owner opens the paid line, verify a real App Store purchase in the iOS app, effective One
    access and funding for that period. Keep the verification purchase outside demand counts. Point a public
    offer only to the iOS app, with its actual terms. Until this public-install check passes, hold the

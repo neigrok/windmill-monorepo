@@ -6,7 +6,7 @@ write again. Manual writing is a job that can be tested now. Talk requires Windm
 sale. The current accounting contract describes automatic Echoes processing; the release moves it onto the new service.
 Live Journal Talk is required by the [launch contract](../strategy.md#launch-contract), independently of this
 research slot. Journal tutorials and store assets proceed under [the editorial plan](17-distribution-and-editorial.md).
-[Journal product role](../../PRODUCT_LOG.md#journal) · [Metered operations](../../AI_USAGE_REVIEW.md)
+[Journal product role](../../PRODUCT_LOG.md#journal) · [Metered operations](../../foundation/ai-service.md)
 
 **Proposed protocol.** Recruit people who already write several days a week and agree to try the supported
 web or iOS version privately. The founder checks that a sample page saves and reopens on the offered build,
