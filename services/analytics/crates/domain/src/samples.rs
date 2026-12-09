@@ -1,4 +1,4 @@
-use crate::NanoUsd;
+use crate::{CountedDay, EventStep, NanoUsd};
 use std::fmt;
 use std::time::Duration;
 
@@ -131,6 +131,80 @@ impl Product {
     }
 }
 
+// The event names the backend source counts (spec §3.2), from the closed sets the clients send to `POST /v1/events`, each
+// with the product whose use it shows: an account is active in a product on a day it records one of that product's.
+// Every name is a change a person made to their own roadmap, journal or training log, or a question they put to its
+// Coach; opening a screen, onboarding and the app's own lifecycle are left out, as are the server's own events.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Event {
+    Birth,
+    RoadmapBoardComplete,
+    RoadmapBoardEdit,
+    RoadmapCoachTurn,
+    JournalLineSaved,
+    JournalTalkStarted,
+    GymSessionStarted,
+    GymSetLogged,
+    GymSessionFinished,
+    GymRoutineSaved,
+    GymBodyweightSaved,
+    GymAskStarted,
+}
+
+impl Event {
+    pub const ALL: [Self; 12] = [
+        Self::Birth,
+        Self::RoadmapBoardComplete,
+        Self::RoadmapBoardEdit,
+        Self::RoadmapCoachTurn,
+        Self::JournalLineSaved,
+        Self::JournalTalkStarted,
+        Self::GymSessionStarted,
+        Self::GymSetLogged,
+        Self::GymSessionFinished,
+        Self::GymRoutineSaved,
+        Self::GymBodyweightSaved,
+        Self::GymAskStarted,
+    ];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Birth => "birth",
+            Self::RoadmapBoardComplete => "roadmap_board_complete",
+            Self::RoadmapBoardEdit => "roadmap_board_edit",
+            Self::RoadmapCoachTurn => "roadmap_coach_turn",
+            Self::JournalLineSaved => "journal_line_saved",
+            Self::JournalTalkStarted => "journal_talk_started",
+            Self::GymSessionStarted => "gym_session_started",
+            Self::GymSetLogged => "gym_set_logged",
+            Self::GymSessionFinished => "gym_session_finished",
+            Self::GymRoutineSaved => "gym_routine_saved",
+            Self::GymBodyweightSaved => "gym_bodyweight_saved",
+            Self::GymAskStarted => "gym_ask_started",
+        }
+    }
+
+    pub fn product(self) -> Product {
+        match self {
+            Self::Birth
+            | Self::RoadmapBoardComplete
+            | Self::RoadmapBoardEdit
+            | Self::RoadmapCoachTurn => Product::Roadmap,
+            Self::JournalLineSaved | Self::JournalTalkStarted => Product::Journal,
+            Self::GymSessionStarted
+            | Self::GymSetLogged
+            | Self::GymSessionFinished
+            | Self::GymRoutineSaved
+            | Self::GymBodyweightSaved
+            | Self::GymAskStarted => Product::Gym,
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|event| event.as_str() == name)
+    }
+}
+
 // A named quantity together with its subject (spec §4), so a metric cannot be named with a subject it does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Metric {
@@ -143,6 +217,7 @@ pub enum Metric {
     BackgroundHourUsed,
     AccountsCreated,
     AccountsActive(Product),
+    EventsCounted(Event),
     OnePaying,
     OnePeriodsStarted,
     OnePeriodsRefunded,
@@ -165,6 +240,7 @@ impl Metric {
         }
         metrics.extend([Self::BackgroundHourUsed, Self::AccountsCreated]);
         metrics.extend(Product::ALL.map(Self::AccountsActive));
+        metrics.extend(Event::ALL.map(Self::EventsCounted));
         metrics.extend([
             Self::OnePaying,
             Self::OnePeriodsStarted,
@@ -191,6 +267,7 @@ impl Metric {
             Self::BackgroundHourUsed => "ai.background_hour.used",
             Self::AccountsCreated => "accounts.created",
             Self::AccountsActive(_) => "accounts.active",
+            Self::EventsCounted(_) => "events.counted",
             Self::OnePaying => "one.paying",
             Self::OnePeriodsStarted => "one.periods_started",
             Self::OnePeriodsRefunded => "one.periods_refunded",
@@ -205,6 +282,7 @@ impl Metric {
             | Self::PoolResetsAt(pool) => Some(pool.as_str()),
             Self::FusePaused(provider) | Self::FuseSpent(provider) => Some(provider.as_str()),
             Self::AccountsActive(product) => Some(product.as_str()),
+            Self::EventsCounted(event) => Some(event.as_str()),
             Self::BackgroundHourUsed
             | Self::AccountsCreated
             | Self::OnePaying
@@ -224,6 +302,7 @@ impl Metric {
             Self::FusePaused(_) => Unit::Flag,
             Self::AccountsCreated
             | Self::AccountsActive(_)
+            | Self::EventsCounted(_)
             | Self::OnePaying
             | Self::OnePeriodsStarted
             | Self::OnePeriodsRefunded => Unit::Count,
@@ -259,15 +338,23 @@ impl Sample {
             value: at.0,
         }
     }
+
+    pub fn count(metric: Metric, count: i64) -> Self {
+        Self {
+            metric,
+            value: count,
+        }
+    }
 }
 
-// Why a reading failed, or, for `AmbiguousBudget`, why it left a pool unread, from a closed set: never a URL, a secret
-// or what the source answered (spec §11).
+// Why a reading failed, or, for `AmbiguousBudget`, why it left a pool unread, from a closed set: never a URL, a secret,
+// a time zone or what the source answered (spec §11). A database tells its refusals by `Sqlstate` alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Cause {
     Timeout,
     Connect,
     Status(u16),
+    Sqlstate(Sqlstate),
     Decode,
     AmbiguousBudget,
 }
@@ -278,9 +365,28 @@ impl fmt::Display for Cause {
             Self::Timeout => formatter.write_str("timeout"),
             Self::Connect => formatter.write_str("connect"),
             Self::Status(code) => write!(formatter, "status_{code}"),
+            Self::Sqlstate(code) => formatter.write_str(code.as_str()),
             Self::Decode => formatter.write_str("decode"),
             Self::AmbiguousBudget => formatter.write_str("ambiguous_budget"),
         }
+    }
+}
+
+// PostgreSQL's five-character code for an error, such as `42703` for a column that does not exist or `57P01` for a
+// session the server ended: digits and capital letters from the set PostgreSQL defines, never the error's message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Sqlstate([u8; 5]);
+
+impl Sqlstate {
+    pub fn parse(code: &str) -> Option<Self> {
+        let code: [u8; 5] = code.as_bytes().try_into().ok()?;
+        code.iter()
+            .all(|byte| byte.is_ascii_digit() || byte.is_ascii_uppercase())
+            .then_some(Self(code))
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.0).unwrap_or("00000")
     }
 }
 
@@ -292,12 +398,24 @@ pub struct Reading {
     pub outcome: Result<Answer, Cause>,
 }
 
-// What a source answered: its samples, and the pools it left unread because two of their budgets hold the instant
-// (spec §3.1), which keep no sample from this reading. A reading with such a pool is partial; the source still answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// What a source answered: its samples at the reading's instant; from the AI service, the pools it left unread because
+// two of their budgets hold the instant (spec §3.1), which keep no sample from this reading and make it partial; from the
+// backend, the closed days it counted and the step its cursor over events took (spec §3.2), each of which is kept once.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Answer {
     pub samples: Vec<Sample>,
     pub ambiguous: Vec<Pool>,
+    pub days: Vec<CountedDay>,
+    pub events: Option<EventStep>,
+}
+
+impl Answer {
+    // Every sample the answer holds, its days' and its step's included.
+    pub fn sample_count(&self) -> usize {
+        let days: usize = self.days.iter().map(|day| day.samples.len()).sum();
+        let events = self.events.as_ref().map_or(0, |step| step.samples.len());
+        self.samples.len() + days + events
+    }
 }
 
 // What the service knows of a source's readings: when one last succeeded.
@@ -318,7 +436,9 @@ impl ReadState {
 
 #[cfg(test)]
 mod tests {
-    use super::{Metric, Pool, Product, Provider, ReadState, Source, UnixMillis};
+    use super::{
+        Cause, Event, Metric, Pool, Product, Provider, ReadState, Source, Sqlstate, UnixMillis,
+    };
 
     #[test]
     fn each_metric_names_its_key_subject_and_unit_as_the_spec_lists_them() {
@@ -356,6 +476,20 @@ mod tests {
                 ("accounts.active", Some("gym"), "count"),
             ],
             &[
+                ("events.counted", Some("birth"), "count"),
+                ("events.counted", Some("roadmap_board_complete"), "count"),
+                ("events.counted", Some("roadmap_board_edit"), "count"),
+                ("events.counted", Some("roadmap_coach_turn"), "count"),
+                ("events.counted", Some("journal_line_saved"), "count"),
+                ("events.counted", Some("journal_talk_started"), "count"),
+                ("events.counted", Some("gym_session_started"), "count"),
+                ("events.counted", Some("gym_set_logged"), "count"),
+                ("events.counted", Some("gym_session_finished"), "count"),
+                ("events.counted", Some("gym_routine_saved"), "count"),
+                ("events.counted", Some("gym_bodyweight_saved"), "count"),
+                ("events.counted", Some("gym_ask_started"), "count"),
+            ],
+            &[
                 ("one.paying", None, "count"),
                 ("one.periods_started", None, "count"),
                 ("one.periods_refunded", None, "count"),
@@ -384,6 +518,86 @@ mod tests {
     }
 
     #[test]
+    fn each_allowlisted_event_name_belongs_to_one_product_and_parses_back_to_itself() {
+        let named: Vec<(&str, &str)> = Event::ALL
+            .iter()
+            .map(|event| (event.as_str(), event.product().as_str()))
+            .collect();
+
+        assert_eq!(
+            named,
+            [
+                ("birth", "roadmap"),
+                ("roadmap_board_complete", "roadmap"),
+                ("roadmap_board_edit", "roadmap"),
+                ("roadmap_coach_turn", "roadmap"),
+                ("journal_line_saved", "journal"),
+                ("journal_talk_started", "journal"),
+                ("gym_session_started", "gym"),
+                ("gym_set_logged", "gym"),
+                ("gym_session_finished", "gym"),
+                ("gym_routine_saved", "gym"),
+                ("gym_bodyweight_saved", "gym"),
+                ("gym_ask_started", "gym"),
+            ]
+        );
+        assert_eq!(
+            Event::ALL.map(|event| Event::parse(event.as_str())),
+            Event::ALL.map(Some)
+        );
+        assert_eq!(
+            [
+                "Birth",
+                "birth ",
+                "roadmap_board_create",
+                "gym_screen_viewed",
+                "subscription_started",
+                "app_started",
+                ""
+            ]
+            .map(Event::parse),
+            [None; 7]
+        );
+        assert!(Event::ALL.iter().all(|event| {
+            event
+                .as_str()
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+        }));
+    }
+
+    #[test]
+    fn a_cause_reads_as_its_closed_label_and_a_sqlstate_only_as_five_digits_or_capitals() {
+        let code = |text| Sqlstate::parse(text).map(|code| Cause::Sqlstate(code).to_string());
+
+        assert_eq!(
+            [
+                Cause::Timeout,
+                Cause::Connect,
+                Cause::Status(401),
+                Cause::Decode,
+                Cause::AmbiguousBudget
+            ]
+            .map(|cause| cause.to_string()),
+            [
+                "timeout",
+                "connect",
+                "status_401",
+                "decode",
+                "ambiguous_budget"
+            ]
+        );
+        assert_eq!(
+            ["42703", "57P01", "28P01"].map(code),
+            ["42703", "57P01", "28P01"].map(|text| Some(text.to_owned()))
+        );
+        assert_eq!(
+            ["4270", "427030", "57p01", "42 03", "ab\u{e9}"].map(code),
+            [None, None, None, None, None]
+        );
+    }
+
+    #[test]
     fn a_metric_is_parsed_only_from_its_own_key_with_a_subject_it_has() {
         let every = Metric::every();
         assert_eq!(
@@ -404,8 +618,16 @@ mod tests {
                 Metric::parse("one.paying", Some("gym")),
                 Metric::parse("one.refund", None),
                 Metric::parse("", None),
+                Metric::parse("events.counted", None),
+                Metric::parse("events.counted", Some("gym")),
+                Metric::parse("events.counted", Some("gym_screen_viewed")),
+                Metric::parse("accounts.active", Some("birth")),
             ],
-            [None; 9]
+            [None; 13]
+        );
+        assert_eq!(
+            Metric::parse("events.counted", Some("journal_line_saved")),
+            Some(Metric::EventsCounted(Event::JournalLineSaved))
         );
         assert_eq!(
             Metric::parse("one.periods_refunded", None),

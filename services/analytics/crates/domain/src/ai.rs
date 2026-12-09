@@ -121,7 +121,11 @@ impl SharedLedger {
             Metric::BackgroundHourUsed,
             self.background_hour.used,
         ));
-        Answer { samples, ambiguous }
+        Answer {
+            samples,
+            ambiguous,
+            ..Answer::default()
+        }
     }
 }
 
@@ -212,7 +216,7 @@ mod tests {
             answer,
             Answer {
                 samples,
-                ambiguous: vec![]
+                ..Answer::default()
             }
         );
     }
@@ -284,6 +288,7 @@ mod tests {
                 ]
                 .concat(),
                 ambiguous: vec![Pool::FreeDay, Pool::BackgroundDay],
+                ..Answer::default()
             }
         );
         assert_eq!(
@@ -305,7 +310,7 @@ mod tests {
                     &fuses_and_hour()
                 ]
                 .concat(),
-                ambiguous: vec![],
+                ..Answer::default()
             }
         );
     }

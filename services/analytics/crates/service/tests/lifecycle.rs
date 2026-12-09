@@ -152,7 +152,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false}),
+                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
@@ -245,7 +245,7 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "sentry": false, "ai": false}),
+                       "product": "analytics", "sentry": false, "ai": false, "backend": false}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],

@@ -1,3 +1,4 @@
+use crate::SetupFailure;
 use analytics_domain::{
     Answer, BackgroundHour, Budget, Cause, Fuse, NanoUsd, Period, Pool, Provider, SharedLedger,
     UnixMillis,
@@ -5,7 +6,6 @@ use analytics_domain::{
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::{Client, Url};
 use serde::Deserialize;
-use std::fmt;
 use std::time::Duration;
 
 const BUDGETS: &str = "/internal/v1/budgets";
@@ -21,25 +21,6 @@ impl ReaderSecret {
         Self(value)
     }
 }
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SetupFailure {
-    Url,
-    Secret,
-    Tls,
-}
-
-impl fmt::Display for SetupFailure {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Url => formatter.write_str("url"),
-            Self::Secret => formatter.write_str("secret"),
-            Self::Tls => formatter.write_str("tls"),
-        }
-    }
-}
-
-impl std::error::Error for SetupFailure {}
 
 // The AI service's budgets door on its internal listener, read with the reader secret as a bearer.
 pub struct AiSource {

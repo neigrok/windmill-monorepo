@@ -69,6 +69,13 @@ impl Holding {
     pub fn holds(&self, term: Term) -> bool {
         self.term() == Some(term)
     }
+
+    // Waits until the lock is held. Once the lock loop has ended the service is ending, and it waits on.
+    pub async fn taken(&mut self) {
+        if self.0.wait_for(|tenure| tenure.held).await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 // Applies the migrations within `pace.migration`, trying again each `pace.retry` until they apply; false once stopped.

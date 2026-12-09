@@ -1,5 +1,6 @@
 use analytics_domain::{
-    Answer, Cause, Metric, NanoUsd, Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
+    Answer, Cause, Counted, CountedDay, DAYS_BACK, Day, Event, EventId, EventStep, Metric, NanoUsd,
+    Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
 };
 use analytics_storage::{Lock, LockAttempt, Recorded, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
@@ -120,7 +121,14 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             .unwrap();
     assert_eq!(
         tables,
-        ["_sqlx_migrations", "heartbeat", "samples", "sources"]
+        [
+            "_sqlx_migrations",
+            "day_counts",
+            "events_cursor",
+            "heartbeat",
+            "samples",
+            "sources"
+        ]
     );
     assert_eq!(
         columns,
@@ -133,7 +141,7 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             ),
         ]
     );
-    assert_eq!(applied, [(1, true), (2, true)]);
+    assert_eq!(applied, [(1, true), (2, true), (3, true)]);
     admin.close().await.unwrap();
     database.finish().await;
 }
@@ -270,7 +278,13 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
         at: UnixMillis(at),
         outcome,
     };
-    let answer = |samples, ambiguous| Ok(Answer { samples, ambiguous });
+    let answer = |samples, ambiguous| {
+        Ok(Answer {
+            samples,
+            ambiguous,
+            ..Answer::default()
+        })
+    };
     let kept = |last_ok: Option<i64>| {
         Recorded::Kept(ReadState {
             source: Source::Ai,
@@ -393,6 +407,208 @@ async fn a_reading_keeps_its_samples_and_the_sources_last_good_read_and_a_failed
         )
     );
     admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_the_cursor_stands()
+{
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let day = |day: i32, created: i64| CountedDay::new(Day(day), created, |_| created + 1, 1, 0);
+    let step = |from: Option<i64>, to: i64, count: i64| {
+        EventStep::new(from.map(EventId), EventId(to), |_| count)
+    };
+    let reading = |at: i64, paying: i64, days: Vec<CountedDay>, events: EventStep| Reading {
+        source: Source::Backend,
+        at: UnixMillis(at),
+        outcome: Ok(Answer {
+            samples: vec![Sample::count(Metric::OnePaying, paying)],
+            days,
+            events: Some(events),
+            ..Answer::default()
+        }),
+    };
+    let held = || true;
+
+    let never = session.counted().await.unwrap();
+    let first = session
+        .record(
+            &reading(
+                1_000,
+                2,
+                vec![day(20_400, 3), day(20_401, 5)],
+                step(None, 50, 9),
+            ),
+            held,
+        )
+        .await
+        .unwrap();
+    let after_first = session.counted().await.unwrap();
+    session
+        .record(
+            &reading(
+                2_000,
+                3,
+                vec![day(20_401, 99), day(20_402, 7)],
+                step(Some(50), 80, 4),
+            ),
+            held,
+        )
+        .await
+        .unwrap();
+    // A second process that read from the same cursor, and counted the same day, in the moment both held the lock.
+    session
+        .record(
+            &reading(3_000, 4, vec![day(20_402, 98)], step(Some(50), 90, 6)),
+            held,
+        )
+        .await
+        .unwrap();
+    session
+        .record(&reading(4_000, 5, vec![], step(Some(80), 70, 0)), held)
+        .await
+        .unwrap();
+    let dropped = session
+        .record(
+            &reading(5_000, 6, vec![day(20_403, 1)], step(Some(70), 100, 1)),
+            || false,
+        )
+        .await
+        .unwrap();
+    let after = session.counted().await.unwrap();
+    session.close().await;
+
+    let mut admin = database.admin().await;
+    let days: Vec<(String, String, Option<String>, i64, i64)> = sqlx::query_as(
+        "SELECT day::text, metric, subject, value, read_at_ms FROM day_counts \
+         ORDER BY day, metric COLLATE \"C\", subject COLLATE \"C\"",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let samples: Vec<(i64, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT read_at_ms, metric, subject, value FROM samples \
+         ORDER BY read_at_ms, metric COLLATE \"C\", subject COLLATE \"C\"",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let cursor: Vec<i64> = sqlx::query_scalar("SELECT event_id FROM events_cursor")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    let counted_day = |text: &str, created: i64, at: i64| {
+        let row = |metric: &str, subject: Option<&str>, value: i64| {
+            (
+                text.to_owned(),
+                metric.to_owned(),
+                subject.map(str::to_owned),
+                value,
+                at,
+            )
+        };
+        [
+            row("accounts.active", Some("gym"), created + 1),
+            row("accounts.active", Some("journal"), created + 1),
+            row("accounts.active", Some("roadmap"), created + 1),
+            row("accounts.created", None, created),
+            row("one.periods_refunded", None, 0),
+            row("one.periods_started", None, 1),
+        ]
+    };
+    let mut events: Vec<(i64, String, Option<String>, i64)> = Vec::new();
+    for (at, count) in [(2_000, 4), (4_000, 0)] {
+        let mut names: Vec<&str> = Event::ALL.iter().map(|event| event.as_str()).collect();
+        names.sort_unstable();
+        events.extend(names.into_iter().map(|name| {
+            (
+                at,
+                "events.counted".to_owned(),
+                Some(name.to_owned()),
+                count,
+            )
+        }));
+    }
+    let paying = |at: i64, value: i64| (at, "one.paying".to_owned(), None, value);
+    let mut expected_samples = vec![paying(1_000, 2)];
+    expected_samples.extend(events[..12].iter().cloned());
+    expected_samples.push(paying(2_000, 3));
+    expected_samples.push(paying(3_000, 4));
+    expected_samples.extend(events[12..].iter().cloned());
+    expected_samples.push(paying(4_000, 5));
+
+    assert_eq!(never, Counted::default());
+    assert_eq!(
+        first,
+        Recorded::Kept(ReadState {
+            source: Source::Backend,
+            last_ok: Some(UnixMillis(1_000))
+        })
+    );
+    assert_eq!(
+        after_first,
+        Counted {
+            cursor: Some(EventId(50)),
+            days: vec![Day(20_401), Day(20_400)]
+        }
+    );
+    assert_eq!(dropped, Recorded::Dropped);
+    assert_eq!(
+        after,
+        Counted {
+            cursor: Some(EventId(70)),
+            days: vec![Day(20_402), Day(20_401), Day(20_400)]
+        }
+    );
+    assert_eq!(cursor, [70]);
+    assert_eq!(
+        days,
+        [
+            counted_day("2025-11-08", 3, 1_000),
+            counted_day("2025-11-09", 5, 1_000),
+            counted_day("2025-11-10", 7, 2_000),
+        ]
+        .concat()
+    );
+    assert_eq!(samples, expected_samples);
+    admin.close().await.unwrap();
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn the_counted_days_loaded_are_the_latest_days_back_however_many_are_kept() {
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let days: Vec<CountedDay> = (20_300..20_400)
+        .map(|day| CountedDay::new(Day(day), 1, |_| 1, 0, 0))
+        .collect();
+    session
+        .record(
+            &Reading {
+                source: Source::Backend,
+                at: UnixMillis(1_000),
+                outcome: Ok(Answer {
+                    days,
+                    ..Answer::default()
+                }),
+            },
+            || true,
+        )
+        .await
+        .unwrap();
+    let counted = session.counted().await.unwrap();
+    session.close().await;
+
+    assert_eq!(
+        counted,
+        Counted {
+            cursor: None,
+            days: (20_400 - DAYS_BACK..20_400).rev().map(Day).collect()
+        }
+    );
     database.finish().await;
 }
 

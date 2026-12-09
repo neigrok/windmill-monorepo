@@ -54,6 +54,7 @@ fn pace() -> Pace {
         statement: Duration::from_secs(1),
         migration: Duration::from_secs(5),
         read_ai: Duration::from_millis(100),
+        read_backend: Duration::from_millis(100),
     }
 }
 
@@ -103,6 +104,7 @@ async fn the_ai_source_is_read_only_while_the_lock_is_held_and_a_refused_secret_
     let service = tokio::spawn(analytics_service::run(
         Store::new(&database.url).unwrap(),
         Some(AiSource::new(&door.url, ReaderSecret::new(secret.clone())).unwrap()),
+        None,
         pace,
         Health::at(health.clone()),
         stop.clone(),
@@ -293,6 +295,7 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_read_beside_the_sto
     let service = tokio::spawn(analytics_service::run(
         Store::new(&database.url).unwrap(),
         Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        None,
         pace(),
         Health::at(health.clone()),
         stop.clone(),
@@ -395,6 +398,7 @@ async fn a_reading_begun_under_a_lock_since_lost_is_dropped_and_none_is_read_whi
     let service = tokio::spawn(analytics_service::run(
         Store::new(&database.url).unwrap(),
         Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        None,
         pace,
         Health::at(health.clone()),
         stop.clone(),
@@ -512,6 +516,7 @@ async fn a_pool_with_two_budgets_in_its_current_period_is_left_unread_and_the_re
     let service = tokio::spawn(analytics_service::run(
         Store::new(&database.url).unwrap(),
         Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        None,
         pace(),
         Health::at(health.clone()),
         stop.clone(),

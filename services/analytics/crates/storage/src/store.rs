@@ -1,5 +1,5 @@
 use crate::StoreError;
-use analytics_domain::{ReadState, Reading, UnixMillis};
+use analytics_domain::{Counted, DAYS_BACK, Day, EventId, ReadState, Reading, Sample, UnixMillis};
 use sqlx::{ConnectOptions, Connection, PgConnection, postgres::PgConnectOptions};
 use std::{future::Future, str::FromStr, time::Duration};
 
@@ -48,9 +48,31 @@ impl Session {
         bounded(self.deadline, migration).await
     }
 
-    // Keeps a reading in one transaction (spec §4): one the source answered adds its samples and moves the source's last
-    // good read, one that failed keeps its cause. It commits only while `still_held` answers that the process holds the
-    // lock it read under (INV-8), and otherwise writes nothing.
+    // What the service holds of the backend's counts: where its cursor over events stands, and the latest DAYS_BACK closed
+    // days it has counted, which hold every counted day a reading may count again.
+    pub async fn counted(&mut self) -> Result<Counted, StoreError> {
+        let load = async {
+            let cursor: Option<i64> = sqlx::query_scalar("SELECT event_id FROM events_cursor")
+                .fetch_optional(&mut self.connection)
+                .await?;
+            let days: Vec<i32> = sqlx::query_scalar(
+                "SELECT DISTINCT day - date '1970-01-01' FROM day_counts ORDER BY 1 DESC LIMIT $1",
+            )
+            .bind(i64::from(DAYS_BACK))
+            .fetch_all(&mut self.connection)
+            .await?;
+            Ok::<_, sqlx::Error>(Counted {
+                cursor: cursor.map(EventId),
+                days: days.into_iter().map(Day).collect(),
+            })
+        };
+        bounded(self.deadline, load).await
+    }
+
+    // Keeps a reading in one transaction (spec §4): one the source answered adds its samples, its closed days that are not
+    // counted yet and, while the service's cursor over events still stands where the step began, the step's counts and
+    // the cursor's move; and it moves the source's last good read. One that failed keeps its cause. It commits only while
+    // `still_held` answers that the process holds the lock it read under (INV-8), and otherwise writes nothing.
     pub async fn record(
         &mut self,
         reading: &Reading,
@@ -62,7 +84,29 @@ impl Session {
             let mut transaction = self.connection.begin().await?;
             let last_ok: Option<i64> = match &reading.outcome {
                 Ok(answer) => {
-                    let samples = &answer.samples;
+                    let mut samples: Vec<&Sample> = answer.samples.iter().collect();
+                    if let Some(step) = &answer.events {
+                        // Two processes may both count themselves holders for a moment (INV-8): only the first to move the
+                        // cursor from where the step began keeps it, so no event is counted twice.
+                        let moved = match step.from {
+                            None => sqlx::query(
+                                "INSERT INTO events_cursor (event_id) VALUES ($1) ON CONFLICT (singleton) DO NOTHING",
+                            )
+                            .bind(step.to.0)
+                            .execute(&mut *transaction)
+                            .await?,
+                            Some(from) => sqlx::query(
+                                "UPDATE events_cursor SET event_id = $2 WHERE event_id = $1",
+                            )
+                            .bind(from.0)
+                            .bind(step.to.0)
+                            .execute(&mut *transaction)
+                            .await?,
+                        };
+                        if moved.rows_affected() == 1 {
+                            samples.extend(&step.samples);
+                        }
+                    }
                     let metrics: Vec<&str> = samples.iter().map(|sample| sample.metric.key()).collect();
                     let subjects: Vec<Option<&str>> =
                         samples.iter().map(|sample| sample.metric.subject()).collect();
@@ -76,6 +120,30 @@ impl Session {
                     .bind(metrics)
                     .bind(subjects)
                     .bind(values)
+                    .execute(&mut *transaction)
+                    .await?;
+                    let counts: Vec<(i32, &Sample)> = answer
+                        .days
+                        .iter()
+                        .flat_map(|counted| counted.samples.iter().map(|sample| (counted.day.0, sample)))
+                        .collect();
+                    // A day already counted keeps its first count.
+                    sqlx::query(
+                        "INSERT INTO day_counts (day, metric, subject, value, read_at_ms) \
+                         SELECT date '1970-01-01' + day, metric, subject, value, $1 \
+                         FROM UNNEST($2::int4[], $3::text[], $4::text[], $5::bigint[]) AS count (day, metric, subject, value) \
+                         ON CONFLICT DO NOTHING",
+                    )
+                    .bind(at)
+                    .bind(counts.iter().map(|(day, _)| *day).collect::<Vec<i32>>())
+                    .bind(counts.iter().map(|(_, sample)| sample.metric.key()).collect::<Vec<&str>>())
+                    .bind(
+                        counts
+                            .iter()
+                            .map(|(_, sample)| sample.metric.subject())
+                            .collect::<Vec<Option<&str>>>(),
+                    )
+                    .bind(counts.iter().map(|(_, sample)| sample.value).collect::<Vec<i64>>())
                     .execute(&mut *transaction)
                     .await?;
                     // Two processes may both count themselves holders for a moment (INV-8), so the last good read only moves on.
