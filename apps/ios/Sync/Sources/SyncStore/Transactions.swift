@@ -374,10 +374,11 @@ extension Store {
 
   // One transaction of a pull answer: a sample, a pause or an epoch, or the chunks of one page or of several (`PullSteps`);
   // nil once its replica is not active or not of `account` (§7.12). It reads the subscription set once (§7.9), checks each
-  // page against it, and stops after a step whose writes may move it: the steps after that one are left unapplied, for
-  // the next transaction. Each applied step answers its outcome, whether entries it covers are left to settle, and what
-  // it leaves to pull. A chunk reads the journal only where it may end a scope, so one that ends none costs what its rows
-  // and entries do, whatever acts are journaled.
+  // page against it, and stops after a step whose writes may move it, or that leaves covered entries to settle, whose
+  // slices then come before the next page: the steps after that one are left unapplied, for the next transaction. Each
+  // applied step answers its outcome, whether entries it covers are left to settle, and what it leaves to pull. A chunk
+  // reads the journal only where it may end a scope, so one that ends none costs what its rows and entries do, whatever
+  // acts are journaled.
   public func apply(_ steps: [PullStep], replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
                     timing: Timing, identities: IdentitySource)
     throws -> Written<(applied: [AppliedStep], replica: String)?> {
@@ -407,7 +408,9 @@ extension Store {
         }
         applied.append(AppliedStep(outcome: result.outcome, unsettled: result.unsettled,
                                    next: planners.pages.next(after: page, chunk: chunk, result.outcome, knownBefore: known, in: replica)))
-        if replica.batch.writes[written...].contains(where: { planners.lifecycle.movesSubscriptionSet($0, readIn: state) }) { break }
+        if result.unsettled || replica.batch.writes[written...].contains(where: { planners.lifecycle.movesSubscriptionSet($0, readIn: state) }) {
+          break
+        }
       }
       return Planned((applied, replica.id), replica.batch)
     }

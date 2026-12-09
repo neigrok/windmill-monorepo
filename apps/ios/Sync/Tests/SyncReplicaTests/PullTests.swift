@@ -182,32 +182,62 @@ struct PullTests {
     #expect(steps.next(sizes: one, settles: 1) == nil)
   }
 
-  // §2.5: the pages after a page's last chunk join its transaction whole while each fits its scope's chunk and their shares,
-  // a page without rows sharing one, fit the size for pages; steps a transaction left unapplied are taken again, in order.
-  @Test func pagesShareATransactionWhileTheyFitAndStepsPutBackAreTakenAgain() throws {
-    let (answer, request) = try Self.answerOfThreeCardsAndATreeReset()
+  // §2.5: the whole pages after a page's last chunk join its transaction while they are no more than the size for joined
+  // pages and their rows with the chunk's fill it no more than one chunk of each scope's rows would. Steps a transaction
+  // left unapplied are taken again in order, and those of a transaction that failed each in a transaction of its own.
+  @Test func pagesJoinALastChunkWhileTheyFitAndStepsPutBackAreTakenAgain() throws {
+    let tags = try (1...2).map { index in
+      try Row(json: [
+        "t": "tag", "id": .string("tag-\(index)"), "life": ["alive", "1000:0:r_server00001"], "born": "1000:0:r_server00001",
+        "seq": JSON(index), "rc": 1_000, "ru": 1_000,
+      ])
+    }
+    let trees = (1...3).map { ScopeRef.tree(String(format: "b_%08x", $0)) }
+    let (answer, request) = try Self.answer([
+      (Self.product, try (1...3).map { try Self.card("card000\($0)", seq: Int64($0)) }), (trees[0], tags), (trees[1], []), (trees[2], tags),
+    ])
     let applier = PageApplier(registry: Self.probe)
     let cards = { (rows: Range<Int>, isLast: Bool) in
-      PullStep.page(answer.pages[0], requested: Self.booted(seq: 0).cursor, chunk: PageChunk(rows: rows, isLast: isLast, settles: 1))
+      PullStep.page(answer.pages[0], requested: nil, chunk: PageChunk(rows: rows, isLast: isLast, settles: 1))
     }
-    let reset = PullStep.page(answer.pages[1], requested: nil, chunk: PageChunk(rows: 0..<0, isLast: true, settles: 1))
-    let opening: [[PullStep]] = [[.sample(serverTime: 5_000)], [.epoch("ep-1")]]
+    let tree = { (index: Int) in PullStep.page(answer.pages[index], requested: nil, chunk: .whole(answer.pages[index], settles: 1)) }
     let transactions = { (sizes: WriterSlicing.Sizes) in
       Array(sequence(state: applier.steps(for: .ok(answer), to: request, account: "A")) { steps in
         steps.nextTransaction(sizes: WriterSlices(.fixed(sizes)), settles: 1)
-      })
+      }.dropFirst(2))
     }
-    #expect(transactions(.init(chunkRows: 2)) == opening + [[cards(0..<2, false)], [cards(2..<3, true), reset]])
-    #expect(transactions(.init(chunkRows: 3, pageRows: 3)) == opening + [[cards(0..<3, true)], [reset]])
-    #expect(transactions(.init(chunkRows: 3, pageRows: 4)) == opening + [[cards(0..<3, true), reset]])
+    #expect(transactions(.init(chunkRows: 2)) == [[cards(0..<2, false)], [cards(2..<3, true)], [tree(1), tree(2)], [tree(3)]])
+    #expect(transactions(.init(chunkRows: 4)) == [[cards(0..<3, true)], [tree(1), tree(2), tree(3)]])
+    #expect(transactions(.init(chunkRows: 4, joinedPages: 1)) == [[cards(0..<3, true)], [tree(1), tree(2)], [tree(3)]])
     var steps = applier.steps(for: .ok(answer), to: request, account: "A")
-    let sizes = WriterSlices(.fixed(.init(chunkRows: 3)))
-    #expect((0..<3).compactMap { _ in steps.nextTransaction(sizes: sizes, settles: 1) } == opening + [[cards(0..<3, true), reset]])
-    steps.putBack([cards(0..<3, true), reset])
-    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == [cards(0..<3, true), reset])
-    steps.putBack([reset])
-    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == [reset])
+    let sizes = WriterSlices(.fixed(.init(chunkRows: 4)))
+    #expect((0..<4).compactMap { _ in steps.nextTransaction(sizes: sizes, settles: 1) }
+      == [[.sample(serverTime: 5_000)], [.epoch("ep-1")], [cards(0..<3, true)], [tree(1), tree(2), tree(3)]])
+    steps.putBack([tree(2), tree(3)])
+    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == [tree(2), tree(3)])
+    steps.retryApart([tree(2), tree(3)])
+    #expect([steps.nextTransaction(sizes: sizes, settles: 1), steps.nextTransaction(sizes: sizes, settles: 1)] == [[tree(2)], [tree(3)]])
     #expect(steps.nextTransaction(sizes: sizes, settles: 1) == nil)
+  }
+
+  // §2.5 pages without rows that held the writer briefly grow the size for joined pages far past a chunk's rows, yet pages
+  // of rows after them join a chunk only while their rows fill no more than one chunk of theirs.
+  @Test func pagesOfRowsJoinAChunkNoFurtherThanAChunkOfTheirRowsWhateverEmptyPagesGrewTheSizeTo() throws {
+    let (empty, _) = try Self.answer((0..<64).map { (ScopeRef.overlay(String(format: "b_%08x", $0)), []) })
+    let joined = empty.pages.map { PullStep.page($0, requested: nil, chunk: .whole($0, settles: 1)) }
+    var slices = WriterSlices(.measured)
+    for _ in 0..<4 {
+      slices.record(joined, applied: Array(repeating: AppliedStep(outcome: .applied, unsettled: false), count: joined.count), held: .milliseconds(2))
+    }
+    let meta = try (1...6).map { try Self.meta(seq: Int64($0)) }
+    let (answer, request) = try Self.answer((0..<64).map { (ScopeRef.tree(String(format: "b_%08x", $0)), meta) })
+    let rows = Array(sequence(state: PageApplier(registry: Self.probe).steps(for: .ok(answer), to: request, account: "A")) { steps in
+      steps.nextTransaction(sizes: slices, settles: 1)
+    }.dropFirst(2)).map { transaction in
+      transaction.reduce(0) { rows, step in if case .page(_, _, let chunk) = step { rows + chunk.rows.count } else { rows } }
+    }
+    #expect(slices.size(.pages) == 378)
+    #expect(rows == [60, 60, 60, 60, 60, 60, 24])
   }
 
   // A size below one cuts one row, so a page always ends.
@@ -215,6 +245,19 @@ struct PullTests {
     let (answer, _) = try Self.answerOfThreeCardsAndATreeReset()
     let chunks = [0, -1].map { PageChunk(of: answer.pages[0], from: 1, size: $0, settles: 1) }
     #expect(chunks == Array(repeating: PageChunk(rows: 1..<2, isLast: false), count: 2))
+  }
+
+  // A 200 holding a rows page of each scope, live at seq 1, and the request that asked each from no cursor.
+  static func answer(_ pages: [(scope: ScopeRef, rows: [Row])]) throws -> (PullResponse, PullRequest) {
+    let answer = try PullResponse(json: [
+      "serverTime": 5_000, "epoch": "ep-1", "as": "A", "pages": .array(pages.map { scope, rows in
+        [
+          "scope": scope.json, "kind": "rows", "rows": .array(rows.map(\.json)), "cursor": .string(Cursor(epoch: "ep-1", mode: .live, seq: 1).text),
+          "more": false, "seq": 1, "digest": .string(ScopeDigest(rows: rows.map(\.json)).hex),
+        ]
+      }),
+    ])
+    return (answer, PullRequest(scopes: pages.map { PullRequest.Pulled(scope: $0.scope, cursor: nil) }))
   }
 
   // A 200 holding a page of three cards for the product scope, asked under its booted cursor, then a reset of the tree.

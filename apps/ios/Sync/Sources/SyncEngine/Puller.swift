@@ -348,12 +348,21 @@ package actor Puller {
       }
       let asked = replica
       let chunkOf: ScopeRef? = if case .page(let page, _, _) = transaction[0] { page.scope } else { nil }
-      let written = try Result {
-        try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
+      let written: (value: (applied: [AppliedStep], replica: String)?, held: Duration)
+      do {
+        written = try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
           try store.apply(transaction, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
                           timing: timing, identities: core.identities)
         }
-      }.mapError { error in chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error }.get()
+      } catch {
+        // Pages that failed a transaction together go again apart, so those ahead of the failing one land and it fails
+        // and reports as a page alone does.
+        guard transaction.count == 1 else {
+          steps.retryApart(transaction)
+          continue
+        }
+        throw chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error
+      }
       let (applied, held) = written
       guard let applied else { return .again }
       replica = applied.replica
@@ -361,12 +370,11 @@ package actor Puller {
       // §7.5 step 1: an epoch the replica did not hold wakes the sender, for a slot that waited for one and for the
       // entries an epoch change returned to ready.
       if case .epoch(let epoch) = transaction[0], meta.serverEpoch?.utf8.elementsEqual(epoch.utf8) != true { core.wakes.sender.kick() }
+      core.slices.withLock { $0.record(transaction, applied: applied.applied, held: held) }
       let chunks = zip(transaction, applied.applied).compactMap { step, result -> (page: PullPage, chunk: PageChunk, result: AppliedStep)? in
         guard case .page(let page, _, let chunk) = step else { return nil }
         return (page, chunk, result)
       }
-      let taken = chunks.map { ($0.page.scope, $0.result.outcome == nil || $0.result.outcome == .applied ? $0.chunk : nil) }
-      core.slices.withLock { $0.record(chunks: taken, held: held) }
       for (page, chunk, result) in chunks {
         wants.add(result.next)
         guard let outcome = result.outcome else { continue }

@@ -68,18 +68,17 @@ public struct PageChunk: Sendable, Hashable {
 
   public var isFirst: Bool { rows.lowerBound == 0 }
 
-  // What the chunk takes of a transaction that several pages share: its rows, one at least for its cursor and checks.
-  public var share: Int { max(1, rows.count) }
-
   public static func whole(_ page: PullPage, settles: Int) -> PageChunk {
     PageChunk(of: page, from: 0, size: .max, settles: settles)
   }
 }
 
 // §7.5 steps 1–2 a pull answer's transactions in order: the sample, then a 401's pause or a 200's epoch and pages, each chunk cut as
-// taken, and pages that fit the writer slice together sharing one.
+// taken, and the whole pages that fit the writer slice joining a page's last chunk.
 public struct PullSteps: Sendable {
   enum Part: Sendable {
+    // A step taken as it is, in a transaction of its own: a sample, a pause or an epoch, or a page chunk of a transaction
+    // that failed.
     case step(PullStep)
     // A page whose rows from `row` on are not yet taken.
     case page(PullPage, requested: String?, row: Int)
@@ -101,20 +100,23 @@ public struct PullSteps: Sendable {
     }
   }
 
-  // The next transaction: a sample, a pause or an epoch alone; a page's next chunk as `next` cuts it; and after a page's last
-  // chunk the whole pages that follow, while each fits its scope's chunk and their shares fit what `sizes` gives pages that
-  // share a transaction.
+  // The next transaction: a step taken as it is alone; a page's next chunk as `next` cuts it; and after a page's last chunk
+  // the whole pages that follow, as many as `sizes` gives pages that join one, while their rows and the chunk's fill the
+  // transaction no more than one chunk of each scope's rows would.
   public mutating func nextTransaction(sizes: WriterSlices, settles: Int) -> [PullStep]? {
+    let joinable = if case .page? = parts.first { true } else { false }
     guard let first = next(sizes: sizes, settles: settles) else { return nil }
-    guard case .page(_, _, let chunk) = first, chunk.isLast else { return [first] }
+    guard joinable, case .page(let page, _, let chunk) = first, chunk.isLast else { return [first] }
+    let fill = { (chunk: PageChunk, scope: ScopeRef) in Double(chunk.rows.count) / Double(sizes.size(.chunk(scope))) }
     var steps = [first]
-    var taken = chunk.share
-    while case .page(let page, let requested, let row)? = parts.first {
-      let rest = PageChunk(of: page, from: row, size: .max, settles: settles)
-      guard rest.rows.count <= sizes.size(.chunk(page.scope)), taken + rest.share <= sizes.size(.pages) else { break }
+    var filled = fill(chunk, page.scope)
+    while steps.count - 1 < sizes.size(.pages), case .page(let page, let requested, let row)? = parts.first {
+      let whole = PageChunk(of: page, from: row, size: .max, settles: settles)
+      let filling = filled + fill(whole, page.scope)
+      guard filling <= 1 else { break }
       parts.removeFirst()
-      steps.append(.page(page, requested: requested, chunk: rest))
-      taken += rest.share
+      steps.append(.page(page, requested: requested, chunk: whole))
+      filled = filling
     }
     return steps
   }
@@ -125,6 +127,11 @@ public struct PullSteps: Sendable {
       guard case .page(let page, let requested, let chunk) = step else { return Part.step(step) }
       return Part.page(page, requested: requested, row: chunk.rows.lowerBound)
     }, at: 0)
+  }
+
+  // The steps of a transaction that failed, taken again next in their order, each in a transaction of its own.
+  public mutating func retryApart(_ steps: [PullStep]) {
+    parts.insert(contentsOf: steps.map(Part.step), at: 0)
   }
 
   // A chunk of `scope`'s page failed its check, so nothing more of the page applies (§7.5 step 2).

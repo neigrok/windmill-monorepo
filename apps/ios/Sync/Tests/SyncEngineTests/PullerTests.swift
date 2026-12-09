@@ -304,9 +304,9 @@ struct PullerTests {
       + Array(repeating: "applied offered 744 held 12", count: 5))
   }
 
-  // §2.5 pages share a transaction while their rows fit the writer slice, each checked against the set the transaction read:
-  // a page of boards may move the set, so it is the last its transaction applies, and the tree and overlay pages after it
-  // share the next, which sizes the next transaction of several pages as one chunk sizes its scope's next.
+  // §2.5 pages share a transaction while they fit the writer slice, each checked against the set the transaction read: a
+  // page of boards may move the set, so it is the last its transaction applies, which sizes nothing, and the tree and
+  // overlay pages after it share the next, whose joined page sizes the next pages to join a chunk.
   @Test func pagesShareATransactionThatEndsAtOneThatMayMoveTheSet() async throws {
     let transactions = Mutex(0)
     let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
@@ -320,8 +320,47 @@ struct PullerTests {
     #expect(transactions.withLock { $0 } == 2)
     #expect(try [Self.rows(rig), Self.rows(rig, Self.tree), Self.rows(rig, Self.overlay)] == [[board.json], [meta.json], []])
     #expect(try [Rig.scope, Self.tree, Self.overlay].map { try Self.cursor(rig, $0)?.cursor } == [Self.live(1), Self.live(1), Self.live(0)])
-    #expect(rig.engine.slices.size(.chunk(Rig.scope)) == 128)
+    #expect(rig.engine.slices.size(.chunk(Rig.scope)) == 64)
     #expect(rig.engine.slices.size(.pages) == 128)
+  }
+
+  // §7.9 a product page pulled again from no cursor swaps its staged rows in whole, which may move the set: the board the
+  // swap drops takes its tree and overlay out of the set, so their pages after it in the answer are outside.
+  @Test func aSwapThatDropsABoardEndsItsTransactionAndThePagesAfterItAreOutside() async throws {
+    let rig = try Rig(account: "A")
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Self.board(seq: 1)], seq: 1)]))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    rig.engine.puller.wants.all()
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.page(Rig.scope, "reset"), Rig.rows(in: Self.tree, seq: 0), Rig.rows(in: Self.overlay, seq: 0)]))
+    #expect(await rig.engine.puller.step() == .pulled([
+      PageReport(scope: Rig.scope, outcome: .reset), PageReport(scope: Self.tree, outcome: .applied), PageReport(scope: Self.overlay, outcome: .applied),
+    ]))
+    rig.engine.puller.wants.all()
+    rig.transport.willAnswerPull(200, Rig.pulled([
+      Rig.rows(seq: 2, digestOf: []), Rig.rows([try Rig.metaRow(seq: 1)], in: Self.tree, seq: 1), Rig.rows(in: Self.overlay, seq: 1),
+    ]))
+    #expect(await rig.engine.puller.step() == .pulled([
+      PageReport(scope: Rig.scope, outcome: .applied), PageReport(scope: Self.tree, outcome: .outside), PageReport(scope: Self.overlay, outcome: .outside),
+    ]))
+    #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Rig.scope, nil), Self.pulled(Self.tree, Self.live(0)),
+                                                            Self.pulled(Self.overlay, Self.live(0))]))
+    #expect(try [Self.rows(rig), Self.rows(rig, Self.tree), Self.rows(rig, Self.overlay)] == [[], [], []])
+  }
+
+  // A page that fails its transaction fails it alone: pages that joined it go again a transaction each, so those ahead of
+  // it land every round, as they do where every page has a transaction of its own.
+  @Test(arguments: [1, 64])
+  func pagesAheadOfOneThatFailsLandAsTheyDoAlone(_ joinedPages: Int) async throws {
+    let rig = try Rig(account: "A", slicing: .fixed(.init(joinedPages: joinedPages)))
+    try rig.engine.subscribe(Self.tree)
+    for round in Int64(1)...4 {
+      rig.engine.puller.wants.all()
+      rig.transport.willAnswerPull(200, Rig.pulled([
+        Rig.rows(seq: 0), Rig.rows([try Rig.metaRow(seq: round)], in: Self.tree, seq: round), Rig.rows(in: Self.overlay, seq: 1, cursor: "not-a-cursor"),
+      ]))
+      guard case .backoff = await rig.engine.puller.step() else { Issue.record("a page that fails backs off"); return }
+    }
+    #expect(try [Rig.scope, Self.tree, Self.overlay].map { try Self.cursor(rig, $0)?.cursor } == [Self.live(0), Self.live(4), nil])
   }
 
   // Each settling slice is sized by how long the last held the writer (§2.5): 60 entries a page covers, the first slice holding 50 ms.

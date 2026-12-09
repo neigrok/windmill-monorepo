@@ -75,7 +75,7 @@ struct WriterSlicesTests {
 
   // Fixed sizes never move, whatever a step held, and a size below one is one.
   @Test func fixedSizesAreOneAtLeastAndNeverMove() {
-    var slices = WriterSlices(.fixed(.init(chunkRows: 0, pageRows: 5, settleEntries: 3, resultsPerBatch: -1)))
+    var slices = WriterSlices(.fixed(.init(chunkRows: 0, joinedPages: 5, settleEntries: 3, resultsPerBatch: -1)))
     let steps: [SlicedStep] = [.chunk(.product("probe")), .pages, .settle, .results]
     for step in steps { slices.record(step, took: 1, held: .milliseconds(100)) }
     #expect(steps.map(slices.size) == [1, 5, 3, 1])
