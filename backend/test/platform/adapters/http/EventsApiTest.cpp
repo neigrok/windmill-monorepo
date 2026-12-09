@@ -315,7 +315,7 @@ TEST(events_a_client_batch_names_no_event_and_no_device_key_only_the_server_reco
   CHECK_EQ(h.forwards->batches.size(), std::size_t{1});
 
   // A batch under a device key the server's own events are told under is refused whole.
-  for (const char* deviceKey : {"subscription-3060389043f8b1972136c93d7e63ae88", "subscription-"}) {
+  for (const char* deviceKey : {"subscription-3060389043f8b1972136c93d7e63ae88", "subscription-", "windmill-backend"}) {
     const auto refused = send(h.api, post(batch(deviceKey, events)));
     CHECK_EQ(refused->getStatusCode(), drogon::k400BadRequest);
     CHECK_EQ(dump(bodyOf(refused)), std::string(R"({"error":"this session key is the server's own"})"));

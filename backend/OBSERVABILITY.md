@@ -30,8 +30,9 @@ HTTP response codes, engine codes and tool outcomes are read without modifying w
 Refusals without a machine code use `http_NNN` or `refused`. Expected refusals — unavailable
 configuration, a busy gym engine, rate limits, invalid tool arguments and every 4xx, a retired path's
 410 included — never create Issues.
-The AI allowance and installation doors' 503 refusals keep their bounded codes on their own routes. Storage failures
-and unknown 503 responses remain Issues.
+The AI allowance read's 503 `ai_allowance_disabled`, and the 503 `anonymous_ai_unavailable` the issue door
+(`POST /v1/ai/installations`) and the pass door (`POST /v1/ai/passes`) answer while anonymous AI is off, keep their
+bounded codes on their own routes. Storage failures and unknown 503 responses remain Issues.
 The access log writes one `http …` line per request a handler takes, at the same split: ERROR once the request's write
 observation failed or reported a failure, whatever it answered; otherwise INFO for traffic, WARN for every
 4xx and for a 5xx its route reads as an expected refusal (`writeHttpOutcome` under the route's static
@@ -111,7 +112,8 @@ account UUIDs; new completion records use no account identifier. Access paths ar
 or `unmatched`. Machine-code allowlists discard arbitrary body strings. Exception messages remain
 available only to existing application responses/storage where those contracts require them.
 
-Provider/model failures use fixed diagnostics.
+What the AI service answers reaches a log line as a bounded code word, `unreadable` for anything else
+(`AiServiceClient`), never as its body.
 
 The `/v1/events` endpoint accepts anonymous or authenticated client batches:
 
@@ -136,10 +138,10 @@ properties are preserved. The user comes exclusively from the Bearer session or 
 Names must be lowercase snake case; properties must be flat JSON within 1 KB, including the
 platform. Batches accept at most 50 valid events and sessions are limited to 2,000 events per day.
 Clients own their event/property allowlists and must exclude user content and credentials. An event
-named after one only the server records, the six `subscription_*` lifecycle events below, drops alone, and a
-batch whose session key starts `subscription-`, the device keys the server's own events are told under, is refused
-with 400: no client can forge a server event or
-take its insert ID.
+named after one only the server records, the six `subscription_*` lifecycle events below, or `ai_spend`, a series
+that holds only the server's events, drops alone, and a batch whose session key starts `subscription-` or is
+`windmill-backend`, the device keys the server's events are told under, is refused with 400: no client can forge a
+server event, write into its series or take its insert ID.
 
 An event's optional `id` uses the same bounded alphabet as `sessionKey`: 1–64 letters, digits,
 hyphens or underscores. It gives Amplitude the stable insert ID `sessionKey:id`, including when a
@@ -427,7 +429,7 @@ listed separately because their only server writes are authentication refresh or
 | `GET /v1/journal/export`, `GET /v1/gym/history`, session/share/download reads | `auth.session.refresh` or `gym.server_call` | authentication refresh; actual lazy settlement where applicable; no export body | unexpected write failure |
 | `POST /v1/ai/passes` | `ai.pass.sign` | one completion, including the durable address admission; bounded `client`, configured `use`, positive `version`, principal kind and plan; no pass or identifier | `ai-pass` for unexpected authentication, entitlement, counter or signer failures; ordinary refusals, including a full pass queue, are log-only |
 | `POST /v1/ai/installations` | `ai.installation.issue` | bounded issue or rate-limit outcome | unexpected storage/credential failures |
-| `GET /v1/ai/installations/current` | `ai.installation.read` | HTTP status via access log, WARN for its `anonymous_ai_unavailable` 503; no credential, balance or identifier | unexpected read failures |
+| `GET /v1/ai/installations/current` | `ai.installation.read` | HTTP status via access log; a read that fails answers 503 `ai_accounting_unavailable` with an ERROR completion `failed` and an ERROR access line; no credential, balance or identifier | unexpected read failures |
 | `POST /v1/ai/installations/bind` | `ai.installation.bind` | `ok` (a replay included) or bounded binding refusal | unexpected binding failures |
 | Expired network-key sweep | `ai.installation.prune` | committed deletion only | unexpected retention failures |
 | `GET /v1/ai/allowance` (the backend keeps no allowance) | `ai.allowance.read` | HTTP status via access log, WARN for its `ai_allowance_disabled` 503, which every signed-in caller gets | unexpected session-read failures, answered 503 `ai_accounting_unavailable` |

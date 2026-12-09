@@ -209,9 +209,7 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
   if (status < 500) return code.empty() ? "http_" + std::to_string(status) : code;
   if (status != 503) return "failed";
   if (std::find(policy.unavailableRefusals.begin(), policy.unavailableRefusals.end(), code) != policy.unavailableRefusals.end()) return code;
-  if ((operation == "ai.installation.issue" || operation == "ai.installation.bind" ||
-       operation == "platform.GET.v1.ai.installations.current") &&
-      code == "anonymous_ai_unavailable") return code;
+  if (operation == "ai.installation.issue" && code == "anonymous_ai_unavailable") return code;
   if (code == "unavailable" || code == "temporarily_unavailable" || code.rfind("gym-", 0) == 0 ||
       code.rfind("journal-", 0) == 0) return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;

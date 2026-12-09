@@ -265,8 +265,6 @@ TEST(write_http_ai_allowance_and_installation_refusals_keep_their_codes_without_
   std::vector<Refusal> refusals{
       {"platform.GET.v1.ai.allowance", "ai_allowance_disabled"},
       {"ai.installation.issue", "anonymous_ai_unavailable"},
-      {"ai.installation.bind", "anonymous_ai_unavailable"},
-      {"platform.GET.v1.ai.installations.current", "anonymous_ai_unavailable"},
       {"ai.installation.issue", "installation_rate_limited", drogon::k429TooManyRequests},
       {"ai.installation.bind", "installation_bound", drogon::k409Conflict},
       {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized}};
@@ -295,6 +293,8 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
   };
   std::vector<Failure> failures{
       {"platform.POST.v1.unrelated", "ai_allowance_disabled"},
+      {"ai.installation.bind", "anonymous_ai_unavailable"},
+      {"platform.GET.v1.ai.installations.current", "anonymous_ai_unavailable"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
       {"platform.GET.v1.ai.allowance", "ai_allowance_disabled", drogon::k500InternalServerError}};
   for (const auto* operation : {"platform.GET.v1.ai.allowance"})
