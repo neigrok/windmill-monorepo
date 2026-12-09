@@ -1,5 +1,7 @@
 use crate::StoreError;
-use analytics_domain::{Counted, DAYS_BACK, Day, EventId, ReadState, Reading, Sample, UnixMillis};
+use analytics_domain::{
+    ClosedDay, Counted, DAYS_BACK, Day, EventId, Metric, ReadState, Reading, Sample, UnixMillis,
+};
 use sqlx::{ConnectOptions, Connection, PgConnection, postgres::PgConnectOptions};
 use std::{future::Future, str::FromStr, time::Duration};
 
@@ -69,6 +71,32 @@ impl Session {
         bounded(self.deadline, load).await
     }
 
+    // The closed days' counts of `metrics` whose day closed after `after` and by `until`, each at the instant its day
+    // closed in the owner's time zone, as a count rule and the report window them; the earliest first.
+    pub async fn day_counts(
+        &mut self,
+        metrics: &[Metric],
+        after: UnixMillis,
+        until: UnixMillis,
+    ) -> Result<Vec<(UnixMillis, Sample)>, StoreError> {
+        let load = sqlx::query_as::<_, (i64, String, Option<String>, i64)>(
+            "SELECT closes_at_ms, metric, subject, value FROM day_counts \
+             WHERE closes_at_ms > $1 AND closes_at_ms <= $2 ORDER BY closes_at_ms, metric, subject",
+        )
+        .bind(after.0)
+        .bind(until.0)
+        .fetch_all(&mut self.connection);
+        let rows = bounded(self.deadline, load).await?;
+        let mut counts = Vec::new();
+        for (closes_at, key, subject, value) in rows {
+            let metric = Metric::parse(&key, subject.as_deref()).ok_or(StoreError::Decode)?;
+            if metrics.contains(&metric) {
+                counts.push((UnixMillis(closes_at), Sample { metric, value }));
+            }
+        }
+        Ok(counts)
+    }
+
     // Keeps a reading in one transaction (spec §4): one the source answered adds its samples, its closed days that are not
     // counted yet and, while the service's cursor over events still stands where the step began, the step's counts and
     // the cursor's move; and it moves the source's last good read. One that failed keeps its cause. It commits only while
@@ -122,20 +150,21 @@ impl Session {
                     .bind(values)
                     .execute(&mut *transaction)
                     .await?;
-                    let counts: Vec<(i32, &Sample)> = answer
+                    let counts: Vec<(ClosedDay, &Sample)> = answer
                         .days
                         .iter()
-                        .flat_map(|counted| counted.samples.iter().map(|sample| (counted.day.0, sample)))
+                        .flat_map(|counted| counted.samples.iter().map(|sample| (counted.closed, sample)))
                         .collect();
                     // A day already counted keeps its first count.
                     sqlx::query(
-                        "INSERT INTO day_counts (day, metric, subject, value, read_at_ms) \
-                         SELECT date '1970-01-01' + day, metric, subject, value, $1 \
-                         FROM UNNEST($2::int4[], $3::text[], $4::text[], $5::bigint[]) AS count (day, metric, subject, value) \
+                        "INSERT INTO day_counts (day, metric, subject, value, closes_at_ms, read_at_ms) \
+                         SELECT date '1970-01-01' + day, metric, subject, value, closes_at_ms, $1 \
+                         FROM UNNEST($2::int4[], $3::text[], $4::text[], $5::bigint[], $6::bigint[]) \
+                         AS count (day, metric, subject, value, closes_at_ms) \
                          ON CONFLICT DO NOTHING",
                     )
                     .bind(at)
-                    .bind(counts.iter().map(|(day, _)| *day).collect::<Vec<i32>>())
+                    .bind(counts.iter().map(|(closed, _)| closed.day.0).collect::<Vec<i32>>())
                     .bind(counts.iter().map(|(_, sample)| sample.metric.key()).collect::<Vec<&str>>())
                     .bind(
                         counts
@@ -144,6 +173,7 @@ impl Session {
                             .collect::<Vec<Option<&str>>>(),
                     )
                     .bind(counts.iter().map(|(_, sample)| sample.value).collect::<Vec<i64>>())
+                    .bind(counts.iter().map(|(closed, _)| closed.closes_at.0).collect::<Vec<i64>>())
                     .execute(&mut *transaction)
                     .await?;
                     // Two processes may both count themselves holders for a moment (INV-8), so the last good read only moves on.

@@ -131,13 +131,15 @@ A reading first loads from the service's own database what it already holds of t
 events and the latest `DAYS_BACK` closed days it has counted, on a session of its own; one that cannot be loaded is
 `store.read` and leaves the backend unread until the next tick. It then asks the backend, in this order:
 
-1. Today, in the owner's zone, at the reading's instant: `(to_timestamp(at) at time zone zone)::date`. Postgres decides
-   the day, so the service carries no time-zone database.
+1. The `DAYS_BACK`, 35, days before today in the owner's zone at the reading's instant, each with the instant it closed,
+   the instant the next day began there, in one statement: `(to_timestamp(at) at time zone zone)::date - n` for n from
+   1 to 35, and `extract(epoch from (day + 1)::timestamp at time zone zone)`. Postgres decides both, across a change of
+   the clocks too, so the service carries no time-zone database and nothing past the reading needs the zone.
 2. `one_paying()`, kept as `one.paying` at the reading's instant.
 3. `events_cursor` at `CURSOR_LAG`, 1 min, before the instant, which `events_cursor` cuts to the whole minute.
 4. For each allowlisted name, `events_counted` from the cursor the service holds to the backend's, while the backend's
    stands past it.
-5. For each of the `DAYS_BACK`, 35, closed days before today it has not counted, oldest first: `accounts_created`,
+5. For each of those days it has not counted, oldest first: `accounts_created`,
    `accounts_active` once for each product with that product's names, `one_periods_started` and `one_periods_refunded`.
    A day missed while the service was down, or while the backend could not be read, is counted as it returns, back to
    35 days, the month a report compares against; the backend keeps its events 180 days.
@@ -168,11 +170,13 @@ A reading the backend answered keeps, in one transaction, only while the lock is
 | What | Where | Kept |
 |---|---|---|
 | `one.paying` | `samples`, at the reading's instant | every reading |
-| each closed day's `accounts.created`, `accounts.active` by product, `one.periods_started`, `one.periods_refunded` | `day_counts`, under the day it counts, with the instant of the reading that counted it | once: a day already counted keeps its first count |
+| each closed day's `accounts.created`, `accounts.active` by product, `one.periods_started`, `one.periods_refunded` | `day_counts`, under the day it counts, at the instant the day closed in the owner's zone (`closes_at_ms`), with the instant of the reading that counted it (`read_at_ms`) | once: a day already counted keeps its first count |
 | `events.counted` for each allowlisted name, the events past the service's cursor and up to the backend's | `samples`, at the reading's instant | only while `events_cursor` still holds the id the step began from, which moves to where it ended in the same transaction |
 
 So the count for day D is the one row of `day_counts` with that day, metric and subject, or none while D is not counted
-yet; it never changes once written. An event is counted by the first step whose span holds its id, and no step is kept
+yet; it never changes once written. It stands at the instant D closed: rules and the report load day counts by
+`closes_at_ms` within a window (`Session::day_counts`), so a reading that counts several missed days places each at its
+own close and never sums them into one window. An event is counted by the first step whose span holds its id, and no step is kept
 twice: a second process that read from the same cursor in the moment both counted themselves holders finds the cursor
 moved and keeps none of its step. The first reading only places the cursor, so the events recorded before the service
 first read the backend are never counted. A backend cursor behind the service's, as after the backend's database was

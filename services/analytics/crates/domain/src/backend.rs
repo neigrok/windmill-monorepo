@@ -1,4 +1,4 @@
-use crate::{Event, Metric, Product, Sample};
+use crate::{Event, Metric, Product, Sample, UnixMillis};
 use std::time::Duration;
 
 // BACKEND_READ_EVERY (spec §13).
@@ -6,9 +6,9 @@ pub const BACKEND_READ_EVERY: Duration = Duration::from_secs(15 * 60);
 // CURSOR_LAG (spec §13): the cursor over events moves only past events recorded at least this long before the read, and
 // only by whole minutes, which `events_cursor` cuts to.
 pub const CURSOR_LAG: Duration = Duration::from_secs(60);
-// DAYS_BACK (spec §13): how many closed days before today a reading counts when it finds them not yet counted, so a day
-// missed while the service was down or the backend could not be read is counted when it returns. It reaches past the
-// month a report compares against.
+// DAYS_BACK (spec §13): how many closed days before today a reading asks the backend for, to count those not counted yet,
+// so a day missed while the service was down or the backend could not be read is counted when it returns. It reaches
+// past the month a report compares against.
 pub const DAYS_BACK: i32 = 35;
 
 // A day in the owner's time zone, from one midnight to the next (spec §3.2), as days since 1970-01-01.
@@ -20,17 +20,26 @@ pub struct Day(pub i32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EventId(pub i64);
 
+// A day closed in the owner's time zone, and the instant it closed: the instant the next day began there, as Postgres
+// decides it on the reader's session (spec §3.2, §7). A day's counts stand at that instant, so nothing past the reading
+// needs the zone, and a reading that counts several missed days places each at its own close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClosedDay {
+    pub day: Day,
+    pub closes_at: UnixMillis,
+}
+
 // One closed day, counted whole by one reading (spec §3.2, §7): the accounts created on it, the accounts active on it in
 // each product, and the paid periods started and refunded on it. A day is kept once; a later count of it is not kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CountedDay {
-    pub day: Day,
+    pub closed: ClosedDay,
     pub samples: Vec<Sample>,
 }
 
 impl CountedDay {
     pub fn new(
-        day: Day,
+        closed: ClosedDay,
         created: i64,
         active: impl Fn(Product) -> i64,
         started: i64,
@@ -45,7 +54,7 @@ impl CountedDay {
             Sample::count(Metric::OnePeriodsStarted, started),
             Sample::count(Metric::OnePeriodsRefunded, refunded),
         ]);
-        Self { day, samples }
+        Self { closed, samples }
     }
 }
 
@@ -94,47 +103,19 @@ pub struct Counted {
 }
 
 impl Counted {
-    // The closed days a reading on `today` counts, oldest first: each of the DAYS_BACK days before today not counted yet.
-    pub fn days_to_count(&self, today: Day) -> Vec<Day> {
-        (today.0 - DAYS_BACK..today.0)
-            .map(Day)
-            .filter(|day| !self.days.contains(day))
+    // Of the days the backend says have closed, those a reading counts: each one not counted yet, in the order given.
+    pub fn days_to_count(&self, closed: impl IntoIterator<Item = ClosedDay>) -> Vec<ClosedDay> {
+        closed
+            .into_iter()
+            .filter(|closed| !self.days.contains(&closed.day))
             .collect()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Counted, CountedDay, DAYS_BACK, Day, EventId, EventStep};
-    use crate::{Event, Metric, Product, Sample};
-
-    #[test]
-    fn a_reading_counts_each_of_the_closed_days_before_today_it_has_not_counted_oldest_first() {
-        let today = Day(20_430);
-        let never = Counted::default();
-        let yesterday_done = Counted {
-            cursor: None,
-            days: vec![Day(20_429), Day(20_400)],
-        };
-        let all_done = Counted {
-            cursor: None,
-            days: (20_430 - DAYS_BACK..20_431).map(Day).collect(),
-        };
-
-        assert_eq!(
-            never.days_to_count(today),
-            (20_395..20_430).map(Day).collect::<Vec<_>>()
-        );
-        assert_eq!(never.days_to_count(today).len(), 35);
-        assert_eq!(
-            yesterday_done.days_to_count(today),
-            (20_395..20_429)
-                .filter(|day| *day != 20_400)
-                .map(Day)
-                .collect::<Vec<_>>()
-        );
-        assert_eq!(all_done.days_to_count(today), []);
-    }
+    use super::{ClosedDay, CountedDay, Day, EventId, EventStep};
+    use crate::{Event, Metric, Product, Sample, UnixMillis};
 
     #[test]
     fn events_are_counted_only_past_the_cursor_the_service_holds_and_only_when_the_backends_moved_past_it()
@@ -193,10 +174,14 @@ mod tests {
             Product::Journal => 2,
             Product::Gym => 1,
         };
+        let closed = ClosedDay {
+            day: Day(20_429),
+            closes_at: UnixMillis(1_765_170_000_000),
+        };
         assert_eq!(
-            CountedDay::new(Day(20_429), 7, active, 4, 1),
+            CountedDay::new(closed, 7, active, 4, 1),
             CountedDay {
-                day: Day(20_429),
+                closed,
                 samples: vec![
                     Sample::count(Metric::AccountsCreated, 7),
                     Sample::count(Metric::AccountsActive(Product::Roadmap), 3),

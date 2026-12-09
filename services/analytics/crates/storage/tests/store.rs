@@ -1,6 +1,6 @@
 use analytics_domain::{
-    Answer, Cause, Counted, CountedDay, DAYS_BACK, Day, Event, EventId, EventStep, Metric, NanoUsd,
-    Pool, Provider, ReadState, Reading, Sample, Source, UnixMillis,
+    Answer, Cause, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, Event, EventId, EventStep,
+    Metric, NanoUsd, Pool, Product, Provider, ReadState, Reading, Sample, Source, UnixMillis,
 };
 use analytics_storage::{Lock, LockAttempt, Recorded, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
@@ -416,7 +416,11 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
     let database = Database::new().await;
     let store = migrated(&database).await;
     let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
-    let day = |day: i32, created: i64| CountedDay::new(Day(day), created, |_| created + 1, 1, 0);
+    let closed = |day: i32| ClosedDay {
+        day: Day(day),
+        closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 + 5 * 3_600_000),
+    };
+    let day = |day: i32, created: i64| CountedDay::new(closed(day), created, |_| created + 1, 1, 0);
     let step = |from: Option<i64>, to: i64, count: i64| {
         EventStep::new(from.map(EventId), EventId(to), |_| count)
     };
@@ -481,8 +485,8 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
     session.close().await;
 
     let mut admin = database.admin().await;
-    let days: Vec<(String, String, Option<String>, i64, i64)> = sqlx::query_as(
-        "SELECT day::text, metric, subject, value, read_at_ms FROM day_counts \
+    let days: Vec<(String, String, Option<String>, i64, i64, i64)> = sqlx::query_as(
+        "SELECT day::text, metric, subject, value, closes_at_ms, read_at_ms FROM day_counts \
          ORDER BY day, metric COLLATE \"C\", subject COLLATE \"C\"",
     )
     .fetch_all(&mut admin)
@@ -499,13 +503,14 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
         .fetch_all(&mut admin)
         .await
         .unwrap();
-    let counted_day = |text: &str, created: i64, at: i64| {
+    let counted_day = |day: i32, text: &str, created: i64, at: i64| {
         let row = |metric: &str, subject: Option<&str>, value: i64| {
             (
                 text.to_owned(),
                 metric.to_owned(),
                 subject.map(str::to_owned),
                 value,
+                closed(day).closes_at.0,
                 at,
             )
         };
@@ -566,9 +571,9 @@ async fn a_closed_day_is_kept_once_and_a_step_of_counted_events_only_from_where_
     assert_eq!(
         days,
         [
-            counted_day("2025-11-08", 3, 1_000),
-            counted_day("2025-11-09", 5, 1_000),
-            counted_day("2025-11-10", 7, 2_000),
+            counted_day(20_400, "2025-11-08", 3, 1_000),
+            counted_day(20_401, "2025-11-09", 5, 1_000),
+            counted_day(20_402, "2025-11-10", 7, 2_000),
         ]
         .concat()
     );
@@ -583,7 +588,13 @@ async fn the_counted_days_loaded_are_the_latest_days_back_however_many_are_kept(
     let store = migrated(&database).await;
     let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
     let days: Vec<CountedDay> = (20_300..20_400)
-        .map(|day| CountedDay::new(Day(day), 1, |_| 1, 0, 0))
+        .map(|day| {
+            let closed = ClosedDay {
+                day: Day(day),
+                closes_at: UnixMillis(i64::from(day + 1) * 86_400_000),
+            };
+            CountedDay::new(closed, 1, |_| 1, 0, 0)
+        })
         .collect();
     session
         .record(
@@ -609,6 +620,100 @@ async fn the_counted_days_loaded_are_the_latest_days_back_however_many_are_kept(
             days: (20_400 - DAYS_BACK..20_400).rev().map(Day).collect()
         }
     );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn day_counts_are_loaded_at_the_instant_their_day_closed_when_it_falls_after_a_windows_start_and_by_its_end()
+ {
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let hour = 3_600_000;
+    let closed = |day: i32, closes_at: i64| ClosedDay {
+        day: Day(day),
+        closes_at: UnixMillis(closes_at),
+    };
+    // One reading counts three missed days; the third runs 23 hours, as a day whose clocks go forward does.
+    let days = vec![
+        CountedDay::new(closed(20_400, 10 * hour), 1, |_| 2, 3, 4),
+        CountedDay::new(closed(20_401, 34 * hour), 5, |_| 6, 7, 8),
+        CountedDay::new(closed(20_402, 57 * hour), 9, |_| 10, 11, 12),
+    ];
+    session
+        .record(
+            &Reading {
+                source: Source::Backend,
+                at: UnixMillis(100 * hour),
+                outcome: Ok(Answer {
+                    days,
+                    ..Answer::default()
+                }),
+            },
+            || true,
+        )
+        .await
+        .unwrap();
+    let refunded = [Metric::OnePeriodsRefunded];
+    let refunds = session
+        .day_counts(&refunded, UnixMillis(10 * hour), UnixMillis(57 * hour))
+        .await;
+    let earlier = session
+        .day_counts(
+            &[
+                Metric::OnePeriodsRefunded,
+                Metric::AccountsActive(Product::Gym),
+            ],
+            UnixMillis(10 * hour - 1),
+            UnixMillis(57 * hour - 1),
+        )
+        .await;
+    let after_the_last = session
+        .day_counts(&refunded, UnixMillis(57 * hour), UnixMillis(100 * hour))
+        .await;
+    let mut admin = database.admin().await;
+    sqlx::query(
+        "INSERT INTO day_counts (day, metric, subject, value, closes_at_ms, read_at_ms) \
+         VALUES ('2025-11-11', 'one.refund', NULL, 1, $1, $2)",
+    )
+    .bind(80 * hour)
+    .bind(100 * hour)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let unknown = session
+        .day_counts(&refunded, UnixMillis(0), UnixMillis(100 * hour))
+        .await;
+    session.close().await;
+    admin.close().await.unwrap();
+
+    let refund = |at: i64, value: i64| {
+        (
+            UnixMillis(at),
+            Sample::count(Metric::OnePeriodsRefunded, value),
+        )
+    };
+    let gym = |at: i64, value: i64| {
+        (
+            UnixMillis(at),
+            Sample::count(Metric::AccountsActive(Product::Gym), value),
+        )
+    };
+    assert_eq!(
+        refunds,
+        Ok(vec![refund(34 * hour, 8), refund(57 * hour, 12)])
+    );
+    assert_eq!(
+        earlier,
+        Ok(vec![
+            gym(10 * hour, 2),
+            refund(10 * hour, 4),
+            gym(34 * hour, 6),
+            refund(34 * hour, 8),
+        ])
+    );
+    assert_eq!(after_the_last, Ok(vec![]));
+    assert_eq!(unknown, Err(StoreError::Decode));
     database.finish().await;
 }
 

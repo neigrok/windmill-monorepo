@@ -1,6 +1,6 @@
 use analytics_domain::{
-    Answer, Cause, Counted, CountedDay, Day, Event, EventId, EventStep, Metric, Product, Sample,
-    Sqlstate, UnixMillis,
+    Answer, Cause, ClosedDay, Counted, CountedDay, Day, Event, EventId, EventStep, Metric, Product,
+    Sample, Sqlstate, UnixMillis,
 };
 use analytics_sources::{BackendSource, SetupFailure, TimeZone};
 use sqlx::{Connection, PgConnection};
@@ -132,10 +132,21 @@ impl Backend {
     }
 }
 
+// A day closed in New York, which closes as the next begins there. Daylight time, four hours behind UTC, runs until 02:00
+// on 2026-11-01: each day through 2026-10-31 closes at 04:00 UTC the next day, 2026-11-01 runs 25 hours, and each day from
+// it closes at 05:00 UTC.
+fn closed_in_new_york(day: i32) -> ClosedDay {
+    let behind = if day < 20_758 { 4 } else { 5 };
+    ClosedDay {
+        day: Day(day),
+        closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 + behind * 3_600_000),
+    }
+}
+
 // A closed day's counts: accounts created, accounts active in roadmap, journal and gym, periods started and refunded.
 fn closed(day: i32, created: i64, active: [i64; 3], started: i64, refunded: i64) -> CountedDay {
     CountedDay::new(
-        Day(day),
+        closed_in_new_york(day),
         created,
         |product| match product {
             Product::Roadmap => active[0],
@@ -312,6 +323,58 @@ async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_t
             }),
             ..Answer::default()
         })
+    );
+}
+
+#[tokio::test]
+async fn a_day_closes_as_the_next_begins_in_the_owners_zone_ahead_of_utc_and_when_its_clocks_go_forward()
+ {
+    let backend = Backend::new().await;
+    let ahead = BackendSource::new(
+        &backend.reader,
+        TimeZone::new("Pacific/Auckland".to_owned()),
+    )
+    .unwrap();
+    // 2026-10-10 at 12:00 UTC is 01:00 on 2026-10-11 in Auckland, so 2026-10-10 closed there an hour before.
+    let early = ahead
+        .read(
+            backend.at("2026-10-10T12:00:00Z").await,
+            &Counted::default(),
+        )
+        .await;
+    let behind = backend
+        .source()
+        .read(
+            backend.at("2026-12-03T12:00:00Z").await,
+            &Counted::default(),
+        )
+        .await;
+    backend.finish().await;
+
+    let closes = |answer: Result<Answer, Cause>| -> Vec<ClosedDay> {
+        answer
+            .unwrap()
+            .days
+            .iter()
+            .map(|counted| counted.closed)
+            .collect()
+    };
+    // Auckland is twelve hours ahead of UTC until 02:00 on 2026-09-27, when its clocks go forward to thirteen: each day
+    // through 2026-09-26 closes at 12:00 UTC on its own date, 2026-09-27 runs 23 hours, and each day from it closes at
+    // 11:00 UTC.
+    let auckland: Vec<ClosedDay> = (20_702..20_737)
+        .map(|day| {
+            let ahead = if day < 20_723 { 12 } else { 13 };
+            ClosedDay {
+                day: Day(day),
+                closes_at: UnixMillis((i64::from(day) + 1) * 86_400_000 - ahead * 3_600_000),
+            }
+        })
+        .collect();
+    assert_eq!(closes(early), auckland);
+    assert_eq!(
+        closes(behind),
+        (20_755..20_790).map(closed_in_new_york).collect::<Vec<_>>()
     );
 }
 

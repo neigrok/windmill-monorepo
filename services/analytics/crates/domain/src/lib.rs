@@ -5,7 +5,8 @@ mod samples;
 
 pub use ai::{BackgroundHour, Budget, Fuse, Period, SharedLedger};
 pub use backend::{
-    BACKEND_READ_EVERY, CURSOR_LAG, Counted, CountedDay, DAYS_BACK, Day, EventId, EventStep,
+    BACKEND_READ_EVERY, CURSOR_LAG, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, EventId,
+    EventStep,
 };
 pub use money::NanoUsd;
 pub use samples::{

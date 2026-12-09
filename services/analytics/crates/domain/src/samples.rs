@@ -308,9 +308,29 @@ impl Metric {
             | Self::OnePeriodsRefunded => Unit::Count,
         }
     }
+
+    // The source whose readings give the metric.
+    pub fn source(self) -> Source {
+        match self {
+            Self::PoolSpent(_)
+            | Self::PoolHeld(_)
+            | Self::PoolLimit(_)
+            | Self::PoolResetsAt(_)
+            | Self::FusePaused(_)
+            | Self::FuseSpent(_)
+            | Self::BackgroundHourUsed => Source::Ai,
+            Self::AccountsCreated
+            | Self::AccountsActive(_)
+            | Self::EventsCounted(_)
+            | Self::OnePaying
+            | Self::OnePeriodsStarted
+            | Self::OnePeriodsRefunded => Source::Backend,
+        }
+    }
 }
 
-// One value of one metric (spec D-4), at the instant of the reading that produced it.
+// One value of one metric (spec D-4). It stands at the instant of the reading that produced it, except a closed day's
+// count, which stands at the instant its day closed in the owner's time zone (`ClosedDay`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
     pub metric: Metric,
@@ -441,58 +461,115 @@ mod tests {
     };
 
     #[test]
-    fn each_metric_names_its_key_subject_and_unit_as_the_spec_lists_them() {
-        let named: Vec<(&str, Option<&str>, &str)> = Metric::every()
+    fn each_metric_names_its_key_subject_unit_and_source_as_the_spec_lists_them() {
+        let named: Vec<(&str, Option<&str>, &str, &str)> = Metric::every()
             .iter()
-            .map(|metric| (metric.key(), metric.subject(), metric.unit().as_str()))
+            .map(|metric| {
+                (
+                    metric.key(),
+                    metric.subject(),
+                    metric.unit().as_str(),
+                    metric.source().as_str(),
+                )
+            })
             .collect();
 
         let pool = |subject| {
             [
-                ("ai.pool.spent", Some(subject), "nano_usd"),
-                ("ai.pool.held", Some(subject), "nano_usd"),
-                ("ai.pool.limit", Some(subject), "nano_usd"),
-                ("ai.pool.resets_at", Some(subject), "ms"),
+                ("ai.pool.spent", Some(subject), "nano_usd", "ai"),
+                ("ai.pool.held", Some(subject), "nano_usd", "ai"),
+                ("ai.pool.limit", Some(subject), "nano_usd", "ai"),
+                ("ai.pool.resets_at", Some(subject), "ms", "ai"),
             ]
         };
         let fuse = |subject| {
             [
-                ("ai.fuse.paused", Some(subject), "flag"),
-                ("ai.fuse.spent", Some(subject), "nano_usd"),
+                ("ai.fuse.paused", Some(subject), "flag", "ai"),
+                ("ai.fuse.spent", Some(subject), "nano_usd", "ai"),
             ]
         };
-        let expected: Vec<(&str, Option<&str>, &str)> = [
+        let expected: Vec<(&str, Option<&str>, &str, &str)> = [
             pool("free_day").as_slice(),
             &pool("free_month"),
             &pool("background_day"),
             &pool("background_month"),
             &fuse("anthropic"),
             &fuse("openai"),
-            &[("ai.background_hour.used", None, "nano_usd")],
-            &[("accounts.created", None, "count")],
+            &[("ai.background_hour.used", None, "nano_usd", "ai")],
+            &[("accounts.created", None, "count", "backend")],
             &[
-                ("accounts.active", Some("roadmap"), "count"),
-                ("accounts.active", Some("journal"), "count"),
-                ("accounts.active", Some("gym"), "count"),
+                ("accounts.active", Some("roadmap"), "count", "backend"),
+                ("accounts.active", Some("journal"), "count", "backend"),
+                ("accounts.active", Some("gym"), "count", "backend"),
             ],
             &[
-                ("events.counted", Some("birth"), "count"),
-                ("events.counted", Some("roadmap_board_complete"), "count"),
-                ("events.counted", Some("roadmap_board_edit"), "count"),
-                ("events.counted", Some("roadmap_coach_turn"), "count"),
-                ("events.counted", Some("journal_line_saved"), "count"),
-                ("events.counted", Some("journal_talk_started"), "count"),
-                ("events.counted", Some("gym_session_started"), "count"),
-                ("events.counted", Some("gym_set_logged"), "count"),
-                ("events.counted", Some("gym_session_finished"), "count"),
-                ("events.counted", Some("gym_routine_saved"), "count"),
-                ("events.counted", Some("gym_bodyweight_saved"), "count"),
-                ("events.counted", Some("gym_ask_started"), "count"),
+                ("events.counted", Some("birth"), "count", "backend"),
+                (
+                    "events.counted",
+                    Some("roadmap_board_complete"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("roadmap_board_edit"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("roadmap_coach_turn"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("journal_line_saved"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("journal_talk_started"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("gym_session_started"),
+                    "count",
+                    "backend",
+                ),
+                ("events.counted", Some("gym_set_logged"), "count", "backend"),
+                (
+                    "events.counted",
+                    Some("gym_session_finished"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("gym_routine_saved"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("gym_bodyweight_saved"),
+                    "count",
+                    "backend",
+                ),
+                (
+                    "events.counted",
+                    Some("gym_ask_started"),
+                    "count",
+                    "backend",
+                ),
             ],
             &[
-                ("one.paying", None, "count"),
-                ("one.periods_started", None, "count"),
-                ("one.periods_refunded", None, "count"),
+                ("one.paying", None, "count", "backend"),
+                ("one.periods_started", None, "count", "backend"),
+                ("one.periods_refunded", None, "count", "backend"),
             ],
         ]
         .concat();

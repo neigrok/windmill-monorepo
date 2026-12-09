@@ -726,8 +726,9 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
         .fetch_one(&mut store)
         .await
         .unwrap();
-    let days: (i64, i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(DISTINCT day), count(DISTINCT read_at_ms) FROM day_counts",
+    let days: (i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*), count(DISTINCT day), count(DISTINCT read_at_ms), count(*) FILTER (WHERE closes_at_ms = \
+         extract(epoch FROM (day + 1)::timestamp AT TIME ZONE 'America/New_York') * 1000) FROM day_counts",
     )
     .fetch_one(&mut store)
     .await
@@ -768,7 +769,7 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
         ]
     );
     assert_eq!(cursor, 9);
-    assert_eq!(days, (210, 35, 1));
+    assert_eq!(days, (210, 35, 1, 210));
     assert_eq!(
         yesterday,
         [

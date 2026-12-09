@@ -125,7 +125,8 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   select metric, subject, value from samples where read_at_ms = (select max(read_at_ms) from samples)
   order by metric, subject"
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
-  select day, metric, subject, value from day_counts where day >= current_date - 3 order by day, metric, subject"
+  select day, metric, subject, value, to_timestamp(closes_at_ms / 1000.0) as closed from day_counts
+  where day >= current_date - 3 order by day, metric, subject"
 docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "select event_id from events_cursor"
 ```
 
@@ -238,7 +239,8 @@ A source that is never read, `backend: false` on `service.start`, is stale too: 
 zone is `malformed`. The deploy's lines for `analytics-db` say which secret is missing.
 
 The counts it kept are checked against the backend by calling the same functions as the reader (below). A day's row in
-`day_counts` is the count of that day at the instant `read_at_ms`, and is never written again; `events.counted`
+`day_counts` is the count of that day taken by the reading at `read_at_ms`; it stands at `closes_at_ms`, the instant the
+day closed in the owner's time zone, and is never written again; `events.counted`
 samples are the events of the step each reading took, so a day's events are the steps read that day. After the
 backend's database is restored from a backup, its events' ids may stand behind the cursor: the next reading counts
 nothing and takes the cursor back to the backend's, and the readings after it count the events recorded since.

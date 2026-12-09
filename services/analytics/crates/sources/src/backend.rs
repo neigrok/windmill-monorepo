@@ -1,7 +1,7 @@
 use crate::SetupFailure;
 use analytics_domain::{
-    Answer, CURSOR_LAG, Cause, Counted, CountedDay, Day, Event, EventId, EventStep, Metric,
-    Product, Sample, Sqlstate, UnixMillis,
+    Answer, CURSOR_LAG, Cause, ClosedDay, Counted, CountedDay, DAYS_BACK, Day, Event, EventId,
+    EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
 };
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
@@ -42,17 +42,23 @@ impl BackendSource {
     }
 
     // One reading at `at`, from what the service holds of the backend's counts: accounts paying now; the step from the
-    // service's cursor over events to where the backend's stands, CURSOR_LAG before `at`; and each closed day before the
-    // owner's today at `at` that the service has not counted. Any call that fails fails the reading with one cause.
+    // service's cursor over events to where the backend's stands, CURSOR_LAG before `at`; and each of the DAYS_BACK days
+    // before the owner's today at `at` that the service has not counted, with the instant it closed, both as Postgres
+    // decides them in the owner's zone. Any call that fails fails the reading with one cause.
     pub async fn read(&self, at: UnixMillis, counted: &Counted) -> Result<Answer, Cause> {
         let reading = async {
             let mut session = PgConnection::connect_with(&self.options).await?;
-            let today: i32 = sqlx::query_scalar(
-                "SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date - date '1970-01-01'",
+            let closed: Vec<(i32, i64)> = sqlx::query_as(
+                "SELECT day - date '1970-01-01', \
+                 (extract(epoch FROM (day + 1)::timestamp AT TIME ZONE $2) * 1000)::bigint \
+                 FROM generate_series(1, $3) AS back, \
+                 LATERAL (SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date - back AS day) AS closed \
+                 ORDER BY day",
             )
             .bind(at.0)
             .bind(&self.zone.0)
-            .fetch_one(&mut session)
+            .bind(DAYS_BACK)
+            .fetch_all(&mut session)
             .await?;
             let paying: i64 = sqlx::query_scalar("SELECT analytics_reader.one_paying()")
                 .fetch_one(&mut session)
@@ -85,11 +91,15 @@ impl BackendSource {
                 (product, names)
             });
             let mut days = Vec::new();
-            for day in counted.days_to_count(Day(today)) {
+            let closed = closed.into_iter().map(|(day, closes_at)| ClosedDay {
+                day: Day(day),
+                closes_at: UnixMillis(closes_at),
+            });
+            for closed in counted.days_to_count(closed) {
                 let created: i64 = sqlx::query_scalar(
                     "SELECT analytics_reader.accounts_created(date '1970-01-01' + $1::int4)",
                 )
-                .bind(day.0)
+                .bind(closed.day.0)
                 .fetch_one(&mut session)
                 .await?;
                 let mut active = HashMap::new();
@@ -97,7 +107,7 @@ impl BackendSource {
                     let count: i64 = sqlx::query_scalar(
                         "SELECT analytics_reader.accounts_active(date '1970-01-01' + $1::int4, $2)",
                     )
-                    .bind(day.0)
+                    .bind(closed.day.0)
                     .bind(names)
                     .fetch_one(&mut session)
                     .await?;
@@ -107,11 +117,11 @@ impl BackendSource {
                     "SELECT analytics_reader.one_periods_started(date '1970-01-01' + $1::int4), \
                      analytics_reader.one_periods_refunded(date '1970-01-01' + $1::int4)",
                 )
-                .bind(day.0)
+                .bind(closed.day.0)
                 .fetch_one(&mut session)
                 .await?;
                 days.push(CountedDay::new(
-                    day,
+                    closed,
                     created,
                     |product| active.get(&product).copied().unwrap_or(0),
                     started,
