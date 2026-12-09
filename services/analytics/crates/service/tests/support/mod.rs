@@ -5,9 +5,11 @@ use serde_json::Value;
 use sqlx::{Connection, PgConnection};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::MutexGuard;
 
 // Unique across runs by the process id and the time, and across a run's parallel tests by a counter.
 pub fn unique(prefix: &str) -> String {
@@ -48,6 +50,98 @@ impl Database {
 
     pub async fn finish(self) {
         let mut admin = self.admin().await;
+        execute(
+            &mut admin,
+            format!("DROP DATABASE {} WITH (FORCE)", self.name),
+        )
+        .await;
+    }
+}
+
+// The reader's role, its password and its two sessions belong to the whole server, so one test at a time holds a backend.
+static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+// The backend's database for one test, built from db/schema.sql as migrate builds it, with windmill_analytics_reader
+// provisioned on it as analytics-db's provision.sh provisions it, counting days in New York; dropped by `finish`.
+pub struct Backend {
+    pub name: String,
+    pub url: String,
+    pub source: String,
+    pub reader: String,
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl Backend {
+    pub async fn new() -> Self {
+        let turn = TURN.lock().await;
+        let source = std::env::var("ANALYTICS_TEST_DATABASE_URL")
+            .expect("service tests need a disposable PostgreSQL in ANALYTICS_TEST_DATABASE_URL");
+        let name = unique("windmill");
+        let password = unique("reader").replace('_', "");
+        let mut admin = PgConnection::connect(&source).await.unwrap();
+        execute(&mut admin, format!("CREATE DATABASE {name}")).await;
+        // The role as provision.sh signs it in.
+        execute(
+            &mut admin,
+            format!(
+                "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'windmill_analytics_reader') \
+                 THEN CREATE ROLE windmill_analytics_reader; END IF; END $$; \
+                 ALTER ROLE windmill_analytics_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE \
+                 NOREPLICATION NOBYPASSRLS PASSWORD '{password}'"
+            ),
+        )
+        .await;
+        admin.close().await.unwrap();
+        let (base, _) = source.rsplit_once('/').unwrap();
+        let (_, host) = base.split_once('@').unwrap();
+        let backend = Self {
+            reader: format!("postgresql://windmill_analytics_reader:{password}@{host}/{name}"),
+            url: format!("{base}/{name}"),
+            name,
+            source,
+            _turn: turn,
+        };
+        let psql = |arguments: &[&str]| {
+            let output = Command::new("psql")
+                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."))
+                .args(["-XAq", "-v", "ON_ERROR_STOP=1"])
+                .args(arguments)
+                .arg(&backend.url)
+                .output()
+                .expect("service tests provision the reader with psql");
+            assert!(
+                output.status.success(),
+                "psql failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        psql(&["-f", "backend/db/schema.sql"]);
+        psql(&[
+            "-1",
+            "-v",
+            "VERBOSITY=terse",
+            "-v",
+            "zone=America/New_York",
+            "-c",
+            "set client_min_messages = warning",
+            "-f",
+            "backend/deploy/analytics-db/reader.sql",
+        ]);
+        backend
+    }
+
+    pub async fn admin(&self) -> PgConnection {
+        PgConnection::connect(&self.url).await.unwrap()
+    }
+
+    pub async fn run(&self, sql: &str) {
+        let mut admin = self.admin().await;
+        execute(&mut admin, sql.to_owned()).await;
+        admin.close().await.unwrap();
+    }
+
+    pub async fn finish(self) {
+        let mut admin = PgConnection::connect(&self.source).await.unwrap();
         execute(
             &mut admin,
             format!("DROP DATABASE {} WITH (FORCE)", self.name),

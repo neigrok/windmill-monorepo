@@ -1,0 +1,580 @@
+use analytics_domain::{
+    Answer, Cause, Counted, CountedDay, Day, Event, EventId, EventStep, Metric, Product, Sample,
+    Sqlstate, UnixMillis,
+};
+use analytics_sources::{BackendSource, SetupFailure, TimeZone};
+use sqlx::{Connection, PgConnection};
+use std::fmt::{Debug, Display};
+use std::process::Command;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::{Mutex, MutexGuard};
+
+static_assertions::assert_not_impl_any!(BackendSource: Debug, Display);
+static_assertions::assert_not_impl_any!(TimeZone: Debug, Display);
+
+// The reader's role, its password and its two sessions belong to the whole server, so one test at a time holds a backend.
+static TURN: Mutex<()> = Mutex::const_new(());
+
+// The backend's database for one test, built from db/schema.sql as migrate builds it, with windmill_analytics_reader
+// provisioned on it as analytics-db's provision.sh provisions it, counting days in New York; dropped by `finish`.
+struct Backend {
+    name: String,
+    url: String,
+    source: String,
+    reader: String,
+    _turn: MutexGuard<'static, ()>,
+}
+
+impl Backend {
+    async fn new() -> Self {
+        let turn = TURN.lock().await;
+        let source = std::env::var("ANALYTICS_TEST_DATABASE_URL")
+            .expect("source tests need a disposable PostgreSQL in ANALYTICS_TEST_DATABASE_URL");
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let name = format!("windmill_{}_{nanos}", std::process::id());
+        let password = format!("{nanos:x}{:x}", std::process::id());
+        let mut admin = PgConnection::connect(&source).await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        // The role as provision.sh signs it in.
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'windmill_analytics_reader') \
+             THEN CREATE ROLE windmill_analytics_reader; END IF; END $$; \
+             ALTER ROLE windmill_analytics_reader WITH LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION \
+             NOBYPASSRLS PASSWORD '{password}'"
+        )))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+        admin.close().await.unwrap();
+        let (base, _) = source.rsplit_once('/').unwrap();
+        let url = format!("{base}/{name}");
+        let (_, host) = base.split_once('@').unwrap();
+        let backend = Self {
+            reader: format!("postgresql://windmill_analytics_reader:{password}@{host}/{name}"),
+            url,
+            name,
+            source,
+            _turn: turn,
+        };
+        let psql = |arguments: &[&str]| {
+            let output = Command::new("psql")
+                .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../.."))
+                .args(["-XAq", "-v", "ON_ERROR_STOP=1"])
+                .args(arguments)
+                .arg(&backend.url)
+                .output()
+                .expect("source tests provision the reader with psql");
+            assert!(
+                output.status.success(),
+                "psql failed: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+        psql(&["-f", "backend/db/schema.sql"]);
+        psql(&[
+            "-1",
+            "-v",
+            "VERBOSITY=terse",
+            "-v",
+            "zone=America/New_York",
+            "-c",
+            "set client_min_messages = warning",
+            "-f",
+            "backend/deploy/analytics-db/reader.sql",
+        ]);
+        backend
+    }
+
+    async fn admin(&self) -> PgConnection {
+        PgConnection::connect(&self.url).await.unwrap()
+    }
+
+    async fn run(&self, sql: &str) {
+        let mut admin = self.admin().await;
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql.to_owned()))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        admin.close().await.unwrap();
+    }
+
+    // The instant `moment` names, as the backend's database reads it.
+    async fn at(&self, moment: &str) -> UnixMillis {
+        let mut admin = self.admin().await;
+        let at = sqlx::query_scalar("SELECT (extract(epoch FROM $1::timestamptz) * 1000)::bigint")
+            .bind(moment)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        admin.close().await.unwrap();
+        UnixMillis(at)
+    }
+
+    fn source(&self) -> BackendSource {
+        BackendSource::new(&self.reader, TimeZone::new("America/New_York".to_owned())).unwrap()
+    }
+
+    async fn finish(self) {
+        let mut admin = PgConnection::connect(&self.source).await.unwrap();
+        sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+}
+
+// A closed day's counts: accounts created, accounts active in roadmap, journal and gym, periods started and refunded.
+fn closed(day: i32, created: i64, active: [i64; 3], started: i64, refunded: i64) -> CountedDay {
+    CountedDay::new(
+        Day(day),
+        created,
+        |product| match product {
+            Product::Roadmap => active[0],
+            Product::Journal => active[1],
+            Product::Gym => active[2],
+        },
+        started,
+        refunded,
+    )
+}
+
+// A step's samples: each allowlisted name's count, 0 for every name not listed.
+fn counted(counts: &[(Event, i64)]) -> Vec<Sample> {
+    Event::ALL
+        .iter()
+        .map(|&event| {
+            let count = counts
+                .iter()
+                .find(|(named, _)| *named == event)
+                .map_or(0, |(_, count)| *count);
+            Sample::count(Metric::EventsCounted(event), count)
+        })
+        .collect()
+}
+
+fn paying(count: i64) -> Vec<Sample> {
+    vec![Sample::count(Metric::OnePaying, count)]
+}
+
+const ACCOUNTS: &str = "
+    INSERT INTO users (id, email, created_at) VALUES
+      ('00000000-0000-0000-0000-000000000001', 'one@example.invalid', '2026-12-01T04:59:59.999Z'),
+      ('00000000-0000-0000-0000-000000000002', 'two@example.invalid', '2026-12-01T05:00:00Z'),
+      ('00000000-0000-0000-0000-000000000003', 'three@example.invalid', '2026-12-02T04:59:59Z'),
+      ('00000000-0000-0000-0000-000000000004', 'four@example.invalid', '2026-12-02T05:00:00Z'),
+      ('00000000-0000-0000-0000-000000000005', 'five@example.invalid', '2026-12-03T05:00:00Z'),
+      ('00000000-0000-0000-0000-000000000006', 'six@example.invalid', '2026-10-29T03:59:59Z'),
+      ('00000000-0000-0000-0000-000000000007', 'seven@example.invalid', '2026-10-29T04:00:00Z');
+    INSERT INTO account_entitlements (account_id, production_access_until, entitlement, seq) VALUES
+      ('00000000-0000-0000-0000-000000000001', (extract(epoch from now() + interval '1 day') * 1000)::bigint, '{}', 1),
+      ('00000000-0000-0000-0000-000000000002', (extract(epoch from now() + interval '1 hour') * 1000)::bigint, '{}', 2),
+      ('00000000-0000-0000-0000-000000000003', null, '{}', 3),
+      ('00000000-0000-0000-0000-000000000004', (extract(epoch from now() - interval '1 second') * 1000)::bigint, '{}', 4);
+    INSERT INTO period_grants (period_id, account_id, period_start_ms, period_end_ms, recorded_seq, refunded_at_ms,
+                               statement_epoch, statement_seq) VALUES
+      ('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000001',
+       (extract(epoch from timestamptz '2026-12-01T05:00:00Z') * 1000)::bigint,
+       (extract(epoch from timestamptz '2026-12-31T05:00:00Z') * 1000)::bigint, 1, null, 'e', 1),
+      ('00000000-0000-0000-0000-000000000012', '00000000-0000-0000-0000-000000000002',
+       (extract(epoch from timestamptz '2026-12-02T04:00:00Z') * 1000)::bigint,
+       (extract(epoch from timestamptz '2027-01-02T04:00:00Z') * 1000)::bigint, 2,
+       (extract(epoch from timestamptz '2026-12-01T04:59:59.999Z') * 1000)::bigint, 'e', 2),
+      ('00000000-0000-0000-0000-000000000013', '00000000-0000-0000-0000-000000000003',
+       (extract(epoch from timestamptz '2026-12-01T04:59:59.999Z') * 1000)::bigint,
+       (extract(epoch from timestamptz '2026-12-31T04:59:59.999Z') * 1000)::bigint, 3,
+       (extract(epoch from timestamptz '2026-12-01T05:00:00Z') * 1000)::bigint, 'e', 3),
+      ('00000000-0000-0000-0000-000000000014', '00000000-0000-0000-0000-000000000004',
+       (extract(epoch from timestamptz '2026-12-02T05:00:00Z') * 1000)::bigint,
+       (extract(epoch from timestamptz '2027-01-02T05:00:00Z') * 1000)::bigint, 4,
+       (extract(epoch from timestamptz '2026-12-02T04:00:00Z') * 1000)::bigint, 'e', 4);
+";
+
+#[tokio::test]
+async fn each_metric_is_counted_exactly_by_the_owners_day_and_events_only_past_the_cursor_the_service_holds()
+ {
+    let backend = Backend::new().await;
+    backend.run(ACCOUNTS).await;
+    // In New York, 2026-12-01 runs from 05:00 UTC to 05:00 UTC the next day.
+    backend
+        .run(
+            "INSERT INTO events (id, ts, user_id, name) VALUES
+              (1, '2026-12-01T04:30:00Z', '00000000-0000-0000-0000-000000000002', 'journal_talk_started'),
+              (2, '2026-12-01T06:00:00Z', '00000000-0000-0000-0000-000000000001', 'birth'),
+              (3, '2026-12-01T20:00:00Z', '00000000-0000-0000-0000-000000000001', 'roadmap_board_edit'),
+              (4, '2026-12-01T21:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged'),
+              (5, '2026-12-01T07:00:00Z', '00000000-0000-0000-0000-000000000002', 'journal_line_saved'),
+              (6, '2026-12-01T08:00:00Z', '00000000-0000-0000-0000-000000000002', 'gym_screen_viewed'),
+              (7, '2026-12-01T09:00:00Z', null, 'birth'),
+              (8, '2026-12-01T10:00:00Z', '00000000-0000-0000-0000-000000000004', 'subscription_started'),
+              (9, '2026-12-02T04:59:59Z', '00000000-0000-0000-0000-000000000003', 'gym_session_started'),
+              (10, '2026-12-02T05:00:00Z', '00000000-0000-0000-0000-000000000003', 'gym_set_logged'),
+              (11, '2026-12-03T06:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged')",
+        )
+        .await;
+    let source = backend.source();
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let window: Vec<Day> = (20_755..20_790).map(Day).collect();
+
+    let first = source.read(noon, &Counted::default()).await;
+    backend
+        .run(
+            "INSERT INTO events (id, ts, user_id, name) VALUES
+              (12, '2026-12-03T11:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged'),
+              (13, '2026-12-03T11:10:00Z', '00000000-0000-0000-0000-000000000002', 'gym_set_logged'),
+              (14, '2026-12-03T11:20:00Z', '00000000-0000-0000-0000-000000000002', 'journal_line_saved'),
+              (15, '2026-12-03T11:30:00Z', '00000000-0000-0000-0000-000000000003', 'birth'),
+              (16, '2026-12-03T11:40:00Z', '00000000-0000-0000-0000-000000000003', 'gym_screen_viewed'),
+              (17, '2026-12-03T11:58:59.999Z', '00000000-0000-0000-0000-000000000001', 'roadmap_coach_turn'),
+              (18, '2026-12-03T11:59:00Z', '00000000-0000-0000-0000-000000000001', 'gym_ask_started')",
+        )
+        .await;
+    let second = source
+        .read(
+            noon,
+            &Counted {
+                cursor: Some(EventId(11)),
+                days: window.clone(),
+            },
+        )
+        .await;
+    let missed = source
+        .read(
+            backend.at("2026-12-03T12:01:00Z").await,
+            &Counted {
+                cursor: Some(EventId(17)),
+                days: window
+                    .iter()
+                    .copied()
+                    .filter(|day| ![Day(20_787), Day(20_788)].contains(day))
+                    .collect(),
+            },
+        )
+        .await;
+    backend.finish().await;
+
+    let november_30 = closed(20_787, 1, [0, 1, 0], 1, 1);
+    let december_1 = closed(20_788, 2, [1, 1, 2], 2, 2);
+    let mut days: Vec<CountedDay> = (20_755..20_790)
+        .map(|day| closed(day, 0, [0, 0, 0], 0, 0))
+        .collect();
+    days[0] = closed(20_755, 1, [0, 0, 0], 0, 0);
+    days[32] = november_30.clone();
+    days[33] = december_1.clone();
+    days[34] = closed(20_789, 1, [0, 0, 1], 1, 0);
+    assert_eq!(
+        first,
+        Ok(Answer {
+            samples: paying(2),
+            days,
+            events: Some(EventStep {
+                from: None,
+                to: EventId(11),
+                samples: vec![]
+            }),
+            ..Answer::default()
+        })
+    );
+    assert_eq!(
+        second,
+        Ok(Answer {
+            samples: paying(2),
+            events: Some(EventStep {
+                from: Some(EventId(11)),
+                to: EventId(17),
+                samples: counted(&[
+                    (Event::GymSetLogged, 2),
+                    (Event::JournalLineSaved, 1),
+                    (Event::Birth, 1),
+                    (Event::RoadmapCoachTurn, 1),
+                ]),
+            }),
+            ..Answer::default()
+        })
+    );
+    assert_eq!(
+        missed,
+        Ok(Answer {
+            samples: paying(2),
+            days: vec![november_30, december_1],
+            events: Some(EventStep {
+                from: Some(EventId(17)),
+                to: EventId(18),
+                samples: counted(&[(Event::GymAskStarted, 1)]),
+            }),
+            ..Answer::default()
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_person_active_at_several_readings_of_a_day_is_counted_once_and_only_once_the_day_has_closed()
+ {
+    let backend = Backend::new().await;
+    backend
+        .run(
+            "INSERT INTO events (id, ts, user_id, name) VALUES
+              (1, '2026-12-01T10:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged'),
+              (2, '2026-12-01T15:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_session_started'),
+              (3, '2026-12-01T20:00:00Z', '00000000-0000-0000-0000-000000000001', 'gym_set_logged')",
+        )
+        .await;
+    let source = backend.source();
+    let before = Counted {
+        cursor: None,
+        days: (20_700..20_788).map(Day).collect(),
+    };
+
+    let mut readings = Vec::new();
+    for moment in [
+        "2026-12-01T15:00:00Z",
+        "2026-12-01T21:00:00Z",
+        "2026-12-02T06:00:00Z",
+    ] {
+        readings.push(source.read(backend.at(moment).await, &before).await);
+    }
+    backend.finish().await;
+
+    let answer = |to: i64, days: Vec<CountedDay>| {
+        Ok(Answer {
+            samples: paying(0),
+            days,
+            events: Some(EventStep {
+                from: None,
+                to: EventId(to),
+                samples: vec![],
+            }),
+            ..Answer::default()
+        })
+    };
+    assert_eq!(
+        readings,
+        [
+            answer(1, vec![]),
+            answer(3, vec![]),
+            answer(3, vec![closed(20_788, 0, [0, 0, 1], 0, 0)]),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_event_committed_after_a_later_one_is_counted_once_when_its_commit_falls_within_the_cursor_lag()
+ {
+    let backend = Backend::new().await;
+    let source = backend.source();
+    let mut admin = backend.admin().await;
+    let today: i32 = sqlx::query_scalar(
+        "SELECT (now() AT TIME ZONE 'America/New_York')::date - date '1970-01-01'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    let counted_through = |cursor: i64| Counted {
+        cursor: Some(EventId(cursor)),
+        days: (today - 40..today + 2).map(Day).collect(),
+    };
+    let now = || {
+        UnixMillis(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as i64,
+        )
+    };
+    let later = |minutes: i64| UnixMillis(now().0 + minutes * 60_000);
+    let insert = "INSERT INTO events (user_id, name) \
+                  VALUES ('00000000-0000-0000-0000-000000000001', 'gym_set_logged') RETURNING id";
+    let mut early = backend.admin().await;
+    let step = |answer: Result<Answer, Cause>| answer.unwrap().events.unwrap();
+
+    // The earlier transaction takes its id and its time first and commits after a later one, within the lag.
+    let mut open = early.begin().await.unwrap();
+    let first: i64 = sqlx::query_scalar(insert)
+        .fetch_one(&mut *open)
+        .await
+        .unwrap();
+    let second: i64 = sqlx::query_scalar(insert)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let within = step(source.read(now(), &counted_through(0)).await);
+    open.commit().await.unwrap();
+    let passed = step(source.read(later(3), &counted_through(within.to.0)).await);
+    let after = step(source.read(later(6), &counted_through(passed.to.0)).await);
+    // One left open past the lag, as no client's single insert is, is passed by the cursor before it commits.
+    let mut open = early.begin().await.unwrap();
+    let third: i64 = sqlx::query_scalar(insert)
+        .fetch_one(&mut *open)
+        .await
+        .unwrap();
+    let fourth: i64 = sqlx::query_scalar(insert)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    let outlived = step(source.read(later(9), &counted_through(after.to.0)).await);
+    open.commit().await.unwrap();
+    let never = step(
+        source
+            .read(later(12), &counted_through(outlived.to.0))
+            .await,
+    );
+    early.close().await.unwrap();
+    admin.close().await.unwrap();
+    backend.finish().await;
+
+    assert_eq!((second, third, fourth), (first + 1, first + 2, first + 3));
+    assert_eq!(
+        [within, passed, after, outlived, never],
+        [
+            EventStep {
+                from: Some(EventId(0)),
+                to: EventId(0),
+                samples: counted(&[]),
+            },
+            EventStep {
+                from: Some(EventId(0)),
+                to: EventId(second),
+                samples: counted(&[(Event::GymSetLogged, 2)]),
+            },
+            EventStep {
+                from: Some(EventId(second)),
+                to: EventId(second),
+                samples: counted(&[]),
+            },
+            EventStep {
+                from: Some(EventId(second)),
+                to: EventId(fourth),
+                samples: counted(&[(Event::GymSetLogged, 1)]),
+            },
+            EventStep {
+                from: Some(EventId(fourth)),
+                to: EventId(fourth),
+                samples: counted(&[]),
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_function_that_reads_a_column_a_migration_renamed_or_dropped_fails_the_reading_with_its_sqlstate()
+ {
+    let backend = Backend::new().await;
+    let source = backend.source();
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+
+    backend
+        .run("ALTER TABLE events RENAME COLUMN name TO name_renamed")
+        .await;
+    let renamed = source.read(noon, &Counted::default()).await;
+    backend
+        .run("ALTER TABLE events RENAME COLUMN name_renamed TO name")
+        .await;
+    let back = source.read(noon, &Counted::default()).await;
+    backend.run("ALTER TABLE events DROP COLUMN name").await;
+    let dropped = source.read(noon, &Counted::default()).await;
+    backend
+        .run("ALTER TABLE events ADD COLUMN name text NOT NULL DEFAULT ''")
+        .await;
+    // A column made anew carries none of the grants the dropped one had.
+    let ungranted = source.read(noon, &Counted::default()).await;
+    backend.finish().await;
+
+    let code = |text| Err(Cause::Sqlstate(Sqlstate::parse(text).unwrap()));
+    assert_eq!(
+        (renamed, dropped, ungranted),
+        (code("42703"), code("42703"), code("42501"))
+    );
+    assert_eq!(back.map(|answer| answer.days.len()), Ok(35));
+}
+
+#[tokio::test]
+async fn a_reading_kept_waiting_on_a_lock_or_whose_session_the_server_ends_fails_with_a_closed_cause()
+ {
+    let backend = Backend::new().await;
+    let source = backend.source();
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let mut holder = backend.admin().await;
+    let mut admin = backend.admin().await;
+    let lock = "LOCK TABLE account_entitlements IN ACCESS EXCLUSIVE MODE";
+
+    let mut held = holder.begin().await.unwrap();
+    sqlx::query(lock).execute(&mut *held).await.unwrap();
+    let waited = source.read(noon, &Counted::default()).await;
+    let never = Counted::default();
+    let (ended, terminated) = tokio::join!(source.read(noon, &never), async {
+        let started = Instant::now();
+        loop {
+            let waiting: Option<i32> = sqlx::query_scalar(
+                "SELECT pid FROM pg_stat_activity WHERE usename = 'windmill_analytics_reader' \
+                 AND application_name = 'analytics' AND wait_event_type = 'Lock'",
+            )
+            .fetch_optional(&mut admin)
+            .await
+            .unwrap();
+            if let Some(pid) = waiting {
+                return sqlx::query_scalar::<_, bool>("SELECT pg_terminate_backend($1)")
+                    .bind(pid)
+                    .fetch_one(&mut admin)
+                    .await
+                    .unwrap();
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "the reader never waited on the lock"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    });
+    held.rollback().await.unwrap();
+    let freed = source.read(noon, &Counted::default()).await;
+    holder.close().await.unwrap();
+    admin.close().await.unwrap();
+    backend.finish().await;
+
+    let code = |text| Cause::Sqlstate(Sqlstate::parse(text).unwrap());
+    assert_eq!(
+        (waited, terminated, ended),
+        (Err(code("55P03")), true, Err(code("57P01")))
+    );
+    assert_eq!(freed.map(|answer| answer.samples), Ok(paying(0)));
+}
+
+#[tokio::test]
+async fn a_reader_refused_or_unreachable_or_in_a_zone_postgres_does_not_know_fails_with_a_closed_cause()
+ {
+    let backend = Backend::new().await;
+    let noon = backend.at("2026-12-03T12:00:00Z").await;
+    let (_, host) = backend.reader.rsplit_once('@').unwrap();
+    let wrong = format!("postgresql://windmill_analytics_reader:not-its-password@{host}");
+    let zone = |name: &str| TimeZone::new(name.to_owned());
+
+    let refused = BackendSource::new(&wrong, zone("America/New_York"))
+        .unwrap()
+        .read(noon, &Counted::default())
+        .await;
+    let unreachable = BackendSource::new(
+        "postgresql://windmill_analytics_reader:password@127.0.0.1:18539/windmill",
+        zone("America/New_York"),
+    )
+    .unwrap()
+    .read(noon, &Counted::default())
+    .await;
+    let unknown = BackendSource::new(&backend.reader, zone("Atlantis/Nowhere"))
+        .unwrap()
+        .read(noon, &Counted::default())
+        .await;
+    let malformed = BackendSource::new("not a database address", zone("America/New_York")).err();
+    backend.finish().await;
+
+    let causes = [refused, unreachable, unknown].map(|read| read.unwrap_err().to_string());
+    assert_eq!(causes, ["28P01", "connect", "22023"]);
+    assert_eq!(malformed, Some(SetupFailure::Url));
+}

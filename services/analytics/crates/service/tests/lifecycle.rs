@@ -317,11 +317,96 @@ async fn a_database_that_refuses_the_password_is_reported_without_the_url_or_the
     database.finish().await;
 }
 
+#[tokio::test]
+async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zone_are_set_and_neither_is_logged()
+ {
+    let database = Database::new().await;
+    // Nothing listens on this port, so a reading that is made fails to connect.
+    let reader = "postgresql://windmill_analytics_reader:0123abcdef@127.0.0.1:18539/windmill";
+    let zone = "Pacific/Chatham";
+    let started = |backend: bool| {
+        json!({"level": "INFO", "message": "started", "operation": "service.start",
+               "product": "analytics", "sentry": false, "ai": false, "backend": backend})
+    };
+    let migrated = json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
+                          "product": "analytics", "outcome": "ok"});
+    let held = json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
+                      "product": "analytics"});
+    let stopped = json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
+                         "product": "analytics", "signal": "SIGTERM"});
+    let unreachable = json!({"level": "ERROR", "message": "failed", "operation": "source.read",
+                             "product": "analytics", "door": "poll", "source": "backend",
+                             "outcome": "failed", "cause": "connect", "stale": true});
+    let cases = [
+        (
+            reader,
+            "",
+            vec![
+                started(false),
+                migrated.clone(),
+                held.clone(),
+                stopped.clone(),
+            ],
+        ),
+        (
+            reader,
+            "malformed",
+            vec![
+                started(false),
+                migrated.clone(),
+                held.clone(),
+                stopped.clone(),
+            ],
+        ),
+        (
+            "",
+            zone,
+            vec![
+                started(false),
+                migrated.clone(),
+                held.clone(),
+                stopped.clone(),
+            ],
+        ),
+        (
+            reader,
+            zone,
+            vec![started(true), migrated, held, unreachable, stopped],
+        ),
+    ];
+
+    for (address, time_zone, lines) in cases {
+        let service = Service::start(&[
+            ("ANALYTICS_DATABASE_URL", &database.url),
+            ("ANALYTICS_READER_DATABASE_URL", address),
+            ("ANALYTICS_TIME_ZONE", time_zone),
+        ]);
+        service.logged("lock.held", 1).await;
+        // A backend that is read is read as the lock is taken.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let text = service.lines.text();
+        let stopped = service.stop();
+
+        assert_eq!(
+            stopped,
+            Stopped {
+                code: Some(0),
+                stderr: String::new(),
+                lines,
+            }
+        );
+        for leak in [zone, "0123abcdef", "18539"] {
+            assert!(!text.contains(leak), "a log line carries {leak}");
+        }
+    }
+    database.finish().await;
+}
+
 #[test]
 fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
     let reader = "s3cret-reader_0123456789abcdefghijk";
-    let cases: [(&[(&str, &str)], &str); 8] = [
+    let cases: [(&[(&str, &str)], &str); 9] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -370,6 +455,14 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
                 ("AI_READER_SECRET", "s3cret too short"),
             ],
             "AI_READER_SECRET",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_READER_DATABASE_URL", "s3cret is not a URL"),
+                ("ANALYTICS_TIME_ZONE", "Pacific/Chatham"),
+            ],
+            "ANALYTICS_READER_DATABASE_URL",
         ),
     ];
 
