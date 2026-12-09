@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { onPushResponse, ResponseError, SenderWait } from '../../client/sender.js';
+import { hasWorkToSend, onPushResponse, ResponseError, SenderWait } from '../../client/sender.js';
 import { Replica } from '../../client/replica.js';
+import { registry } from '../../vectors/fixtures.js';
 
 test('a malformed authenticated success cannot reset an epoch or mutate the replica', () => {
   for (const invalid of [{ epoch: 2 }, { epoch: '' }, { epoch: undefined }, { serverTime: -1 },
@@ -60,4 +61,26 @@ test('§7.3 and §7.4: a leave pushes during any backoff, a clock-skew one inclu
   assert.deepEqual([wait.k, wait.until, wait.leaveMayPush(1999), wait.leaveMayPush(2000)], [1, 2000, false, true]);
   wait.unavailable(3000, 4000, () => 0);
   assert.deepEqual([wait.until, wait.leaveMayPush(6999), wait.leaveMayPush(7000)], [7000, false, true]);
+});
+
+test('§7.4: the sender has work while a ready entry it would number stands before the queue ends or a held-back command', () => {
+  const stamp = '1000:0:r_aaaaaaaaaaaa';
+  const born = (id) => ({ t: 'run', id, born: stamp, life: ['alive', stamp] });
+  const labelled = (id) => ({ t: 'run', id, born: stamp, f: { label: ['Edited', stamp] } });
+  const queue = (...entries) => {
+    const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: 'bound', account: 'A' });
+    replica.outbox = entries.map(([state, d, cmd], index) => ({ localId: `g${index}/0`, gestureId: `g${index}`, lineage: 'A',
+      scope: 'self/probe', state, commitOrder: index + 1, releaseAt: 0, stamp,
+      intent: { scope: 'self/probe', d, gestureId: `g${index}`, ...(cmd && { cmd }) } }));
+    return replica;
+  };
+  const end = { name: 'probe.end', args: { runId: 'run00001', endedAt: 2000 } };
+  assert.deepEqual([
+    hasWorkToSend(queue(['ready', [born('run00001')]], ['ready', [labelled('run00001')]]), registry),
+    hasWorkToSend(queue(['held', [born('run00001')]], ['ready', [labelled('run00001')]], ['ready', [born('run00002')]]), registry),
+    hasWorkToSend(queue(['held', [born('run00001')]], ['ready', [labelled('run00001')]]), registry),
+    hasWorkToSend(queue(['held', [born('run00001')]], ['ready', [labelled('run00001'), labelled('run00002')]], ['ready', [labelled('run00002')]]), registry),
+    hasWorkToSend(queue(['held', [born('run00001')]], ['ready', [], end], ['ready', [born('run00002')]]), registry),
+    hasWorkToSend(queue(['held', [born('run00001')]], ['sent', [born('run00002')]]), registry),
+  ], [true, true, false, false, false, true]);
 });
