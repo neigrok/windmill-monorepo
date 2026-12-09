@@ -641,6 +641,45 @@ async fn a_pool_with_two_budgets_in_its_current_period_is_left_unread_and_the_re
     database.finish().await;
 }
 
+// A door that answers within the reading's deadline but slower than the reading interval and a statement together: the
+// cycle checks in all along, since a loop's bound holds its reading's deadline.
+#[tokio::test]
+async fn an_ai_reading_slower_than_its_interval_but_within_its_deadline_never_stalls_the_cycle() {
+    let database = Database::new().await;
+    let (lines, _logs, _transport) = capture();
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(now()));
+    door.delay(Duration::from_secs(3));
+    let health = std::env::temp_dir().join(unique("analytics_health"));
+    let stop = CancellationToken::new();
+    let service = tokio::spawn(analytics_service::run(
+        Store::new(&database.url).unwrap(),
+        Some(AiSource::new(&door.url, ReaderSecret::new(secret)).unwrap()),
+        None,
+        pace(),
+        Health::at(health.clone()),
+        stop.clone(),
+    ));
+    until("two readings are kept", Duration::from_secs(20), || {
+        count(&lines, "source.read", "ok") == 2
+    })
+    .await;
+    stop.cancel();
+    let ended = service.await.unwrap();
+    std::fs::remove_file(health).unwrap();
+    database.finish().await;
+
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        steps(&lines.parsed()),
+        [
+            ("store.migrate".to_owned(), None),
+            ("lock.held".to_owned(), None),
+            ("source.read".to_owned(), None),
+        ]
+    );
+}
+
 // The source.read lines of `source`, each without its time, its duration and its Sentry event's id.
 fn reads(lines: &Lines, source: &str) -> Vec<Value> {
     lines
@@ -1432,5 +1471,89 @@ async fn days_counted_after_a_long_gap_and_a_clock_moved_back_are_kept_once_and_
     assert_eq!(
         (rows, days, first.as_str(), last.as_str()),
         (85 * 6, 85, "2026-04-27", "2026-07-20")
+    );
+}
+
+// The store holds 35 days later than the backend's today, as after the clock moved back, and one of the days the reading
+// counts: the reading counts every settled day back and keeps all but that one, and its line says what it kept.
+#[tokio::test]
+async fn a_reading_logs_the_samples_and_days_it_kept_not_those_it_read() {
+    let database = Database::new().await;
+    let backend = Backend::new().await;
+    let (lines, _logs, _transport) = capture();
+    let store = migrated(&database).await;
+    let mut admin = backend.admin().await;
+    let settled: bool = sqlx::query_scalar(
+        "SELECT now() >= (date_trunc('day', now() AT TIME ZONE 'America/New_York') + interval '6 hours') \
+         AT TIME ZONE 'America/New_York'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    let today: i32 = sqlx::query_scalar(
+        "SELECT (now() AT TIME ZONE 'America/New_York')::date - date '1970-01-01'",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    admin.close().await.unwrap();
+    let mut kept = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query(
+        "INSERT INTO day_counts (day, metric, subject, value, closes_at_ms, read_at_ms) \
+         SELECT date '1970-01-01' + day, 'accounts.created', NULL, 0, 0, 0 FROM unnest($1::int4[]) AS day",
+    )
+    .bind((today + 1..=today + 35).collect::<Vec<i32>>())
+    .execute(&mut kept)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO day_counts (day, metric, subject, value, closes_at_ms, read_at_ms) \
+         SELECT date '1970-01-01' + $1, metric, subject, 0, 0, 0 FROM (VALUES ('accounts.created', NULL), \
+         ('accounts.active', 'roadmap'), ('accounts.active', 'journal'), ('accounts.active', 'gym'), \
+         ('one.periods_started', NULL), ('one.periods_refunded', NULL)) AS held (metric, subject)",
+    )
+    .bind(today - 2)
+    .execute(&mut kept)
+    .await
+    .unwrap();
+    kept.close().await.unwrap();
+    let health = std::env::temp_dir().join(unique("analytics_health"));
+    let stop = CancellationToken::new();
+    let service = tokio::spawn(analytics_service::run(
+        store,
+        None,
+        Some(
+            BackendSource::new(
+                &backend.reader,
+                TimeZone::new("America/New_York".to_owned()),
+            )
+            .unwrap(),
+        ),
+        Pace {
+            read_backend: Duration::from_secs(60),
+            ..pace()
+        },
+        Health::at(health.clone()),
+        stop.clone(),
+    ));
+    until("the backend is read", Duration::from_secs(10), || {
+        reads(&lines, "backend").len() == 1
+    })
+    .await;
+    stop.cancel();
+    let ended = service.await.unwrap();
+    std::fs::remove_file(health).unwrap();
+    backend.finish().await;
+    database.finish().await;
+
+    // Every settled day back but the one already held: 34 or, before 06:00 in New York, 33.
+    let days: u64 = if settled { 34 } else { 33 };
+    assert_eq!(ended, Ok(()));
+    assert_eq!(
+        reads(&lines, "backend"),
+        [
+            json!({"level": "INFO", "message": "read", "operation": "source.read", "product": "analytics",
+                "door": "poll", "source": "backend", "outcome": "ok", "samples": 1 + 6 * days, "days": days})
+        ]
     );
 }

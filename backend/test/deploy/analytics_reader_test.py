@@ -356,6 +356,36 @@ class AnalyticsReaderTest(unittest.TestCase):
             f"id|f|{granted}", f"ts|f|{granted}", f"user_id|f|{granted}", f"name|f|{granted}",
             f"........pg.dropped.8........|t|{granted}", f"server_key|f|{granted}"])
 
+    # The deploy README's restore, as the backend's role: --no-owner --no-acl leaves the schema and its functions to
+    # that role and the reader without the schema, so every call is refused until analytics-db runs.
+    def test_a_restored_windmill_refuses_the_reader_until_analytics_db_runs_and_then_holds_its_rules_again(self):
+        calls = ("select analytics_reader.one_paying();\n\\echo one_paying :SQLSTATE\n"
+                 "select analytics_reader.events_cursor(now());\n\\echo events_cursor :SQLSTATE\n")
+        answers = lambda result: dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if " " in line)
+        held = ("select distinct proowner::regrole from pg_proc where pronamespace = 'analytics_reader'::regnamespace;\n"
+                "select nspowner::regrole from pg_namespace where nspname = 'analytics_reader';\n"
+                "select has_database_privilege('windmill_analytics_reader', 'windmill', 'TEMPORARY');")
+        provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
+        self.compose("exec", "-T", "db", "pg_dump", "-U", "windmill", "-Fc", "-f", "/tmp/windmill.dump", "windmill")
+        self.compose("exec", "-T", "db", "dropdb", "-U", "windmill", "windmill")
+        self.compose("exec", "-T", "db", "createdb", "-U", "windmill", "-O", "windmill", "windmill")
+        self.compose("exec", "-T", "db", "pg_restore", "-U", "windmill", "-d", "windmill", "--single-transaction",
+                     "--exit-on-error", "--no-owner", "--no-acl", "/tmp/windmill.dump")
+        refused = answers(self.psql("windmill_analytics_reader", "windmill", calls))
+        restored = self.backend(held).splitlines()
+        provisioned_again = self.provision("analytics-db")
+        working = answers(self.psql("windmill_analytics_reader", "windmill", calls))
+        again = self.backend(held).splitlines()
+
+        self.assertEqual(provisioned, [0, 0, 0])
+        self.assertEqual((refused, restored),
+                         ({"one_paying": "42501", "events_cursor": "42501"}, ["windmill", "windmill", "t"]))
+        self.assertEqual((provisioned_again.returncode, provisioned_again.stdout), (0, LEDGER_PASSED +
+            "PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
+            "unchanged)\n"))
+        self.assertEqual((working, again), ({"one_paying": "00000", "events_cursor": "00000"},
+                                            ["windmill_analytics_definer", "windmill_analytics_definer", "f"]))
+
     def test_without_its_password_or_time_zone_nothing_of_the_reader_is_made_and_with_both_only_its_block_joins(self):
         one_shots = ("subscriptions-db", "ai-db", "analytics-db")
         self.write_env({**self.settings, "ANALYTICS_READER_DB_PASSWORD": "", "ANALYTICS_TIME_ZONE": ""})

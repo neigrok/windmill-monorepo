@@ -428,7 +428,9 @@ log. Once the ledger has passed, `provision.sh` takes a fourth step:
    and, in `windmill`, every advisory-lock function and the large-object writers `lo_create`, `lo_creat`,
    `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import` and `lo_open`. The backend's role owns the database and keeps
    all of them. Each grant and revoke is read from the catalog and made only where it changes something, so a run
-   with nothing to change rewrites no table's privileges; the functions are made anew on every run.
+   with nothing to change rewrites no table's privileges. Each function is replaced in place on every run, keeping its
+   identity, so a run beside a reading never fails the reading, and only a function `reader.sql` no longer defines is
+   dropped.
 3. Over the network, the reader signs in to `windmill` and is refused every ledger's database and `postgres`, and
    `windmill` still reaches its own. Read from the catalog, so a lock a migration holds does not hold the step up, the
    reader holds no privilege on a table, view, sequence or column of `windmill`, may make no temporary table there and
@@ -440,15 +442,15 @@ Each function counts in the owner's time zone, where a day runs from one midnigh
 | --- | --- |
 | `accounts_created(day date)` | Accounts created on `day` |
 | `accounts_active(day date, event_names text[])` | Accounts that recorded an event named in `event_names` on `day`, each once |
-| `events_cursor(before_at timestamptz)` | The highest id of an event recorded before the minute `before_at` falls in, or 0 |
-| `events_counted(after_id bigint, through_id bigint, event_name text)` | Events named `event_name` with an id past `after_id` and up to `through_id` |
+| `events_cursor(before_at timestamptz)` | The highest id of an event a client recorded before the minute `before_at` falls in, or 0; the server's own events, those with a `server_key`, are passed by |
+| `events_counted(after_id bigint, through_id bigint, event_names text[])` | For each name in `event_names`, the events of that name with an id past `after_id` and through `through_id` |
 | `one_paying()` | Accounts whose production access holds now |
 | `one_periods_started(day date)` | Paid production periods that started on `day` |
 | `one_periods_refunded(day date)` | Paid production periods refunded on `day` |
 
 The account and period counts cover whole days, so no difference of two calls narrows an account's moment below a day.
-The two event functions together tell, for each event id, its name and the minute it was recorded, and never its
-account; that much is accepted, and no small count is held back.
+The two event functions together tell, for each event id, its name and, for a client's event, the minute it was
+recorded, and never its account; that much is accepted, and no small count is held back.
 
 The reader holds at most 2 sessions, and each function waits at most 1 s for a lock whatever its session set, so a call
 never waits long behind a migration's lock. Each session starts with `statement_timeout` 5 s, `lock_timeout` 1 s and
@@ -477,8 +479,11 @@ with the password it has, the run prints `FAIL analytics reader: ANALYTICS_READE
 characters, so the reader keeps the password it has; the backend is deployed and serving`, and it ends red with `FAIL
 deploy: the analytics reader did not pass; …`.
 
-No function depends on a column, so a backend migration that drops or renames a column one reads still applies. That
-function then fails, and so does the reader's step, at the definer's grant on the column that went. Analytics CI's
+No function depends on a column, so a backend migration that drops or renames a column one reads still applies. Every
+backend reading of the analytics service then fails until `reader.sql` matches the schema, and so does the reader's
+step, at the definer's grant on the column that went. A column dropped and added again is a new column without the
+definer's grant: the functions that read it fail until `analytics-db` runs again, as every deploy runs it after
+`migrate`, and the step passes by the catalog row a dropped column leaves behind. Analytics CI's
 `backend-reader` job builds a database from `backend/db/schema.sql` and calls every function as the reader, so the pull
 request that changes the column fails first; it changes `reader.sql` with it. Once the reader's block stands in
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
@@ -697,21 +702,37 @@ docker compose run --rm --no-deps -T server windmill_rotate_sync_epoch \
 cat "$RESTORE_DIR/epoch.log"
 test "$(docker compose exec -T db psql -U windmill -d windmill -XAt \
   -v ON_ERROR_STOP=1 -c 'select epoch from sync_meta')" = "$(cat "$RESTORE_DIR/new-epoch")"
+ANALYTICS_STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+if docker compose run --rm --no-deps -T analytics-db; then
+  docker compose up -d --no-deps analytics
+  for _ in $(seq 60); do
+    docker compose logs --since "$ANALYTICS_STARTED" --no-log-prefix analytics \
+      | grep -Eq '"backend":false|"source":"backend","outcome":"ok"' && break
+    sleep 2
+  done
+fi
 docker compose up -d server
 docker compose up -d caddy
 ```
 
 The script stops the analytics service with the server, so nothing signs in as [the analytics
 reader](#the-reader-of-the-backends-database) while `windmill` is made anew and no session of it keeps `dropdb` from
-dropping the database. While `.env` sets `ANALYTICS_DB_PASSWORD`, run `docker compose run --rm --no-deps -T
-analytics-db` next and read its last line; start the service again only once that line is a `PASS` or a `NOTE`:
-`docker compose up -d --no-deps analytics`. The restore makes `windmill` anew, so `PUBLIC` holds `TEMPORARY` and every
-advisory-lock and large-object function there again, and `--no-owner --no-acl` leaves the schema `analytics_reader`
-and its `SECURITY DEFINER` functions owned by `windmill`, so each runs as the backend's role and every role may call
-it, until `reader.sql` puts back what the reader may and may not do. A deploy would do the same, but only when it next
-runs. The service's own counts need nothing: its cursor over events follows the restored backend's back
-([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)), and each day it counted
-before the restore keeps its count.
+dropping the database. The restore makes `windmill` anew, so `PUBLIC` holds `TEMPORARY` and every advisory-lock and
+large-object function there again, and `--no-owner --no-acl` leaves the schema `analytics_reader` and its
+`SECURITY DEFINER` functions owned by `windmill`, so each runs as the backend's role and every role may call it, and
+the reader without `USAGE` on the schema, until `reader.sql` puts back what the reader may and may not do. So the script
+runs `analytics-db` next, then starts the analytics service and waits up to two minutes for its first reading of the
+backend, a `source.read` line with `"source":"backend","outcome":"ok"`, or for its start line to say it reads no
+backend, before it starts the server and Caddy. When the dump was taken before the service's cursor over events passed
+its last events, that reading finds no client event as high as the cursor and places the cursor again where a first
+reading would; otherwise it counts on from the cursor
+([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)). Either way nothing
+recorded after the restore is lost, and each day the service counted before the restore keeps its count. When
+`analytics-db` fails, or no reading comes, the server starts all the same, and an event it records before the
+service's first reading may then go uncounted when its id does not pass the service's old cursor: read
+`analytics-db`'s last line and the service's log ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md),
+"After a restore"). An empty `ANALYTICS_DB_PASSWORD` fails `analytics-db` too, and the service, meant to be off, stays
+stopped.
 
 Keep the restore directory as the receipt. If rotation times out, is interrupted or its answer is
 lost, retry **only the tool command** with those same two saved epochs. It locks `sync_meta` and

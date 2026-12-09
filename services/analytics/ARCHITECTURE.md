@@ -110,10 +110,11 @@ to `samples` and moves its source's `last_ok_ms` in `sources`; one that failed m
 `last_cause`. Each only ever moves forward, since two processes may count themselves holders for a moment. A source
 is stale once no reading has succeeded for its `STALE_AFTER`, 10 min for `ai`, and a source never read is stale (spec
 §5.2). A failed reading has one cause: `timeout`, `connect` (an answer cut short, or one that is not HTTP),
-`status_<code>` or `decode`, never the URL, the secret or what the door answered. The loop is registered with the cycle under
-the name `ai` with a bound of two reading intervals, which a read and its write, each within its own deadline, stay
-well inside. While the lock is not held the loop reads nothing: it waits for the lock's take or its next tick, and
-counts each as progress. Samples are kept with no retention yet; rules, alerts and the report do not read them yet.
+`status_<code>` or `decode`, never the URL, the secret or what the door answered. The loop is registered with the cycle
+under the name `ai` with a bound of its reading interval, a reading's 10 s deadline and a statement of its own
+database, the longest it goes without progress: a tick, then a reading that runs to its deadline and keeps what it
+read. While the lock is not held the loop reads nothing: it waits for the lock's take or its next tick, and counts each
+as progress. Samples are kept with no retention yet; rules, alerts and the report do not read them yet.
 
 ### The backend source
 
@@ -136,22 +137,27 @@ events and the latest `DAYS_BACK` closed days it has counted, on a session of it
    1 to 35, and `extract(epoch from (day + 1)::timestamp at time zone zone)`. Postgres decides both, across a change of
    the clocks too, so the service carries no time-zone database and nothing past the reading needs the zone.
 2. `one_paying()`, kept as `one.paying` at the reading's instant.
-3. `events_cursor` at `CURSOR_LAG`, 1 min, before the instant, which `events_cursor` cuts to the whole minute.
-4. For each allowlisted name, `events_counted` from the cursor the service holds to the backend's, while the backend's
-   stands past it.
-5. For each of those days it has not counted, oldest first: `accounts_created`,
-   `accounts_active` once for each product with that product's names, `one_periods_started` and `one_periods_refunded`.
-   A day missed while the service was down, or while the backend could not be read, is counted as it returns, back to
-   35 days, the month a report compares against; the backend keeps its events 180 days.
+3. In one statement, `events_cursor` at `CURSOR_LAG`, 1 min, before the instant, which `events_cursor` cuts to the
+   whole minute, and `events_cursor('infinity')`, the highest id of any client's event. Both pass the server's own
+   events by.
+4. `events_counted` once, with every allowlisted name, over the step `CursorMove` decides (below), when it spans any
+   id: one scan of at most `EVENT_STEP_MAX`, 100,000, ids.
+5. For each of those days it has not counted and that closed at least `DAY_SETTLE`, 6 h, before the reading, oldest
+   first: `accounts_created`, `accounts_active` once for each product with that product's names, `one_periods_started`
+   and `one_periods_refunded`. A day missed while the service was down, or while the backend could not be read, is
+   counted as it returns, back to 35 days, the month a report compares against; the backend keeps its events 180 days.
+   The settle lets a sign-up still committing at midnight, and a paid period the subscription feed brings late, into
+   the day's count; `DAY_SETTLE` and `BACKEND_READ_EVERY` together stay inside the eight hours from midnight to the
+   09:00 report, a domain test says so.
 
-The allowlist is `analytics_domain::Event`, the names an account's activity is read from. Each is a change a person
-made to their roadmap, journal or training log, or a question they put to its Coach, from the closed sets the clients
-send to `POST /v1/events`; opening a screen, onboarding, sign-in, sync and the app's own lifecycle are left out, and
-so are the events the server records itself, which name no product use and are written in transactions that can
-outlast the cursor's lag. A name is left out too when it also tells an opening, a cancel or a failure, which a count by
-name cannot tell from a change (`roadmap_step_edit`, `roadmap_board_create`, `roadmap_write`), or when it tells again a
-change another name counts (`gym_activity_set_logged`, recorded beside `gym_set_logged` for a set logged outside the
-app; `gym_ask_outcome` after `gym_ask_started`).
+The allowlist is `analytics_domain::Event`, the names an account's activity is read from (spec §3.2). Each is a change a
+person made to their roadmap, journal or training log, or a question they put to its Coach, from the closed sets the
+clients send to `POST /v1/events`; opening a screen, onboarding, sign-in, sync and the app's own lifecycle are left out,
+and so are the events the server records itself, which name no product use. A name is left out too when it also tells
+an opening, a cancel or a failure, which a count by name cannot tell from a change (`roadmap_step_edit`,
+`roadmap_board_create`, `roadmap_write`), or when it tells again a change another name counts
+(`gym_activity_set_logged`, recorded beside `gym_set_logged` for a set logged outside the app; `gym_ask_outcome` after
+`gym_ask_started`).
 
 | Name | Product | What it shows | Sent by |
 |---|---|---|---|
@@ -174,33 +180,56 @@ A reading the backend answered keeps, in one transaction, only while the lock is
 |---|---|---|
 | `one.paying` | `samples`, at the reading's instant | every reading |
 | each closed day's `accounts.created`, `accounts.active` by product, `one.periods_started`, `one.periods_refunded` | `day_counts`, under the day it counts, at the instant the day closed in the owner's zone (`closes_at_ms`), with the instant of the reading that counted it (`read_at_ms`) | once: a day already counted keeps its first count |
-| `events.counted` for each allowlisted name, the events past the service's cursor and up to the backend's | `samples`, at the reading's instant | only while `events_cursor` still holds the id the step began from, which moves to where it ended in the same transaction |
+| `events.counted` for each allowlisted name, the events past the service's cursor and through where the step ends | `samples`, at the reading's instant | only while `events_cursor` still holds the id the step began from, which moves to where it ended in the same transaction, and never to a lower id but after a restore |
 
 So the count for day D is the one row of `day_counts` with that day, metric and subject, or none while D is not counted
 yet; it never changes once written. It stands at the instant D closed: rules and the report load day counts by
 `closes_at_ms` within a window (`Session::day_counts`), so a reading that counts several missed days places each at its
-own close and never sums them into one window. An event is counted by the first step whose span holds its id, and no step is kept
-twice: a second process that read from the same cursor in the moment both counted themselves holders finds the cursor
-moved and keeps none of its step. The first reading only places the cursor, so the events recorded before the service
-first read the backend are never counted. A backend cursor behind the service's, as after the backend's database was
-restored from a backup, counts nothing and takes the cursor back with it, so the events recorded after the restore are
-counted. A day's events are the steps whose readings fall in that day, so an event recorded in the last minutes before
-midnight is counted in the day after.
+own close and never sums them into one window. What a reading kept, not what it read, is what its `ok` line says:
+`samples` and `days` count the rows its transaction added (`Recorded::Kept`), so a day another reading kept first, or a
+step another process kept first, adds nothing to them.
+
+`CursorMove` (`crates/domain/src/backend.rs`) decides how a reading moves the cursor, from the one the service holds,
+the backend's, `to`, and the highest client id, `last`:
+
+- `Place`, on the first reading: the cursor goes to `to` and nothing is counted, so the events recorded before the
+  service first read the backend are never counted.
+- `Count`, on every other: the step spans the ids past the service's cursor through `to`, but never past
+  `EVENT_STEP_MAX` ids beyond it and never below it. A backend cursor behind the service's, as a reading at an earlier
+  instant sees after the clock moved back, or as a second process does whose instant falls a moment before a whole
+  minute, spans nothing and leaves the cursor where it stands. The store's update refuses a lower id too
+  (`… WHERE event_id = $from AND $through >= $from`).
+- `Restore`, when `last` is below the service's cursor: the backend holds no client event as high as the cursor, so
+  its database was restored from a dump taken before the cursor passed them. The cursor goes to `to`, where a first
+  reading would place it, and nothing is counted. The restore procedure
+  ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)) runs `analytics-db`, then starts
+  `analytics` and waits for its backend `source.read` line before it starts the server, so no event is recorded between
+  the restore and that reading, and nothing recorded after the restore is lost.
+
+An event is counted by the first step whose span holds its id, and no step is kept twice: a second process that read
+from the same cursor in the moment both counted themselves holders finds the cursor moved and keeps none of its step. A
+day's events are the steps whose readings fall in that day, so an event recorded in the last minutes before midnight is
+counted in the day after.
 
 An event is counted once while the transaction that recorded it commits within `CURSOR_LAG` of its start: the cursor
 moves only past events whose time, the start of their transaction, is at least a minute before the reading, and a
 transaction that took a lower id and commits after a higher one is still counted while it commits within that minute.
 A client's event is a single short insert of its own; one whose transaction outlasted the lag would be passed by the
-cursor before it committed, and never counted (`crates/sources/tests/backend.rs`).
+cursor before it committed, and never counted (`crates/sources/tests/backend.rs`). The server's own events, which carry
+a `server_key`, are written in transactions that can outlast the lag and take its start as their time, so
+`events_cursor` passes them by: the cursor stands on client events alone, and a server event timed minutes back never
+carries it past a client's event still committing.
 
 A reading fails with one cause and keeps nothing but its cause: `timeout` (the reading past 60 s, or a statement the
 server cancelled), `connect` (no session, or one cut off without an answer), a five-character SQLSTATE the server
 answered, or `decode`. The SQLSTATEs a reading meets are `42703` (a function reads a column the backend no longer has),
-`42501` (a column made anew that the reader was not provisioned for again), `55P03` (a function waited past its 1 s for
-a lock), `57P01` (the server ended the session), `53300` (the reader's two sessions are taken), `28P01` (the password is
-refused), `3D000` (no database `windmill`) and `22023` (a zone Postgres does not know); never the driver's message, the
-URL or the zone. The source is stale once no reading has succeeded for 60 min (`Source::Backend`). The loop is
-registered with the cycle under the name `backend` with a bound of two reading intervals.
+`42501` (a column made anew, or a `windmill` restored, that `analytics-db` has not provisioned the reader for since),
+`55P03` (a function waited past its 1 s for a lock), `57P01` (the server ended the session), `53300` (the reader's two
+sessions are taken), `28P01` (the password is refused), `3D000` (no database `windmill`) and `22023` (a zone Postgres
+does not know); never the driver's message, the URL or the zone. The source is stale once no reading has succeeded for 60 min (`Source::Backend`). The loop is
+registered with the cycle under the name `backend` with a bound of its reading interval, a reading's 60 s deadline and
+a statement of its own database. A failure of the service's own database while reading, `store.connect`, `store.read`
+or `store.record`, is that reading's line, with `door`, `source` and `duration_ms`; the reading is not kept.
 
 ### The Telegram sink
 
