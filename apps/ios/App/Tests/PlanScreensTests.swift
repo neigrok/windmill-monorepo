@@ -1,6 +1,9 @@
 import Foundation
+import DomainKitTesting
+import SyncCore
 import SyncEngine
 import Testing
+import WindmillPlatform
 @testable import Windmill
 
 @Suite @MainActor struct PlanScreensTests {
@@ -71,56 +74,24 @@ import Testing
     )
   }
 
-  private func makeAllowance(
-    tier: String = "windmill_one",
-    configured: Bool = true,
-    limit: String? = "7.000000000",
-    remaining: String = "4.200000000"
-  ) -> AiAllowance {
-    AiAllowance(
-      code: "ok",
-      currency: "USD",
-      period: "billing_period",
-      tier: tier,
-      configured: configured,
-      limit: limit,
-      used: "2.800000000",
-      reserved: "0",
-      remaining: remaining,
-      resetsAtMs: dec14Ms,
-      budgetResetsAtMs: nil
-    )
+  // The contract's allowance of `name`, as the AI service answers it.
+  private func allowance(_ name: String) throws -> AiAllowance {
+    try #require(AiAllowance(service: try Contract.wire().member("allowances").member(name)))
   }
 
   private actor StubTransport: SubscriptionTransport {
     var response: SubscriptionResponse
-    var allowance: AiAllowance?
-    var allowanceError: (any Error)?
     var claimOutcome: AppStoreClaimOutcome?
 
-    init(
-      response: SubscriptionResponse,
-      allowance: AiAllowance? = nil,
-      allowanceError: (any Error)? = nil,
-      claimOutcome: AppStoreClaimOutcome? = nil
-    ) {
+    init(response: SubscriptionResponse, claimOutcome: AppStoreClaimOutcome? = nil) {
       self.response = response
-      self.allowance = allowance
-      self.allowanceError = allowanceError
       self.claimOutcome = claimOutcome
     }
 
     func setResponse(_ next: SubscriptionResponse) { response = next }
-    func setAllowanceError(_ next: (any Error)?) { allowanceError = next }
     func setClaimOutcome(_ next: AppStoreClaimOutcome?) { claimOutcome = next }
 
     func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse { response }
-
-    func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
-      if let allowanceError { throw allowanceError }
-      guard let allowance else { throw SubscriptionTransportError.unconfigured }
-      return allowance
-    }
 
     func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
       claimOutcome ?? .accepted(response)
@@ -159,8 +130,8 @@ import Testing
   }
 
   private final class SpyTelemetry: Telemetry, @unchecked Sendable {
-    struct Event { let name: String; let properties: [String: String] }
-    struct Failure { let operation: String; let kind: String; let properties: [String: String] }
+    struct Event: Equatable { let name: String; let properties: [String: String] }
+    struct Failure: Equatable { let operation: String; let kind: String; let properties: [String: String] }
     var events: [Event] = []
     var failures: [Failure] = []
 
@@ -177,7 +148,7 @@ import Testing
 
   private func makeModel(
     response: SubscriptionResponse,
-    allowance: AiAllowance? = nil,
+    allowanceReader: AiAllowanceReader? = nil,
     sandbox: Bool? = false,
     signedIn: Bool = true,
     latestTx: UInt64? = nil
@@ -186,7 +157,8 @@ import Testing
     let session: SubscriptionSession? = signedIn ? SubscriptionSession(accountId: id, token: SessionToken("tok-1")) : nil
     let model = SubscriptionModel(
       store: StubStore(sandbox: sandbox, latestTx: latestTx),
-      transport: StubTransport(response: response, allowance: allowance),
+      transport: StubTransport(response: response),
+      allowanceReader: allowanceReader,
       session: { session }
     )
     if signedIn {
@@ -196,7 +168,7 @@ import Testing
     return model
   }
 
-  @Test func formattersRenderStoreNamesPeriodsDatesMoneyAndAllowance() {
+  @Test func formattersRenderStoreNamesPeriodsDatesMoneyAndAllowance() throws {
     #expect(PlanFormat.storeName("app_store") == "App Store")
     #expect(PlanFormat.storeName("play_store") == "Google Play")
     #expect(PlanFormat.storeName("paddle") == "Paddle")
@@ -207,12 +179,11 @@ import Testing
     #expect(PlanFormat.shortDate(dec14Ms, locale: usLocale, timeZone: utc) == "Dec 14")
     #expect(PlanFormat.fullDate(dec14Ms, locale: usLocale, timeZone: utc) == "Dec 14, 2026")
     #expect(PlanFormat.money(SubscriptionMoney(amount: "12.00", currency: "USD"), locale: usLocale) == "$12.00")
-    #expect(PlanFormat.allowanceLeft(makeAllowance(), locale: usLocale) == "$4.20 of $7.00")
-    #expect(PlanFormat.allowanceLeft(makeAllowance(configured: false), locale: usLocale) == nil)
-    #expect(PlanFormat.allowanceLeft(makeAllowance(limit: nil), locale: usLocale) == nil)
+    #expect(PlanFormat.allowanceLeft(try allowance("one_subscription"), locale: usLocale) == "$6.70 of $7.00")
+    #expect(PlanFormat.allowanceLeft(try allowance("free"), locale: usLocale) == "$0.47 of $0.50")
   }
 
-  @Test func planPagePresentationCoversEverySpecStateAndRenewalSlack() {
+  @Test func planPagePresentationCoversEverySpecStateAndRenewalSlack() throws {
     #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .loading)
     #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .unavailable)
     #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .confirming, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
@@ -220,16 +191,17 @@ import Testing
     let active = makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms)
     let activeResp = makeResponse(windmillOne: true, governing: active)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: makeAllowance(), canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_subscription"), canBuyAppStore: false, nowMs: nov14Ms)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
     )
-    // 33a': renewal slack when clock passes nextChargeAt or allowance fell back to free tier while renewing.
+    // 33a': renewal slack when clock passes nextChargeAt, or while the AI service reads the account as free, its renewed
+    // grant not yet in force.
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: makeAllowance(), canBuyAppStore: false, nowMs: dec14Ms + 1)
+      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_subscription"), canBuyAppStore: false, nowMs: dec14Ms + 1)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
     )
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: makeAllowance(tier: "free"), canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_without_grant"), canBuyAppStore: false, nowMs: nov14Ms)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
     )
 
@@ -330,11 +302,20 @@ import Testing
     #expect(!expired.hasAutoRenewingSubscription)
   }
 
-  @Test func allowanceFetchesAndClearsOnAccountChange() async {
-    let allowance = makeAllowance()
-    let model = await makeModel(response: makeResponse(windmillOne: true), allowance: allowance, latestTx: 42)
-    #expect(model.allowance == allowance)
+  @Test func allowanceIsTheAiServicesAnswerReadUnderANewPassEachReadAndClearsOnAccountChange() async throws {
+    let door = PlayedAiDoor(allowance: try Contract.allowance("one_subscription"))
+    let reader = AiAllowanceReader(transport: door, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"),
+                                   telemetry: NoopTelemetry())
+    let model = await makeModel(response: makeResponse(windmillOne: true), allowanceReader: reader, latestTx: 42)
+    #expect(model.allowance == AiAllowance(code: "ok", currency: "USD", period: "billing_period", tier: "one", configured: true, limit: "7",
+                                           used: "0.1", reserved: "0.2", remaining: "6.7", resetsAtMs: 1_802_592_000_000, budgetResetsAtMs: nil))
     #expect(await model.latestTransactionID() == 42)
+
+    await model.refreshAllowance()
+    #expect(door.paths == ["POST /v1/ai/passes", "GET /v1/allowance", "POST /v1/ai/passes", "GET /v1/allowance"])
+    #expect(door.requests.map { $0.headers["Authorization"] } == ["Bearer tok-1", "Bearer played-pass", "Bearer tok-1", "Bearer played-pass"])
+    #expect(try JSON(parsing: try #require(door.requests[0].body)) == ["client": "ios", "use": "gym.coach", "version": 1])
+
     model.accountChanged(to: nil)
     #expect(model.allowance == nil)
   }
@@ -379,54 +360,39 @@ import Testing
     #expect(modelPlayNoURL.manageURL(for: "app_store") != nil)
   }
 
-  @Test func allowanceReadFailureReportsTelemetryAndSentryByErrorKind() async {
-    let accountId = UUID().uuidString.lowercased()
-    let transport = StubTransport(response: makeResponse(windmillOne: true), allowanceError: SubscriptionTransportError.offline)
-    let telemetry = SpyTelemetry()
-    let model = SubscriptionModel(
-      store: StubStore(sandbox: false),
-      transport: transport,
-      telemetry: telemetry,
-      session: { SubscriptionSession(accountId: accountId, token: SessionToken("tok-1")) }
-    )
-
-    // Offline and 429 emit api_request_failed on /v1/ai without Sentry issues.
-    await model.refreshAllowance()
-    #expect(telemetry.failures.isEmpty)
-    #expect(telemetry.events.contains {
-      $0.name == "api_request_failed"
-        && $0.properties["operation"] == "subscription.read"
-        && $0.properties["route"] == "/v1/ai"
-        && $0.properties["failure_kind"] == "offline"
-    })
-
-    await transport.setAllowanceError(SubscriptionTransportError.http(status: 429))
-    await model.refreshAllowance()
-    #expect(telemetry.failures.isEmpty)
-    #expect(telemetry.events.contains {
-      $0.name == "api_request_failed"
-        && $0.properties["route"] == "/v1/ai"
-        && $0.properties["status"] == "429"
-    })
-
-    // Unexpected 503 reports to Sentry under subscription.read on /v1/ai.
-    await transport.setAllowanceError(SubscriptionTransportError.http(status: 503))
-    await model.refreshAllowance()
-    #expect(telemetry.failures.count == 1)
-    #expect(telemetry.failures[0].operation == "subscription.read")
-    #expect(telemetry.failures[0].properties["route"] == "/v1/ai")
-    #expect(telemetry.failures[0].properties["status"] == "503")
-
-    // Unconfigured transport stays silent.
-    await transport.setAllowanceError(SubscriptionTransportError.unconfigured)
-    let beforeEvents = telemetry.events.count
-    let beforeFailures = telemetry.failures.count
-    await model.refreshAllowance()
-    #expect(telemetry.events.count == beforeEvents)
-    #expect(telemetry.failures.count == beforeFailures)
+  @Test func allowanceReadFailureShowsNoAllowanceAndTellsWhatFailedByTheDoorThatAnswered() async throws {
+    typealias Event = SpyTelemetry.Event
+    typealias Failure = SpyTelemetry.Failure
+    let read = { (kind: [String: String]) in ["operation": "subscription.read", "method": "GET", "route": "/v1/allowance"].merging(kind) { $1 } }
+    let pass = { (kind: [String: String]) in ["operation": "subscription.read", "method": "POST", "route": "/v1/ai"].merging(kind) { $1 } }
+    let cases: [(String, pass: PlayedAiDoor.Answer?, allowance: PlayedAiDoor.Answer, events: [Event], failures: [Failure])] = [
+      ("no connection", nil, .offline, [Event(name: "api_request_failed", properties: read(["failure_kind": "offline"]))], []),
+      ("the session lapsed", PlayedAiDoor.passRefused("unauthenticated", status: 401), .offline,
+       [Event(name: "api_request_failed", properties: pass(["failure_kind": "http", "status": "401"]))], []),
+      ("the service limits the rate", nil, try Contract.refused("rate_limited"),
+       [Event(name: "api_request_failed", properties: read(["failure_kind": "http", "status": "429"]))], []),
+      ("the service's ledger is unavailable", nil, try Contract.refused("accounting_unavailable"),
+       [Event(name: "api_request_failed", properties: read(["failure_kind": "refusal"]))], []),
+      ("the service answers no allowance", nil, .json(["status": "ok"], status: 200),
+       [], [Failure(operation: "subscription.read", kind: "wire", properties: ["method": "GET", "route": "/v1/allowance"])]),
+      ("a proxy's page stands in for the pass door", .page(status: 502), .offline,
+       [], [Failure(operation: "subscription.read", kind: "proxy-5xx", properties: ["method": "POST", "route": "/v1/ai"])]),
+      ("this Windmill runs no AI", .json([:], status: 404), .offline, [], []),
+    ]
+    for (name, passAnswer, allowanceAnswer, events, failures) in cases {
+      let door = PlayedAiDoor(allowance: allowanceAnswer)
+      if let passAnswer { door.passes = [passAnswer] }
+      let telemetry = SpyTelemetry()
+      let reader = AiAllowanceReader(transport: door, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"),
+                                     telemetry: telemetry)
+      let model = await makeModel(response: makeResponse(windmillOne: true), allowanceReader: reader)
+      #expect(model.allowance == nil, "\(name)")
+      #expect(telemetry.events == events, "\(name)")
+      #expect(telemetry.failures == failures, "\(name)")
+    }
   }
 
-  @Test func acceptedClaimClearsStaleFreeAllowanceAndPendingCompletesInBackground() async {
+  @Test func acceptedClaimClearsStaleFreeAllowanceAndPendingCompletesInBackground() async throws {
     let accountUUID = UUID()
     let tx = StoreVerifiedTransaction(
       id: 99,
@@ -439,16 +405,18 @@ import Testing
     )
     let activeResp = makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms))
     let freeResp = makeResponse(windmillOne: false, purchasable: ["app_store"])
-    let transport = StubTransport(response: freeResp, allowance: makeAllowance(tier: "logged_in"), claimOutcome: .accepted(activeResp))
+    let transport = StubTransport(response: freeResp, claimOutcome: .accepted(activeResp))
     let store = StubStore(sandbox: false, purchaseResult: .verified(tx))
     let model = SubscriptionModel(
       store: store,
       transport: transport,
+      allowanceReader: AiAllowanceReader(transport: PlayedAiDoor(allowance: try Contract.allowance("free")),
+                                         use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"), telemetry: NoopTelemetry()),
       session: { SubscriptionSession(accountId: accountUUID.uuidString.lowercased(), token: SessionToken("tok-1")) }
     )
     await model.refresh()
     await model.refreshAllowance()
-    #expect(model.allowance?.tier == "logged_in")
+    #expect(model.allowance?.tier == "free")
 
     await model.buy()
     #expect(model.activityState == .bought)

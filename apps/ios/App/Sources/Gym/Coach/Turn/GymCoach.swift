@@ -122,19 +122,6 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   }
 }
 
-nonisolated extension AiAllowance {
-  // The allowance as the AI service answers it (AI service §7), in the shape the room's words read; none where it holds no
-  // code.
-  init?(service json: JSON?) {
-    guard let json, let code = try? json.member("code").asString() else { return nil }
-    let amount = { (key: String) in (try? json.member(key).asString()) ?? "0" }
-    self.init(code: code, currency: "USD", period: (try? json.member("period").asString()) ?? "", tier: (try? json.member("tier").asString()) ?? "",
-              configured: true, limit: try? json.member("limit").asString(), used: amount("used"), reserved: amount("reserved"),
-              remaining: amount("remaining"), resetsAtMs: try? json.member("resetsAt").asInteger(),
-              budgetResetsAtMs: try? json.member("budgetResetsAt").asInteger())
-  }
-}
-
 @Observable @MainActor final class GymCoach {
   // The turn this phone runs, from its admission until it ends: one it sent, or one it recovered after the process ended,
   // under a seat signed in or signed out.

@@ -51,7 +51,7 @@ nonisolated enum PlanFormat {
   }
 
   static func allowanceLeft(_ allowance: AiAllowance, locale: Locale = .app) -> String? {
-    guard allowance.configured, let limitString = allowance.limit else { return nil }
+    guard let limitString = allowance.limit else { return nil }
     let remainingTrimmed = allowance.remaining.trimmingCharacters(in: .whitespacesAndNewlines)
     let limitTrimmed = limitString.trimmingCharacters(in: .whitespacesAndNewlines)
     guard let remaining = Decimal(string: remainingTrimmed, locale: Locale(identifier: "en_US_POSIX")),
@@ -84,7 +84,9 @@ nonisolated enum PlanFormat {
     guard governing.state == .active, governing.autoRenew else { return false }
     let renewsAt = governing.nextChargeAt ?? governing.currentPeriod.end
     if renewsAt <= nowMs { return true }
-    if response.windmillOne, let allowance, allowance.configured, allowance.tier != "windmill_one" {
+    // The AI service reads an account on Windmill One with no grant in force, as before a renewal lands, as `free` (AI
+    // service §3).
+    if response.windmillOne, let allowance, allowance.tier != "one" {
       return true
     }
     return false

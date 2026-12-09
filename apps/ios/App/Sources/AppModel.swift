@@ -190,6 +190,7 @@ final class AppModel {
     subscription = SubscriptionModel(
       store: subscriptionStore ?? runtime?.subscriptionStore ?? NoopSubscriptionStore(),
       transport: subscriptionTransport ?? runtime?.subscriptionTransport ?? UnconfiguredSubscriptionTransport(),
+      allowanceReader: runtime?.allowanceReader,
       telemetry: telemetry
     )
     roadmap = runtime.flatMap { (runtime: AppRuntime) -> RoadmapModel? in
