@@ -572,6 +572,33 @@ class EngineTests {
             assertTrue("bounded changed-row reads", engine.rowsRead() - beforeUpdate <= 4)
         }
     }
+    // A read by reference draws a record a pending write points at `id` over the row the store holds of it, which points elsewhere: the
+    // record keeps every field its row holds, and the read of where it pointed no longer finds it.
+    @Test fun aReferenceReadDrawsARepointedRecordOverItsStoredRow() = runBlocking {
+        val custom = Registry(Json.parse("""{
+            "registry":"shelves","version":1,"minVersion":1,"products":{"p":{}},"commands":[],
+            "types":[{"type":"shelf","scope":"product:p","identity":"minted","idSpace":"global","idPattern":"^s[0-9]$",
+            "mint":{"prefix":"s","alphabet":"0123456789","length":1},"life":true,"revivable":false,"deadRows":"spent","origins":["replica"],"fields":{}},
+            {"type":"book","scope":"product:p","identity":"minted","idSpace":"global","idPattern":"^b[0-9]$",
+            "mint":{"prefix":"b","alphabet":"0123456789","length":1},"life":true,"revivable":false,"deadRows":"spent","origins":["replica"],
+            "fields":{"on":{"kind":"lww","writer":"client","ref":"shelf"},"title":{"kind":"lww","writer":"client","unit":"chars","max":12,"domain":{"type":"string"}}}}]
+        }"""))
+        val shelves = ScopeRef.product("p")
+        Engine.memory(custom, identities = identities, actor = "actor").use { engine ->
+            val replica = engine.device.current().id
+            val stamp = Stamp("1:0:a")
+            fun row(type: String, id: String, seq: Long, fields: Map<String, Json> = emptyMap()) =
+                Row(RecordKey(type, RecordID(id)), Lattice(Life("alive", stamp), stamp, fields.mapValues { Register(it.value, stamp) }), seq = seq)
+            engine.store.transaction {
+                engine.store.put(replica, shelves, row("shelf", "s1", 1))
+                engine.store.put(replica, shelves, row("shelf", "s2", 2))
+                engine.store.put(replica, shelves, row("book", "b1", 3, mapOf("on" to Json.of("s2"), "title" to Json.of("Kept"))))
+            }
+            assertTrue(engine.commit(shelves, Gesture(listOf(Change.update("book", RecordID("b1"), mapOf("on" to Json.of("s1")))))) is CommitOutcome.Committed)
+            assertEquals(listOf(mapOf("on" to Json.of("s1"), "title" to Json.of("Kept"))), engine.read(shelves) { it.drawn("book", "on", RecordID("s1")).map { it.values } })
+            assertEquals(emptyList<Map<String, Json>>(), engine.read(shelves) { it.drawn("book", "on", RecordID("s2")).map { it.values } })
+        }
+    }
     @Test fun observationCompletesWhenEngineCloses() = runBlocking {
         val engine = engine()
         val initial = CompletableDeferred<Unit>()

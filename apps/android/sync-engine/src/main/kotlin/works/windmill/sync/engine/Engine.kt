@@ -371,18 +371,19 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         replica.entries().flatMap { entry -> entry.activeDeltas(scope).filter { it.key == key }.map { OutboxDelta(entry, it) } }
     internal fun sources(replica: ReplicaState, scope: ScopeRef, key: RecordKey) = RecordSources(key, store.row(replica.id, scope, key), outboxDeltas(replica, scope, key))
     // A scope's records, those of `type` given one, in key order, each with what its views join: one read of the stored rows and one pass
-    // over the outbox, its deltas grouped by record. With `field` and `id`, the stored records are those whose `field` references `id`, each
-    // row read by its key as a view of one record reads it, and the outbox gives every record of `type`, which a view of the reference filters.
+    // over the outbox, its deltas grouped by record. With `field` and `id`, the stored records are those whose `field` references `id`, and
+    // the outbox gives every record of `type`, which a view of the reference filters: a record it writes may hold a row that points
+    // elsewhere, so each row is read by its key, as a view of one record reads it.
     internal fun sources(replica: ReplicaState, scope: ScopeRef, type: String? = null, field: String? = null, id: RecordID? = null): List<RecordSources> {
-        val rows = if (type != null && field != null && id != null) store.matching(replica.id, scope, type, field, id).mapNotNull { store.row(replica.id, scope, it.key) }
-            else store.rows(replica.id, scope, type)
+        val matching = if (type != null && field != null && id != null) store.matching(replica.id, scope, type, field, id) else null
+        val rows = matching?.mapNotNull { store.row(replica.id, scope, it.key) } ?: store.rows(replica.id, scope, type)
         // A record by its type and its id's JCS, taken once: what groups its deltas, finds its row and orders it as RecordKey orders.
         val outbox = LinkedHashMap<Pair<String, String>, MutableList<OutboxDelta>>()
         for (entry in replica.entries()) for (delta in entry.activeDeltas(scope)) if (type == null || delta.key.type == type)
             outbox.getOrPut(delta.key.type to delta.key.id.text) { mutableListOf() }.add(OutboxDelta(entry, delta))
         if (outbox.isEmpty()) return rows.map { RecordSources(it.key, it, emptyList()) }
         val records = rows.map { row -> (row.key.type to row.key.id.text).let { name -> name to RecordSources(row.key, row, outbox.remove(name).orEmpty()) } } +
-            outbox.map { (name, deltas) -> name to RecordSources(deltas.first().delta.key, null, deltas) }
+            outbox.map { (name, deltas) -> deltas.first().delta.key.let { key -> name to RecordSources(key, matching?.let { store.row(replica.id, scope, key) }, deltas) } }
         return records.sortedWith { (a, _), (b, _) -> if (a.first == b.first) compareBytes(a.second, b.second) else compareBytes(a.first, b.first) }.map { it.second }
     }
     internal fun view(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet()) =
