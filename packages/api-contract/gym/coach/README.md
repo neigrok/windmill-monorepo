@@ -26,7 +26,7 @@ One user message, in this order:
 
 `refusals.json` holds a sentence for each refusal code of the gate but one: `not-offered`,
 `seat-required`, `one-proposal`, `one-note`, `coach-turn-volume` and `stopped`. `invalid-input` and the
-executor's own codes (`invalid-arguments`, `refused`, `load-floor`, `result-too-large`) have no sentence
+executor's own codes (`invalid-arguments`, `refused`, `load-floor`, `load-bound`, `result-too-large`) have no sentence
 here. In a turn a device runs they carry an empty sentence, as
 [`agent/turns/gate-shape.json`](../../agent/turns/gate-shape.json) says; the server's gate words
 `invalid-input` as the schema violation its check found.

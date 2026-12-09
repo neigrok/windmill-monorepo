@@ -754,6 +754,9 @@ function conversations() {
       // A pattern holds for the whole id: its `$` is the end of the text, never of a line.
       ['a receipt result whose id ends in a line break is refused invalid', { receipt: { ...RECEIPT, results: [{ t: 'note', id: 'note0001\n' }] } }],
     ].map(([name, values]) => admitted(name, { state: conversation(RUNNING), intent: gym([coach(s(T + 8), values)]) })),
+    admitted('a call a load rule refused, the floor or the bound, is admitted with its rule\'s code', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
+      calls: [call({ name: 'create_routine', outcome: 'load-floor', read: NONE }), call({ callId: 'toolu_05', name: 'log_set', outcome: 'load-bound', read: NONE })],
+    })]) }),
     admitted('a call whose read names week 2^53 - 1 and a receipt counting 2^31 - 1 are admitted', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
       calls: [call({ read: { sessions: [], sets: [], weeks: [2 ** 53 - 1] } })], receipt: { ...RECEIPT, read: { sets: 2 ** 31 - 1, sessions: 0, weeks: 0 } },
     })]) }),

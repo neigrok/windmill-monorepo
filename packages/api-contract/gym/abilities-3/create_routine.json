@@ -496,7 +496,7 @@
       "name": "create_routine"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {
@@ -512,7 +512,7 @@
       "name": "create_routine"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {

@@ -68,21 +68,37 @@ data class TrainingSet(override val id: Id<TrainingSet>, val sessionId: Id<Sessi
     }
 }
 
-// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
-fun loadSpec(path: String) = NumberSpec(path, -2000.0, 2000.0, quantum = 0.01)
+// A.2's load bound: every load a write enters, a set's, a routine target's and a proposal line's alike, lies within
+// ±2,000 kg once rounded to the cent. A load a row already holds stands, as the floor leaves it.
+object LoadBound {
+    const val maxKg = 2000.0
+    fun held(weightKg: Double, rule: String, at: Path) {
+        if (weightKg > maxKg) throw Violation(rule, at, Violation.Reason.Above(maxKg))
+        if (weightKg < -maxKg) throw Violation(rule, at, Violation.Reason.Below(-maxKg))
+    }
+}
 
 object SetRules {
-    val weightKg = loadSpec("set.weightKg")
+    val weightKg = NumberSpec("set.weightKg", quantum = 0.01)
     val reps = NumberSpec("set.reps", 1.0, 500.0, integer = true)
     val note = TextSpec("set.note", MeasureUnit.bytes, 0, 4000, trim = false, nfc = false)
+    const val loadBound = "set.loadBound"
     const val loadFloor = "set.loadFloor"
-    val rules = listOf(weightKg, reps, note).map(Rule::local) + Rule.local("set.completedAt", Gym.Types.set) + Rule.local(loadFloor, Gym.Types.set)
-    // A load a person enters now meets its movement's floor. A set recorded with the same movement and load is a fact
-    // the floor never refuses, and a movement the catalogue lacks is the log's to refuse.
-    fun floored(entered: TrainingSet, recorded: List<TrainingSet>, catalogue: Catalogue, at: Path) {
+    val rules = listOf(weightKg, reps, note).map(Rule::local) + Rule.local("set.completedAt", Gym.Types.set) +
+        Rule.local(loadBound, Gym.Types.set) + Rule.local(loadFloor, Gym.Types.set)
+    // The load a write enters for a set, rounded to the cent, or null where it leaves the set at the movement and load it
+    // was recorded with: a recorded fact the load rules never refuse.
+    fun enteredLoad(entered: TrainingSet, recorded: List<TrainingSet>, at: Path): Double? {
         val load = weightKg.apply(entered.weightKg, at)
-        if (recorded.any { it.id == entered.id && it.exerciseId == entered.exerciseId && it.weightKg == load }) return
-        catalogue.find(entered.exerciseId)?.floored(load, loadFloor, at)
+        return if (recorded.any { it.id == entered.id && it.exerciseId == entered.exerciseId && it.weightKg == load }) null else load
+    }
+    // A load a write enters lies within the bound, whoever enters it: a replay of recorded facts included.
+    fun bounded(entered: TrainingSet, recorded: List<TrainingSet>, at: Path) {
+        enteredLoad(entered, recorded, at)?.let { LoadBound.held(it, loadBound, at) }
+    }
+    // A load a person enters now meets its movement's floor; a movement the catalogue lacks is the log's to refuse.
+    fun floored(entered: TrainingSet, recorded: List<TrainingSet>, catalogue: Catalogue, at: Path) {
+        enteredLoad(entered, recorded, at)?.let { catalogue.find(entered.exerciseId)?.floored(it, loadFloor, at) }
     }
     fun nextNumber(sets: List<TrainingSet>, sessionId: Id<Session>, exerciseId: Id<Exercise>): Int? {
         val last = sets.filter { it.sessionId == sessionId && it.exerciseId == exerciseId }.maxOfOrNull { it.setNumber ?: 0 } ?: 0

@@ -72,31 +72,42 @@ public struct TrainingState: Sendable {
   public func session(_ id: ID<Session>) -> Session? { stored.first { $0.id == id } ?? drawn.first { $0.id == id } }
 }
 
-// An action through which a person enters loads now. It decides as the log decides a replay of the same facts, then
-// holds the loads the person entered to their movements' floors. `recorded` is that replay, for facts already recorded.
+// An action through which a person enters loads now. It decides as the log decides a replay of the same facts, which
+// holds every load it enters to the bound, then holds the loads the person entered to their movements' floors.
+// `recorded` is that replay, for facts already recorded.
 public protocol EntersLoads: Action where Refusal == GymRefusal {
-  func decideRecorded(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal>
-  func floored(_ loaded: Loaded) throws(Violation)
+  func decideChecks(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal>
+  // The sets the write enters, each at its load's path, beside the state that holds the sets recorded before it.
+  func entered(_ loaded: Loaded) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)])
 }
 
 extension EntersLoads {
   public func decide(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal> {
-    let decision = try decideRecorded(loaded, ids: ids)
-    if case .write = decision { try floored(loaded) }
+    let decision = try decideReplay(loaded, ids: ids)
+    guard case .write = decision else { return decision }
+    let (state, sets) = entered(loaded)
+    for (set, at) in sets { try SetRules.floored(set, recorded: state.sets, catalogue: state.catalogue, at: at) }
+    return decision
+  }
+  func decideReplay(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<Result, GymRefusal> {
+    let decision = try decideChecks(loaded, ids: ids)
+    guard case .write = decision else { return decision }
+    let (state, sets) = entered(loaded)
+    for (set, at) in sets { try SetRules.bounded(set, recorded: state.sets, at: at) }
     return decision
   }
   public var recorded: Recorded<Self> { Recorded(self) }
 }
 
-// Facts already recorded, on this phone signed out or by an older build, replayed onto the log: the action's checks and
-// its write, never the floor, which guards only a load a person enters now.
+// Facts already recorded, on this phone signed out or by an older build, replayed onto the log: the action's checks, the
+// load bound and its write, never the floor, which guards only a load a person enters now.
 public struct Recorded<Entry: EntersLoads>: Action {
   public let action: Entry
   public init(_ action: Entry) { self.action = action }
   public var scope: ScopeRef { action.scope }
   public func load(_ read: Reader) throws -> Entry.Loaded { try action.load(read) }
   public func decide(_ loaded: Entry.Loaded, ids: IDSource) throws(Violation) -> Decision<Entry.Result, GymRefusal> {
-    try action.decideRecorded(loaded, ids: ids)
+    try action.decideReplay(loaded, ids: ids)
   }
 }
 
@@ -154,10 +165,10 @@ public struct AppendSet: EntersLoads {
   public init(_ value: TrainingSet) { self.value = value }
   public var scope: ScopeRef { TrainingSet.scope }
   public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func floored(_ loaded: TrainingState) throws(Violation) {
-    try SetRules.floored(value, recorded: loaded.sets, catalogue: loaded.catalogue, at: "weightKg")
+  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+    (loaded, [(value, "weightKg")])
   }
-  public func decideRecorded(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
+  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<ID<TrainingSet>, GymRefusal> {
     let valid = try Valid(value, at: loaded.moment)
     guard let session = loaded.session(value.sessionId), loaded.drawn.contains(where: { $0.id == session.id }) else { return .refuse(.gone(value.sessionId.ref, .predicted)) }
     if let refusal = try Self.refusal(appending: valid, to: session, state: loaded) { return .refuse(refusal) }
@@ -188,10 +199,10 @@ public struct CorrectSet: EntersLoads {
   public init(_ value: TrainingSet, original: TrainingSet? = nil) { self.value = value; self.original = original }
   public var scope: ScopeRef { TrainingSet.scope }
   public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func floored(_ loaded: TrainingState) throws(Violation) {
-    try SetRules.floored(value, recorded: loaded.sets, catalogue: loaded.catalogue, at: "weightKg")
+  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+    (loaded, [(value, "weightKg")])
   }
-  public func decideRecorded(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard let old = loaded.sets.first(where: { $0.id == value.id }), loaded.drawnSets.contains(where: { $0.id == value.id }) else { return .refuse(.gone(value.id.ref, .predicted)) }
     let fields = ["weightKg", "reps", "note"]
     var correction = value
@@ -282,12 +293,10 @@ public struct ImportSession: EntersLoads {
       return .success(checked)
     } catch { return .failure(.invalid(error)) }
   }
-  public func floored(_ loaded: Loaded) throws(Violation) {
-    for (at, set) in sets.enumerated() {
-      try SetRules.floored(set.value(session: id), recorded: loaded.state.sets, catalogue: loaded.state.catalogue, at: Path("sets") + at + "weightKg")
-    }
+  public func entered(_ loaded: Loaded) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+    (loaded.state, sets.enumerated().map { (at, set) in (set.value(session: id), Path("sets") + at + "weightKg") })
   }
-  public func decideRecorded(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<ID<Session>, GymRefusal> {
+  public func decideChecks(_ loaded: Loaded, ids: IDSource) throws(Violation) -> Decision<ID<Session>, GymRefusal> {
     let checked: [TrainingSet]
     switch self.checked(at: loaded.state.moment) {
     case .failure(let refusal): return .refuse(refusal)
@@ -339,12 +348,10 @@ public struct CorrectSession: EntersLoads {
   }
   public var scope: ScopeRef { Session.scope }
   public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func floored(_ loaded: TrainingState) throws(Violation) {
-    for (at, set) in sets.enumerated() {
-      try SetRules.floored(set.value(session: id), recorded: loaded.sets, catalogue: loaded.catalogue, at: Path("sets") + at + "weightKg")
-    }
+  public func entered(_ loaded: TrainingState) -> (state: TrainingState, sets: [(set: TrainingSet, at: Path)]) {
+    (loaded, sets.enumerated().map { (at, set) in (set.value(session: id), Path("sets") + at + "weightKg") })
   }
-  public func decideRecorded(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  public func decideChecks(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
     guard (8...64).contains(requestId.utf8.count) && requestId.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else {
       throw Violation(rule: "session.requestId", path: "requestId", reason: .custom("invalid"))
     }

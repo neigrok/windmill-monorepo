@@ -63,7 +63,7 @@ public struct GymServerRules: ServerRules {
           }
         },
         "outcome": {
-          "enum": ["ok", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "refused", "load-floor", "result-too-large", "coach-turn-volume"]
+          "enum": ["ok", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "refused", "load-floor", "load-bound", "result-too-large", "coach-turn-volume"]
         },
         "records": {
           "type": "array",

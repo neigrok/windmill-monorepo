@@ -40,25 +40,30 @@ export class TrainingState {
 
 // A decider through which a person enters loads now. It decides as the log decides a replay of the same facts, then
 // holds the loads the person entered to their movements' floors. `recorded` is that replay, for facts already recorded,
-// on this phone signed out or by an older build: the action's checks and its write, never the floor. The recorded
-// decider's other members, such as an import's own checks, are the action's too.
+// on this phone signed out or by an older build: the action's checks, the load bound and its write, never the floor. The
+// recorded decider's other members, such as an import's own checks, are the action's too. `entered` names each set the
+// write enters, at its path, beside the log state that recorded what it held.
 /**
  * @template L, T
  * @template {import('../../../platform/domain-kit/actions.js').Decider<L, T, GymRefusal>} D
- * @param {D} recorded
- * @param {(loaded: L) => void} floored
+ * @param {D} action
+ * @param {(loaded: L) => { state: TrainingState, sets: ReadonlyArray<readonly [TrainingSetValue, Path]> }} entered
  */
-function EntersLoads(recorded, floored) {
-  return Object.freeze({
-    ...recorded,
-    recorded,
+function EntersLoads(action, entered) {
+  /** @param {D} decider @param {(set: TrainingSetValue, state: TrainingState, path: Path) => void} rule */
+  const holding = (decider, rule) => Object.freeze({
+    ...decider,
     /** @param {L} loaded @param {IDSource} ids */
     decide(loaded, ids) {
-      const decision = recorded.decide(loaded, ids);
-      if (decision.kind === 'write') floored(loaded);
+      const decision = decider.decide(loaded, ids);
+      if (decision.kind !== 'write') return decision;
+      const { state, sets } = entered(loaded);
+      for (const [set, path] of sets) rule(set, state, path);
       return decision;
     },
   });
+  const recorded = holding(action, (set, state, path) => SetRules.bounded(set, state.sets, path));
+  return Object.freeze({ ...holding(recorded, (set, state, path) => SetRules.floored(set, state.sets, state.catalogue, path)), recorded });
 }
 
 // A client's start never joins another device's open workout: the account refuses it `session-open` (engine A.2 `gym.start`).
@@ -123,7 +128,7 @@ export function FinishSession({ id, finishedAt = null }) {
 
 /** @param {TrainingSetValue} value */
 export function AppendSet(value) {
-  const recorded = Object.freeze({
+  const action = Object.freeze({
     scope: TrainingSet.scope,
     refusals: GymRefusals,
     /** @param {Reader} read */
@@ -142,8 +147,7 @@ export function AppendSet(value) {
       return Decision.write(plan, value.id);
     },
   });
-  return EntersLoads(recorded, /** @param {TrainingState} loaded */ (loaded) =>
-    SetRules.floored(value, loaded.sets, loaded.catalogue, new Path('weightKg')));
+  return EntersLoads(action, /** @param {TrainingState} state */ (state) => ({ state, sets: [[value, new Path('weightKg')]] }));
 }
 
 // The phone's checks before a set joins a session: the session still takes a set at that time, the catalogue knows its
@@ -169,7 +173,7 @@ AppendSet.refusal = (valid, session, state, planned = []) => {
 
 /** @param {TrainingSetValue} value @param {TrainingSetValue | null} original */
 export function CorrectSet(value, original = null) {
-  const recorded = Object.freeze({
+  const action = Object.freeze({
     scope: TrainingSet.scope,
     refusals: GymRefusals,
     /** @param {Reader} read */
@@ -207,8 +211,7 @@ export function CorrectSet(value, original = null) {
       return Decision.write(plan, null);
     },
   });
-  return EntersLoads(recorded, /** @param {TrainingState} loaded */ (loaded) =>
-    SetRules.floored(value, loaded.sets, loaded.catalogue, new Path('weightKg')));
+  return EntersLoads(action, /** @param {TrainingState} state */ (state) => ({ state, sets: [[value, new Path('weightKg')]] }));
 }
 
 /** @param {Id<TrainingSetValue>} id */
@@ -269,7 +272,7 @@ export class ImportedSet {
  */
 export function ImportSession({ id, startedAt, finishedAt, sets, routineId = null }) {
   const imported = Object.freeze([...sets]);
-  const recorded = Object.freeze({
+  const action = Object.freeze({
     scope: Session.scope,
     refusals: GymRefusals,
     /** @param {Reader} read */
@@ -309,8 +312,8 @@ export function ImportSession({ id, startedAt, finishedAt, sets, routineId = nul
       return Decision.write(Plan.running(command, predictions), id);
     },
   });
-  return EntersLoads(recorded, /** @param {{ state: TrainingState, routine: RoutineValue | null }} loaded */ ({ state }) =>
-    imported.forEach((set, at) => SetRules.floored(set.value(id), state.sets, state.catalogue, new Path('sets').plus(at).plus('weightKg'))));
+  return EntersLoads(action, /** @param {{ state: TrainingState, routine: RoutineValue | null }} loaded */ ({ state }) =>
+    ({ state, sets: imported.map((set, at) => [set.value(id), new Path('sets').plus(at).plus('weightKg')]) }));
 }
 
 export class CorrectedSet {
@@ -348,7 +351,7 @@ export class CorrectedSet {
  */
 export function CorrectSession({ id, requestId, startedAt, finishedAt, routineName, sets, preserveOtherSets = false }) {
   const corrected = Object.freeze([...sets]);
-  const recorded = Object.freeze({
+  const action = Object.freeze({
     scope: Session.scope,
     refusals: GymRefusals,
     /** @param {Reader} read */
@@ -396,6 +399,6 @@ export function CorrectSession({ id, requestId, startedAt, finishedAt, routineNa
       return Decision.write(Plan.running(command, predictions), null);
     },
   });
-  return EntersLoads(recorded, /** @param {TrainingState} loaded */ (loaded) =>
-    corrected.forEach((set, at) => SetRules.floored(set.value(id), loaded.sets, loaded.catalogue, new Path('sets').plus(at).plus('weightKg'))));
+  return EntersLoads(action, /** @param {TrainingState} state */ (state) =>
+    ({ state, sets: corrected.map((set, at) => [set.value(id), new Path('sets').plus(at).plus('weightKg')]) }));
 }

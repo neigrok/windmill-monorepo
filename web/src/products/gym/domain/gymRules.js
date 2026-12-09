@@ -9,7 +9,7 @@ import { Note, NoteRules } from './notes.js';
 import { Exercise, ExerciseName } from './catalogue.js';
 import { Routine } from './routines.js';
 import { Proposal } from './proposals.js';
-import { Session, SetRules, TrainingSet, loadSpec } from './training.js';
+import { Session, SetRules, TrainingSet } from './training.js';
 import { WorkoutProposal } from './workoutProposals.js';
 export { Session, SessionRules, SetRules, TrainingSet } from './training.js';
 export { Exercise, ExerciseName } from './catalogue.js';
@@ -85,7 +85,7 @@ function targetSpecs(path) {
   return Object.freeze({
     sets: new CountSpec(`${path}.sets`, { min: 1, max: 20 }),
     reps: new NumberSpec(`${path}.sets.reps`, { min: 1, max: 100, integer: true }),
-    weight: loadSpec(`${path}.sets.weightKg`),
+    weight: new NumberSpec(`${path}.sets.weightKg`, { quantum: 0.01 }),
     rest: new NumberSpec(`${path}.restSeconds`, { min: 15, max: 900, integer: true }),
   });
 }
@@ -96,6 +96,7 @@ export const RoutineRules = Object.freeze({
   entries: new CountSpec('routine.entries', { min: 1, max: 50 }),
   exercise: new TextSpec('routine.entries.exerciseId', { unit: 'chars', min: 1, max: 64, trim: false, nfc: false }),
   targets: targetSpecs('routine.entries'),
+  loadBound: 'routine.loadBound',
   loadFloor: 'routine.loadFloor',
 });
 
@@ -150,7 +151,7 @@ let book = null;
 
 export const GymRules = Object.freeze({
   get specs() {
-    const { targets, loadFloor, ...routine } = RoutineRules;
+    const { targets, loadBound, loadFloor, ...routine } = RoutineRules;
     /** @param {ChangeRules} rules */
     const changeSpecs = ({ before, after, zeroTarget, ...change }) => [...Object.values(change), ...Object.values(before), ...Object.values(after)];
     return Object.freeze([...Object.values(NoteRules), WeighInRules.kg, PreferencesRules.units,
@@ -166,7 +167,7 @@ export const GymRules = Object.freeze({
       ...GymRules.specs.map((spec) => Rule.localSpec(spec)),
       Rule.localCheck(WeighInRules.day, 'weighin', ['bad-instant']),
       Rule.localCheck('coach.import', 'routine'),
-      ...['routine.order', 'routine.zeroTarget', RoutineRules.loadFloor, ProposalRules.change.zeroTarget, WorkoutProposalRules.change.zeroTarget, 'set.completedAt', 'set.identity', SetRules.loadFloor,
+      ...['routine.order', 'routine.zeroTarget', RoutineRules.loadBound, RoutineRules.loadFloor, ProposalRules.change.zeroTarget, WorkoutProposalRules.change.zeroTarget, 'set.completedAt', 'set.identity', SetRules.loadBound, SetRules.loadFloor,
         'set.setNumber', 'session.startedAt', 'session.finishedAt', 'session.sets', 'session.requestId', WorkoutPlanRules.absent,
         WorkoutPlanRules.duplicate, WorkoutPlanRules.operation]
         .map((name) => Rule.localCheck(name, name.split('.')[0] ?? name)),

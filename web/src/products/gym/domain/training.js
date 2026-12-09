@@ -243,25 +243,43 @@ export const TrainingSet = new EntityType({
   ],
 });
 
-// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
-/** @param {string} path */
-export function loadSpec(path) {
-  return new NumberSpec(path, { min: -2000, max: 2000, quantum: 0.01 });
-}
+// A.2's load bound: every load a write enters, a set's, a routine target's and a proposal line's alike, lies within
+// ±2,000 kg once rounded to the cent. A load a row already holds stands, as the floor leaves it.
+export const LoadBound = Object.freeze({
+  maxKg: 2000,
+  /** @param {number} weightKg @param {string} rule @param {Path} path */
+  held(weightKg, rule, path) {
+    if (weightKg > LoadBound.maxKg) throw new Violation(rule, path, { kind: 'above', max: LoadBound.maxKg });
+    if (weightKg < -LoadBound.maxKg) throw new Violation(rule, path, { kind: 'below', min: -LoadBound.maxKg });
+    return weightKg;
+  },
+});
 
 export const SetRules = Object.freeze({
-  weightKg: loadSpec('set.weightKg'),
+  weightKg: new NumberSpec('set.weightKg', { quantum: 0.01 }),
   reps: new NumberSpec('set.reps', { min: 1, max: 500, integer: true }),
   note: new TextSpec('set.note', { unit: 'bytes', min: 0, max: 4000, trim: false, nfc: false }),
   maxNumber: 2_147_483_647,
+  loadBound: 'set.loadBound',
   loadFloor: 'set.loadFloor',
-  // A load a person enters now meets its movement's floor. A set recorded with the same movement and load is a fact the
-  // floor never refuses, and a movement the catalogue lacks is the log's to refuse.
+  // The load a write enters for a set, rounded to the cent, or null where it leaves the set at the movement and load it
+  // was recorded with: a recorded fact the load rules never refuse.
+  /** @param {TrainingSetValue} entered @param {readonly TrainingSetValue[]} recorded @param {Path} path @returns {number | null} */
+  enteredLoad(entered, recorded, path) {
+    const load = SetRules.weightKg.apply(entered.weightKg, path);
+    return recorded.some((set) => set.id.equals(entered.id) && set.exerciseId.equals(entered.exerciseId) && set.weightKg === load) ? null : load;
+  },
+  // A load a write enters lies within the bound, whoever enters it: a replay of recorded facts included.
+  /** @param {TrainingSetValue} entered @param {readonly TrainingSetValue[]} recorded @param {Path} path */
+  bounded(entered, recorded, path) {
+    const load = SetRules.enteredLoad(entered, recorded, path);
+    if (load !== null) LoadBound.held(load, SetRules.loadBound, path);
+  },
+  // A load a person enters now meets its movement's floor; a movement the catalogue lacks is the log's to refuse.
   /** @param {TrainingSetValue} entered @param {readonly TrainingSetValue[]} recorded @param {Catalogue} catalogue @param {Path} path */
   floored(entered, recorded, catalogue, path) {
-    const load = SetRules.weightKg.apply(entered.weightKg, path);
-    if (recorded.some((set) => set.id.equals(entered.id) && set.exerciseId.equals(entered.exerciseId) && set.weightKg === load)) return;
-    catalogue.find(entered.exerciseId)?.floored(load, SetRules.loadFloor, path);
+    const load = SetRules.enteredLoad(entered, recorded, path);
+    if (load !== null) catalogue.find(entered.exerciseId)?.floored(load, SetRules.loadFloor, path);
   },
   /** @param {readonly TrainingSetValue[]} sets @param {Id<SessionValue>} sessionId @param {Id<ExerciseValue>} exerciseId */
   nextNumber(sets, sessionId, exerciseId) {

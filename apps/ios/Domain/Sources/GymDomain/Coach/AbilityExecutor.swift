@@ -280,7 +280,7 @@ public struct RunAbility: Action {
     case "list_bodyweight": return AbilityRun(BodyweightRead(from: try f.optionalString("from"), to: try f.optionalString("to")))
     case "create_routine":
       return AbilityRun(CreateRoutineCall(Routine(id: try given("id", f, Routine.self), name: try f.string("name"), position: try f.int("position"),
-                                               entries: try lines(f))))
+                                               entries: try f.list("entries", of: RoutineEntry.self))))
     case "create_exercise":
       let equipment = try f.string("equipment")
       return AbilityRun(CreateExerciseCall(Exercise(id: try given("id", f, Exercise.self), name: try f.string("name"), pattern: try f.string("pattern"),
@@ -299,7 +299,7 @@ public struct RunAbility: Action {
       return AbilityRun(SaveNoteAbility(note))
     case "propose_routine_change":
       let proposing = ProposeRoutine(id: try given("id", f, Proposal.self), routineId: try f.ref("routineId", Routine.self),
-                                     name: try f.optionalString("name"), entries: try lines(f),
+                                     name: try f.optionalString("name"), entries: try f.list("entries", of: RoutineEntry.self),
                                      summary: try f.string("summary", default: ""))
       return AbilityRun(ProposeRoutineCall(proposing, appBaseUrl: appBaseUrl))
     case "propose_routine_removal":
@@ -308,21 +308,10 @@ public struct RunAbility: Action {
       return AbilityRun(ProposeRoutineCall(proposing, appBaseUrl: appBaseUrl))
     case "propose_workout_change":
       let proposing = ProposeWorkout(id: try given("id", f, WorkoutProposal.self), sessionId: try f.ref("sessionId", Session.self),
-                                     entries: try lines(f), summary: try f.string("summary", default: ""))
+                                     entries: try f.list("entries", of: RoutineEntry.self), summary: try f.string("summary", default: ""))
       return AbilityRun(ProposeWorkoutCall(proposing))
     default: throw DecodeError(type: request.name, field: "name", reason: "no replica ability")
     }
-  }
-
-  // A call's lines, each load held to its rule's bound once the rule rounds it to the cent.
-  static func lines(_ f: Fields) throws -> [RoutineEntry] {
-    let lines = try f.list("entries", of: RoutineEntry.self)
-    do {
-      for target in lines.flatMap({ $0.sets ?? [] }) { _ = try RoutineRules.targetWeight.apply(target.weightKg, at: "weightKg") }
-    } catch {
-      throw DecodeError(type: Routine.type, field: "entries", reason: "a load past its bound")
-    }
-    return lines
   }
 
   // Coach G-7, kit §4 "given": the id the turn minted for the call's new record, in the shape the registry admits.

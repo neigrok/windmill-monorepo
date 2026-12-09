@@ -126,19 +126,26 @@ the two applies a pending proposal only, after the refusal of its state. `Import
 line of each routine it creates, after that routine's identity and movement checks, at
 `routines.<k>.entries.<i>.sets.<j>.weightKg`, a movement the import brings resolved from the import.
 
-**Load bound.** Every gym load lies within −2000…2000 kg once rounded to the cent: every `weightKg` spec
-of `rules.json` (`set.weightKg`, `routine.entries.sets.weightKg` and both sides of a proposal's and a workout
-proposal's change lines) carries `min` −2000 and `max` 2000, refused with the spec's own `below` or `above`
-violation at the path the action names, a session plan's at `plan.entries.<i>.sets.<j>.weightKg`. Unlike the
-floor, the bound holds on every load of the value an action saves, so a set, a line or a plan entry stored past
-it is refused when the person edits it (`CorrectSet` of a set's reps meets its load), and the `recorded` replays
-meet it too: the server refuses a load past the bound on every door, so a replay predicted to land would only
-come back later as its `invalid` notice; refused here, it writes nothing, the person meets the refusal at once on
-the load it names, and the copy stays saved for the fix editor (`AdoptWorkout`, `WorkoutFix`). What an action
-does not save keeps what it holds: renaming a routine saves none of its lines, and `StartSession` freezes a
-routine's targets as they stand. A record stored past the bound decodes and reads as it stands, every read and
-total finite or null (`training-reads.json`). The server's binding holds the bound as it holds the floor (engine
-A.2): an entry a write leaves as it stood keeps what it held, and a set keeps a load the write does not change.
+**Load bound.** A load a write enters lies within −2000…2000 kg once rounded to the cent. The bound is a rule beside
+the floor, listed in `rules.json` ahead of it and stated by no `weightKg` spec, and it follows the floor's paths and its one test of what
+a write enters (`SetRules.enteredLoad`, `RoutineEntry`'s held line): `AppendSet`, `CorrectSet`, `ImportSession` and
+`CorrectSession` refuse each set whose movement or load differs from the set recorded under its id with
+`set.loadBound` (`reason` `above` with `max` 2000, or `below` with `min` −2000), at `weightKg` for one set and
+`sets.<i>.weightKg` for a session; `SaveRoutinePlan`, `ReviseWorkoutPlan`, `ProposeRoutine`, `ApplyProposal`,
+`ProposeWorkout`, `ApplyWorkoutProposal` and `ImportCoachRoutineBatch` refuse each target on a line the write adds or
+whose `sets` it changes with `routine.loadBound`, at the floor's path (`entries.<i>.sets.<j>.weightKg`,
+`plan.entries.<i>.sets.<j>.weightKg`, `changes.<i>.after.sets.<j>.weightKg`,
+`routines.<k>.entries.<i>.sets.<j>.weightKg`); a proposal's `before` side is never judged. Each action judges every
+bound before any floor, once its own checks pass. Unlike the floor, the `recorded` replays meet the bound, as the
+server refuses a load past it on every door: a set recorded with the same id, movement and load stays a fact it never
+refuses, so `AdoptWorkout`'s `prepare` imports a signed-out workout holding a set an older build stored past the bound,
+the account refuses that import, and the copy stays saved for `keep`. `keep`, `restart` and `WorkoutFix` judge every set
+of the copy at `sets.<i>.weightKg`, so the person brings the load within the bound in the fix editor. What a write
+leaves as it stood keeps its load: `CorrectSet` of a set's reps, a line a save or a revision leaves untouched, and
+`StartSession`, which freezes a routine's targets as they stand. A record stored past the bound decodes and reads as it
+stands, every read and total finite or null (`training-reads.json`). The server's binding holds the bound on the same
+terms (engine A.2): an entry a write leaves as it stood keeps what it held, and a set keeps a load the write does not
+change.
 
 `RoutineEntry` has `exerciseId`, optional `sets` and optional `restSeconds`.
 `ImportCoachRoutineBatch` takes the captured replica, full result identity, a supplied SHA-256 fingerprint of the normalized payload, a bounded device receipt key, preassigned routine identities and required custom movements. The adapter derives `rack:coachImport` plus 48 lowercase hexadecimal SHA-256 digits from the result identity; its 59-character rack suffix fits the existing device-key grammar. One Plan writes every record and that receipt together. A matching receipt returns the same identities without writes; a full result-identity or fingerprint conflict refuses. Receipt keys are separate per result so Add preserves unrelated account and anonymous receipts. Record-identity adoption rewrites the receipt's routine and movement references while retaining its fingerprint. Swift also replays, without writing, a result an earlier iOS build imported under the single `rack:coachOnboarding` key.

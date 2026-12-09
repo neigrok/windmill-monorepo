@@ -812,7 +812,7 @@
       "name": "propose_routine_change"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {
@@ -840,7 +840,7 @@
       "name": "propose_routine_change"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {

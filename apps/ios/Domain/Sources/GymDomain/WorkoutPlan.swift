@@ -95,7 +95,8 @@ public struct WorkoutPlan: Equatable, Sendable {
   public func isLocked(_ entry: RoutineEntry) -> Bool { logged.contains(entry.exerciseId) }
 
   // The plan the operations make, applied in order; any one refused refuses them all. An entry an operation wrote is
-  // validated as a routine entry at its place in the result; an untouched one stands as stored.
+  // validated as a routine entry at its place in the result, and one whose sets it changed takes the load bound; an
+  // untouched one stands as stored.
   public func revised(by operations: [Operation], catalogue: Catalogue) throws(GymRefusal) -> SessionPlan {
     var entries = plan.entries.map { (entry: $0, written: false) }
     for (k, operation) in operations.enumerated() {
@@ -148,6 +149,9 @@ public struct WorkoutPlan: Equatable, Sendable {
       } catch {
         throw GymRefusal(error)
       }
+    }
+    for (index, entry) in revised.enumerated() where !entry.held(in: plan.entries) {
+      do throws(Violation) { try RoutineRules.bounded(entry.sets, at: Path("plan.entries") + index) } catch { throw GymRefusal(error) }
     }
     return SessionPlan(routine: plan.routine, entries: revised)
   }

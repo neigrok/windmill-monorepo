@@ -23,6 +23,9 @@ data class RoutineChange(val kind: String, val exerciseId: Id<Exercise>, val bef
         add("kind" to Json.of(kind)); add("exerciseId" to exerciseId.json)
         before?.let { add("before" to it.json) }; after?.let { add("after" to it.json) }
     })
+    // A line that sets new targets: an added line, or a retargeted line whose sets changed. A kept line or a rest-only
+    // change keeps what it held, and the load rules leave it alone.
+    val setsNewTargets: Boolean get() = kind == "added" || (kind == "retargeted" && before?.sets != after?.sets)
     companion object {
         fun decode(f: Fields) = RoutineChange(f.string("kind"), f.ref("exerciseId", Exercise), f.optionalValue("before", EntryTargets::decode),
             f.optionalValue("after", EntryTargets::decode))
@@ -57,7 +60,7 @@ class ChangeRules(val type: String) {
     class Targets(path: String, private val zeroTarget: String) {
         val sets = CountSpec("$path.sets", 1, 20)
         val reps = NumberSpec("$path.sets.reps", 1.0, 100.0, integer = true)
-        val weight = loadSpec("$path.sets.weightKg")
+        val weight = NumberSpec("$path.sets.weightKg", quantum = 0.01)
         val rest = NumberSpec("$path.restSeconds", 15.0, 900.0, integer = true)
         val specs: List<ValueSpec> get() = listOf(sets, reps, weight, rest)
         fun validate(value: EntryTargets, at: Path): EntryTargets = value.copy(
@@ -158,6 +161,7 @@ class ProposeRoutine(val id: Id<Proposal>, val routineId: Id<Routine>, val name:
         val proposedName = if (removing) "" else RoutineRules.name.apply(name ?: base.name, Path("name"))
         if (proposed.any { over.catalogue.find(it.exerciseId) == null }) return Proposed.Refuse(GymRefusal.of(Refused(RefusalCode(Gym.Codes.unknownExercise), id.ref, path = Refused.Path.predicted)))
         val changes = RoutineChange.between(base.entries, proposed)
+        RoutineRules.bounded(changes)
         RoutineRules.floored(changes, over.catalogue)
         if (!removing && base.name == proposedName && base.entries == proposed) return Proposed.Unchanged
         val proposal = Valid(Proposal(id, base.id, if (removing) "remove" else "revise", proposedName, summary, changes), Proposal, at = over.moment)
@@ -229,6 +233,7 @@ class ApplyProposal(val id: Id<Proposal>) : Action<ApplyProposal.Loaded, Unit, G
         val proposal = state.proposal!!
         if (proposal.state == "applied") return Decision.Unchanged(Unit)
         if (proposal.state == "superseded") return Decision.Write(Plan(GymCommand(Gym.Commands.applyProposal, mapOf("proposalId" to id.json))), Unit)
+        RoutineRules.bounded(proposal.changes)
         RoutineRules.floored(proposal.changes, loaded.catalogue)
         val routine = state.routine!!
         val change = if (proposal.intent == "remove") Prediction.remove(Routine, routine.id)

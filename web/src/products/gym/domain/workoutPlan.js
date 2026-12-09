@@ -132,7 +132,8 @@ export const PlanOperations = Object.freeze({
 });
 
 // A workout's plan under the lifter's edits. A movement with a logged set stands as it is: no edit touches its entry and no
-// edit brings it back in. Every entry an edit wrote then takes a routine entry's bounds; an entry no edit wrote stands as stored.
+// edit brings it back in. Every entry an edit wrote then takes a routine entry's bounds, and every entry whose sets it
+// changed the load bound; an entry no edit wrote stands as stored.
 export class WorkoutPlan {
   /** @param {PlanSnapshot} plan @param {OpenWorkout} workout @param {RecordRef} subject */
   constructor(plan, workout, subject) {
@@ -167,9 +168,12 @@ export class WorkoutPlan {
       }
       lines = operation.changed(lines, this.workout.catalogue);
     }
-    const bounded = WorkoutPlanRules.entries.apply([...lines], new Path('plan.entries'),
-      (line, path) => line.written ? { entry: line.entry.validated(path), written: true } : line);
-    return { kind: 'revised', plan: new PlanSnapshot(this.plan.routine, bounded.map((line) => line.entry)) };
+    const entries = WorkoutPlanRules.entries.apply([...lines], new Path('plan.entries'),
+      (line, path) => line.written ? { entry: line.entry.validated(path), written: true } : line).map((line) => line.entry);
+    entries.forEach((entry, index) => {
+      if (!entry.heldIn(this.plan.entries)) SetTarget.bounded(entry.sets ?? [], new Path('plan.entries').plus(index).plus('sets'));
+    });
+    return { kind: 'revised', plan: new PlanSnapshot(this.plan.routine, entries) };
   }
 }
 

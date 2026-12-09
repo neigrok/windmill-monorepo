@@ -195,13 +195,18 @@ object CoachRules {
 // The codes a call the phone refused carries back (Coach §5, §6.4).
 enum class AbilityRefusal(val code: String) {
     notOffered("not-offered"), seatRequired("seat-required"), invalidInput("invalid-input"), invalidArguments("invalid-arguments"),
-    refused("refused"), loadFloor("load-floor"), resultTooLarge("result-too-large"), volume("coach-turn-volume");
+    refused("refused"), loadFloor("load-floor"), loadBound("load-bound"), resultTooLarge("result-too-large"), volume("coach-turn-volume");
 
     companion object {
         val notAdmitted = setOf(notOffered, seatRequired, invalidInput)
 
-        // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `refused` for any other.
-        fun of(refusal: GymRefusal): AbilityRefusal = if ((refusal as? GymRefusal.Invalid)?.violation?.rule == RoutineRules.loadFloor) loadFloor else refused
+        // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `load-bound`
+        // for one past the load bound, `refused` for any other.
+        fun of(refusal: GymRefusal): AbilityRefusal = when ((refusal as? GymRefusal.Invalid)?.violation?.rule) {
+            RoutineRules.loadFloor -> loadFloor
+            RoutineRules.loadBound -> loadBound
+            else -> refused
+        }
     }
 }
 

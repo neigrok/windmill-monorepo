@@ -150,6 +150,7 @@ public struct ProposeWorkout: Action {
     }) {
       return .refuse(GymRefusal(Refused(Gym.Codes.planLogged, subject: id.ref, detail: ["exerciseId": movement.json], path: .predicted)))
     }
+    try RoutineRules.bounded(proposal.value.changes)
     try RoutineRules.floored(proposal.value.changes, catalogue: loaded.catalogue)
     var plan = Plan()
     plan.create(proposal)
@@ -276,6 +277,7 @@ public struct ApplyWorkoutProposal: Action {
       return .refuse(GymRefusal(Refused(.unknownRecord, subject: id.ref, path: .predicted)))
     }
     if proposal.state == "applied" { return .unchanged(()) }
+    try RoutineRules.bounded(proposal.changes)
     try RoutineRules.floored(proposal.changes, catalogue: workout.catalogue)
     let applied = SessionPlan(routine: try WorkoutPlanRules.plan(of: session).routine, entries: proposal.document)
     return .write(try Plan(running: Command(proposalId: id), predicting: [

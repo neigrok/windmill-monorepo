@@ -111,7 +111,7 @@
       "name": "log_set"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {
@@ -134,7 +134,7 @@
       "name": "log_set"
     },
     "expect": {
-      "refused": "invalid-arguments"
+      "refused": "load-bound"
     }
   },
   {

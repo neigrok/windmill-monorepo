@@ -114,28 +114,46 @@ public struct TrainingSet: ProductEntity, Writable, Removable, Equatable {
   ]
 }
 
-// Every gym load, a set's, a routine target's and a proposal line's alike, lies within ±2,000 kg once rounded to the cent.
-extension NumberSpec {
-  public static func load(_ path: String) -> NumberSpec { NumberSpec(path, min: -2000, max: 2000, quantum: 0.01) }
+// A.2's load bound: every load a write enters, a set's, a routine target's and a proposal line's alike, lies within
+// ±2,000 kg once rounded to the cent. A load a row already holds stands, as the floor leaves it.
+public enum LoadBound {
+  public static let maxKg = 2000.0
+  public static func held(_ weightKg: Double, rule: String, at path: Path) throws(Violation) {
+    if weightKg > maxKg { throw Violation(rule: rule, path: path, reason: .above(max: maxKg)) }
+    if weightKg < -maxKg { throw Violation(rule: rule, path: path, reason: .below(min: -maxKg)) }
+  }
 }
 
 public enum SetRules {
-  public static let weightKg = NumberSpec.load("set.weightKg")
+  public static let weightKg = NumberSpec("set.weightKg", quantum: 0.01)
   public static let reps = NumberSpec("set.reps", min: 1, max: 500, integer: true)
   public static let note = TextSpec("set.note", unit: .bytes, min: 0, max: 4000, trim: false, nfc: false)
   public static let maxNumber = 2_147_483_647
   // The reps a lifter enters for a set they performed; `reps` admits up to 500 for history brought in from elsewhere.
   public static let loggedReps = 1...99
+  public static let loadBound = "set.loadBound"
   public static let loadFloor = "set.loadFloor"
   static let rules: [Rule] = [.local(weightKg), .local(reps), .local(note),
-                              .local("set.completedAt", subject: TrainingSet.type), .local(loadFloor, subject: TrainingSet.type),
+                              .local("set.completedAt", subject: TrainingSet.type), .local(loadBound, subject: TrainingSet.type),
+                              .local(loadFloor, subject: TrainingSet.type),
                               .local("set.identity", subject: TrainingSet.type), .local("set.setNumber", subject: TrainingSet.type)]
 
-  // A load a person enters now meets its movement's floor. A set recorded with the same movement and load is a fact the
-  // floor never refuses, and a movement the catalogue lacks is the log's to refuse.
-  public static func floored(_ entered: TrainingSet, recorded: [TrainingSet], catalogue: Catalogue, at path: Path) throws(Violation) {
+  // The load a write enters for a set, rounded to the cent, or nil where it leaves the set at the movement and load it was
+  // recorded with: a recorded fact the load rules never refuse.
+  public static func enteredLoad(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) -> Double? {
     let load: Double = try weightKg.apply(entered.weightKg, at: path)
-    if recorded.contains(where: { $0.id == entered.id && $0.exerciseId == entered.exerciseId && $0.weightKg == load }) { return }
+    return recorded.contains(where: { $0.id == entered.id && $0.exerciseId == entered.exerciseId && $0.weightKg == load }) ? nil : load
+  }
+
+  // A load a write enters lies within the bound, whoever enters it: a replay of recorded facts included.
+  public static func bounded(_ entered: TrainingSet, recorded: [TrainingSet], at path: Path) throws(Violation) {
+    guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
+    try LoadBound.held(load, rule: loadBound, at: path)
+  }
+
+  // A load a person enters now meets its movement's floor; a movement the catalogue lacks is the log's to refuse.
+  public static func floored(_ entered: TrainingSet, recorded: [TrainingSet], catalogue: Catalogue, at path: Path) throws(Violation) {
+    guard let load = try enteredLoad(entered, recorded: recorded, at: path) else { return }
     try catalogue.find(entered.exerciseId)?.floored(load, rule: loadFloor, at: path)
   }
 

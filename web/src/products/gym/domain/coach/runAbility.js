@@ -81,6 +81,10 @@ const ArgumentBounds = Object.freeze(/** @type {Record<string, JsonSchema>} */ (
 // Shares are server records: the host calls the Share door for them, and never sends one here (§4.3).
 export const SERVER_RUN = Object.freeze(['share_session', 'share_log', 'revoke_share']);
 
+// A target load rule's refusal in the server tool's word; any other rule's is `refused`.
+/** @type {ReadonlyMap<string, string>} */
+const LoadRuleRefusals = new Map([[RoutineRules.loadFloor, AbilityRefusals.loadFloor], [RoutineRules.loadBound, AbilityRefusals.loadBound]]);
+
 /** @param {Json} value @returns {number} */
 function depth(value) {
   if (Array.isArray(value)) return 1 + Math.max(0, ...value.map(depth));
@@ -103,19 +107,6 @@ function idsIn(f, field, type) {
   return items.map((item) => new Id(/** @type {string} */ (item), type));
 }
 
-// A call's lines, each load held to its rule's bound once the rule rounds it to the cent.
-/** @param {Fields} f */
-function linesIn(f) {
-  const lines = f.list('entries', RoutineEntry.decode);
-  try {
-    for (const target of lines.flatMap((line) => line.sets ?? [])) RoutineRules.targets.weight.applyOptional(target.weightKg, new Path('weightKg'));
-  } catch (error) {
-    if (error instanceof Violation) throw new DecodeError(Routine.type, 'entries', 'a load past its bound');
-    throw error;
-  }
-  return lines;
-}
-
 /** @param {AbilityRequest} request @param {string} appBaseUrl @returns {AbilityDecider} */
 function deciderOf(request, appBaseUrl) {
   const f = Fields.object(request.input, request.name);
@@ -135,7 +126,7 @@ function deciderOf(request, appBaseUrl) {
     case 'get_stats': return new LogRead({ kind: 'stats', only: f.optionalRef('exerciseId', Exercise) });
     case 'list_notes': return new NotesRead();
     case 'list_bodyweight': return new BodyweightRead(f.optionalString('from'), f.optionalString('to'));
-    case 'create_routine': return new CreateRoutineCall(new RoutineValue(given(f, Routine), f.string('name'), f.int('position'), linesIn(f)));
+    case 'create_routine': return new CreateRoutineCall(new RoutineValue(given(f, Routine), f.string('name'), f.int('position'), f.list('entries', RoutineEntry.decode)));
     case 'create_exercise': {
       const equipment = f.string('equipment');
       return new CreateExerciseCall(new ExerciseValue(given(f, Exercise), f.string('name'), f.string('pattern'), equipment,
@@ -155,11 +146,11 @@ function deciderOf(request, appBaseUrl) {
       return new SaveNoteAbility(note);
     }
     case 'propose_routine_change': return new ProposeRoutineCall(ProposeRoutine({ id: given(f, Proposal), routineId: f.ref('routineId', Routine),
-      name: f.optionalString('name'), entries: linesIn(f), summary: f.string('summary', '') }), appBaseUrl);
+      name: f.optionalString('name'), entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }), appBaseUrl);
     case 'propose_routine_removal': return new ProposeRoutineCall(ProposeRoutine({ id: given(f, Proposal), routineId: f.ref('routineId', Routine),
       name: null, entries: [], summary: f.string('summary', ''), removing: true }), appBaseUrl);
     case 'propose_workout_change': return new ProposeWorkoutCall(ProposeWorkout({ id: given(f, WorkoutProposal), sessionId: f.ref('sessionId', Session),
-      entries: linesIn(f), summary: f.string('summary', '') }));
+      entries: f.list('entries', RoutineEntry.decode), summary: f.string('summary', '') }));
     default: throw new DecodeError(request.name, 'name', 'no replica ability');
   }
 }
@@ -242,7 +233,7 @@ export class RunAbility {
     const decided = decision(gate.run, loaded.deciding, ids);
     if (decided.kind === 'refuse') {
       const refusal = decided.refusal;
-      const code = refusal.kind === 'invalid' && refusal.violation.rule === RoutineRules.loadFloor ? AbilityRefusals.loadFloor : AbilityRefusals.refused;
+      const code = refusal.kind === 'invalid' ? LoadRuleRefusals.get(refusal.violation.rule) ?? AbilityRefusals.refused : AbilityRefusals.refused;
       return this.refusing(gate.request, code, gate.request.input, coach, loaded.moment);
     }
     return this.answering(gate.request, decided.result, decided.kind === 'write' ? decided.plan : new Plan(), coach, loaded.moment);
