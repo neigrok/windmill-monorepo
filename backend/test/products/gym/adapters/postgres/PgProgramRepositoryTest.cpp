@@ -851,12 +851,11 @@ TEST(pg_gym_a_proposal_replay_matches_the_scheme_set_for_set) {
 }
 
 
-TEST(pg_gym_routine_targets_round_trip_canonical_signed_unbounded_loads_and_explicit_zero) {
+TEST(pg_gym_routine_targets_round_trip_canonical_signed_loads_and_explicit_zero) {
   if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
   doortest::Harness h;
-  const std::vector<SetTarget> targets{{8, std::nullopt}, {8, 0}, {8, .1}, {8, 501}, {8, -501},
-      {8, std::numeric_limits<double>::max()}, {8, -std::numeric_limits<double>::max()},
-      {8, 35333333333333.34}, {8, 1.005}};
+  const std::vector<SetTarget> targets{{8, std::nullopt}, {8, 0}, {8, .1}, {8, 501}, {8, -501}, {8, 2000}, {8, -2000},
+      {8, 1.005}};
   const auto day = dayOf(h.user, "routine_loads1", "Loads", {RoutineEntry{1, ExerciseId{"dip"}, targets, 120}});
   const auto created = mcpCreate(h, day);
   REQUIRE(created.routine);
@@ -865,4 +864,36 @@ TEST(pg_gym_routine_targets_round_trip_canonical_signed_unbounded_loads_and_expl
   REQUIRE_EQ(read->entries.size(), std::size_t{1});
   CHECK_EQ(read->entries[0].sets, targets);
   CHECK_EQ(read->entries[0].sets.back().weightKg, std::optional<double>{1});
+}
+
+// Targets stored past ±2,000 kg read as they stand and stay through a write that leaves their line as it stood.
+TEST(pg_gym_routine_targets_stored_past_the_load_bound_stand_until_a_write_moves_them) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
+  doortest::Harness h;
+  const double maximum = std::numeric_limits<double>::max();
+  const std::vector<SetTarget> stored{{8, maximum}, {8, -maximum}, {8, 35333333333333.34}};
+  Json::Value document(Json::objectValue);
+  document["name"] = "Loads";
+  document["position"] = 0;
+  document["revision"] = 1;
+  document["entries"] = toJson(dayOf(h.user, "routine_loads2", "Loads", {RoutineEntry{1, ExerciseId{"dip"}, stored, 120}}))["entries"];
+  for (Json::Value& entry : document["entries"]) entry.removeMember("position");
+  Json::Value records(Json::arrayValue);
+  records.append(doortest::storedRow("routine", "routine_loads2", document));
+  doortest::seed(h.user, records);
+  const auto linesOf = [&] { return h.repo.program.routine(h.user, RoutineId{"routine_loads2"})->entries; };
+  REQUIRE(h.repo.program.routine(h.user, RoutineId{"routine_loads2"}));
+  CHECK_EQ(linesOf(), (std::vector<RoutineEntry>{RoutineEntry{1, ExerciseId{"dip"}, stored, 120}}));
+
+  GymDoor::requireOk(phoneWrite(h, dayOf(h.user, "routine_loads2", "Heavy", {RoutineEntry{1, ExerciseId{"dip"}, stored, 120},
+      RoutineEntry{2, ExerciseId{"bench-press"}, {{5, 2000}}, 90}})));
+  CHECK_EQ(linesOf(), (std::vector<RoutineEntry>{RoutineEntry{1, ExerciseId{"dip"}, stored, 120},
+      RoutineEntry{2, ExerciseId{"bench-press"}, {{5, 2000}}, 90}}));
+  CHECK_EQ(GymDoor::refusal(phoneWrite(h, dayOf(h.user, "routine_loads2", "Heavy",
+      {RoutineEntry{1, ExerciseId{"dip"}, {{8, maximum}, {8, -maximum}}, 120}}))), "invalid");
+  CHECK_EQ(GymDoor::refusal(phoneWrite(h, dayOf(h.user, "routine_loads2", "Heavy",
+      {RoutineEntry{1, ExerciseId{"dip"}, stored, 120}, RoutineEntry{2, ExerciseId{"bench-press"}, {{5, 2000.01}}, 90}}))), "invalid");
+  CHECK_EQ(linesOf().size(), std::size_t{2});
+  CHECK(doortest::scopeConsistent(h.user));
+  CHECK(h.failures.messages.empty());
 }

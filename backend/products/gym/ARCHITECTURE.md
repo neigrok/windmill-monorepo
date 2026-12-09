@@ -152,7 +152,7 @@ session's set revisions and share, a log share's snapshots) and on the account
   column anywhere. The domain carries `double`; an e1RM keeps full precision until the wire states it
   to a tenth, and two estimates compare by the rule's exact score, so float noise cannot mint a record.
 
-Loads retain finite normalized signed values without a fixed kg bound. Exact zero is a target;
+Loads retain finite normalized signed values within ±2,000 kg (§4.1). Exact zero is a target;
 an absent target still means last time. The three load columns use unconstrained numeric with finite
 cent admission on live rows. Normalization preserves canonical decimal-grid values and finite
 reciprocal scaling overflow, as engine §7.1 defines. Estimate ordering compares bounded canonical
@@ -480,6 +480,12 @@ restSeconds? — an empty `sets` is `open`; in a `SetTarget` an absent reps is `
   a title`), so a door answers it before the engine sees it. A read builds what the store holds: the
   Postgres mappers use the constructors tagged `Stored`, which run every check but that one, so a
   blank name already stored stands until it next changes and reads as its trimmed self.
+- **Every load a write carries lies within ±`kMaxLoadKg` (2,000 kg) at the cent grid** (`withinLoadBound`),
+  as every `weightKg` spec of `gym/domain/rules.json` states. The write paths hold it with their own sentences, so
+  a door answers it before the engine sees it: a routine's or a proposal's scheme as the request is read
+  (`schemeFrom`), `SetBatch`, and `append` once it rounds. Admission holds it for every writer (§5, the load
+  bound). No constructor checks it: a read builds what the store holds, so a load stored before the bound reads,
+  totals and serializes as it stands, every total over it finite or explicit null.
 - **A ladder step is bounded to `[kMinStepKg, kMaxStepKg]` = `[0.01, 99.99]`**, both ends of
   `step_kg numeric(4,2)` and of the registry's `stepKg`.
 - **A routine**: at least one entry, at most `kMaxRoutineEntries` (50), positions `1..n` in order,
@@ -635,6 +641,14 @@ and `proposeRemoval` `unknown-record`, `no-change`, `id-taken`, `id-reused`, `un
   `entered`: `belowFloor`, from `movementBelowFloor`), never in admission. Recorded history keeps every
   load as it was logged: `POST /v1/gym/sessions/import` imports with origin `recorded`, and a set that
   already landed replays whatever it holds.
+- **The load bound holds on every write.** Admission refuses `invalid` a set created or changed to a load past
+  ±2,000 kg, `gym.importSession`'s and `gym.correctSession`'s sets included, a recorded import's too; and, by the
+  floor's rule, a routine create or entries change, a proposal create, a workout proposal create, a lifter's plan
+  write and `gym.applyWorkoutProposal` whose entry sets a load past it. Only what a write sets is judged: an entry
+  whose sets a `before` entry of the movement held is left as it stood and keeps what it held, and a set keeps a
+  load the write does not change, so a routine, a plan or a set stored past the bound stands until a write
+  changes it, and `gym.start` freezes a routine's targets as they stand. The registry states no bound, so a
+  released client meets it as this refusal, never as a shape it cannot speak.
 - **Drain oldest-first.** Into a session closed as STALE a set lands only within four hours of the
   close's last activity, and each landing moves that activity forward.
 - **The finish boundary.** A set that already landed lands again; a set that never landed may not land
@@ -974,8 +988,8 @@ between a door's read and its admission reaches the engine's own refusal.
 | Door · callers | Read under the lock, answered without admitting | Engine refusal → outcome |
 |---|---|---|
 | `start` · `start_session` | after its own `closeStale`: the caller's session under the id, or the one the caller's start receipt names → `gym.start`, which replays the receipt; else, with a session open: `joinOpenSession: false` → `alreadyOpen`, a malformed id or a receipt of the caller's whose workout is gone → the open session; else `gym.start` joins it, the id reserved as spent when no receipt holds it. With none open: any receipt under the id → `idTaken`; `startedAt` more than 5 min past the server's now → `clockAhead` with the gap; a routine the caller cannot read → `unknownRoutine`; else `gym.start` creates | `session-open` → `alreadyOpen`; `id-taken`, `id-spent` → `idTaken`; `ok` → the session its write map names |
-| `append` · `log_set` | the session absent, another account's or discarded → `notFound`; a standing set under the id in this session → that set, in another → `idTaken`; a set receipt under the id, the caller's → `deleted`, another's → `idTaken`; a deleted `gym_set_revisions` row of the caller's → `deleted`; a finished session the set cannot continue (`lateSetLands`) → `finished`; a `completedAt` more than 5 min past the server's now → `clockAhead` with the gap; a movement the caller cannot see → `unknownExercise`; a load, at the cent grid, below the movement's load floor → `belowFloor`, naming the movement; else a `set` create, its load at the column's precision | `id-taken` → `idTaken`; `id-spent`, `record-dead` → `deleted`; `unknown-record`, `parent-dead` → `notFound`; `session-finished` → `finished`; `unknown-exercise` → `unknownExercise` |
-| `appendSets` · `log_sets` | `SetBatch` before the call (1–200 sets, unique ids, no `completedAt` in the future, two decimals of load); under the lock the session absent → `notFound`, a set before the session's start → the batch's sentence; per set in id order its receipt, another owner's or another hash → `payloadConflict`, this hash → replayed; per new set a deleted `gym_set_revisions` row → `deleted`, a finished session it cannot continue → `finished`, a movement the caller cannot see → `unknownExercise`, a load below the movement's load floor → `belowFloor`; every new set in one intent, and none → the replay | `append`'s mapping, plus `payload-conflict` → `payloadConflict`, the refused set named by the engine's `detail.id` |
+| `append` · `log_set` | the session absent, another account's or discarded → `notFound`; a standing set under the id in this session → that set, in another → `idTaken`; a set receipt under the id, the caller's → `deleted`, another's → `idTaken`; a deleted `gym_set_revisions` row of the caller's → `deleted`; a finished session the set cannot continue (`lateSetLands`) → `finished`; a `completedAt` more than 5 min past the server's now → `clockAhead` with the gap; a movement the caller cannot see → `unknownExercise`; a load, at the cent grid, past ±2,000 kg → `weightKg must be from -2000 to 2000 kg`, below the movement's load floor → `belowFloor`, naming the movement; else a `set` create, its load at the column's precision | `id-taken` → `idTaken`; `id-spent`, `record-dead` → `deleted`; `unknown-record`, `parent-dead` → `notFound`; `session-finished` → `finished`; `unknown-exercise` → `unknownExercise` |
+| `appendSets` · `log_sets` | `SetBatch` before the call (1–200 sets, unique ids, no `completedAt` in the future, two decimals of load within ±2,000 kg); under the lock the session absent → `notFound`, a set before the session's start → the batch's sentence; per set in id order its receipt, another owner's or another hash → `payloadConflict`, this hash → replayed; per new set a deleted `gym_set_revisions` row → `deleted`, a finished session it cannot continue → `finished`, a movement the caller cannot see → `unknownExercise`, a load below the movement's load floor → `belowFloor`; every new set in one intent, and none → the replay | `append`'s mapping, plus `payload-conflict` → `payloadConflict`, the refused set named by the engine's `detail.id` |
 | `importSession` · `import_session`, `POST /v1/gym/sessions/import` | before the call: a finish at or after the start and not in the future, `SetBatch` (0–200 sets) inside that interval, then `closeStale`; under the lock the session receipt under the id, the caller's with this import's hash → the replay (`sessionDeleted` once discarded), else `payloadConflict`; a routine the caller cannot read → `unknownRoutine`; per set in id order a set receipt, the caller's with this hash → `idTaken`, else `payloadConflict`; per set a deleted `gym_set_revisions` row → `deleted`, a movement the caller cannot see → `unknownExercise`, and for an `entered` import a load below the movement's load floor → `belowFloor`; else `gym.importSession` | `session-overlap` → `overlap` with the crossing session; `payload-conflict` → `payloadConflict`; `id-taken` → `idTaken`; `unknown-exercise` → `unknownExercise` |
 | `finish` · `finish_session` | the session absent or another account's → `notFound`; `canFinishAt` false over its sets → `badInstant`; else `gym.finish` | `unknown-record`, `record-dead` → `notFound`; `bad-instant` → `badInstant`; `ok` → the session as it now stands |
 | `discard` · `discard_session` | the session absent or another account's → `notFound`; unfinished, stale or not → `open`; else the session's death, which kills its sets | `unknown-record`, `record-dead` → `notFound`; `session-open` → `open` |
@@ -1070,7 +1084,8 @@ consulted only after a name misses the live catalog, by `CompositeToolHost` over
   `maxLength`, `maxItems`, `multipleOf` or `uniqueItems`; each bound is in the description of what it
   bounds, and the executor refuses a value outside it as `invalid-arguments` before any rule reads the
   store, as `abilities-3/` pins: a `list_sessions` page's `before` and `limit`, a batch's 200 sets, and
-  every bound the domain's entities keep, a routine's `position` among them at the registry's 0–2147483647. A parameter `catalog/3`
+  every bound the domain's entities keep, a routine's `position` among them at the registry's 0–2147483647, and every
+  load at ±2,000 kg. A parameter `catalog/3`
   requires as `null` reads as absent, and so does one an older caller leaves out.
 - **Retry semantics are explicit per tool.** Batch logging matches immutable normalized set input;
   import matches the original completed-session request, including ordered sets. A different payload

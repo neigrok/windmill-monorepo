@@ -149,7 +149,9 @@ std::vector<SetTarget> schemeFrom(const Json::Value& sets) {
       if (!set["weightKg"].isNumeric()) throw InvalidTraining("weightKg must be a number");
       weightKg = set["weightKg"].asDouble();
     }
-    scheme.push_back(SetTarget{reps, weightKg});
+    const SetTarget target{reps, weightKg};
+    if (target.weightKg && !withinLoadBound(*target.weightKg)) throw InvalidTraining("a set names a load from -2000 to 2000 kg");
+    scheme.push_back(target);
   }
   return scheme;
 }

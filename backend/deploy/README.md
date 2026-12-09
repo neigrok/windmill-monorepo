@@ -405,8 +405,8 @@ the grace that container was created with, so a changed value holds from the dep
 ## Coordinated client cutoff
 
 The repository registry is schema 16 / minimum 16. Every schema in that interval carries explicit gym
-`other`, finite normalized loads without a fixed kg cap, nullable derived metrics and sets with neither a kind nor an
-RPE.
+`other`, finite normalized loads with no registry kg cap (gym's binding holds a write to ±2,000 kg), nullable derived
+metrics and sets with neither a kind nor an RPE.
 
 - **Production.** Its hello advertises schema 16 / minimum 16 and answers schema 15 `426 upgrade-required`.
   - [Deploy to VPS 46619235928](https://github.com/neigrok/windmill-monorepo/actions/runs/46619235928) moved it from

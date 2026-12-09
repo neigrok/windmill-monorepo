@@ -7,7 +7,6 @@
 #include "products/gym/sync/GymDoorHash.h"
 
 #include <algorithm>
-#include <cmath>
 #include <numeric>
 #include <stdexcept>
 
@@ -163,7 +162,7 @@ AppendOutcome GymDoor::append(const UserId& user, const SessionId& session, cons
       return std::nullopt;
     }
     canonical.weightKg = sync::Quantum{0.01}.round(canonical.weightKg);
-    if (!std::isfinite(canonical.weightKg)) throw InvalidTraining("weight must be finite");
+    if (!withinLoadBound(canonical.weightKg)) throw InvalidTraining("weightKg must be from -2000 to 2000 kg");
     answer.belowFloorOf = movementBelowFloor(canonical, catalog_.catalog(user));
     if (answer.belowFloorOf) {
       answer.error = AppendError::belowFloor;

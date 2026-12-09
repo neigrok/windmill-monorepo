@@ -17,7 +17,8 @@ and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journa
 server and the C++ binding.
 
 **Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
-finite normalized loads have no fixed kg bounds; exact zero is a load and an absent target remains
+finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
+(A.2, Load bound), and a load stored before it stands. Exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
 upgrade. The explicit `other` equipment value remains supported. All legacy
 equipment values and load counts remain stored without migration. `other` counts one external load,
@@ -3894,6 +3895,16 @@ its `entries` (the stored entries held before), `gym.applyProposal`'s write incl
 workout proposal create, its document against its base; and to `gym.applyWorkoutProposal`, its
 document against the session's plan. A lifter's own plan write is not floored.
 
+**Load bound** (`check`). Every load a write sets lies within −2000…2000 kg; past it → `invalid`. A set meets
+it when created or when the write changes its `weightKg`, a set `gym.importSession` or `gym.correctSession`
+writes included, whatever the import's origin; a set whose load the write leaves alone keeps it. A write of
+targets meets it as it meets the floor, on every entry whose `sets` no entry of the same movement held before
+it, so an entry the write leaves as it stood keeps what it held: a routine create or `entries` change,
+`gym.applyProposal`'s write included; a proposal or workout proposal create, its document against its base;
+`gym.applyWorkoutProposal`, its document against the session's plan; and a lifter's own plan write, its plan
+against the stored one. `gym.start` freezes a routine's entries as they stand. The registry states no bound,
+so a load stored before it reads as it stands.
+
 **Set rules** (`check`):
 - A supplied or automatically assigned `setNumber` outside 1–2 147 483 647 → `invalid`. The
   automatic next number uses stored alive sets and earlier numbered new sets, including a stored
@@ -4019,8 +4030,8 @@ It is the only writer of `closedBy = stale`.
   - Otherwise `state = applied` and `settledAt := serverNow`, and the session takes the proposal's
     document: `plan := {routine: plan.routine, entries:` its changes but the removed ones, in order,
     each `{exerciseId, …after}}`. The plan change moves `planRevision` and supersedes the session's
-    other pending workout proposals (plan rules). The document meets the load floor against the plan
-    (`invalid`). The routine is never written.
+    other pending workout proposals (plan rules). The document meets the load bound and the load floor
+    against the plan (`invalid`). The routine is never written.
 
   Predicts both.
 - **`gym.dismissWorkoutProposal {proposalId}`.** Absent or `foreign` → `unknown-record`; dead →

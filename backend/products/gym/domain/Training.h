@@ -123,6 +123,10 @@ struct VolumePart {
 
 std::optional<double> totalVolume(std::vector<VolumePart> parts);
 
+// Every door holds a load to ±2,000 kg at the cent grid (gym/domain/rules.json); no constructor does, so stored rows read.
+constexpr double kMaxLoadKg = 2000;
+bool withinLoadBound(double weightKg);
+
 // A missing rep target is `max`; a missing load is last time's set of the same number. Explicit zero
 // is a load. Loads normalize to the cent grid at construction.
 struct SetTarget {

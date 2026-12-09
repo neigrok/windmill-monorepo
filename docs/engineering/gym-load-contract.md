@@ -1,8 +1,9 @@
 # Gym loads and unavailable metrics
 
-The composed source registry is 16/minimum 16. Gym loads have no fixed kg bound. A load must be a
-finite Double on its normalized cent grid; exact zero is valid, while an absent routine target still
-means last time. Reps, set counts, bodyweight and configured movement steps retain their own bounds.
+The composed source registry is 16/minimum 16. A gym load is a finite Double on its normalized cent
+grid, within −2000…2000 kg: every domain's `weightKg` specs and gym's binding (engine A.2, Load bound)
+hold every write to it, while the registry states no bound, so a load stored before the bound decodes,
+reads and totals as it stands. Exact zero is valid, while an absent routine target still means last time. Reps, set counts, bodyweight and configured movement steps retain their own bounds.
 The [coordinated cutoff](../../backend/deploy/README.md#coordinated-client-cutoff) records what production's hello advertises.
 
 ## Normalization and storage
@@ -14,8 +15,8 @@ its representable spacing exceeds the quantum. Results must remain finite, and n
 normalizes to positive zero. Repeating normalization does not move a stored load.
 
 Only `gym_routine_entry_sets.weight_kg`, `gym_sets.weight_kg` and revision load storage use
-unconstrained numeric. Live targets and sets retain finite/cent admission; revisions retain historical
-facts. The sync projection inserts canonical JCS numeric text. Ordinary REST/Coach JSON carries 17
+unconstrained numeric. Live targets and sets retain finite, cent and ±2,000 kg admission; revisions retain
+historical facts. The sync projection inserts canonical JCS numeric text. Ordinary REST/Coach JSON carries 17
 significant digits so every finite Double round-trips exactly; client readouts own human formatting.
 Full-width JSON integers retain their integer encoding.
 

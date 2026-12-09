@@ -195,6 +195,11 @@ bool Exercise::takes(double weightKg) const {
   return !floorKg || weightKg >= *floorKg;
 }
 
+bool withinLoadBound(double weightKg) {
+  const double load = sync::Quantum{0.01}.round(weightKg);
+  return load >= -kMaxLoadKg && load <= kMaxLoadKg;
+}
+
 SetTarget::SetTarget(std::optional<int> reps, std::optional<double> weightKg)
     : reps(reps), weightKg(weightKg) {
   if (this->reps && (*this->reps < 1 || *this->reps > 100))
@@ -260,6 +265,7 @@ SetBatch::SetBatch(SessionId sessionId, std::vector<Set> sets, std::uint64_t now
     const double load = sync::Quantum{0.01}.round(set.weightKg);
     if (std::abs(set.weightKg - load) > 0.000000001)
       throw InvalidTraining(path + "weightKg supports at most two decimal places");
+    if (!withinLoadBound(load)) throw InvalidTraining(path + "weightKg must be from -2000 to 2000 kg");
     set.weightKg = load;
   }
 }

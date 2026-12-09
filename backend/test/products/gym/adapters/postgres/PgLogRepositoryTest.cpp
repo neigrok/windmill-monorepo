@@ -1712,20 +1712,22 @@ TEST(pg_gym_session_volume_folds_canonical_raw_facts_without_numeric_rescue) {
       {{{"bench-press", .1, 3}}, .1 * 3},
       {{{"bench-press", 1e16, 1}, {"bench-press", 1, 1}, {"bench-press", 1, 1}}, 1e16},
       {{}, 0.0}};
+  // Loads past ±2,000 kg are stored as a workout logged before the bound holds them, past every door.
   std::map<SessionId, std::optional<double>> expected;
+  Json::Value records(Json::arrayValue);
   for (std::size_t i = 0; i < examples.size(); ++i) {
     const std::string session = "ses_volume" + std::to_string(i);
     const auto at = now - 100000 + i * 10000;
-    std::vector<SetWrite> sets;
-    for (std::size_t remaining = examples[i].sets.size(); remaining > 0; --remaining) {
-      const std::size_t j = remaining - 1;
+    records.append(storedWorkout(session, at, at + 5000));
+    const std::size_t count = examples[i].sets.size();
+    for (std::size_t j = 0; j < count; ++j) {
       const auto& [movement, load, reps] = examples[i].sets[j];
-      sets.push_back(lift("set_volume" + std::to_string(i) + std::to_string(j), movement,
-          load, reps, at + 1000 + examples[i].sets.size() - j));
+      records.append(storedSet("set_volume" + std::to_string(i) + std::to_string(j), session, movement, static_cast<int>(count - j),
+                               load, reps, at + 1000 + count - j));
     }
-    imported(h, h.user, session, at, at + 5000, std::move(sets));
     expected.emplace(SessionId{session}, examples[i].expected);
   }
+  seed(h.user, records);
   const auto rows = pageOf(h, page(now + 1, 50));
   REQUIRE_EQ(rows.size(), examples.size());
   for (const auto& row : rows) CHECK_EQ(row.tonnageKg, expected.at(row.session.id));
