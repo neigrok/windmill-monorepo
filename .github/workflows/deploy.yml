@@ -219,7 +219,7 @@ jobs:
           if [[ -n "$ANALYTICS_DB_PASSWORD" && ! "$ANALYTICS_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
             ANALYTICS_DB_PASSWORD=malformed
           fi
-          if [[ -n "$ANALYTICS_READER_DB_PASSWORD" && ! "$ANALYTICS_READER_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
+          if [[ -n "${ANALYTICS_READER_DB_PASSWORD:-}" && ! "$ANALYTICS_READER_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
             ANALYTICS_READER_DB_PASSWORD=malformed
           fi
           # A bearer secret is written to .env as it is, so it holds nothing compose would read as markup.

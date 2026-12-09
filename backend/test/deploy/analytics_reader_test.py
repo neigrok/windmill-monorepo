@@ -256,7 +256,7 @@ class AnalyticsReaderTest(unittest.TestCase):
                 # Dropped by a migration, in a transaction that ends unwritten, so the next column meets the database
                 # whole: the migration applies, and each function that reads the column fails as the reader.
                 dropped = self.psql("windmill", "windmill", "begin;\n" + SCHEMA.read_text() +
-                                    f"alter table public.{table} drop column {column};\n\\echo dropped\n"
+                                    f"alter table public.{table} drop column {column};\n\\echo dropped :SQLSTATE\n"
                                     "set local role windmill_analytics_reader;\n" +
                                     "".join(f"savepoint call;\nselect {calls[name]};\n\\echo {name} :SQLSTATE\n"
                                             "rollback to savepoint call;\n" for name in calls) + "rollback;\n")
@@ -268,8 +268,7 @@ class AnalyticsReaderTest(unittest.TestCase):
                 working = answers(self.psql("windmill_analytics_reader", "windmill", call_all))
 
                 broken = {name: "42703" if name in readers else "00000" for name in calls}
-                self.assertEqual((dropped.returncode, dropped.stdout.splitlines()[0], answers(dropped)),
-                                 (0, "dropped", broken))
+                self.assertEqual((dropped.returncode, answers(dropped)), (0, {"dropped": "00000", **broken}))
                 self.assertEqual((renamed.returncode, failing), (0, broken))
                 self.assertEqual((refused.returncode, refused.stdout, refused.stderr.strip().splitlines()[-1]), (
                     1, "PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n",
@@ -317,6 +316,19 @@ class AnalyticsReaderTest(unittest.TestCase):
         self.assertEqual([(result.returncode, result.stdout) for result in again],
                          [(0, unchanged[one_shot]) for one_shot in one_shots])
         self.assertEqual(self.hba(), after)
+
+    def test_a_windmill_analytics_block_with_no_end_is_never_closed_by_the_readers_end(self):
+        provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
+        self.compose("exec", "-T", "-u", "postgres", "db", "sed", "-i", "/^# END windmill_analytics$/d", HBA)
+        broken = self.hba()
+        result = self.provision("analytics-db")
+
+        self.assertEqual(provisioned, [0, 0, 0])
+        self.assertIn("# BEGIN windmill_analytics_reader: ", broken)
+        self.assertEqual((result.returncode, result.stdout, result.stderr.strip().splitlines()[-1]), (1, "",
+            "FAIL windmill_analytics database: pg_hba.conf holds a windmill_analytics block with no end, so it is left as "
+            "it was"))
+        self.assertEqual(self.hba(), broken)
 
     def test_a_table_every_role_reads_fails_the_provisioning_of_the_reader(self):
         provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
