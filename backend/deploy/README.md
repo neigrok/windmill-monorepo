@@ -338,8 +338,10 @@ spending capacity. Reopening admission is a separate decision after that account
 ## The analytics service
 
 The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) sends nothing yet: it
-migrates its own database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it
-and, while `AI_READER_SECRET` is set, reads the AI service's budgets door each minute and keeps what it read. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
+migrates its own database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it,
+and keeps what it reads: while `AI_READER_SECRET` is set, the AI service's budgets door each minute, and while
+`ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE` are set, the backend's database every 15 minutes through
+[its reader](#the-reader-of-the-backends-database). A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
 characters from `openssl rand -hex 32`.
 
 While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
@@ -382,25 +384,32 @@ The container runs on the compose network `default` alone, which reaches `db` an
 capabilities, no privilege escalation, core dumps disabled and a memory limit set from a measurement
 ([its runbook](../../services/analytics/RUNBOOK.md#memory-limit)). Its environment is its database URL, built from
 `ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to `http://ai:8085` only with it, so the service
-holds both or neither and, with neither, reads no AI source; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. Its image
-carries its own release. A deploy that writes a new `AI_READER_SECRET` recreates both containers that read it; one
-that leaves the analytics service out leaves its container on the secret it started with, which the AI service then
-refuses, and the service reports `source.read` with cause `status_401`.
+holds both or neither and, with neither, reads no AI source; `ANALYTICS_READER_DATABASE_URL`, built from
+`ANALYTICS_READER_DB_PASSWORD` as `postgresql://windmill_analytics_reader:…@db:5432/windmill` and empty without it,
+and `ANALYTICS_TIME_ZONE`, so that with either empty, or the zone `malformed`, it reads no backend; and `SENTRY_DSN`
+and `SENTRY_ENVIRONMENT`. Its image carries its own release. Compose recreates the container when any of these
+changes, so a deploy that writes a new `AI_READER_SECRET`, reader password or time zone restarts it on the new value;
+none of them is built into the image, so none counts toward `ANALYTICS_INPUTS`. A deploy that leaves the analytics
+service out leaves its container on the values it started with: a rotated `AI_READER_SECRET` the AI service then
+refuses, and the service reports `source.read` with cause `status_401`; a rotated reader password the database refuses
+once `analytics-db` has run, with cause `28P01`.
 
 - **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
   ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
   `analytics-cycle` check-in is what says that no process acts.
 - **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
-- **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat and the samples the
-  service read.
+- **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat, the samples the
+  service read, each closed day's counts and its cursor over the backend's events.
 
 ### The reader of the backend's database
 
-`windmill_analytics_reader` is the role the analytics service is to read the backend's database, `windmill`, as
+`windmill_analytics_reader` is the role the analytics service reads the backend's database, `windmill`, as
 ([analytics-service.md §3.2](../../docs/foundation/analytics-service.md)): it may call the functions in the schema
-`analytics_reader`, which return counts and nothing else, and reaches no table, column or other database. No process
-signs in as it yet; the service is not given its password. `analytics-db` provisions it in the same run as its ledger
+`analytics_reader`, which return counts and nothing else, and reaches no table, column or other database. The service
+signs in as it on one session at a time, every 15 minutes, with the URL compose builds from its password
+([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)), and so leaves the
+second session free for the check below that the role can sign in. `analytics-db` provisions it in the same run as its ledger
 while two GitHub secrets are set: `ANALYTICS_READER_DB_PASSWORD`, 64 lowercase hex characters from `openssl rand -hex
 32`, and `ANALYTICS_TIME_ZONE`, the owner's time zone as Postgres names it, a secret so the zone appears in no public
 log. Once the ledger has passed, `provision.sh` takes a fourth step:
@@ -674,7 +683,7 @@ RESTORE_DUMP="$PWD/backups/<backup>.dump"
 RESTORE_DIR=$(mktemp -d "$PWD/backups/restore-XXXXXXXX")
 openssl rand -hex 16 > "$RESTORE_DIR/new-epoch"
 docker compose stop caddy
-docker compose stop server migrate
+docker compose stop server migrate analytics
 docker compose exec -T db dropdb -U windmill windmill
 docker compose exec -T db createdb -U windmill -O windmill windmill
 docker compose exec -T db pg_restore -U windmill -d windmill \
@@ -692,12 +701,17 @@ docker compose up -d server
 docker compose up -d caddy
 ```
 
-While `.env` sets `ANALYTICS_DB_PASSWORD`, run `docker compose run --rm --no-deps -T analytics-db` next, before
-anything signs in as [the analytics reader](#the-reader-of-the-backends-database) again, and read its last line. The
-restore makes `windmill` anew, so `PUBLIC` holds `TEMPORARY` and every advisory-lock and large-object function there
-again, and `--no-owner --no-acl` leaves the schema `analytics_reader` and its `SECURITY DEFINER` functions owned by
-`windmill`, so each runs as the backend's role and every role may call it, until `reader.sql` puts back what the
-reader may and may not do. A deploy would do the same, but only when it next runs.
+The script stops the analytics service with the server, so nothing signs in as [the analytics
+reader](#the-reader-of-the-backends-database) while `windmill` is made anew and no session of it keeps `dropdb` from
+dropping the database. While `.env` sets `ANALYTICS_DB_PASSWORD`, run `docker compose run --rm --no-deps -T
+analytics-db` next and read its last line; start the service again only once that line is a `PASS` or a `NOTE`:
+`docker compose up -d --no-deps analytics`. The restore makes `windmill` anew, so `PUBLIC` holds `TEMPORARY` and every
+advisory-lock and large-object function there again, and `--no-owner --no-acl` leaves the schema `analytics_reader`
+and its `SECURITY DEFINER` functions owned by `windmill`, so each runs as the backend's role and every role may call
+it, until `reader.sql` puts back what the reader may and may not do. A deploy would do the same, but only when it next
+runs. The service's own counts need nothing: its cursor over events follows the restored backend's back
+([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-backend-source)), and each day it counted
+before the restore keeps its count.
 
 Keep the restore directory as the receipt. If rotation times out, is interrupted or its answer is
 lost, retry **only the tool command** with those same two saved epochs. It locks `sync_meta` and

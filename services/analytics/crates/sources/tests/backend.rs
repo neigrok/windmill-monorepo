@@ -548,33 +548,47 @@ async fn a_reading_kept_waiting_on_a_lock_or_whose_session_the_server_ends_fails
 }
 
 #[tokio::test]
-async fn a_reader_refused_or_unreachable_or_in_a_zone_postgres_does_not_know_fails_with_a_closed_cause()
+async fn a_reader_refused_unreachable_out_of_sessions_or_in_a_zone_postgres_does_not_know_fails_with_a_closed_cause()
  {
     let backend = Backend::new().await;
     let noon = backend.at("2026-12-03T12:00:00Z").await;
-    let (_, host) = backend.reader.rsplit_once('@').unwrap();
-    let wrong = format!("postgresql://windmill_analytics_reader:not-its-password@{host}");
+    let (credentials, place) = backend.reader.rsplit_once('@').unwrap();
+    let (server, _) = place.split_once('/').unwrap();
     let zone = |name: &str| TimeZone::new(name.to_owned());
+    let read = |url: &str, time_zone: &str| {
+        let source = BackendSource::new(url, zone(time_zone)).unwrap();
+        async move { source.read(noon, &Counted::default()).await }
+    };
 
-    let refused = BackendSource::new(&wrong, zone("America/New_York"))
-        .unwrap()
-        .read(noon, &Counted::default())
-        .await;
-    let unreachable = BackendSource::new(
-        "postgresql://windmill_analytics_reader:password@127.0.0.1:18539/windmill",
-        zone("America/New_York"),
+    let refused = read(
+        &format!("postgresql://windmill_analytics_reader:not-its-password@{place}"),
+        "America/New_York",
     )
-    .unwrap()
-    .read(noon, &Counted::default())
     .await;
-    let unknown = BackendSource::new(&backend.reader, zone("Atlantis/Nowhere"))
-        .unwrap()
-        .read(noon, &Counted::default())
-        .await;
+    let unreachable = read(
+        "postgresql://windmill_analytics_reader:password@127.0.0.1:18539/windmill",
+        "America/New_York",
+    )
+    .await;
+    let elsewhere = read(
+        &format!("{credentials}@{server}/no_such_database"),
+        "America/New_York",
+    )
+    .await;
+    let unknown = read(&backend.reader, "Atlantis/Nowhere").await;
+    let mut sessions = Vec::new();
+    for _ in 0..2 {
+        sessions.push(PgConnection::connect(&backend.reader).await.unwrap());
+    }
+    let crowded = read(&backend.reader, "America/New_York").await;
+    for session in sessions {
+        session.close().await.unwrap();
+    }
     let malformed = BackendSource::new("not a database address", zone("America/New_York")).err();
     backend.finish().await;
 
-    let causes = [refused, unreachable, unknown].map(|read| read.unwrap_err().to_string());
-    assert_eq!(causes, ["28P01", "connect", "22023"]);
+    let causes = [refused, unreachable, elsewhere, unknown, crowded]
+        .map(|read| read.unwrap_err().to_string());
+    assert_eq!(causes, ["28P01", "connect", "3D000", "22023", "53300"]);
     assert_eq!(malformed, Some(SetupFailure::Url));
 }

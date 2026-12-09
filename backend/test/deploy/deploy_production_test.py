@@ -2046,7 +2046,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
         self.assertIn("~/windmill/analytics-db.next'", workflow)
 
-    def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_the_ai_reader_and_sentry(self):
+    def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_its_two_readers_and_sentry(self):
         compose = (SCRIPT.parents[2] / "backend/deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
         blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
@@ -2056,7 +2056,14 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(sorted(name for name, block in blocks.items() if "ANALYTICS_DB_PASSWORD" in block),
                          ["analytics", "analytics-db"])
         self.assertEqual(environment("analytics"), ["ANALYTICS_DATABASE_URL", "AI_INTERNAL_URL", "AI_READER_SECRET",
+                                                    "ANALYTICS_READER_DATABASE_URL", "ANALYTICS_TIME_ZONE",
                                                     "SENTRY_DSN", "SENTRY_ENVIRONMENT"])
+        # The backend's database as its reader alone, whose URL arrives only with its password, and the owner's zone.
+        self.assertEqual(sorted(name for name, block in blocks.items() if "ANALYTICS_READER_DB_PASSWORD" in block),
+                         ["analytics", "analytics-db"])
+        self.assertIn("      ANALYTICS_READER_DATABASE_URL: ${ANALYTICS_READER_DB_PASSWORD:+postgresql://"
+                      "windmill_analytics_reader:${ANALYTICS_READER_DB_PASSWORD}@db:5432/windmill}\n", analytics)
+        self.assertIn("      ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}\n", analytics)
         # The AI service's budgets door through its reader secret alone, never another of its secrets.
         self.assertEqual(sorted(set(re.findall(r"AI_[A-Z_]+", analytics))), ["AI_INTERNAL_URL", "AI_READER_SECRET"])
         self.assertIn("    image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}\n",
@@ -2078,6 +2085,26 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(environment("analytics-db"), ["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT",
                                                        "ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD",
                                                        "ANALYTICS_TIME_ZONE"])
+
+    def test_compose_gives_the_analytics_service_the_readers_url_only_with_its_password_and_the_zone_as_it_is(self):
+        if not shutil.which("docker") or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
+            self.skipTest("compose's reading of the file needs docker compose")
+        work = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, work)
+        shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
+        (work / "roadmap-engine.env").write_text("")
+        password = "0123456789abcdef" * 4
+        for reader, zone, url in ((password, "Etc/GMT+3", f"postgresql://windmill_analytics_reader:{password}@db:5432/windmill"),
+                                  ("", "Etc/GMT+3", ""), (password, "", f"postgresql://windmill_analytics_reader:{password}@db:5432/windmill"),
+                                  ("", "", "")):
+            with self.subTest(reader=bool(reader), zone=bool(zone)):
+                (work / ".env").write_text("POSTGRES_PASSWORD=p\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\n"
+                                           "ACME_EMAIL=ops@example.invalid\nANALYTICS_DB_PASSWORD=" + "d" * 64 + "\n"
+                                           f"ANALYTICS_READER_DB_PASSWORD={reader}\nANALYTICS_TIME_ZONE={zone}\n")
+                result = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=work, capture_output=True,
+                                        text=True, timeout=60, check=True)
+                environment = json.loads(result.stdout)["services"]["analytics"]["environment"]
+                self.assertEqual((environment["ANALYTICS_READER_DATABASE_URL"], environment["ANALYTICS_TIME_ZONE"]), (url, zone))
 
     def test_windmill_one_settings_render_from_variables_to_the_server_and_default_to_closed(self):
         root = SCRIPT.parents[2]
