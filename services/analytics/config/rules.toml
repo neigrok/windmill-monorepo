@@ -1,1 +1,65 @@
-# The rules the owner is alerted on, one [[rules]] table each: docs/foundation/analytics-service.md §5.3 holds the catalog.
+# The rules the owner is alerted on, one [[rules]] table each, as docs/foundation/analytics-service.md §5.3 lists them.
+
+# When the free day's pool runs out, every free person and anonymous phone is refused AI until 00:00 UTC.
+[[rules]]
+id = "ai.free_day.level"
+kind = "level"
+metric = "ai.pool.spent"
+subject = "free_day"
+warning = 80
+critical = 95
+
+# The free day's pool running out, seen hours earlier: at its rate it runs out at least an hour before 00:00 UTC.
+[[rules]]
+id = "ai.free_day.runway"
+kind = "runway"
+metric = "ai.pool.spent"
+subject = "free_day"
+window = "60min"
+lead = "60min"
+severity = "warning"
+
+# When the free month's pool runs out, every free person and anonymous phone is refused AI until the month ends.
+[[rules]]
+id = "ai.free_month.level"
+kind = "level"
+metric = "ai.pool.spent"
+subject = "free_month"
+warning = 80
+critical = 95
+
+# The free month's pool running out, seen days earlier: at its rate it runs out at least a day before the month ends.
+[[rules]]
+id = "ai.free_month.runway"
+kind = "runway"
+metric = "ai.pool.spent"
+subject = "free_month"
+window = "24h"
+lead = "1d"
+severity = "warning"
+
+# When the background month's pool runs out, Echoes stops deriving until the month ends; nobody waits on it.
+[[rules]]
+id = "ai.background_month.level"
+kind = "level"
+metric = "ai.pool.spent"
+subject = "background_month"
+warning = 95
+
+# A provider's hourly spending cap is reached: every call to that provider is refused as paused.
+[[rules]]
+id = "ai.fuse.open"
+kind = "flag"
+metric = "ai.fuse.paused"
+subject = "each"
+duration = "1min"
+severity = "critical"
+
+# Money was taken back: a paid period of Windmill One was refunded.
+[[rules]]
+id = "one.refund"
+kind = "count"
+metric = "one.periods_refunded"
+window = "1d"
+reaches = 1
+severity = "warning"

@@ -16,8 +16,8 @@ pub use backend::{
 };
 pub use money::NanoUsd;
 pub use rules::{
-    AI_READ_EVERY, CLEAR_AFTER, Facts, Firing, History, Kind, LEVEL_MARGIN, Reads, Rule, RuleId,
-    Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
+    AI_READ_EVERY, CLEAR_AFTER, DAY_COUNT_LAG, Facts, Firing, History, Kind, LEVEL_MARGIN, Reads,
+    Rule, RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
 };
 pub use samples::{
     Answer, Cause, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider, ReadState, Reading,

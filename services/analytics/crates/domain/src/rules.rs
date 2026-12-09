@@ -1,4 +1,7 @@
-use crate::{Alert, AlertId, Metric, Pool, ReadState, Sample, Source, Unit, UnixMillis};
+use crate::{
+    Alert, AlertId, BACKEND_READ_EVERY, DAY_SETTLE, Metric, Pool, ReadState, Sample, Source, Unit,
+    UnixMillis,
+};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -10,6 +13,10 @@ pub const LEVEL_MARGIN: u8 = 5;
 pub const AI_READ_EVERY: Duration = Duration::from_secs(60);
 // A runway allows no gap over a tenth of its window, so a window shorter than ten readings could never be judged.
 pub const SHORTEST_RUNWAY_WINDOW: Duration = Duration::from_secs(10 * AI_READ_EVERY.as_secs());
+// DAY_COUNT_LAG (spec §13): a closed day's count stands at its day's close and is first read by the first backend reading
+// DAY_SETTLE after it, so a count's window over such a metric must be longer, or it could pass before any reading holds it.
+pub const DAY_COUNT_LAG: Duration =
+    Duration::from_secs(DAY_SETTLE.as_secs() + BACKEND_READ_EVERY.as_secs());
 
 // How loud an alert is (spec D-7), in rising order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -147,7 +154,9 @@ pub enum Unfit {
     // No subject, subjects of two metrics, or one its kind does not watch.
     Metric,
     // A runway whose window is shorter than SHORTEST_RUNWAY_WINDOW.
-    Window,
+    RunwayWindow,
+    // A count of a metric counted by closed day whose window is not longer than DAY_COUNT_LAG.
+    DayCountWindow,
 }
 
 // One entry of the rules file, watching each of its subjects, all of one metric, through an alert of its own (INV-7).
@@ -170,7 +179,11 @@ impl Rule {
             return Err(Unfit::Metric);
         }
         if matches!(kind, Kind::Runway { window, .. } if window < SHORTEST_RUNWAY_WINDOW) {
-            return Err(Unfit::Window);
+            return Err(Unfit::RunwayWindow);
+        }
+        if matches!(kind, Kind::Count { window, .. } if first.counts_a_day() && window <= DAY_COUNT_LAG)
+        {
+            return Err(Unfit::DayCountWindow);
         }
         let source = first.source().ok_or(Unfit::Metric)?;
         Ok(Self {
@@ -669,10 +682,10 @@ impl Evaluation<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AI_READ_EVERY, CLEAR_AFTER, Facts, Firing, History, Kind, LEVEL_MARGIN, Reads, Rule,
-        RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
+        AI_READ_EVERY, CLEAR_AFTER, DAY_COUNT_LAG, Facts, Firing, History, Kind, LEVEL_MARGIN,
+        Reads, Rule, RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
     };
-    use crate::{Metric, Pool, Product, Provider, ReadState, Sample, Source, UnixMillis};
+    use crate::{Event, Metric, Pool, Product, Provider, ReadState, Sample, Source, UnixMillis};
     use std::time::Duration;
 
     // What one evaluation in a sequence answered, with the counts toward CLEAR_AFTER of a firing.
@@ -1517,29 +1530,33 @@ mod tests {
     #[test]
     fn a_count_fires_while_its_window_holds_its_number_whether_counted_by_closed_day_or_by_step() {
         let refunded = Metric::OnePeriodsRefunded;
-        let count = |reaches| {
+        let logged = Metric::EventsCounted(Event::GymSetLogged);
+        let count = |metric, reaches| {
             rule(
                 Kind::Count {
                     window: minutes(24 * 60),
                     reaches,
                     severity: Severity::Warning,
                 },
-                vec![refunded],
+                vec![metric],
             )
         };
         let day = 86_400;
-        let judge = |reaches, now: i64, samples: &[(i64, i64)]| {
+        let judge_of = |metric, reaches, now: i64, samples: &[(i64, i64)]| {
             let samples: Vec<(i64, Metric, i64)> = samples
                 .iter()
-                .map(|(seconds, value)| (*seconds, refunded, *value))
+                .map(|(seconds, value)| (*seconds, metric, *value))
                 .collect();
-            count(reaches).evaluate(
-                refunded,
+            count(metric, reaches).evaluate(
+                metric,
                 &history(Source::Backend, now, &samples),
                 at(now),
                 None,
             )
         };
+        let judge =
+            |reaches, now, samples: &[(i64, i64)]| judge_of(refunded, reaches, now, samples);
+        let steps = |reaches, now, samples: &[(i64, i64)]| judge_of(logged, reaches, now, samples);
         let counted = |counted, now| {
             Verdict::Firing(Firing::new(
                 Severity::Warning,
@@ -1600,7 +1617,7 @@ mod tests {
             ),
             (
                 "steps reaching the number",
-                judge(
+                steps(
                     3,
                     day,
                     &[
@@ -1614,12 +1631,12 @@ mod tests {
             ),
             (
                 "steps short of the number",
-                judge(3, day, &[(day - 36_000, 1), (day, 1)]),
+                steps(3, day, &[(day - 36_000, 1), (day, 1)]),
                 Verdict::Clear,
             ),
             (
                 "steps whose oldest left the window",
-                judge(3, day, &[(0, 1), (day - 36_000, 1), (day, 1)]),
+                steps(3, day, &[(0, 1), (day - 36_000, 1), (day, 1)]),
                 Verdict::Clear,
             ),
             (
@@ -1630,11 +1647,11 @@ mod tests {
                         reaches: 1,
                         severity: Severity::Warning,
                     },
-                    vec![refunded],
+                    vec![logged],
                 )
                 .evaluate(
-                    refunded,
-                    &history(Source::Backend, 0, &[(0, refunded, 1)]),
+                    logged,
+                    &history(Source::Backend, 0, &[(0, logged, 1)]),
                     at(31 * 60),
                     Some(&Firing::new(
                         Severity::Warning,
@@ -1646,7 +1663,7 @@ mod tests {
             ),
             (
                 "a stale source",
-                count(1).evaluate(
+                count(refunded, 1).evaluate(
                     refunded,
                     &history(Source::Backend, 0, &[(0, refunded, 5)]),
                     at(3_601),
@@ -1682,7 +1699,7 @@ mod tests {
             severity: Severity::Critical,
         };
         let count = Kind::Count {
-            window: minutes(60),
+            window: minutes(24 * 60),
             reaches: 1,
             severity: Severity::Warning,
         };
@@ -1762,7 +1779,7 @@ mod tests {
                 Err(Unfit::Metric),
                 Err(Unfit::Metric),
                 Ok(Source::Ai),
-                Err(Unfit::Window),
+                Err(Unfit::RunwayWindow),
                 Ok(Source::Ai),
                 Err(Unfit::Metric),
             ]
@@ -1771,6 +1788,70 @@ mod tests {
             (AI_READ_EVERY, SHORTEST_RUNWAY_WINDOW),
             (Duration::from_secs(60), Duration::from_secs(600))
         );
+    }
+
+    #[test]
+    fn a_count_of_a_metric_counted_by_closed_day_takes_only_a_window_longer_than_the_day_count_lag()
+    {
+        let count_over = |window, metric| {
+            Rule::new(
+                RuleId::new("rule").unwrap(),
+                Kind::Count {
+                    window,
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![metric],
+            )
+            .map(|rule| rule.source())
+        };
+        let by_day: Vec<Metric> = Metric::every()
+            .into_iter()
+            .filter(|metric| metric.counts_a_day())
+            .collect();
+        let longer = DAY_COUNT_LAG + Duration::from_millis(1);
+        let logged = Metric::EventsCounted(Event::GymSetLogged);
+
+        assert_eq!(
+            by_day
+                .iter()
+                .map(|metric| (
+                    metric.key(),
+                    metric.subject(),
+                    count_over(DAY_COUNT_LAG, *metric),
+                    count_over(longer, *metric)
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("accounts.created", None),
+                ("accounts.active", Some("roadmap")),
+                ("accounts.active", Some("journal")),
+                ("accounts.active", Some("gym")),
+                ("one.periods_started", None),
+                ("one.periods_refunded", None),
+            ]
+            .map(|(key, subject)| (
+                key,
+                subject,
+                Err(Unfit::DayCountWindow),
+                Ok(Source::Backend)
+            ))
+        );
+        assert_eq!(
+            [
+                count_over(Duration::from_millis(1), logged),
+                count_over(DAY_COUNT_LAG, logged),
+                count_over(Duration::from_millis(1), Metric::OnePaying),
+                count_over(Duration::from_secs(86_400), Metric::OnePeriodsRefunded),
+            ],
+            [
+                Ok(Source::Backend),
+                Ok(Source::Backend),
+                Err(Unfit::Metric),
+                Ok(Source::Backend),
+            ]
+        );
+        assert_eq!(DAY_COUNT_LAG, Duration::from_secs(6 * 3_600 + 15 * 60));
     }
 
     #[test]
