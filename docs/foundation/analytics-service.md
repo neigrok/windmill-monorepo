@@ -209,7 +209,7 @@ The first metrics:
 | `ai.fuse.spent` | the same | nano-USD | `ai` |
 | `ai.background_hour.used` | none | nano-USD | `ai` |
 | `accounts.created` | none | count a day | `backend` |
-| `accounts.active` | product | count a day | `backend` |
+| `accounts.active` | the product: `roadmap`, `journal`, `gym` | count a day | `backend` |
 | `events.counted` | event name from the allowlist | count | `backend` |
 | `one.paying` | none | count | `backend` |
 | `one.periods_started`, `one.periods_refunded` | none | count a day | `backend` |
