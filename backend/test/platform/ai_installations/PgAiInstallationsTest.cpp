@@ -11,13 +11,13 @@
 
 using namespace wm;
 
-TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_restart) {
+TEST(pg_ai_installations_keep_opaque_credentials_and_rate_limits_across_restart) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM ai_installation_network_admissions; DELETE FROM ai_installation_network_limits; "
-             "DELETE FROM ai_installations; DELETE FROM ai_installation_accounts");
+    txn.exec("DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
+             "DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   fake::FakeClock clock;
@@ -39,11 +39,6 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
   CHECK_EQ(recovered->id(), first.principal->id());
   CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.1"), AiInstallationCode::RateLimited);
   CHECK_EQ(restarted.admitPass(*recovered, "192.0.2.2"), AiInstallationCode::Ok);
-  // An admission the network already counted under its request is a replay, and counts nothing more.
-  const long long now = static_cast<long long>(clock.now);
-  const AiInstallationNetwork elsewhere{std::string(64, 'a'), now + 3'600'000, 2};
-  CHECK_EQ(restartedRows.admit(recovered->id(), "request-one", elsewhere, now), AiInstallationCode::Ok);
-  CHECK_EQ(restartedRows.admit(recovered->id(), "request-one", elsewhere, now), AiInstallationCode::Replay);
   CHECK_FALSE(restarted.authenticate(std::string(43, 'x')));
   {
     PgLease connection{*pgTestPool()};
@@ -56,13 +51,11 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
       CHECK_FALSE(row[0].as<std::string>() == second.credential);
     }
     const auto networks = txn.exec("SELECT network_digest, count FROM ai_installation_network_limits ORDER BY count DESC, network_digest");
-    CHECK_EQ(networks.size(), std::size_t{4});
+    CHECK_EQ(networks.size(), std::size_t{3});
     for (const auto row : networks) CHECK_EQ(row[0].as<std::string>().size(), std::size_t{64});
     CHECK_EQ(networks[0][1].as<int>(), 2);
     CHECK_EQ(networks[1][1].as<int>(), 2);
     CHECK_EQ(networks[2][1].as<int>(), 1);
-    CHECK_EQ(networks[3][1].as<int>(), 1);
-    CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_admissions")[0][0].as<int>(), 4);
   }
   clock.now += 86'400'000;
   restarted.prune();
@@ -70,7 +63,6 @@ TEST(pg_ai_installations_keep_opaque_credentials_rate_limits_and_replays_across_
     PgLease connection{*pgTestPool()};
     pqxx::read_transaction txn{*connection};
     CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_limits")[0][0].as<int>(), 0);
-    CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installation_network_admissions")[0][0].as<int>(), 0);
     CHECK_EQ(txn.exec("SELECT count(*) FROM ai_installations")[0][0].as<int>(), 2);
   }
   CHECK_EQ(restarted.issue("192.0.2.1").code, AiInstallationCode::Ok);
@@ -81,8 +73,7 @@ TEST(pg_ai_installation_network_issuance_and_passes_are_atomic_under_races) {
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM ai_installation_network_admissions; "
-             "DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations");
+    txn.exec("DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations");
     txn.commit();
   }
   fake::FakeClock clock;
@@ -127,33 +118,6 @@ TEST(pg_ai_installation_network_issuance_and_passes_are_atomic_under_races) {
   CHECK_EQ(admitted, 2);
 }
 
-// A network's passes are counted in ai_installation_network_limits alone: with every admission row gone the limit still
-// refuses, and with the limit's row gone a pass is admitted again.
-TEST(pg_ai_installation_passes_count_against_their_network_without_admission_rows) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  const auto wipe = [](const char* table) {
-    PgLease connection{*pgTestPool()};
-    pqxx::work txn{*connection};
-    txn.exec(std::string("DELETE FROM ") + table);
-    txn.commit();
-  };
-  for (const char* table : {"ai_installation_network_admissions", "ai_installation_network_limits", "ai_installations"})
-    wipe(table);
-  fake::FakeClock clock;
-  clock.now = 1'792'281'600'000;
-  OpenSslTokenGenerator tokens;
-  PgAiInstallations rows{pgTestPool()};
-  AiInstallations installations{rows, tokens, clock, std::string(32, 'k'), {10, 1}};
-  const auto issued = installations.issue("192.0.2.7");
-  REQUIRE(issued.principal);
-  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::Ok);
-  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::RateLimited);
-  wipe("ai_installation_network_admissions");
-  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::RateLimited);
-  wipe("ai_installation_network_limits");
-  CHECK_EQ(installations.admitPass(*issued.principal, "192.0.2.7"), AiInstallationCode::Ok);
-}
-
 // An installation is bound to one account for good: its credential still authenticates, its anonymous passes stop, and a
 // deleted account keeps its binding.
 TEST(pg_ai_installation_binds_one_account_for_good_across_restart_races_and_account_deletion) {
@@ -161,8 +125,8 @@ TEST(pg_ai_installation_binds_one_account_for_good_across_restart_races_and_acco
   {
     PgLease connection{*pgTestPool()};
     pqxx::work txn{*connection};
-    txn.exec("DELETE FROM ai_installation_network_admissions; DELETE FROM ai_installation_network_limits; "
-             "DELETE FROM ai_installations; DELETE FROM ai_installation_accounts");
+    txn.exec("DELETE FROM ai_installation_network_limits; DELETE FROM ai_installations; "
+             "DELETE FROM ai_installation_accounts");
     txn.commit();
   }
   fake::FakeClock clock;

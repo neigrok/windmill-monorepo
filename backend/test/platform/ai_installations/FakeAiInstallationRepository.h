@@ -38,8 +38,7 @@ struct FakeAiInstallationRepository : AiInstallationRepository {
     issues.push_back(network);
     return AiInstallationCode::Ok;
   }
-  AiInstallationCode admit(const std::string& installationId, const std::string&, const AiInstallationNetwork& network,
-                           long long) override {
+  AiInstallationCode admit(const std::string& installationId, const AiInstallationNetwork& network, long long) override {
     failIfAsked();
     if (boundAccounts.count(installationId)) return AiInstallationCode::DeviceBound;
     const auto counted = std::count_if(admissions.begin(), admissions.end(),

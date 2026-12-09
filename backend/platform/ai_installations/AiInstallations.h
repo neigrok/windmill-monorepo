@@ -43,8 +43,8 @@ struct AiInstallationRepository {
   virtual std::optional<std::string> boundAccount(const std::string& installationId) = 0;
   virtual AiInstallationCode issue(const AiInstallationRow& row, const AiInstallationNetwork& network) = 0;
   // DeviceBound for a bound installation, which counts nothing.
-  virtual AiInstallationCode admit(const std::string& installationId, const std::string& requestId,
-                                  const AiInstallationNetwork& network, long long atMs) = 0;
+  virtual AiInstallationCode admit(const std::string& installationId, const AiInstallationNetwork& network,
+                                  long long atMs) = 0;
   // Ok, Replay for the account it is already bound to, DeviceBound for another.
   virtual AiInstallationCode bind(const std::string& installationId, const std::string& accountId, long long atMs) = 0;
   virtual void prune(long long atMs) = 0;

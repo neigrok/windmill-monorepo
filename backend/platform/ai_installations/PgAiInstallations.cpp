@@ -15,7 +15,6 @@ std::optional<std::string> accountBoundTo(pqxx::transaction_base& txn, const std
 }
 
 bool admitNetwork(pqxx::work& txn, const AiInstallationNetwork& network, long long atMs) {
-  txn.exec("DELETE FROM ai_installation_network_admissions WHERE expires_at_ms <= $1", pqxx::params{atMs});
   txn.exec("DELETE FROM ai_installation_network_limits WHERE expires_at_ms <= $1", pqxx::params{atMs});
   const auto rows = txn.exec("INSERT INTO ai_installation_network_limits (network_digest, expires_at_ms, count) "
       "VALUES ($1, $2, 1) ON CONFLICT (network_digest) DO UPDATE SET count = ai_installation_network_limits.count + 1 "
@@ -53,18 +52,13 @@ AiInstallationCode PgAiInstallations::issue(const AiInstallationRow& row, const 
   return AiInstallationCode::Ok;
 }
 
-AiInstallationCode PgAiInstallations::admit(const std::string& installationId, const std::string& requestId,
-                                           const AiInstallationNetwork& network, long long atMs) {
+AiInstallationCode PgAiInstallations::admit(const std::string& installationId, const AiInstallationNetwork& network,
+                                           long long atMs) {
   PgLease connection{*pool_};
   pqxx::work txn{*connection};
   lockInstallations(txn);
   if (accountBoundTo(txn, installationId)) return AiInstallationCode::DeviceBound;
-  const auto prior = txn.exec("SELECT 1 FROM ai_installation_network_admissions WHERE installation_id = $1 AND request_id = $2",
-                             pqxx::params{installationId, requestId});
-  if (!prior.empty()) return AiInstallationCode::Replay;
   if (!admitNetwork(txn, network, atMs)) return AiInstallationCode::RateLimited;
-  txn.exec("INSERT INTO ai_installation_network_admissions (installation_id, request_id, expires_at_ms) VALUES ($1, $2, $3)",
-           pqxx::params{installationId, requestId, network.expiresAtMs});
   txn.commit();
   markCurrentWrite();
   return AiInstallationCode::Ok;
@@ -88,10 +82,9 @@ void PgAiInstallations::prune(long long atMs) {
   PgLease connection{*pool_};
   pqxx::work txn{*connection};
   lockInstallations(txn);
-  const auto admissions = txn.exec("DELETE FROM ai_installation_network_admissions WHERE expires_at_ms <= $1", pqxx::params{atMs});
   const auto limits = txn.exec("DELETE FROM ai_installation_network_limits WHERE expires_at_ms <= $1", pqxx::params{atMs});
   txn.commit();
-  if (admissions.affected_rows() || limits.affected_rows()) markCurrentWrite();
+  if (limits.affected_rows()) markCurrentWrite();
 }
 
 }

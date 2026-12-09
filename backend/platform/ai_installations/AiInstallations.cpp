@@ -104,7 +104,7 @@ std::optional<AiInstallationPrincipal> AiInstallations::authenticate(const std::
 AiInstallationCode AiInstallations::admitPass(const AiInstallationPrincipal& principal, const std::string& canonicalIp) {
   if (!anonymousEnabled()) return AiInstallationCode::Unavailable;
   const long long atMs = clock_.nowMs();
-  return repository_.admit(principal.id(), tokens_.mint().digest, network(canonicalIp, atMs, false), atMs);
+  return repository_.admit(principal.id(), network(canonicalIp, atMs, false), atMs);
 }
 
 AiInstallationCode AiInstallations::bind(const AiInstallationPrincipal& principal, const UserId& account) {
