@@ -1,84 +1,74 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
-import { fetchAllowance, readAllowance } from '../../../src/shell/billing/allowance.js';
+import { fetchAllowance } from '../../../src/shell/billing/allowance.js';
 
-const realFetch = global.fetch;
-test.afterEach(() => { global.fetch = realFetch; });
+// The pass door and the AI service as the test plays them over the page's fetch: each door answers by its path, from the
+// contract's own bodies where the test names one, and each request is kept with what it sent.
+function play(t, { pass, allowance }) {
+  const realFetch = global.fetch;
+  t.after(() => { global.fetch = realFetch; });
+  const requests = [];
+  global.fetch = async (url, init) => {
+    const { pathname } = new URL(url);
+    requests.push({ door: `${init.method} ${pathname}`, credentials: init.credentials, authorization: init.headers.Authorization ?? null,
+      body: init.body === undefined ? null : JSON.parse(init.body) });
+    const answer = pathname === '/v1/ai/passes' ? pass : allowance;
+    if (answer instanceof Error) throw answer;
+    return { status: answer.status, json: async () => answer.body };
+  };
+  return requests;
+}
 
-const PAID_ALLOWANCE = {
-  currency: 'USD',
-  period: 'billing_period',
-  tier: 'windmill_one',
-  configured: true,
-  code: 'ok',
-  limit: '7.000000000',
-  used: '0.075000000',
-  reserved: '0.000000000',
-  remaining: '6.925000000',
-  resetsAtMs: 1798970400000,
-  budgetResetsAtMs: null,
-  status: 'available',
-};
+function contract() {
+  return JSON.parse(readFileSync(new URL('../../../../packages/api-contract/ai/wire/fixtures.json', import.meta.url)));
+}
 
-const FREE_ALLOWANCE = {
-  currency: 'USD',
-  period: 'calendar_month_utc',
-  tier: 'logged_in',
-  configured: true,
-  code: 'ok',
-  limit: '0.500000000',
-  used: '0.025000000',
-  reserved: '0.050000000',
-  remaining: '0.425000000',
-  resetsAtMs: 1793491200000,
-  budgetResetsAtMs: null,
-  status: 'available',
-};
+test('the allowance is the AI service\'s answer, read under a pass for the use it is given, a new pass each read', async (t) => {
+  const free = contract().allowances.free;
+  const requests = play(t, { pass: { status: 200, body: { pass: 'played-pass', expiresIn: 600_000 } }, allowance: { status: 200, body: free } });
+  const reports = [];
 
-test('readAllowance validates the backend allowance contract and rejects malformed bodies', () => {
-  assert.equal(readAllowance(PAID_ALLOWANCE), PAID_ALLOWANCE);
-  assert.equal(readAllowance(FREE_ALLOWANCE), FREE_ALLOWANCE);
-  const withoutLimit = { ...FREE_ALLOWANCE, limit: null, resetsAtMs: null };
-  assert.equal(readAllowance(withoutLimit), withoutLimit);
+  assert.deepEqual(await fetchAllowance({ name: 'gym.coach', version: 1 }, (reason) => reports.push(reason)), { status: 'ready', allowance: free });
+  assert.deepEqual(await fetchAllowance({ name: 'gym.coach', version: 1 }, (reason) => reports.push(reason)), { status: 'ready', allowance: free });
 
-  for (const bad of [
-    null,
-    [],
-    'ok',
-    { ...PAID_ALLOWANCE, currency: '' },
-    { ...PAID_ALLOWANCE, tier: 'enterprise' },
-    { ...PAID_ALLOWANCE, period: 'weekly' },
-    { ...PAID_ALLOWANCE, configured: 'yes' },
-    { ...PAID_ALLOWANCE, remaining: 'NaN' },
-    { ...PAID_ALLOWANCE, remaining: '   ' },
-    { ...PAID_ALLOWANCE, remaining: 4.5 },
-    { ...PAID_ALLOWANCE, limit: 'oops' },
-    { ...PAID_ALLOWANCE, limit: '   ' },
-    { ...PAID_ALLOWANCE, resetsAtMs: '1798970400000' },
-  ]) {
-    assert.equal(readAllowance(bad), null, JSON.stringify(bad));
-  }
+  const asked = [
+    { door: 'POST /v1/ai/passes', credentials: 'include', authorization: null, body: { client: 'web', use: 'gym.coach', version: 1 } },
+    { door: 'GET /v1/allowance', credentials: 'omit', authorization: 'Bearer played-pass', body: null },
+  ];
+  assert.deepEqual(requests, [...asked, ...asked]);
+  assert.deepEqual(reports, []);
 });
 
-test('fetchAllowance distinguishes ready, disabled (503 ai_allowance_disabled) and error, reporting only unexpected server and shape failures', async () => {
-  const cases = [
-    [async () => ({ ok: true, status: 200, json: async () => PAID_ALLOWANCE }), { status: 'ready', allowance: PAID_ALLOWANCE }, []],
-    [async () => ({ ok: false, status: 503, json: async () => ({ error: 'AI allowances are not enabled.', code: 'ai_allowance_disabled' }) }), { status: 'disabled', allowance: null }, []],
-    [async () => ({ ok: false, status: 503, json: async () => ({ error: 'AI allowance is unavailable.', code: 'ai_accounting_unavailable' }) }), { status: 'error', allowance: null }, ['server']],
-    [async () => ({ ok: false, status: 500, json: async () => { throw new SyntaxError('html'); } }), { status: 'error', allowance: null }, ['server']],
-    [async () => ({ ok: false, status: 401, json: async () => ({ code: 'unauthenticated' }) }), { status: 'error', allowance: null }, []],
-    [async () => ({ ok: true, status: 200, json: async () => ({ ...PAID_ALLOWANCE, configured: false, limit: null }) }), { status: 'error', allowance: null }, []],
-    [async () => ({ ok: true, status: 200, json: async () => ({ status: 'ok' }) }), { status: 'error', allowance: null }, ['shape']],
-    [async () => ({ ok: true, status: 200, json: async () => { throw new SyntaxError('not json'); } }), { status: 'error', allowance: null }, ['shape']],
-    [async () => { throw new TypeError('Failed to fetch'); }, { status: 'error', allowance: null }, []],
-  ];
+test('a Windmill with no pass door runs no AI, so the allowance is disabled, and nothing is reported', async (t) => {
+  const requests = play(t, { pass: { status: 404, body: null }, allowance: new Error('the allowance is not asked') });
+  const reports = [];
+  assert.deepEqual(await fetchAllowance({ name: 'gym.coach', version: 1 }, (reason) => reports.push(reason)), { status: 'disabled', allowance: null });
+  assert.deepEqual(requests.map((request) => request.door), ['POST /v1/ai/passes']);
+  assert.deepEqual(reports, []);
+});
 
-  for (const [answer, expected, expectedReports] of cases) {
-    global.fetch = answer;
-    const reports = [];
-    const result = await fetchAllowance((reason) => reports.push(reason));
-    assert.deepEqual(result, expected);
-    assert.deepEqual(reports, expectedReports);
+test('every other failure is an error, and only what the client could not read is reported, by the door that answered', async (t) => {
+  const fixtures = contract();
+  const refused = (code) => fixtures.refusals.find((refusal) => refusal.body.code === code);
+  const passed = { status: 200, body: { pass: 'played-pass', expiresIn: 600_000 } };
+  const cases = [
+    ['the service refuses a busy ledger', { pass: passed, allowance: refused('accounting_unavailable') }, []],
+    ['the service limits the rate', { pass: passed, allowance: refused('rate_limited') }, []],
+    ['the service answers a proxy\'s page', { pass: passed, allowance: { status: 502, body: null } }, []],
+    ['no connection', { pass: new TypeError('Failed to fetch'), allowance: new TypeError('Failed to fetch') }, []],
+    ['the session lapsed', { pass: { status: 401, body: { code: 'unauthenticated', error: 'Sign in.' } }, allowance: new Error('the allowance is not asked') }, []],
+    ['the service answers no allowance', { pass: passed, allowance: { status: 200, body: { status: 'ok' } } }, ['answer']],
+    ['the service answers a refusal it names a defect', { pass: passed, allowance: refused('invalid_request') }, ['answer']],
+    ['the pass door answers no pass', { pass: { status: 200, body: { token: 'played-pass' } }, allowance: new Error('the allowance is not asked') }, ['pass']],
+  ];
+  for (const [name, doors, expectedReports] of cases) {
+    await t.test(name, async (t) => {
+      play(t, doors);
+      const reports = [];
+      assert.deepEqual(await fetchAllowance({ name: 'gym.coach', version: 1 }, (reason) => reports.push(reason)), { status: 'error', allowance: null });
+      assert.deepEqual(reports, expectedReports);
+    });
   }
 });

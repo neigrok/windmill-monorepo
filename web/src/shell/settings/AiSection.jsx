@@ -1,10 +1,11 @@
 // AI & connections: the account's one AI allowance meter, then the tools that reach the account, connected through sign-in
-// or holding a key, each revoked on its own. Where the server runs no allowance the meter is absent, never $0.
+// or holding a key, each revoked on its own. Where this Windmill runs no AI the meter is absent, never $0.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { track } from '../../telemetry/beacon.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { fetchAllowance } from '../billing/allowance.js';
+import { ALLOWANCE_USE } from '../products.js';
 import { ApiKeys } from './ApiKeys.jsx';
 import { ConnectedTools } from './ConnectedTools.jsx';
 import { Group, RetryButton, Row, Section, Value } from './Section.jsx';
@@ -25,8 +26,8 @@ export function AiSection() {
 
 export default AiSection;
 
-// The allowance as the server reads it for the account the page draws: read again whenever the window takes focus, and
-// `loading` again while it reads for another account.
+// The allowance as the AI service answers it for the account the page draws: read again whenever the window takes focus,
+// and `loading` again while it reads for another account.
 function useAllowance() {
   const { user, account } = useAuth();
   const accountId = user?.id ?? (typeof account === 'string' ? account : account?.id) ?? null;
@@ -36,7 +37,7 @@ function useAllowance() {
   const load = useCallback(async ({ pending = false } = {}) => {
     const id = ++request.current;
     if (pending) setState({ status: 'loading', allowance: null, settledFor: undefined });
-    const result = await fetchAllowance();
+    const result = await fetchAllowance(ALLOWANCE_USE);
     if (id === request.current) setState({ ...result, settledFor: accountId });
   }, [accountId]);
 
@@ -67,11 +68,12 @@ function AllowanceMeter({ allowance: { status, allowance, retry } }) {
     return <Row label={title} description={t('shell.allowance.unavailable')} control={<RetryButton onClick={retry}>{t('shell.common.retry')}</RetryButton>} />;
   }
 
+  // The AI service's money is a decimal string of US dollars (AI service INV-11).
   const remaining = Math.max(0, Number(allowance.remaining));
   const limit = Math.max(0, Number(allowance.limit));
   const percent = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
-  const value = t('shell.allowance.leftOf', { remaining: formatMoney(remaining, allowance.currency), limit: formatMoney(limit, allowance.currency) });
-  const date = Number.isSafeInteger(allowance.resetsAtMs) ? shortDayMonth(allowance.resetsAtMs) : '';
+  const value = t('shell.allowance.leftOf', { remaining: formatMoney(remaining, 'USD'), limit: formatMoney(limit, 'USD') });
+  const date = Number.isSafeInteger(allowance.resetsAt) ? shortDayMonth(allowance.resetsAt) : '';
   const note = !date ? t('shell.allowance.neverSpent')
     : allowance.period === 'billing_period' ? t('shell.allowance.until', { date }) : t('shell.allowance.resets', { date });
 

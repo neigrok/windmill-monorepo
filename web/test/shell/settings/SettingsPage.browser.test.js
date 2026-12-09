@@ -54,6 +54,7 @@ import { Group, Row, Section } from '/src/shell/settings/Section.jsx';
 const rows = Array.from({ length: 14 }, (_, index) => React.createElement(Row, { key: index, label: 'Stand-in row ' + index }));
 const StandIn = ({ id, title }) => React.createElement(Section, { id, title, purpose: 'A product stand-in.' }, React.createElement(Group, null, rows));
 export const PRODUCTS = [{ id: 'stand-in', label: 'Stand-in', settingsSections: { section: StandIn, icon: Route, exports: true, signedOut: true } }];
+export const ALLOWANCE_USE = { name: 'gym.coach', version: 1 };
 export function joinLabels(labels) { return labels.join(' and '); }
 export function activeProduct() { return PRODUCTS[0]; }
 export function homeHash() { return '#/'; }
@@ -104,15 +105,16 @@ const MINUTE = 60_000;
 const FREE = { windmillOne: false, environment: 'production', allowlisted: false, plan: null, accessUntil: null, governing: null,
   others: [], manage: null, purchasable: [], offer: null };
 
-// The account's server: two connected tools, two keys and three sessions, this one first, and an allowance of $0.32 left of
-// $0.50. `fails` names the writes it answers 500 to and `refuses` those it answers 400; `lapsed` writes answer 401.
-// `unread` names the lists it answers 500 to until the test takes them out (`keys`). `slow` holds every account read that
-// many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of how the account signs in. Each write it
-// takes is in `writes`.
+// The account's server: two connected tools, two keys and three sessions, this one first, and behind the pass door the AI
+// service's allowance of $0.32 left of $0.50. `fails` names the writes it answers 500 to and `refuses` those it answers
+// 400; `lapsed` writes answer 401. `unread` names the lists it answers 500 to until the test takes them out (`keys`).
+// `slow` holds every account read that many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of
+// how the account signs in. Each write it takes is in `writes`, and each request of the allowance's doors in `ai`.
 function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
   const now = Date.now();
   const state = {
     writes: [],
+    ai: [],
     grants: [
       { clientId: 'client-claude', name: 'Claude', scope: 'roadmap:read roadmap:write gym:read', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 120 * MINUTE },
       { clientId: 'client-cursor', name: 'Cursor', scope: '', grantedMs: now - 3 * MINUTE, lastUsedMs: now - 3 * 1440 * MINUTE },
@@ -142,8 +144,15 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
     if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
     if (read === 'GET /v1/subscription') return answer(route, 200, FREE);
-    if (read === 'GET /v1/ai/allowance') {
-      return answer(route, 200, { tier: 'logged_in', period: 'calendar_month_utc', configured: true, currency: 'USD', remaining: '0.32', limit: '0.50', resetsAtMs: Date.UTC(2027, 0, 1) });
+    if (read === 'POST /v1/ai/passes') {
+      state.ai.push({ read, use: request.postDataJSON() });
+      return answer(route, 200, { pass: 'played-pass', expiresIn: 600_000 });
+    }
+    if (read === 'GET /v1/allowance') {
+      state.ai.push({ read, authorization: request.headers().authorization });
+      return answer(route, 200, { tier: 'free', period: 'calendar_month_utc', limit: '0.5', used: '0.18', reserved: '0', remaining: '0.32',
+        resetsAt: Date.UTC(2027, 0, 1), budgetResetsAt: null, code: 'ok',
+        capabilities: { text: { large: 'large', medium: 'medium', small: 'small' }, transcription: false } });
     }
     if (read === 'GET /v1/oauth/grants') return answer(route, 200, { grants: state.grants });
     if (read === 'GET /v1/mcp-keys') return unread.includes('keys') ? answer(route, 500, { error: 'Request failed' }) : answer(route, 200, { keys: state.keys });
@@ -212,7 +221,8 @@ const onScreen = (dialog) => dialog.evaluate((card) => {
 });
 
 test('the page reads top to bottom as the boards draw it: the rail\'s sections in order, each with its title and purpose', async (t) => {
-  const page = await settings(t, account());
+  const server = account();
+  const page = await settings(t, server);
   const rail = page.getByRole('navigation', { name: 'Settings sections' });
   assert.deepEqual(await rail.getByRole('link').allInnerTexts(), ['Back\nEsc', 'Account', 'Stand-in', 'AI & connections', 'Danger']);
   assert.deepEqual((await page.locator('.wm-settings-section-head').allInnerTexts()).map(lines), [
@@ -226,6 +236,14 @@ test('the page reads top to bottom as the boards draw it: the rail\'s sections i
     'Sessions\nThis browser and 2 others',
   ]);
   assert.equal(await page.getByRole('meter', { name: 'AI allowance' }).getAttribute('aria-valuetext'), '$0.32 left of $0.50');
+  assert.equal(await page.locator('.wm-settings-meter-note').innerText(), 'Resets '
+    + await page.evaluate(() => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(Date.UTC(2027, 0, 1)))
+    + '. Hand editing and on-device search never spend it.');
+  // The meter reads the AI service's answer under a pass the pass door issues for gym Coach's use.
+  assert.deepEqual(server.state.ai.slice(0, 2), [
+    { read: 'POST /v1/ai/passes', use: { client: 'web', use: 'gym.coach', version: 1 } },
+    { read: 'GET /v1/allowance', authorization: 'Bearer played-pass' },
+  ]);
   assert.deepEqual(await page.locator('#ai h3').allInnerTexts(), ['Connected tools\n2', 'API keys\n2']);
   assert.deepEqual(await rowOf(page, 'Claude').innerText(), 'Claude\nroadmaps: read, write · training log: read · Used 2h ago\nRevoke');
   assert.deepEqual(await rowOf(page, 'Build server').locator('.wm-settings-description').innerText(), 'Roadmaps and training log, through MCP · Created '
