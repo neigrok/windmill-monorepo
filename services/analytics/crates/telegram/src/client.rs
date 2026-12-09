@@ -3,10 +3,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use analytics_domain::ChatDigest;
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::{Client, Url};
 use serde::Deserialize;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
+use sha2::Sha256;
 use tokio::time::{Instant, sleep_until};
 
 use crate::updates::{Offset, Update, Updates};
@@ -221,6 +224,7 @@ pub struct Telegram {
     http: Client,
     endpoints: Endpoints,
     chat: ChatId,
+    chat_digest: ChatDigest,
     owner: UserId,
     pace: Pace,
     webhook_deleted: AtomicBool,
@@ -252,6 +256,10 @@ impl Telegram {
         {
             return Err(SetupFailure::ApiUrl);
         }
+        let mut digest =
+            Hmac::<Sha256>::new_from_slice(token.as_bytes()).map_err(|_| SetupFailure::Token)?;
+        digest.update(chat.0.to_string().as_bytes());
+        let chat_digest = ChatDigest(digest.finalize().into_bytes().into());
         let bot = format!("{}/bot{token}/", api.as_str().trim_end_matches('/'));
         let endpoint =
             |method: &str| Url::parse(&format!("{bot}{method}")).map_err(|_| SetupFailure::ApiUrl);
@@ -273,12 +281,18 @@ impl Telegram {
                 answer_callback_query: endpoint("answerCallbackQuery")?,
             },
             chat,
+            chat_digest,
             owner,
             pace: Pace {
                 next: Mutex::new(Instant::now()),
             },
             webhook_deleted: AtomicBool::new(false),
         })
+    }
+
+    // The chat as the service keeps it: HMAC-SHA256 keyed by the token over the chat's id in decimal (§8).
+    pub fn chat_digest(&self) -> ChatDigest {
+        self.chat_digest
     }
 
     // The caller writes the line of each send and edit, since only it knows the alert and the message's kind.

@@ -87,13 +87,31 @@ struct Running {
 }
 
 impl Running {
-    fn start(
+    // A chat the test gives is already told that the service writes to it, so the first message the test sees is its
+    // alert's.
+    async fn start(
         database: &Database,
         door: &FakeDoor,
         secret: &str,
         sink: Option<Telegram>,
         pace: Pace,
     ) -> Self {
+        if let Some(telegram) = &sink {
+            let store = Store::new(&database.url).unwrap();
+            let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
+            session.migrate().await.unwrap();
+            session.close().await;
+            let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+            sqlx::query(
+                "INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, 0) \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(&telegram.chat_digest().0[..])
+            .execute(&mut admin)
+            .await
+            .unwrap();
+            admin.close().await.unwrap();
+        }
         let lines = Lines::default();
         let writer = lines.clone();
         let logs = tracing::subscriber::set_default(
@@ -264,7 +282,7 @@ async fn an_alert_opened_by_a_reading_is_sent_acknowledged_from_its_button_edite
     let secret = unique("reader_secret_0123456789abcdefghij");
     let door = FakeDoor::start(&secret, &ledger(10, 10));
     let fake = FakeBotApi::start();
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running
         .until("a quiet reading is judged", "rules.evaluate", 1)
@@ -426,7 +444,7 @@ async fn while_telegram_is_down_an_alert_that_opened_rose_and_resolved_is_sent_o
         unsent_after: Duration::from_millis(300),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.until("a send is refused", "sink.telegram", 1).await;
     door.answer(&ledger(96, 10));
@@ -512,7 +530,7 @@ async fn one_alerts_message_refused_as_too_long_does_not_keep_another_alerts_fro
         400,
         r#"{"ok":false,"error_code":400,"description":"Bad Request: message is too long"}"#,
     );
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running.until("both are delivered", "sink.send", 3).await;
     let lines = running.stop().await;
@@ -546,7 +564,7 @@ async fn a_repeated_press_changes_nothing_an_edit_whose_message_is_gone_is_sent_
         r#"{"ok":false,"error_code":400,"description":"Bad Request: message to edit not found"}"#;
     fake.reply("editMessageText", 400, gone);
     fake.reply("editMessageText", 400, gone);
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running.until("the critical is sent", "sink.send", 1).await;
     fake.push(press(1, 501, "1"));
@@ -633,7 +651,7 @@ async fn failed_sends_are_retried_after_a_backoff_that_doubles_to_its_most() {
         },
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.until("the warning is sent", "sink.send", 5).await;
     running.stop().await;
@@ -666,7 +684,7 @@ async fn with_the_sink_unset_alerts_open_and_resolve_and_each_resolution_is_reco
     let database = Database::new().await;
     let secret = unique("reader_secret_0123456789abcdefghij");
     let door = FakeDoor::start(&secret, &ledger(96, 10));
-    let running = Running::start(&database, &door, &secret, None, pace());
+    let running = Running::start(&database, &door, &secret, None, pace()).await;
 
     running.until("it opens", "alert.open", 1).await;
     door.answer(&ledger(20, 10));
@@ -722,7 +740,7 @@ async fn an_alert_of_a_rule_no_longer_in_the_file_is_resolved_and_said_so_when_t
     let secret = unique("reader_secret_0123456789abcdefghij");
     let door = FakeDoor::start(&secret, &ledger(10, 10));
     let fake = FakeBotApi::start();
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running
         .until("its resolution is sent", "sink.send", 1)
@@ -770,7 +788,7 @@ async fn a_press_on_an_older_warnings_message_acknowledges_the_warning_alone_and
     let secret = unique("reader_secret_0123456789abcdefghij");
     let door = FakeDoor::start(&secret, &ledger(85, 10));
     let fake = FakeBotApi::start();
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running.sent("the warning is sent", 1).await;
     door.answer(&ledger(96, 10));
@@ -871,7 +889,7 @@ async fn a_sink_refusal_that_outlived_the_edit_it_refused_never_hurries_the_send
         read_ai: Duration::from_secs(1),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
@@ -926,7 +944,7 @@ async fn a_message_refusal_that_outlived_the_edit_it_refused_never_hurries_the_s
         read_ai: Duration::from_secs(1),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
@@ -960,7 +978,7 @@ async fn with_the_sink_unset_a_repeat_long_past_due_never_hurries_the_sender() {
         read_ai: Duration::from_secs(1),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
     running.stop().await;
@@ -971,7 +989,7 @@ async fn with_the_sink_unset_a_repeat_long_past_due_never_hurries_the_sender() {
         .unwrap();
     admin.close().await.unwrap();
 
-    let running = Running::start(&database, &door, &secret, None, pace);
+    let running = Running::start(&database, &door, &secret, None, pace).await;
     running
         .until("a reading is judged", "rules.evaluate", 1)
         .await;
@@ -1005,7 +1023,7 @@ async fn a_repeat_refused_waits_out_its_backoff_and_says_it_is_unsent_once_a_pas
         unsent_after: Duration::from_millis(300),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
     running.stop().await;
@@ -1023,7 +1041,7 @@ async fn a_repeat_refused_waits_out_its_backoff_and_says_it_is_unsent_once_a_pas
         );
     }
 
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
     running
         .until("the repeat is refused", "sink.telegram", 1)
         .await;
@@ -1070,7 +1088,7 @@ async fn a_press_on_a_message_whose_edit_down_to_warning_was_never_recorded_ackn
         read_ai: Duration::from_millis(300),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
@@ -1133,7 +1151,7 @@ async fn a_resolution_whose_edit_telegram_refuses_for_that_message_alone_still_s
     let secret = unique("reader_secret_0123456789abcdefghij");
     let door = FakeDoor::start(&secret, &ledger(96, 10));
     let fake = FakeBotApi::start();
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running.sent("the critical is sent", 1).await;
     recorded(&database, "open").await;
@@ -1183,7 +1201,7 @@ async fn an_evaluation_whose_commit_outlasts_its_deadline_says_its_outcome_is_un
         cycle: Duration::from_secs(30),
         ..pace()
     };
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
     running
         .until("a quiet reading is judged", "rules.evaluate", 1)
         .await;
@@ -1248,7 +1266,7 @@ async fn a_poll_telegram_refuses_is_said_with_its_cause_and_waits_out_a_backoff_
     for _ in 0..1_000 {
         fake.reply("getUpdates", 401, revoked);
     }
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace).await;
 
     running.until("a poll is refused", "sink.telegram", 1).await;
     tokio::time::sleep(Duration::from_secs(3)).await;
@@ -1306,7 +1324,7 @@ async fn a_message_the_sink_took_after_the_lock_was_lost_has_its_record_dropped_
     let fake = FakeBotApi::start();
     let taken = r#"{"ok":true,"result":{"message_id":900,"date":1,"chat":{"id":-1001234,"type":"group"},"text":"x"}}"#;
     fake.reply_after("sendMessage", 200, taken, Duration::from_secs(2));
-    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace()).await;
 
     running
         .wait("the first send reaches Telegram", || {

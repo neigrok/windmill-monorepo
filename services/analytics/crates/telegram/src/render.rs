@@ -127,6 +127,14 @@ impl Message {
         }
     }
 
+    // The one quiet message that tells a chat, once for each chat and token, that the service writes to it (spec §8).
+    pub fn connected() -> Self {
+        Message::new()
+            .bold("Connected")
+            .line()
+            .text("Alerts from Windmill analytics come to this chat, and are acknowledged here.")
+    }
+
     // The one quiet message that says an alert resolved and the highest severity it reached.
     pub fn resolution(alert: &Alert, now: UnixMillis) -> Self {
         let resolved_at = alert.resolved_at.unwrap_or(alert.changed_at);
@@ -423,6 +431,15 @@ mod tests {
                 "<b>Critical</b> · <code>ai.fuse.open</code>\nai.fuse.paused · anthropic\nRead: 10:00 UTC\n\
                  Opened: 10:00 UTC",
             ]
+        );
+    }
+
+    #[test]
+    fn the_connected_message_says_what_comes_to_the_chat_with_no_button() {
+        assert_eq!(
+            body(&Message::connected()),
+            json!({"chat_id": 7, "parse_mode": "HTML",
+                   "text": "<b>Connected</b>\nAlerts from Windmill analytics come to this chat, and are acknowledged here."})
         );
     }
 

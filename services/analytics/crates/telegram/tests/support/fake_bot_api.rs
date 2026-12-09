@@ -42,13 +42,18 @@ impl FakeBotApi {
     pub const CHAT: i64 = -1001234;
     pub const OWNER: i64 = 424242424;
 
-    // Its server's thread holds a TRACE subscriber that discards, so no callsite's interest is cached as never.
     pub fn start() -> Self {
+        Self::for_bot(Self::TOKEN)
+    }
+
+    // The fake for the bot `token` names. Its server's thread holds a TRACE subscriber that discards, so no callsite's
+    // interest is cached as never.
+    pub fn for_bot(token: &str) -> Self {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let bot = Arc::new(Bot {
-            token: Self::TOKEN.into(),
+            token: token.into(),
             state: Mutex::default(),
             pushed: watch::channel(0).0,
         });

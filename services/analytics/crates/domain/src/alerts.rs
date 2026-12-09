@@ -74,6 +74,11 @@ pub enum Sink {
     Unconfigured,
 }
 
+// The chat the sink writes to, as the service keeps it (spec §4, §8): HMAC-SHA256 keyed by the bot's token over the chat's
+// id, so no chat id is kept, and a new token or chat is one not yet told that the service writes to it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChatDigest(pub [u8; 32]);
+
 // What the sink was last given for an alert, and when a critical that is not acknowledged is next due again (spec §6.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sent {
@@ -124,6 +129,13 @@ pub struct Owed {
     pub message: Option<Message>,
     pub record: Sent,
     pub since: UnixMillis,
+}
+
+impl Owed {
+    // Since when its message waits on the sink: a record kept with nothing sent never does.
+    pub fn waits(&self) -> Option<UnixMillis> {
+        self.message.map(|_| self.since)
+    }
 }
 
 impl Alert {
@@ -331,7 +343,7 @@ impl Backoff {
     }
 }
 
-// The changes the sink has not taken, once the oldest has waited past its bound (spec §6.2): how many, and how long the
+// The messages the sink has not taken, once the oldest has waited past its bound (spec §6.2): how many, and how long the
 // oldest has waited since the sink could first have taken it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Unsent {
@@ -340,13 +352,8 @@ pub struct Unsent {
 }
 
 impl Unsent {
-    // Only what is owed a message counts: a record kept with nothing sent is never waiting on the sink.
-    pub fn of(owed: &[Owed], now: UnixMillis, bound: Duration) -> Option<Self> {
-        let waiting: Vec<UnixMillis> = owed
-            .iter()
-            .filter(|owed| owed.message.is_some())
-            .map(|owed| owed.since)
-            .collect();
+    // `waiting` holds, for each message the sink has not taken, since when it could have.
+    pub fn of(waiting: &[UnixMillis], now: UnixMillis, bound: Duration) -> Option<Self> {
         let oldest = waiting.iter().min()?;
         let waited = Duration::from_millis(u64::try_from(now.0.saturating_sub(oldest.0)).ok()?);
         (waited > bound).then_some(Self {
@@ -1158,26 +1165,29 @@ mod tests {
             firing(Severity::Critical, 960),
             minute(20),
         );
+        let spared = Owed {
+            message: None,
+            record: Sent {
+                state: State::Resolved,
+                severity: Severity::Warning,
+                highest: Severity::Warning,
+                repeat_at: None,
+            },
+            since: minute(0),
+        };
         let owed = [
             older.owed(configured, minute(20)).unwrap(),
             newer.owed(configured, minute(20)).unwrap(),
-            Owed {
-                message: None,
-                record: Sent {
-                    state: State::Resolved,
-                    severity: Severity::Warning,
-                    highest: Severity::Warning,
-                    repeat_at: None,
-                },
-                since: minute(0),
-            },
+            spared,
         ];
+        let waiting: Vec<UnixMillis> = owed.iter().filter_map(Owed::waits).collect();
 
+        assert_eq!(waiting, [minute(10), minute(20)]);
         assert_eq!(
             [
-                Unsent::of(&owed, minute(25), UNSENT_AFTER),
-                Unsent::of(&owed, minute(26), UNSENT_AFTER),
-                Unsent::of(&owed[2..], minute(600), UNSENT_AFTER),
+                Unsent::of(&waiting, minute(25), UNSENT_AFTER),
+                Unsent::of(&waiting, minute(26), UNSENT_AFTER),
+                Unsent::of(&[], minute(600), UNSENT_AFTER),
             ],
             [
                 None,
