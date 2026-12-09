@@ -683,6 +683,14 @@ latency intent, not a conformance item (§11):
   where they may end a scope (a gone or not-found page, or a dead governing row among their rows), which
   takes that scope's values out of it; any other reads its rows and entries alone, so beside the
   Delete of 5,000 journaled the chunk of that pull holds the writer about 13 ms on the M3 Pro Mac.
+  Each engine hashes a pull chunk's rows for the digest (§6.12) before the chunk takes the writer, so the
+  chunk's transaction hashes only the stored rows they replace, and the web's only those it has not hashed
+  already. On the web most of a chunk's hold is IndexedDB's commit. With IndexedDB on disk, on the M3 Pro
+  Mac with 8 of its 11 cores held by other work, a first pull of 13,386 rows held the writer p50 11 ms and
+  p90 13 ms a chunk, none past the slice at 1× and 2 of 620 with the page's CPU 4× slower. The browser's
+  storage, outside the page, can still stall a commit whatever its rows: in 4 of 36 such first pulls one
+  commit waited 0.6–1.3 s, and where IndexedDB lives in memory, as in an ephemeral profile, commits of 64
+  rows waited past the slice often enough that 13 % of a first pull's chunks passed it at 1×.
   Every other step stays one transaction, an epoch change (§7.5 step 1), a staging swap and the
   transactions of §7.10 and §7.11 among them. The rule bounds a transaction's time, not its rows: how
   many rows a chunk takes, or entries a slice or batch, is the implementation's.
