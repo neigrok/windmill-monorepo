@@ -14,6 +14,23 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
+// A start an older build queued: it names no `joinOpenSession`, so the server would join it to a workout already open.
+struct OlderBuildStart: Action {
+  struct Command: ServerCommand {
+    static let name = Gym.Commands.start
+    static let specs: [any ValueSpec] = []
+    let args: [String: JSON]
+  }
+  let id: ID<Session>
+  let at: Instant
+  var scope: ScopeRef { Gym.scope }
+  func load(_ read: Reader) throws -> Moment { read.moment }
+  func decide(_ moment: Moment, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    .write(try Plan(running: Command(args: ["id": id.json, "startedAt": .of(at)]),
+                    predicting: [.create(Session.self, id, Session(id: id, startedAt: at).fields)]))
+  }
+}
+
 // A set an older build stored past the load bound, written as that build wrote it: no rule of this build stands in its way.
 struct StorePastBound: Action {
   let set: TrainingSet
@@ -235,31 +252,33 @@ struct StorePastBound: Action {
       ["screen": "gym", "outcome": "refused"], ["screen": "gym", "outcome": "refused"]])
   }
 
-  // A signed-out workout holding a set an older build stored past the load bound is saved for the account at sign-in, open
-  // or finished, without a word: the finished copy's import carries the set for the account to judge, and the open copy
-  // alone keeps it, to fix and restore once the account holds the workout.
-  @Test func aSignInSavesEverySignedOutWorkoutASetPastTheBoundIncluded() async throws {
+  // An older build's signed-out workout, open under the start that build queued and holding a set it stored past the load
+  // bound, reaches the sign-in. Preparing it supersedes that start with one that does not join and saves the copy whole to
+  // `rack:adoption`; the sets the old start took with it are recorded again, but for the one past the bound, which the copy
+  // alone keeps for the person to fix. The seat changes, and nothing is reported.
+  @Test func aSignInSavesAnOlderBuildsOpenCopyWithASetPastTheBoundAndChangesTheSeat() async throws {
     let recorder = TelemetryRecorder(), (harness, gym) = try fixture(telemetry: recorder)
-    let earlier = try begin(gym), done = try #require(earlier.session)
-    #expect(earlier.logSet())
-    let past = value(gym, session: done, weight: 2000.01, at: Instant(ms: start.ms + 1))
+    let open = gym.runner.mint(Session.self), startedAt = Instant(ms: start.ms - 60_000)
+    #expect(gym.run(OlderBuildStart(id: open, at: startedAt))?.refusal == nil)
+    let kept = TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: open, exerciseId: first, weightKg: 80, reps: 5,
+                           completedAt: Instant(ms: start.ms - 30_000))
+    let past = TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: open, exerciseId: first, weightKg: 2000.01, reps: 5,
+                           completedAt: Instant(ms: start.ms - 20_000))
+    #expect(gym.run(AppendSet(kept))?.refusal == nil)
     #expect(gym.run(StorePastBound(set: past))?.refusal == nil)
-    harness.advance(ms: 60_000)
-    earlier.finish(); earlier.closeReceipt(); earlier.reconcile()
-    #expect(gym.openSession == nil)
-    harness.advance(ms: 60_000)
-    let workout = try begin(gym), open = try #require(workout.session)
-    let openPast = value(gym, session: open, weight: -1e300, reps: 8, at: Instant(ms: start.ms + 120_001))
-    #expect(gym.run(StorePastBound(set: openPast))?.refusal == nil)
     let binding = GymBinding(); binding.gym = gym
 
     try await binding.seatWillChange()
     await binding.seatChangeFinished()
 
+    #expect(try gym.runner.read(Gym.scope) { try $0.device("rack:adoption")?[open.description] } != nil)
     let saved = try gym.runner.read(Gym.scope) { try SignedOutWorkout.read($0) }
-    #expect(Set(saved.map(\.session.id)) == [done.id, open.id])
-    #expect(saved.first { $0.session.id == open.id }?.sets.map(\.id).contains(openPast.id) == true)
-    #expect(try gym.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == Gym.Commands.importSession }.count } == 1)
+    #expect(saved.map(\.session.id) == [open] && saved.allSatisfy(\.session.isOpen))
+    #expect(Set(saved.flatMap(\.sets).map(\.id)) == [kept.id, past.id])
+    #expect(try harness.drawn(TrainingSet.self).map(\.id) == [kept.id])
+    let commands = try gym.runner.read(Gym.scope) { try $0.commands() }
+    #expect(commands.map(\.command.name) == [Gym.Commands.start] && commands.first?.command.args["joinOpenSession"] == false)
+    #expect(!gym.accountTransition)
     #expect(recorder.failures.withLock { $0.isEmpty })
   }
 

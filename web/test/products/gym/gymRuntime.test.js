@@ -869,7 +869,11 @@ test('an open workout an older build started joining keeps its sets: the start t
   });
 });
 
-test('a set an older build stored past the load bound is saved with its workout for adoption, finished or open: the import carries it for the account to judge, and the open copy alone keeps it to fix', async (t) => {
+// An older build's signed-out workouts each hold a set it stored past the load bound, and the open one's start is that
+// build's, naming no joinOpenSession. At sign-in both are saved to `rack:adoption`: the finished one's import carries its
+// set for the account to judge, and the open one's start, superseded by one that does not join, took its set with it, so
+// the copy alone keeps it for the person to fix. The seat changes, and nothing is reported.
+test('an older build\'s signed-out workouts holding sets past the load bound are saved to rack:adoption at sign-in, and the seat changes with nothing reported', async (t) => {
   const { browser, run, events, failures, told, saved, commands, sets } = await signedOutBrowser(t);
   const finished = new Id('session1', Session), open = new Id('session2', Session), startedAt = new Instant(DEFAULT_NOW - 30_000);
   await run(StartSession({ id: finished, startedAt: new Instant(DEFAULT_NOW - 60_000) }));
@@ -883,8 +887,15 @@ test('a set an older build stored past the load bound is saved with its workout 
     await browser.engine.commit(Session.scope, () => ({ value: null, gesture: { changes: [{ op: 'update', t: 'set', id, f: { weightKg: 1e300 } }],
       opts: { gestureId: crypto.randomUUID(), atomic: false, hold: false, guard: [], retire: [], predict: [], local: {} } } }));
   }
-  await createGymApi(browser.engine, told).saveSignedOutWorkouts();
-  assert.deepEqual({ saved: saved(), commands: commands(), sets: sets(), events, failures }, {
+  const reported = [];
+  const products = [{ id: 'gym', sync: { seatWillChange: (moving) => createGymApi(moving, told).saveSignedOutWorkouts() } }];
+  await new DeviceSeat(products, { timers: new FakeTimers(), reportWillChange: (product, outcome) => reported.push([product, outcome]) })
+    .willChange(browser.engine);
+  assert.equal((await browser.engine.signIn('A')).complete, true);
+  const adoption = browser.runner.read(Session.scope, (read) => read.device('rack:adoption'));
+  assert.deepEqual({ reported, account: browser.engine.getSnapshot().account, adoption: Object.keys(adoption ?? {}).sort(), saved: saved(),
+    commands: commands(), sets: sets(), events, failures }, {
+    reported: [], account: 'A', adoption: ['session1', 'session2'],
     saved: [['session1', false, ['set00001']], ['session2', true, ['set00002']]],
     commands: [['gym.importSession', 'session1', null], ['gym.start', 'session2', false]],
     sets: ['set00001'],
