@@ -1200,13 +1200,6 @@ words centred beneath in balanced lines.
   differ by one step in one channel from the web's `locked/brick-glyph` (`#CC9987`), `locked/plum-fill` (`#E1D0D4`)
   and `locked/plum-ring` (`#4B2F41`), which the kit's Graph node binds and [Roadmap · iOS](ios/roadmap.md) names as
   their values. The app holds the web's. To fix in the file: the three variables.
-- **Shell · iOS · the door boards of *Where to start?*.** The app draws *Where to start?* as three windows
-  (`WhereToStart.swift`, [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)) and no
-  door. The Shell file's section *✅ Ready for dev · Where to start? · the Roadmap door*
-  ([`326:7899`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=326-7899)) still holds two boards named
-  🔨 In dev (`326:7900`, `326:7971`) that draw the `WINDMILL` eyebrow, a door a room with its action line, and a plain
-  Sign in. Designer: archive the section, and check the Shell · iOS page for any other board that still draws
-  *Where to start?* with doors.
 - **Roadmap · iOS · the sign-in questions in two files.** The sign-in and sign-out questions that name roadmaps and
   conversations are ✅ Ready for dev on Roadmap · iOS (10.7, 10.8). To check: that the Shell's own boards of those two
   questions say the same.
