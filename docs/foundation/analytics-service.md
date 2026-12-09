@@ -404,8 +404,9 @@ that opened and resolved meanwhile is sent once, as resolved, saying the highest
 - **INV-5.** Every alert's latest state reaches the sink at least once. A change is committed before it
   is sent, and the sender retries until the sink takes it. A crash between the sink taking a message
   and the service recording it sends that message again: a message may arrive twice.
-- **One sender.** One loop sends, so no two sends race on an alert. A pass first tells a chat not yet told
-  that the service writes to it (§8), then reads every alert not yet sent as resolved, oldest change first, and gives the sink one message for each alert's difference: a new
+- **One sender.** One loop sends, so no two sends race on an alert. A pass tells a chat read as not yet told
+  that the service writes to it, ahead of any alert (§8), and reads every alert not yet sent as resolved, oldest
+  change first, and gives the sink one message for each alert's difference: a new
   message, an escalation, a repetition, an edit of the message last sent, or a resolution, which edits that
   message and sends one quiet message. A pass begins when a reading changed an alert, when an
   acknowledgement was taken, when a write of either was cut off and may have landed, at the earliest
@@ -467,15 +468,18 @@ is treated as a write credential to a third party.
   `warning`, an edit sent anew and a resolution are sent without sound (`disable_notification`); a
   `critical`, its escalation and its repetition with sound. An open alert's message carries an Acknowledge
   button whose callback data is the alert's numeric id in the service's own database.
-- **Connected.** A chat is told once that the service writes to it. The take of the lock reads whether the
-  chat was told with this token, and the pass after it sends one that was not, ahead of any alert, one quiet
-  message with no button: `Connected`, then `Alerts from Windmill analytics come to this chat, and are
+- **Connected.** A chat is told once that the service writes to it. At a take of the lock, after the alerts
+  no rule watches are retired, the sender reads whether the chat was told with this token, and the pass after a
+  read that finds it not told sends, ahead of any alert, one quiet message with no button: `Connected`, then `Alerts from Windmill analytics come to this chat, and are
   acknowledged here.` It goes through the sender as an alert's message does (§6.2): its backoff, its
   `sink.send` and `sink.telegram` lines with kind `connected`, and `sink.unsent`. Once Telegram takes it, the
   record commits on the lock's session to `telegram_connected`, keyed by the chat's digest alone:
   HMAC-SHA256 keyed by the bot's token over the chat's id in decimal, so no chat id is kept and a new token
   or chat is told once more. A recorded digest is never told again; a crash between the send and its record
-  tells the chat twice, as INV-5 allows a message.
+  tells the chat twice, as INV-5 allows a message. Alerts never wait on it: while its message backs off for its
+  chat alone, or while no read in the term has succeeded, alerts are sent first, and the chat is told once its
+  backoff ends or a read finds it not told. A read that fails is `store.read` with `what: told`, tried again at
+  the sender's next turn, and never holds back the take's retirement.
 - **What a message says.** Its first line is what happened (`Warning`, `Critical`, `Rose to critical`,
   `Still critical`, `Resolved`) and the rule's id, its second the metric and subject, then the facts the
   rule fired with, the reading it judged, when it opened and, as they happen, when it was acknowledged,
@@ -615,8 +619,8 @@ The service follows AGENTS.md, Observability.
   `dropped`.
 - A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the
   backend answered. A failure of the service's own database writes its line with its door and duration:
-  `store.connect`; `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset` or
-  `history`), or a load of alerts that left out rows it cannot read (`partial`, cause `decode`, how many);
+  `store.connect`; `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset`,
+  `history` or `told`), or a load of alerts that left out rows it cannot read (`partial`, cause `decode`, how many);
   `store.record`, a fenced write that failed, a read inside its transaction included, whose outcome is
   `unknown` when it was cut off and may have landed; `store.migrate`, `store.lock` and `store.retain`,
   whose door is `clock`. A reading's line, written in place of an `ok` one, carries its source.

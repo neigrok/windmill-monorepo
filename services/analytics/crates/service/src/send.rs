@@ -49,16 +49,16 @@ struct Refusals {
     messages: HashMap<About, Refused>,
 }
 
-// Whether the sink's chat was told that the service writes to it (spec §8), as this term's take of the lock read it.
+// Whether the sink's chat was told that the service writes to it (spec §8), as a read in this term found it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Chat {
     Told,
     Untold,
 }
 
-// The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass first tells a chat not yet told
-// that the service writes to it, then compares what each alert is with what was last sent for it, oldest change first,
-// and sends one message for the difference. A refusal of one message backs off what it is for alone; a failure of the
+// The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass tells a chat read as not yet told
+// that the service writes to it, ahead of any alert, then compares what each alert is with what was last sent for it,
+// oldest change first, and sends one message for the difference. A refusal of one message backs off what it is for alone; a failure of the
 // sink itself ends the pass and backs off every send.
 pub struct Sender {
     pub sink: Option<Arc<Telegram>>,
@@ -70,11 +70,11 @@ pub struct Sender {
 
 impl Sender {
     // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle; at a take
-    // of the lock, retiring alerts no rule watches and reading whether the chat was told; then a pass's load on a session
-    // of its own, and its first message's two calls and its record.
+    // of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's load on a
+    // session of its own, and its first message's two calls and its record.
     pub fn bound(pace: Pace, fenced: Duration) -> Duration {
         pace.cycle
-            + fenced * 2
+            + fenced * 3
             + Store::CONNECT_DEADLINE
             + pace.statement
             + Telegram::LONGEST_CALL * 2
@@ -91,7 +91,8 @@ impl Sender {
             None => Sink::Unconfigured,
         };
         let holding = self.holding.clone();
-        let mut taken_in = None;
+        let mut retired_in = None;
+        let mut read_in = None;
         let mut chat: Option<Chat> = None;
         let mut refusals = Refusals::default();
         let mut door = Door::Clock;
@@ -105,10 +106,13 @@ impl Sender {
                 }
                 continue;
             };
-            // Until this term's take is done, nothing is known of the chat: what an earlier term read may be stale.
-            if taken_in != Some(term) {
-                chat = self.take(term).await;
-                taken_in = chat.map(|_| term);
+            if retired_in != Some(term) && self.retire(term).await {
+                retired_in = Some(term);
+            }
+            // Until a read in this term succeeds, nothing is known of the chat: what an earlier term read may be stale.
+            if read_in != Some(term) {
+                chat = self.told(term).await;
+                read_in = chat.map(|_| term);
             }
             let next = match stop
                 .run_until_cancelled(self.pass(
@@ -148,18 +152,13 @@ impl Sender {
     }
 
     // At each take of the lock, resolves every open alert no rule of the file watches any more, so its resolution is
-    // sent like any other, and reads whether the sink's chat was told that the service writes to it; that, once done in
-    // `term`.
-    async fn take(&self, term: Term) -> Option<Chat> {
+    // sent like any other; true once done in `term`.
+    async fn retire(&self, term: Term) -> bool {
         let started = Instant::now();
         let now = unix_now();
-        let taken = self
+        let retired = self
             .holding
             .fenced(term, self.pace.statement, async |lock| {
-                let told = match &self.sink {
-                    Some(telegram) => lock.told(telegram.chat_digest()).await?,
-                    None => true,
-                };
                 let open = lock.open_alerts().await?;
                 let alerts: Vec<(AlertId, Alert)> = open
                     .stored
@@ -174,8 +173,7 @@ impl Sender {
                     }
                     lock.commit(batch).await?;
                 }
-                let chat = if told { Chat::Told } else { Chat::Untold };
-                Ok((retired, open.undecodable, chat))
+                Ok((retired, open.undecodable))
             })
             .await;
         let failed = |outcome, error| {
@@ -188,8 +186,8 @@ impl Sender {
                 started,
             );
         };
-        match taken {
-            Fenced::Done((retired, undecodable, chat)) => {
+        match retired {
+            Fenced::Done((retired, undecodable)) => {
                 telemetry::undecodable(Door::Clock, undecodable);
                 for (id, alert) in &retired {
                     telemetry::alert_line(
@@ -200,15 +198,45 @@ impl Sender {
                         Some("retired"),
                     );
                 }
-                Some(chat)
+                true
             }
-            Fenced::Dropped => None,
+            Fenced::Dropped => false,
             Fenced::Failed(error) => {
                 failed("failed", error);
-                None
+                false
             }
             Fenced::Unknown(error) => {
                 failed("unknown", error);
+                false
+            }
+        }
+    }
+
+    // After the take's retirement, so a read that fails never holds it back, reads on the lock's session whether the
+    // sink's chat was told that the service writes to it. Nothing, with the sink unset or once the read fails, which is
+    // said as a load of `told` and tried again at the loop's next turn.
+    async fn told(&self, term: Term) -> Option<Chat> {
+        let telegram = self.sink.as_ref()?;
+        let started = Instant::now();
+        let told = self
+            .holding
+            .fenced(term, self.pace.statement, async |lock| {
+                lock.told(telegram.chat_digest()).await
+            })
+            .await;
+        match told {
+            Fenced::Done(true) => Some(Chat::Told),
+            Fenced::Done(false) => Some(Chat::Untold),
+            Fenced::Dropped => None,
+            Fenced::Failed(error) | Fenced::Unknown(error) => {
+                telemetry::store_failed(
+                    Failure::StoreRead(Door::Clock),
+                    error,
+                    "failed",
+                    Some("told"),
+                    None,
+                    started,
+                );
                 None
             }
         }
@@ -256,7 +284,8 @@ impl Sender {
         let mut waiting: Vec<UnixMillis> = Vec::new();
         let mut owed_to: HashSet<About> = HashSet::new();
         let mut ended = false;
-        // The chat is told first, so it knows what writes to it before any alert reaches it.
+        // A chat read as not told is told ahead of any alert. While its message backs off alone, or no read in this term
+        // has succeeded, alerts go first, and the chat is told once its backoff ends or a read finds it not told.
         let connected = match (&self.sink, sink, *chat) {
             (Some(telegram), Sink::Configured { since }, Some(Chat::Untold)) => {
                 Some(Letter::Connected { telegram, since })

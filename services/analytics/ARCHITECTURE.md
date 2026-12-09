@@ -94,9 +94,9 @@ loop made progress within its bound, checks in `ok` to the Sentry Cron Monitor `
 longest stretch the loop can go without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects;
 each loop's `bound` says its stretch beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences
 and 2 s more, 10 s with both readers, the poller and the sender. With all four running, the lock loop is registered
-with a bound of 15 s, the 5 s between proofs and a proof behind that fenced work; the sender with 122 s, a minute's
-wait, then at a take of the lock the retiring of alerts and a message's record, fenced work each, a load on a session
-of its own (10 s to connect and a 2 s statement) and one message's two calls of at most 15 s each; the Telegram poller
+with a bound of 15 s, the 5 s between proofs and a proof behind that fenced work; the sender with 132 s, a minute's
+wait, then at a take of the lock the retiring of alerts and the read of whether the chat was told, and a message's
+record, fenced work each, a load on a session of its own (10 s to connect and a 2 s statement) and one message's two calls of at most 15 s each; the Telegram poller
 with 90 s, a poll's 80 s deadline and its fenced commit, its backoff after a failed poll making progress each minute;
 retention with 100 s, a minute's wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the check-in
 into a `cycle.stalled` line naming it. `analytics health`, the image's
@@ -455,10 +455,12 @@ off is `store.record` with `outcome: unknown`, and wakes the sender, so what did
 ### The sender
 
 One loop, `send::Sender`, sends (spec §6.2). At each take of the lock it resolves every open alert no rule watches any
-more (`Rules::retire`), with door `clock` and reason `retired`, and reads whether the sink's chat was told
-(`Lock::told`); until that take is done in a term, the chat is not told. Each message a pass owes is a `Letter`: first
-`Connected`, while the take read the chat as not told, then each unfinished alert's, asked what it is owed
-(`Alert::owed`). Every letter goes through the one loop: an alert's message is sent by `deliver` and the connected one
+more (`Rules::retire`), with door `clock` and reason `retired`, and then, in a fenced read of its own so a failure
+never holds the retirement back, reads whether the sink's chat was told (`Lock::told`). A read that fails is `store.read`
+with `what: told` and is tried again at the loop's next turn; until a read succeeds in a term, the chat is not told.
+Each message a pass owes is a `Letter`: first `Connected`, while a read found the chat not told, then each unfinished
+alert's, asked what it is owed (`Alert::owed`). A connected message backing off for its chat alone, like a chat not yet
+read, holds back no alert: they are sent, and it follows. Every letter goes through the one loop: an alert's message is sent by `deliver` and the connected one
 by `send`, quietly and with no button, and the record of it, `Alert::delivered` or the chat told, commits fenced on the
 lock's session once the sink took it, so a crash between the two sends it again (INV-5). While the sink is not
 configured a resolution's record commits with no message, said as `sink.send` with `outcome: spared`.

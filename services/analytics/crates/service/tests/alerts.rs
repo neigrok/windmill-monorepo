@@ -112,6 +112,17 @@ impl Running {
             .unwrap();
             admin.close().await.unwrap();
         }
+        Self::untold(database, door, secret, sink, pace)
+    }
+
+    // The service as it starts on a chat not yet told that it writes to it.
+    fn untold(
+        database: &Database,
+        door: &FakeDoor,
+        secret: &str,
+        sink: Option<Telegram>,
+        pace: Pace,
+    ) -> Self {
         let lines = Lines::default();
         let writer = lines.clone();
         let logs = tracing::subscriber::set_default(
@@ -252,6 +263,27 @@ async fn recorded(database: &Database, state: &str) {
         assert!(
             started.elapsed() < Duration::from_secs(20),
             "alert 1 was not recorded {state} within 20 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    admin.close().await.unwrap();
+}
+
+// Until the service has recorded `chats` chats as told, bounded.
+async fn told(database: &Database, chats: i64) {
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    let started = Instant::now();
+    loop {
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM telegram_connected")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        if kept == chats {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{kept} chats told, not {chats}, within 20 s"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -1377,4 +1409,289 @@ async fn a_message_the_sink_took_after_the_lock_was_lost_has_its_record_dropped_
         ]
     );
     database.finish().await;
+}
+
+// The connected message refused for its chat alone backs off alone: the critical is sent in the same pass, and the chat is
+// told once its backoff ends.
+#[tokio::test]
+async fn a_connected_message_refused_for_its_chat_alone_holds_back_no_alert_and_follows_once_its_backoff_ends()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    fake.reply(
+        "sendMessage",
+        400,
+        r#"{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}"#,
+    );
+    let pace = Pace {
+        backoff: Backoff {
+            first: Duration::from_secs(3),
+            most: Duration::from_secs(3),
+        },
+        ..pace()
+    };
+    let running = Running::untold(&database, &door, &secret, Some(fake.telegram()), pace);
+
+    running
+        .sent("the critical and the connected are sent", 2)
+        .await;
+    recorded(&database, "open").await;
+    told(&database, 1).await;
+    let lines = running.stop().await;
+    let arrivals: Vec<Instant> = fake
+        .arrivals()
+        .into_iter()
+        .filter(|(method, _)| method == "sendMessage")
+        .map(|(_, at)| at)
+        .collect();
+    let heads: Vec<String> = Given::all(&fake)
+        .into_iter()
+        .map(|given| given.head)
+        .collect();
+    let said: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"].as_str().unwrap().starts_with("sink."))
+        .map(|line| {
+            json!([
+                line["operation"],
+                line["alert"],
+                line["kind"],
+                line["outcome"],
+                line["scope"],
+                line["cause"]
+            ])
+        })
+        .collect();
+
+    assert_eq!(
+        said,
+        [
+            json!([
+                "sink.send",
+                null,
+                "connected",
+                "failed",
+                null,
+                "chat_not_found"
+            ]),
+            json!([
+                "sink.telegram",
+                null,
+                "connected",
+                null,
+                "message",
+                "chat_not_found"
+            ]),
+            json!(["sink.send", 1, "new", "sent", null, null]),
+            json!(["sink.send", null, "connected", "sent", null, null]),
+        ]
+    );
+    assert_eq!(
+        heads,
+        [
+            "<b>Connected</b>".to_owned(),
+            head("Critical"),
+            "<b>Connected</b>".to_owned()
+        ]
+    );
+    assert!(arrivals[1] - arrivals[0] < Duration::from_secs(2));
+    assert!(arrivals[2] - arrivals[0] >= Duration::from_millis(2_900));
+    database.finish().await;
+}
+
+// The lock's session ends while Telegram holds the connected message: its record is dropped with the term, the next term
+// tells the chat again, and the chat is recorded once.
+#[tokio::test]
+async fn a_connected_message_the_sink_took_after_the_lock_was_lost_is_sent_again_and_recorded_once()
+{
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(10, 10));
+    let fake = FakeBotApi::start();
+    let taken = r#"{"ok":true,"result":{"message_id":900,"date":1,"chat":{"id":-1001234,"type":"group"},"text":"x"}}"#;
+    fake.reply_after("sendMessage", 200, taken, Duration::from_secs(2));
+    let running = Running::untold(&database, &door, &secret, Some(fake.telegram()), pace());
+
+    running
+        .wait("the connected message reaches Telegram", || {
+            fake.requests()
+                .iter()
+                .any(|(method, _)| method == "sendMessage")
+        })
+        .await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted \
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            .to_owned(),
+    )
+    .await;
+    admin.close().await.unwrap();
+    running.until("the lock is lost", "lock.lost", 1).await;
+    running.sent("the connected message is sent again", 2).await;
+    told(&database, 1).await;
+    let lines = running.stop().await;
+    let heads: Vec<String> = Given::all(&fake)
+        .into_iter()
+        .map(|given| given.head)
+        .collect();
+    let said: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"].as_str().unwrap().starts_with("sink."))
+        .map(|line| json!([line["alert"], line["kind"], line["outcome"], line["cause"]]))
+        .collect();
+
+    assert_eq!(
+        said,
+        [
+            json!([null, "connected", "sent", null]),
+            json!([null, "connected", "dropped", "lock_lost"]),
+            json!([null, "connected", "sent", null]),
+        ]
+    );
+    assert_eq!(heads, ["<b>Connected</b>", "<b>Connected</b>"]);
+    database.finish().await;
+}
+
+// A take that cannot read whether the chat was told leaves it untold: alerts go first, the read is said as a failed
+// load of `told`, and the chat is told once a later read succeeds.
+#[tokio::test]
+async fn a_chat_a_take_could_not_read_is_told_once_a_read_succeeds_and_alerts_go_first_meanwhile() {
+    let database = Database::new().await;
+    let store = Store::new(&database.url).unwrap();
+    let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
+    session.migrate().await.unwrap();
+    session.close().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "ALTER TABLE telegram_connected RENAME TO telegram_connected_away".to_owned(),
+    )
+    .await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let running = Running::untold(&database, &door, &secret, Some(fake.telegram()), pace());
+
+    running.sent("the critical is sent", 1).await;
+    running
+        .until("a read of the chat fails", "store.read", 1)
+        .await;
+    support::execute(
+        &mut admin,
+        "ALTER TABLE telegram_connected_away RENAME TO telegram_connected".to_owned(),
+    )
+    .await;
+    admin.close().await.unwrap();
+    let healed = Instant::now();
+    running.sent("the chat is told", 2).await;
+    let told_after = healed.elapsed();
+    told(&database, 1).await;
+    let lines = running.stop().await;
+    let heads: Vec<String> = Given::all(&fake)
+        .into_iter()
+        .map(|given| given.head)
+        .collect();
+    let failed: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"].as_str().unwrap().starts_with("store."))
+        .filter(|line| line["outcome"] != "ok")
+        .map(|line| {
+            json!([
+                line["operation"],
+                line["door"],
+                line["what"],
+                line["outcome"],
+                line["cause"]
+            ])
+        })
+        .collect();
+
+    assert_eq!(heads, [head("Critical"), "<b>Connected</b>".to_owned()]);
+    // A read is tried again at each turn of the sender's loop, each pass at most the cycle's 5 s apart.
+    assert!(told_after < Duration::from_secs(7), "{told_after:?}");
+    assert!(!failed.is_empty());
+    assert!(
+        failed
+            .iter()
+            .all(|line| *line == json!(["store.read", "clock", "told", "failed", "42P01"])),
+        "{failed:?}"
+    );
+    database.finish().await;
+}
+
+// The take retires an alert of a rule gone from the file whether or not it can read whether the chat was told: the
+// retirement commits before the read, so its door is the clock's with the sink set or unset.
+#[tokio::test]
+async fn the_take_retires_an_alert_no_rule_watches_even_when_it_cannot_read_whether_the_chat_was_told()
+ {
+    let mut retired = Vec::new();
+    for configured in [true, false] {
+        let database = Database::new().await;
+        let store = Store::new(&database.url).unwrap();
+        let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+        session.migrate().await.unwrap();
+        session.close().await;
+        let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+        support::execute(
+            &mut admin,
+            "INSERT INTO alerts (rule, metric, subject, opened_at_ms, changed_at_ms, severity, read_at_ms, lower_readings, \
+             clear_readings, facts, peak) VALUES ('ai.gone', 'ai.fuse.paused', 'openai', 1, 1, 'critical', 1, 0, 0, 'flag', 'critical'); \
+             ALTER TABLE telegram_connected RENAME TO telegram_connected_away"
+                .to_owned(),
+        )
+        .await;
+        admin.close().await.unwrap();
+        let secret = unique("reader_secret_0123456789abcdefghij");
+        let door = FakeDoor::start(&secret, &ledger(10, 10));
+        let fake = FakeBotApi::start();
+        let sink = configured.then(|| fake.telegram());
+        let running = Running::untold(&database, &door, &secret, sink, pace());
+        running.until("it is retired", "alert.resolve", 1).await;
+        if configured {
+            running
+                .until("a read of the chat fails", "store.read", 1)
+                .await;
+        }
+        let lines = running.stop().await;
+        let said = |operation: &str| -> Vec<Value> {
+            lines
+                .parsed()
+                .into_iter()
+                .filter(|line| line["operation"] == operation)
+                .map(|line| json!([line["door"], line["what"], line["cause"], line["reason"]]))
+                .collect()
+        };
+        retired.push((
+            configured,
+            said("alert.resolve"),
+            said("store.read").first().cloned(),
+            said("store.record"),
+        ));
+        database.finish().await;
+    }
+
+    assert_eq!(
+        retired,
+        [
+            (
+                true,
+                vec![json!(["clock", null, null, "retired"])],
+                Some(json!(["clock", "told", "42P01", null])),
+                vec![]
+            ),
+            (
+                false,
+                vec![json!(["clock", null, null, "retired"])],
+                None,
+                vec![]
+            ),
+        ]
+    );
 }
