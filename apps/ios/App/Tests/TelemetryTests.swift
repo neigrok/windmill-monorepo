@@ -809,16 +809,18 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
                                                        "words": "private-marker"])
     telemetry.event("coach_turn", properties: ["state": "completed", "rounds": "2", "ability_calls": "4", "answer_bytes": "20000000", "mood": "7"])
     telemetry.event("sync_inverse", properties: ["outcome": "settled", "applied": "3", "skipped": "1"])
-    let queue = try #require(telemetry.queue)
-    for _ in 0..<500 { if await queue.state.events.count == 3 { break }; try await Task.sleep(for: .milliseconds(5)) }
-    await queue.flush()
+    // The queue sends as each event is recorded, and a flush returns at once while a send is under way: the wait is on the intake.
     var delivered: [String: [String: EventValue]] = [:]
-    for body in delivery.state.withLock({ $0.requests.compactMap(\.httpBody) }) {
-      let events = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["events"] as? [[String: Any]])
-      for event in events {
-        let name = try #require(event["name"] as? String)
-        delivered[name] = try JSONDecoder().decode([String: EventValue].self, from: JSONSerialization.data(withJSONObject: event["props"] as Any))
+    for _ in 0..<1_000 {
+      for body in delivery.state.withLock({ $0.requests.compactMap(\.httpBody) }) {
+        let events = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["events"] as? [[String: Any]])
+        for event in events {
+          let name = try #require(event["name"] as? String)
+          delivered[name] = try JSONDecoder().decode([String: EventValue].self, from: JSONSerialization.data(withJSONObject: event["props"] as Any))
+        }
       }
+      if delivered.count == 3 { break }
+      try await Task.sleep(for: .milliseconds(5))
     }
     let metadata = TelemetryMetadata(info: info).properties
     #expect(delivered == [
