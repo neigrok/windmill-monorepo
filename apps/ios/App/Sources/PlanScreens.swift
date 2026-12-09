@@ -74,23 +74,6 @@ nonisolated enum PlanFormat {
     case .unknown(let raw): raw
     }
   }
-
-  static func isRenewalSlack(
-    governing: SubscriptionRecord,
-    response: SubscriptionResponse,
-    allowance: AiAllowance?,
-    nowMs: Int64
-  ) -> Bool {
-    guard governing.state == .active, governing.autoRenew else { return false }
-    let renewsAt = governing.nextChargeAt ?? governing.currentPeriod.end
-    if renewsAt <= nowMs { return true }
-    // The AI service reads an account on Windmill One with no grant in force, as before a renewal lands, as `free` (AI
-    // service §3).
-    if response.windmillOne, let allowance, allowance.tier != "one" {
-      return true
-    }
-    return false
-  }
 }
 
 enum PlanPagePresentation: Equatable {
@@ -110,7 +93,6 @@ enum PlanPagePresentation: Equatable {
   static func resolve(
     readState: SubscriptionModel.ReadState,
     activityState: SubscriptionModel.ActivityState,
-    allowance: AiAllowance?,
     canBuyAppStore: Bool,
     nowMs: Int64
   ) -> PlanPagePresentation {
@@ -130,19 +112,15 @@ enum PlanPagePresentation: Equatable {
       switch governing.state {
       case .active:
         if governing.autoRenew {
-          let slack = PlanFormat.isRenewalSlack(
-            governing: governing,
-            response: response,
-            allowance: allowance,
-            nowMs: nowMs
-          )
           let renewsOn = governing.nextChargeAt ?? governing.currentPeriod.end
+          // Renewal slack (subscriptions §3.3): the period has ended and the store has not yet reported its renewal, access
+          // held on for RENEWAL_SLACK. Never before the period ends.
           return .activeRenewing(
             renewsOn: renewsOn,
             nextCharge: governing.nextCharge,
             store: governing.store,
             sandbox: sandbox,
-            renewalSlack: slack
+            renewalSlack: renewsOn <= nowMs
           )
         }
         let endsOn = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
@@ -475,7 +453,6 @@ struct PlanScreen: View {
     PlanPagePresentation.resolve(
       readState: subscription.readState,
       activityState: subscription.activityState,
-      allowance: subscription.allowance,
       canBuyAppStore: subscription.canBuyAppStore,
       nowMs: Int64(Date().timeIntervalSince1970 * 1000)
     )

@@ -12,6 +12,7 @@ final class SubscriptionModel {
   static let productID = SubscriptionWire.productID
   static let defaultConfirmingPollInterval: Duration = .seconds(2)
   static let defaultConfirmingMaxAttempts = 15
+  static let allowanceRereads: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
 
   enum ReadState: Equatable {
     case idle
@@ -369,7 +370,9 @@ final class SubscriptionModel {
     try? await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
   }
 
-  // The reader tells what failed; a read that failed shows no allowance.
+  // The allowance as the AI service answers it. An account holding Windmill One that the service still reads as free is
+  // one whose grant has not reached the service yet, as just after a purchase: it is read again after each of
+  // `allowanceRereads`, then left as it stands. The reader tells what failed; a read that failed shows no allowance.
   func refreshAllowance() async {
     guard let allowanceReader, let session = sessionProvider(), let token = session.token else {
       allowance = nil
@@ -377,15 +380,22 @@ final class SubscriptionModel {
     }
     let accountId = session.accountId
     let epoch = accountEpoch
-    do {
-      let read = try await allowanceReader.allowance(account: accountId, token: token)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      allowance = read
-    } catch is CancellationError {
-      return
-    } catch {
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      allowance = nil
+    var rereads = Self.allowanceRereads[...]
+    while true {
+      do {
+        let read = try await allowanceReader.allowance(account: accountId, token: token)
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        allowance = read
+        guard windmillOne == true, read.tier != "one", let wait = rereads.popFirst() else { return }
+        try await sleep(wait)
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      } catch is CancellationError {
+        return
+      } catch {
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        allowance = nil
+        return
+      }
     }
   }
 

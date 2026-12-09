@@ -183,74 +183,69 @@ import WindmillPlatform
     #expect(PlanFormat.allowanceLeft(try allowance("free"), locale: usLocale) == "$0.47 of $0.50")
   }
 
-  @Test func planPagePresentationCoversEverySpecStateAndRenewalSlack() throws {
-    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .loading)
-    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .unavailable)
-    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .confirming, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
+  @Test func planPagePresentationCoversEverySpecStateAndRenewalSlack() {
+    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms) == .loading)
+    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms) == .unavailable)
+    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .confirming, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
 
     let active = makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms)
     let activeResp = makeResponse(windmillOne: true, governing: active)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_subscription"), canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
     )
-    // 33a': renewal slack when clock passes nextChargeAt, or while the AI service reads the account as free, its renewed
-    // grant not yet in force.
+    // 33a': renewal slack once the clock passes nextChargeAt, and never before it.
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_subscription"), canBuyAppStore: false, nowMs: dec14Ms + 1)
-        == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
-    )
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: try allowance("one_without_grant"), canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, canBuyAppStore: false, nowMs: dec14Ms + 1)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
     )
 
     let cancelled = makeRecord(state: .active, autoRenew: false, accessUntil: dec14Ms)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: cancelled)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: cancelled)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: false)
     )
 
     let grace = makeRecord(state: .grace, autoRenew: true, accessUntil: dec30Ms, graceEndsAt: dec30Ms)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: grace)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: grace)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .grace(accessUntil: dec30Ms, store: "app_store", sandbox: false)
     )
 
     let onHold = makeRecord(state: .onHold, autoRenew: true)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: onHold)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: onHold)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .onHold(store: "app_store", sandbox: false)
     )
 
     let paused = makeRecord(store: "play_store", state: .paused, autoRenew: true)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: paused)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: paused)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .paused(store: "play_store", sandbox: false)
     )
 
     let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired, purchasable: ["app_store"])), activityState: .idle, allowance: nil, canBuyAppStore: true, nowMs: dec30Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired, purchasable: ["app_store"])), activityState: .idle, canBuyAppStore: true, nowMs: dec30Ms)
         == .ended(endedOn: dec14Ms, canSubscribeAgain: true)
     )
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: dec30Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired)), activityState: .idle, canBuyAppStore: false, nowMs: dec30Ms)
         == .ended(endedOn: dec14Ms, canSubscribeAgain: false)
     )
 
     let revoked = makeRecord(state: .revoked, autoRenew: false, endedAt: dec3Ms)
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: revoked, purchasable: ["app_store"])), activityState: .idle, allowance: nil, canBuyAppStore: true, nowMs: dec14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: revoked, purchasable: ["app_store"])), activityState: .idle, canBuyAppStore: true, nowMs: dec14Ms)
         == .refunded(refundedOn: dec3Ms, canSubscribeAgain: true)
     )
 
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .ownerActive
     )
     #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .free(canSubscribe: false)
     )
   }
@@ -360,23 +355,32 @@ import WindmillPlatform
     #expect(modelPlayNoURL.manageURL(for: "app_store") != nil)
   }
 
-  @Test func allowanceReadFailureShowsNoAllowanceAndTellsWhatFailedByTheDoorThatAnswered() async throws {
+  @Test func allowanceReadFailureShowsNoAllowanceAndTellsWhatFailedByTheDoorItReached() async throws {
     typealias Event = SpyTelemetry.Event
     typealias Failure = SpyTelemetry.Failure
-    let read = { (kind: [String: String]) in ["operation": "subscription.read", "method": "GET", "route": "/v1/allowance"].merging(kind) { $1 } }
-    let pass = { (kind: [String: String]) in ["operation": "subscription.read", "method": "POST", "route": "/v1/ai"].merging(kind) { $1 } }
+    let metric = { (door: [String: String], outcome: [String: String]) in
+      Event(name: "api_request_failed", properties: door.merging(outcome) { $1 }.merging(["operation": "subscription.read"]) { $1 })
+    }
+    let issue = { (kind: String, door: [String: String]) in Failure(operation: "subscription.read", kind: kind, properties: door) }
+    let read = ["method": "GET", "route": "/v1/allowance"]
+    let pass = ["method": "POST", "route": "/v1/ai"]
     let cases: [(String, pass: PlayedAiDoor.Answer?, allowance: PlayedAiDoor.Answer, events: [Event], failures: [Failure])] = [
-      ("no connection", nil, .offline, [Event(name: "api_request_failed", properties: read(["failure_kind": "offline"]))], []),
+      ("the pass door cannot be reached", .offline, .offline, [metric(pass, ["failure_kind": "offline"])], []),
+      ("the AI service cannot be reached", nil, .offline, [metric(read, ["failure_kind": "offline"])], []),
       ("the session lapsed", PlayedAiDoor.passRefused("unauthenticated", status: 401), .offline,
-       [Event(name: "api_request_failed", properties: pass(["failure_kind": "http", "status": "401"]))], []),
-      ("the service limits the rate", nil, try Contract.refused("rate_limited"),
-       [Event(name: "api_request_failed", properties: read(["failure_kind": "http", "status": "429"]))], []),
+       [metric(pass, ["failure_kind": "http", "status": "401"])], []),
+      ("the pass door is unavailable", PlayedAiDoor.passRefused("unavailable", status: 503), .offline,
+       [metric(pass, ["failure_kind": "refusal", "status": "503"])], []),
+      ("the service limits the rate", nil, try Contract.refused("rate_limited"), [metric(read, ["failure_kind": "http", "status": "429"])], []),
       ("the service's ledger is unavailable", nil, try Contract.refused("accounting_unavailable"),
-       [Event(name: "api_request_failed", properties: read(["failure_kind": "refusal"]))], []),
-      ("the service answers no allowance", nil, .json(["status": "ok"], status: 200),
-       [], [Failure(operation: "subscription.read", kind: "wire", properties: ["method": "GET", "route": "/v1/allowance"])]),
-      ("a proxy's page stands in for the pass door", .page(status: 502), .offline,
-       [], [Failure(operation: "subscription.read", kind: "proxy-5xx", properties: ["method": "POST", "route": "/v1/ai"])]),
+       [metric(read, ["failure_kind": "refusal", "status": "503"])], []),
+      ("the service answers no allowance", nil, .json(["status": "ok"], status: 200), [], [issue("wire", read.merging(["status": "200"]) { $1 })]),
+      ("a proxy's page stands in for the pass door", .page(status: 502), .offline, [], [issue("proxy-5xx", pass.merging(["status": "502"]) { $1 })]),
+      ("the pass door fails with no refusal", .json(["error": "Internal error"], status: 500), .offline,
+       [], [issue("proxy-5xx", pass.merging(["status": "500"]) { $1 })]),
+      ("a proxy's page stands in for the AI service", nil, .page(status: 502), [], [issue("proxy-5xx", read.merging(["status": "502"]) { $1 })]),
+      ("the AI service fails with no refusal", nil, .json(["error": "Internal error"], status: 500),
+       [], [issue("proxy-5xx", read.merging(["status": "500"]) { $1 })]),
       ("this Windmill runs no AI", .json([:], status: 404), .offline, [], []),
     ]
     for (name, passAnswer, allowanceAnswer, events, failures) in cases {
@@ -390,6 +394,56 @@ import WindmillPlatform
       #expect(telemetry.events == events, "\(name)")
       #expect(telemetry.failures == failures, "\(name)")
     }
+  }
+
+  @Test func aWindmillOneAccountTheServiceStillReadsAsFreeIsReadAgainUntilItsGrantArrives() async throws {
+    let renewing = makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms))
+    let session = SubscriptionSession(accountId: UUID().uuidString.lowercased(), token: SessionToken("tok-1"))
+    let waits = SyncBox<[Duration]>([])
+
+    // Just after a purchase the service holds no grant yet: the page shows no slack, and settles once the grant arrives.
+    let arriving = PlayedAiDoor(allowance: try Contract.allowance("one_without_grant"))
+    arriving.allowances = [try Contract.allowance("one_without_grant"), try Contract.allowance("one_subscription")]
+    let model = SubscriptionModel(
+      store: StubStore(sandbox: false),
+      transport: StubTransport(response: renewing),
+      allowanceReader: AiAllowanceReader(transport: arriving, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"),
+                                         telemetry: NoopTelemetry()),
+      session: { session },
+      sleep: { wait in waits.withLock { $0.append(wait) } }
+    )
+    await model.refresh()
+    #expect(PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, canBuyAppStore: false, nowMs: nov14Ms)
+      == .activeRenewing(renewsOn: dec14Ms, nextCharge: renewing.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false))
+    await model.refreshAllowance()
+    #expect(model.allowance?.tier == "one")
+    #expect(waits.withLock { $0 } == [.seconds(2)])
+    #expect(arriving.paths == ["POST /v1/ai/passes", "GET /v1/allowance", "POST /v1/ai/passes", "GET /v1/allowance"])
+
+    // A grant that never arrives is read three times more, then left as the service answers it.
+    waits.withLock { $0 = [] }
+    let absent = PlayedAiDoor(allowance: try Contract.allowance("one_without_grant"))
+    let waiting = SubscriptionModel(
+      store: StubStore(sandbox: false),
+      transport: StubTransport(response: renewing),
+      allowanceReader: AiAllowanceReader(transport: absent, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"),
+                                         telemetry: NoopTelemetry()),
+      session: { session },
+      sleep: { wait in waits.withLock { $0.append(wait) } }
+    )
+    await waiting.refresh()
+    await waiting.refreshAllowance()
+    #expect(waiting.allowance?.tier == "free")
+    #expect(waits.withLock { $0 } == [.seconds(2), .seconds(5), .seconds(15)])
+    #expect(absent.paths.count == 8)
+
+    // An account without Windmill One reads free once.
+    let free = PlayedAiDoor(allowance: try Contract.allowance("free"))
+    let unpaid = await makeModel(response: makeResponse(windmillOne: false),
+                                 allowanceReader: AiAllowanceReader(transport: free, use: AiUse(name: GymProfile.name, version: GymProfile.version,
+                                                                                                label: "coach"), telemetry: NoopTelemetry()))
+    #expect(unpaid.allowance?.tier == "free")
+    #expect(free.paths == ["POST /v1/ai/passes", "GET /v1/allowance"])
   }
 
   @Test func acceptedClaimClearsStaleFreeAllowanceAndPendingCompletesInBackground() async throws {
@@ -423,7 +477,7 @@ import WindmillPlatform
     #expect(model.windmillOne == true)
     #expect(model.allowance == nil)
     #expect(
-      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: model.allowance, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
         == .activeRenewing(renewsOn: dec14Ms, nextCharge: activeResp.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
     )
 
@@ -471,7 +525,7 @@ import WindmillPlatform
     #expect(!model.canBuyAppStore)
     #expect(model.youPlanRowValue(locale: usLocale) == "Confirming")
     #expect(
-      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: nil, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
+      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
         == .confirming
     )
     model.clearActivityState()

@@ -60,7 +60,8 @@ for local replay verification; the final report contains no credential.
 
 `SubscriptionModel` (`Sources/SubscriptionModel.swift`, wire types in `Sources/SubscriptionWire.swift`, StoreKit 2 and HTTP
 adapters and the AI allowance reader in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, the AI service's
-`GET /v1/allowance` (through the app's AI client under gym Coach's use, a new pass each read), INV-12 purchasable gating,
+`GET /v1/allowance` (through the app's AI client under gym Coach's use, a new pass each read, read again after 2, 5 and
+15 seconds while an account holding Windmill One reads as free there, its grant not yet arrived), INV-12 purchasable gating,
 StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing
 transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
 429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
