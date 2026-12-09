@@ -1,9 +1,9 @@
 use analytics_domain::{
     Answer, Cause, ClosedDay, Counted, CountedDay, CursorMove, DAYS_BACK, Day, Event, EventId,
-    EventStep, Metric, NanoUsd, Pool, Product, Provider, ReadState, Reading, Sample, Source,
-    UnixMillis,
+    EventStep, Metric, NanoUsd, Pool, Product, Provider, ReadState, Reading, Retention, Sample,
+    Source, UnixMillis,
 };
-use analytics_storage::{Lock, LockAttempt, Recorded, Session, Store, StoreError};
+use analytics_storage::{Lock, LockAttempt, Recorded, Retained, Session, Store, StoreError};
 use sqlx::{Connection, PgConnection};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -124,11 +124,15 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
         tables,
         [
             "_sqlx_migrations",
+            "alert_messages",
+            "alerts",
+            "daily_samples",
             "day_counts",
             "events_cursor",
             "heartbeat",
             "samples",
-            "sources"
+            "sources",
+            "telegram_offset"
         ]
     );
     assert_eq!(
@@ -142,7 +146,7 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             ),
         ]
     );
-    assert_eq!(applied, [(1, true), (2, true), (3, true)]);
+    assert_eq!(applied, [(1, true), (2, true), (3, true), (4, true)]);
     admin.close().await.unwrap();
     database.finish().await;
 }
@@ -753,6 +757,210 @@ async fn day_counts_are_loaded_at_the_instant_their_day_closed_when_it_falls_aft
     );
     assert_eq!(after_the_last, Ok(vec![]));
     assert_eq!(unknown, Err(StoreError::Decode));
+    database.finish().await;
+}
+
+// Keeps one reading of the AI's samples at `at`.
+async fn read(session: &mut Session, at: i64, samples: Vec<Sample>) {
+    let reading = Reading {
+        source: Source::Ai,
+        at: UnixMillis(at),
+        outcome: Ok(Answer {
+            samples,
+            ..Answer::default()
+        }),
+    };
+    session.record(&reading, || true).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_history_holds_samples_at_their_reading_and_day_counts_at_their_close_within_its_lookback()
+ {
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let minute = 60_000;
+    let spent = |value| Sample::count(Metric::PoolSpent(Pool::FreeDay), value);
+    let limit = |value| Sample::count(Metric::PoolLimit(Pool::FreeDay), value);
+    let held = |value| Sample::count(Metric::PoolHeld(Pool::FreeDay), value);
+    let month = Sample::count(Metric::PoolSpent(Pool::FreeMonth), 9);
+    read(
+        &mut session,
+        10 * minute,
+        vec![spent(1), limit(100), held(0)],
+    )
+    .await;
+    read(&mut session, 20 * minute, vec![spent(2), limit(100), month]).await;
+    read(&mut session, 30 * minute, vec![spent(3), limit(100)]).await;
+    read(&mut session, 31 * minute, vec![spent(4)]).await;
+    let closed = |day: i32, closes_at: i64| ClosedDay {
+        day: Day(day),
+        closes_at: UnixMillis(closes_at),
+    };
+    session
+        .record(
+            &Reading {
+                source: Source::Backend,
+                at: UnixMillis(40 * minute),
+                outcome: Ok(Answer {
+                    days: vec![
+                        CountedDay::new(closed(20_400, 10 * minute), 1, |_| 2, 3, 4),
+                        CountedDay::new(closed(20_401, 25 * minute), 5, |_| 6, 7, 8),
+                    ],
+                    ..Answer::default()
+                }),
+            },
+            || true,
+        )
+        .await
+        .unwrap();
+    let read_state = [
+        session.read_state(Source::Ai).await,
+        session.read_state(Source::Backend).await,
+    ];
+
+    let history = session
+        .history(
+            &[
+                Metric::PoolSpent(Pool::FreeDay),
+                Metric::PoolLimit(Pool::FreeDay),
+                Metric::OnePeriodsRefunded,
+            ],
+            UnixMillis(10 * minute),
+            UnixMillis(30 * minute),
+        )
+        .await;
+    let nothing = session
+        .history(&[], UnixMillis(0), UnixMillis(40 * minute))
+        .await;
+    session.close().await;
+
+    let at = |minutes: i64, sample| (UnixMillis(minutes * minute), sample);
+    assert_eq!(
+        history,
+        Ok(vec![
+            at(10, limit(100)),
+            at(10, spent(1)),
+            at(20, limit(100)),
+            at(20, spent(2)),
+            at(25, Sample::count(Metric::OnePeriodsRefunded, 8)),
+            at(30, limit(100)),
+            at(30, spent(3)),
+        ])
+    );
+    assert_eq!(nothing, Ok(vec![]));
+    assert_eq!(
+        read_state,
+        [
+            Ok(ReadState {
+                source: Source::Ai,
+                last_ok: Some(UnixMillis(31 * minute)),
+            }),
+            Ok(ReadState {
+                source: Source::Backend,
+                last_ok: Some(UnixMillis(40 * minute)),
+            }),
+        ]
+    );
+    let mut empty = store.connect(Duration::from_secs(2)).await.unwrap();
+    sqlx::query("DELETE FROM sources")
+        .execute(&mut database.admin().await)
+        .await
+        .unwrap();
+    assert_eq!(
+        empty.read_state(Source::Ai).await,
+        Ok(ReadState {
+            source: Source::Ai,
+            last_ok: None,
+        })
+    );
+    empty.close().await;
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn retention_rolls_each_whole_utc_day_once_and_deletes_one_whole_day_past_retention_a_pass() {
+    let database = Database::new().await;
+    let store = migrated(&database).await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let hour = 3_600_000;
+    let first: i32 = 20_400;
+    let at = |day: i64, hours: i64| (i64::from(first) + day) * 24 * hour + hours * hour;
+    let spent = |value| Sample::count(Metric::PoolSpent(Pool::FreeDay), value);
+    let counted = |value| Sample::count(Metric::EventsCounted(Event::GymSetLogged), value);
+    read(&mut session, at(0, 4), vec![spent(5)]).await;
+    read(&mut session, at(1, 1), vec![spent(10), counted(3)]).await;
+    read(&mut session, at(1, 5), vec![counted(4)]).await;
+    read(&mut session, at(1, 23), vec![spent(20)]).await;
+    read(&mut session, at(2, 1), vec![spent(30)]).await;
+    read(&mut session, at(37, 2), vec![spent(40)]).await;
+    let kept = |days, daily, deleted| {
+        Ok(Retained::Kept {
+            days,
+            daily,
+            deleted,
+        })
+    };
+    // At day 37 13:00 the cutoff is the start of day 2: days 0 and 1 have aged out, one a pass.
+    let afternoon = Retention::at(UnixMillis(at(37, 13)));
+
+    let passes = vec![
+        session.retain(afternoon, || false).await,
+        session.retain(afternoon, || true).await,
+        session.retain(afternoon, || true).await,
+        session.retain(afternoon, || true).await,
+        // Half an hour into day 38, day 2 has aged out and day 37 has not settled.
+        session
+            .retain(Retention::at(UnixMillis(at(38, 0) + hour / 2)), || true)
+            .await,
+        session
+            .retain(Retention::at(UnixMillis(at(38, 1))), || true)
+            .await,
+    ];
+    let mut admin = database.admin().await;
+    let daily: Vec<(i32, String, Option<String>, i64)> = sqlx::query_as(
+        "SELECT day - date '1970-01-01', metric, subject, value FROM daily_samples ORDER BY 1, 2",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let samples: Vec<i64> = sqlx::query_scalar("SELECT read_at_ms FROM samples ORDER BY 1")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    session.close().await;
+    admin.close().await.unwrap();
+
+    assert_eq!(
+        passes,
+        [
+            Ok(Retained::Dropped),
+            kept(3, 4, 1),
+            kept(0, 0, 4),
+            kept(0, 0, 0),
+            kept(0, 0, 1),
+            kept(1, 1, 0),
+        ]
+    );
+    let row = |day: i32, metric: &str, subject: &str, value: i64| {
+        (
+            first + day,
+            metric.to_owned(),
+            Some(subject.to_owned()),
+            value,
+        )
+    };
+    assert_eq!(
+        daily,
+        [
+            row(0, "ai.pool.spent", "free_day", 5),
+            row(1, "ai.pool.spent", "free_day", 20),
+            row(1, "events.counted", "gym_set_logged", 7),
+            row(2, "ai.pool.spent", "free_day", 30),
+            row(37, "ai.pool.spent", "free_day", 40),
+        ]
+    );
+    assert_eq!(samples, [at(37, 2)]);
     database.finish().await;
 }
 

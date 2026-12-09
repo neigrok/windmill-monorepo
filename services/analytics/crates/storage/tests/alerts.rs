@@ -1,0 +1,474 @@
+use analytics_domain::{
+    Acknowledgement, Alert, AlertId, Facts, Firing, Metric, Pool, Provider, RuleId, Sent, Severity,
+    State, UnixMillis, Verdict,
+};
+use analytics_storage::{Batch, Lock, LockAttempt, Shown, Store, StoreError, Stored};
+use sqlx::{Connection, PgConnection};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+struct Database {
+    name: String,
+    url: String,
+    source: String,
+}
+
+impl Database {
+    async fn new() -> Self {
+        let source = std::env::var("ANALYTICS_TEST_DATABASE_URL")
+            .expect("storage tests need a disposable PostgreSQL in ANALYTICS_TEST_DATABASE_URL");
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("analytics_alerts_{}_{nanos}_{next}", std::process::id());
+        let mut admin = PgConnection::connect(&source).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        let (base, _) = source.rsplit_once('/').unwrap();
+        Self {
+            url: format!("{base}/{name}"),
+            name,
+            source,
+        }
+    }
+
+    // A store over the migrated database, and the lock taken on it.
+    async fn locked(&self) -> (Store, Lock) {
+        let store = Store::new(&self.url).unwrap();
+        let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+        session.migrate().await.unwrap();
+        let LockAttempt::Held(lock) = session.try_lock().await.unwrap() else {
+            panic!("the lock is free");
+        };
+        (store, lock)
+    }
+
+    async fn admin(&self) -> PgConnection {
+        PgConnection::connect(&self.url).await.unwrap()
+    }
+
+    async fn finish(self) {
+        let mut admin = PgConnection::connect(&self.source).await.unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE {} WITH (FORCE)",
+            self.name
+        )))
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    }
+}
+
+fn minute(minutes: i64) -> UnixMillis {
+    UnixMillis(1_796_774_400_000 + minutes * 60_000)
+}
+
+fn alert(rule: &str, subject: Metric, severity: Severity, facts: Facts) -> Alert {
+    Alert::open(
+        RuleId::new(rule).unwrap(),
+        subject,
+        Firing::new(severity, facts, minute(0)),
+        minute(0),
+    )
+}
+
+fn level() -> Facts {
+    Facts::Level {
+        spent: 960_000_000,
+        held: 15_000_000,
+        limit: 1_000_000_000,
+        resets_at: minute(1440),
+    }
+}
+
+async fn committed(lock: &mut Lock, alerts: Vec<Alert>) -> Vec<AlertId> {
+    let mut batch = Batch::default();
+    for alert in alerts {
+        batch.open(alert);
+    }
+    lock.commit(batch).await.unwrap()
+}
+
+#[tokio::test]
+async fn an_alert_round_trips_through_its_row_with_each_kind_of_facts_and_what_was_last_sent() {
+    let database = Database::new().await;
+    let (store, mut lock) = database.locked().await;
+    let runway = Facts::Runway {
+        spent: 400_000_000,
+        limit: 1_000_000_000,
+        resets_at: minute(1440),
+        reaches_at: Some(minute(300)),
+    };
+    let unreached = Facts::Runway {
+        spent: 100_000_000,
+        limit: 1_000_000_000,
+        resets_at: minute(1440),
+        reaches_at: None,
+    };
+    let mut lived = alert(
+        "ai.free_day.level",
+        Metric::PoolSpent(Pool::FreeDay),
+        Severity::Warning,
+        level(),
+    );
+    lived.update(
+        Verdict::Firing(Firing {
+            lower: 2,
+            clear: 255,
+            ..Firing::new(Severity::Critical, level(), minute(5))
+        }),
+        minute(5),
+    );
+    lived.acknowledge(Severity::Critical, minute(6));
+    let alerts = vec![
+        lived,
+        alert(
+            "ai.free_month.runway",
+            Metric::PoolSpent(Pool::FreeMonth),
+            Severity::Warning,
+            runway,
+        ),
+        alert(
+            "ai.background_month.runway",
+            Metric::PoolSpent(Pool::BackgroundMonth),
+            Severity::Critical,
+            unreached,
+        ),
+        alert(
+            "ai.fuse.open",
+            Metric::FusePaused(Provider::OpenAi),
+            Severity::Critical,
+            Facts::Flag,
+        ),
+        alert(
+            "one.refund",
+            Metric::OnePeriodsRefunded,
+            Severity::Warning,
+            Facts::Count { counted: 3 },
+        ),
+    ];
+    let ids = committed(&mut lock, alerts.clone()).await;
+    let sent = Sent {
+        state: State::Acknowledged,
+        severity: Severity::Critical,
+        highest: Severity::Critical,
+        repeat_at: Some(minute(36)),
+    };
+    let mut delivery = Batch::default();
+    delivery.deliver(
+        ids[0],
+        sent,
+        Some(Shown {
+            message: 501,
+            severity: Severity::Critical,
+        }),
+    );
+    lock.commit(delivery).await.unwrap();
+    let open = lock.open_alerts().await.unwrap();
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let unfinished = session.unfinished().await.unwrap();
+    session.close().await;
+    lock.release().await;
+
+    let expected: Vec<Stored> = ids
+        .iter()
+        .zip(alerts)
+        .enumerate()
+        .map(|(index, (id, alert))| Stored {
+            id: *id,
+            alert: Alert {
+                sent: (index == 0).then_some(sent),
+                ..alert
+            },
+            message: (index == 0).then_some(501),
+        })
+        .collect();
+    assert_eq!(ids, (1..=5).map(AlertId).collect::<Vec<_>>());
+    assert_eq!(open, expected);
+    assert_eq!(
+        expected[0].alert.acknowledged,
+        Some(Acknowledgement {
+            at: minute(6),
+            severity: Severity::Critical
+        })
+    );
+    // The earliest change first: the acknowledgement at minute 6 put the first alert last.
+    assert_eq!(
+        unfinished
+            .iter()
+            .map(|stored| stored.id.0)
+            .collect::<Vec<_>>(),
+        [2, 3, 4, 5, 1]
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_second_open_alert_for_a_rule_and_subject_is_refused_and_one_resolved_makes_room() {
+    let database = Database::new().await;
+    let (_, mut lock) = database.locked().await;
+    let fuse = |provider| {
+        alert(
+            "ai.fuse.open",
+            Metric::FusePaused(provider),
+            Severity::Critical,
+            Facts::Flag,
+        )
+    };
+    let refund = || {
+        alert(
+            "one.refund",
+            Metric::OnePeriodsRefunded,
+            Severity::Warning,
+            Facts::Count { counted: 1 },
+        )
+    };
+    let first = committed(
+        &mut lock,
+        vec![fuse(Provider::Anthropic), fuse(Provider::OpenAi), refund()],
+    )
+    .await;
+
+    let mut twice = Batch::default();
+    twice.open(fuse(Provider::Anthropic));
+    let anthropic_again = lock.commit(twice).await;
+    let mut beside = Batch::default();
+    beside.open(fuse(Provider::OpenAi));
+    beside.open(refund());
+    let with_an_open_one = lock.commit(beside).await;
+    let mut resolved = lock.open_alerts().await.unwrap()[2].alert.clone();
+    resolved.update(Verdict::Clear, minute(9));
+    let mut resolve = Batch::default();
+    resolve.change(first[2], &resolved);
+    resolve.open(refund());
+    let after_resolving = lock.commit(resolve).await;
+    let open = lock.open_alerts().await.unwrap();
+    lock.release().await;
+
+    assert_eq!(first, [AlertId(1), AlertId(2), AlertId(3)]);
+    assert_eq!(
+        [anthropic_again, with_an_open_one]
+            .map(|refused| refused.map_err(|error| error.cause().to_owned())),
+        [Err("23505".to_owned()), Err("23505".to_owned())]
+    );
+    // The identity a refused transaction drew is spent, so the alert opened after it is the sixth.
+    assert_eq!(after_resolving, Ok(vec![AlertId(6)]));
+    assert_eq!(
+        open.iter().map(|stored| stored.id.0).collect::<Vec<_>>(),
+        [1, 2, 6]
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_commit_on_a_lock_whose_session_ended_fails_and_writes_nothing() {
+    let database = Database::new().await;
+    let (store, mut lock) = database.locked().await;
+    let id = committed(
+        &mut lock,
+        vec![alert(
+            "ai.fuse.open",
+            Metric::FusePaused(Provider::OpenAi),
+            Severity::Critical,
+            Facts::Flag,
+        )],
+    )
+    .await[0];
+    let mut admin = database.admin().await;
+    sqlx::query(
+        "SELECT pg_terminate_backend(pid) FROM pg_locks \
+         WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = $1)",
+    )
+    .bind(&database.name)
+    .execute(&mut admin)
+    .await
+    .unwrap();
+
+    let mut batch = Batch::default();
+    batch.open(alert(
+        "one.refund",
+        Metric::OnePeriodsRefunded,
+        Severity::Warning,
+        Facts::Count { counted: 1 },
+    ));
+    batch.deliver(
+        id,
+        Sent {
+            state: State::Open,
+            severity: Severity::Critical,
+            highest: Severity::Critical,
+            repeat_at: None,
+        },
+        None,
+    );
+    batch.offset(77);
+    let lost = lock.commit(batch).await;
+    let LockAttempt::Held(next) = store
+        .connect(Duration::from_secs(2))
+        .await
+        .unwrap()
+        .try_lock()
+        .await
+        .unwrap()
+    else {
+        panic!("the lock is free once its session ended");
+    };
+    let rows: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM alerts), (SELECT count(*) FROM alerts WHERE sent_state IS NOT NULL), \
+         (SELECT count(*) FROM telegram_offset)",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    next.release().await;
+    admin.close().await.unwrap();
+
+    assert_eq!(
+        lost.map_err(|error| error.cause().to_owned()),
+        Err("57P01".to_owned())
+    );
+    assert_eq!(rows, (1, 0, 0));
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_delivery_writes_only_what_was_sent_and_the_severity_its_message_shows() {
+    let database = Database::new().await;
+    let (_, mut lock) = database.locked().await;
+    let opened = alert(
+        "ai.free_day.level",
+        Metric::PoolSpent(Pool::FreeDay),
+        Severity::Warning,
+        level(),
+    );
+    let id = committed(&mut lock, vec![opened.clone()]).await[0];
+    let sent = |severity, repeat_at| Sent {
+        state: State::Open,
+        severity,
+        highest: Severity::Critical,
+        repeat_at,
+    };
+    // The sender records an escalation it loaded before the evaluation's acknowledgement committed.
+    let mut acknowledged = opened.clone();
+    acknowledged.acknowledge(Severity::Warning, minute(3));
+    let mut acknowledgement = Batch::default();
+    acknowledgement.change(id, &acknowledged);
+    lock.commit(acknowledgement).await.unwrap();
+    let mut first = Batch::default();
+    first.deliver(
+        id,
+        sent(Severity::Warning, None),
+        Some(Shown {
+            message: 501,
+            severity: Severity::Warning,
+        }),
+    );
+    lock.commit(first).await.unwrap();
+    let mut escalation = Batch::default();
+    escalation.deliver(
+        id,
+        sent(Severity::Critical, Some(minute(35))),
+        Some(Shown {
+            message: 502,
+            severity: Severity::Critical,
+        }),
+    );
+    lock.commit(escalation).await.unwrap();
+    let mut fell = Batch::default();
+    fell.deliver(
+        id,
+        sent(Severity::Warning, Some(minute(35))),
+        Some(Shown {
+            message: 502,
+            severity: Severity::Warning,
+        }),
+    );
+    lock.commit(fell).await.unwrap();
+    let last = Sent {
+        state: State::Acknowledged,
+        severity: Severity::Warning,
+        highest: Severity::Critical,
+        repeat_at: None,
+    };
+    let mut edited_without_a_button = Batch::default();
+    edited_without_a_button.deliver(id, last, None);
+    lock.commit(edited_without_a_button).await.unwrap();
+    let pressed = [
+        lock.pressed(id, 501).await.unwrap(),
+        lock.pressed(id, 502).await.unwrap(),
+        lock.pressed(id, 503).await.unwrap(),
+        lock.pressed(AlertId(9), 501).await.unwrap(),
+        lock.pressed(AlertId(u64::MAX), 501).await.unwrap(),
+    ];
+    let stored = lock.open_alerts().await.unwrap().remove(0);
+    lock.release().await;
+
+    let expected = Stored {
+        id,
+        alert: Alert {
+            sent: Some(last),
+            ..acknowledged
+        },
+        message: Some(502),
+    };
+    assert_eq!(stored, expected);
+    assert_eq!(
+        pressed,
+        [
+            Some((expected.clone(), Some(Severity::Warning))),
+            Some((expected.clone(), Some(Severity::Warning))),
+            Some((expected, None)),
+            None,
+            None,
+        ]
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn the_offset_moves_only_with_the_acknowledgements_it_covers() {
+    let database = Database::new().await;
+    let (store, mut lock) = database.locked().await;
+    let opened = alert(
+        "ai.fuse.open",
+        Metric::FusePaused(Provider::OpenAi),
+        Severity::Critical,
+        Facts::Flag,
+    );
+    let id = committed(&mut lock, vec![opened.clone()]).await[0];
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let before = session.telegram_offset().await;
+    let mut acknowledged = opened;
+    acknowledged.acknowledge(Severity::Critical, minute(2));
+    let mut taken = Batch::default();
+    taken.change(id, &acknowledged);
+    taken.offset(41);
+    lock.commit(taken).await.unwrap();
+    let after = session.telegram_offset().await;
+    // A batch whose change fails moves neither.
+    let mut refused = Batch::default();
+    refused.change(AlertId(99), &acknowledged);
+    refused.offset(42);
+    let failed = lock.commit(refused).await;
+    let after_failure = session.telegram_offset().await;
+    let mut alone = Batch::default();
+    alone.offset(43);
+    lock.commit(alone).await.unwrap();
+    let last = session.telegram_offset().await;
+    let stored = lock.open_alerts().await.unwrap();
+    session.close().await;
+    lock.release().await;
+
+    assert_eq!(
+        [before, after, after_failure, last],
+        [Ok(None), Ok(Some(41)), Ok(Some(41)), Ok(Some(43))]
+    );
+    assert_eq!(failed, Err(StoreError::Decode));
+    assert_eq!(stored[0].alert, acknowledged);
+    database.finish().await;
+}

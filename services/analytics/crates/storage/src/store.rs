@@ -1,7 +1,7 @@
 use crate::StoreError;
 use analytics_domain::{
-    ClosedDay, Counted, CursorMove, DAYS_BACK, Day, EventId, Metric, ReadState, Reading, Sample,
-    UnixMillis,
+    ClosedDay, Counted, CursorMove, DAYS_BACK, Daily, Day, EventId, Metric, ReadState, Reading,
+    Retention, SAMPLE_RETENTION, Sample, Source, UnixMillis,
 };
 use sqlx::{ConnectOptions, Connection, PgConnection, postgres::PgConnectOptions};
 use std::{collections::HashSet, future::Future, str::FromStr, time::Duration};
@@ -9,6 +9,16 @@ use std::{collections::HashSet, future::Future, str::FromStr, time::Duration};
 // Advisory locks are scoped to their database, so this key, "analytic" in ASCII, is the service's alone.
 const SERVICE_LOCK: i64 = 7_020_655_987_639_216_483;
 const CONNECT_DEADLINE: Duration = Duration::from_secs(10);
+// A session whose peer goes silent is dropped by the server within 40 s: it probes after 20 s idle, four times 5 s apart,
+// and gives up on data unacknowledged for 40 s. The lock's session beats every few seconds, so it is never idle that long
+// while its process lives, and a lock stranded by a half-open connection frees within a minute.
+const KEEPALIVES: [(&str, u32); 4] = [
+    ("tcp_keepalives_idle", 20),
+    ("tcp_keepalives_interval", 5),
+    ("tcp_keepalives_count", 4),
+    ("tcp_user_timeout", 40_000),
+];
+const UTC_DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Clone)]
 pub struct Store {
@@ -25,12 +35,13 @@ impl Store {
     }
 
     // A session whose every statement ends at `deadline`: the server cancels it there, and one the server no longer
-    // answers fails there.
+    // answers fails there. The server probes its peer, so a session whose process is gone does not outlive it long.
     pub async fn connect(&self, deadline: Duration) -> Result<Session, StoreError> {
         let options = self
             .options
             .clone()
-            .options([("statement_timeout", deadline.as_millis())]);
+            .options([("statement_timeout", deadline.as_millis())])
+            .options(KEEPALIVES);
         let connection = bounded(CONNECT_DEADLINE, PgConnection::connect_with(&options)).await?;
         Ok(Session {
             connection,
@@ -40,8 +51,8 @@ impl Store {
 }
 
 pub struct Session {
-    connection: PgConnection,
-    deadline: Duration,
+    pub(crate) connection: PgConnection,
+    pub(crate) deadline: Duration,
 }
 
 impl Session {
@@ -243,6 +254,134 @@ impl Session {
         bounded(self.deadline, write).await
     }
 
+    // What the service knows of a source's readings: its last good read, none while it was never read well.
+    pub async fn read_state(&mut self, source: Source) -> Result<ReadState, StoreError> {
+        let load = sqlx::query_scalar("SELECT last_ok_ms FROM sources WHERE source = $1")
+            .bind(source.as_str())
+            .fetch_optional(&mut self.connection);
+        let last_ok: Option<Option<i64>> = bounded(self.deadline, load).await?;
+        Ok(ReadState {
+            source,
+            last_ok: last_ok.flatten().map(UnixMillis),
+        })
+    }
+
+    // Every value of `metrics` that stands from `since` by `until`, the earliest first: a closed day's count at the
+    // instant its day closed, after `since`; every other value at the instant of its reading.
+    pub async fn history(
+        &mut self,
+        metrics: &[Metric],
+        since: UnixMillis,
+        until: UnixMillis,
+    ) -> Result<Vec<(UnixMillis, Sample)>, StoreError> {
+        let (counted, sampled): (Vec<Metric>, Vec<Metric>) =
+            metrics.iter().partition(|metric| metric.counts_a_day());
+        let mut keys: Vec<&str> = sampled.iter().map(|metric| metric.key()).collect();
+        keys.dedup();
+        let load = sqlx::query_as::<_, (i64, String, Option<String>, i64)>(
+            "SELECT read_at_ms, metric, subject, value FROM samples \
+             WHERE metric = ANY($1) AND read_at_ms >= $2 AND read_at_ms <= $3 ORDER BY read_at_ms, metric, subject",
+        )
+        .bind(keys)
+        .bind(since.0)
+        .bind(until.0)
+        .fetch_all(&mut self.connection);
+        let rows = bounded(self.deadline, load).await?;
+        let mut history = Vec::new();
+        for (read_at, key, subject, value) in rows {
+            let metric = Metric::parse(&key, subject.as_deref()).ok_or(StoreError::Decode)?;
+            if sampled.contains(&metric) {
+                history.push((UnixMillis(read_at), Sample { metric, value }));
+            }
+        }
+        if !counted.is_empty() {
+            history.extend(self.day_counts(&counted, since, until).await?);
+            history.sort_by_key(|(at, _)| *at);
+        }
+        Ok(history)
+    }
+
+    // One retention pass in one transaction (spec §4): rolls each whole UTC day that ended by `rolled_by` and has no
+    // daily row yet, the oldest first and at most SAMPLE_RETENTION's days a pass, into one row per metric and subject;
+    // then deletes the samples of the oldest whole UTC day that ended by `cutoff`, one day a pass, which the roll before
+    // it always holds. It commits only while `still_held` answers that the process holds the lock it began under.
+    pub async fn retain(
+        &mut self,
+        retention: Retention,
+        still_held: impl Fn() -> bool,
+    ) -> Result<Retained, StoreError> {
+        let most_days = i64::try_from(SAMPLE_RETENTION.as_secs() / 86_400).unwrap_or(i64::MAX);
+        let summed: Vec<&str> = Metric::every()
+            .into_iter()
+            .filter(|metric| metric.daily() == Daily::Sum)
+            .map(Metric::key)
+            .collect();
+        let write = async {
+            let mut transaction = self.connection.begin().await?;
+            let oldest: Option<i64> = sqlx::query_scalar("SELECT min(read_at_ms) FROM samples")
+                .fetch_one(&mut *transaction)
+                .await?;
+            let Some(oldest) = oldest.map(|at| at.div_euclid(UTC_DAY_MS)) else {
+                transaction.rollback().await?;
+                return Ok(Retained::Kept {
+                    days: 0,
+                    daily: 0,
+                    deleted: 0,
+                });
+            };
+            let unrolled: Vec<i64> = sqlx::query_scalar(
+                "SELECT ended.day FROM generate_series($1::bigint, $2::bigint - 1) AS ended (day) \
+                 WHERE NOT EXISTS (SELECT FROM daily_samples WHERE day = date '1970-01-01' + ended.day::int) \
+                 AND EXISTS (SELECT FROM samples WHERE read_at_ms >= ended.day * $4 AND read_at_ms < (ended.day + 1) * $4) \
+                 ORDER BY ended.day LIMIT $3",
+            )
+            .bind(oldest)
+            .bind(retention.rolled_by.0.div_euclid(UTC_DAY_MS))
+            .bind(most_days)
+            .bind(UTC_DAY_MS)
+            .fetch_all(&mut *transaction)
+            .await?;
+            let mut daily = 0;
+            for day in &unrolled {
+                daily += sqlx::query(
+                    "INSERT INTO daily_samples (day, metric, subject, value) \
+                     SELECT date '1970-01-01' + $1::int, metric, subject, CASE WHEN metric = ANY($2) \
+                     THEN sum(value)::bigint ELSE (array_agg(value ORDER BY read_at_ms DESC))[1] END \
+                     FROM samples WHERE read_at_ms >= $1 * $3 AND read_at_ms < ($1 + 1) * $3 \
+                     GROUP BY metric, subject ON CONFLICT DO NOTHING",
+                )
+                .bind(day)
+                .bind(&summed)
+                .bind(UTC_DAY_MS)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+            }
+            let mut deleted = 0;
+            if (oldest + 1) * UTC_DAY_MS <= retention.cutoff.0 {
+                deleted = sqlx::query(
+                    "DELETE FROM samples WHERE read_at_ms >= $1 * $2 AND read_at_ms < ($1 + 1) * $2",
+                )
+                .bind(oldest)
+                .bind(UTC_DAY_MS)
+                .execute(&mut *transaction)
+                .await?
+                .rows_affected();
+            }
+            if !still_held() {
+                transaction.rollback().await?;
+                return Ok(Retained::Dropped);
+            }
+            transaction.commit().await?;
+            Ok::<_, sqlx::Error>(Retained::Kept {
+                days: unrolled.len() as u64,
+                daily,
+                deleted,
+            })
+        };
+        bounded(self.deadline, write).await
+    }
+
     // Takes the lock when it is free and never waits on the server for it: a busy lock hands the session back.
     pub async fn try_lock(mut self) -> Result<LockAttempt, StoreError> {
         let attempt = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
@@ -277,9 +416,17 @@ pub enum Recorded {
     Dropped,
 }
 
+// What a retention pass did: the days it rolled, the daily rows they made and the samples it deleted; or nothing,
+// because the process lost the lock it began under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Retained {
+    Kept { days: u64, daily: u64, deleted: u64 },
+    Dropped,
+}
+
 // The session that holds the lock: it is held while the session lives, and released when the session ends.
 pub struct Lock {
-    session: Session,
+    pub(crate) session: Session,
 }
 
 impl Lock {
@@ -298,7 +445,7 @@ impl Lock {
     }
 }
 
-async fn bounded<T, E>(
+pub(crate) async fn bounded<T, E>(
     deadline: Duration,
     work: impl Future<Output = Result<T, E>>,
 ) -> Result<T, StoreError>
@@ -308,4 +455,40 @@ where
     Ok(tokio::time::timeout(deadline, work)
         .await
         .map_err(|_| StoreError::Timeout)??)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Store;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn every_session_asks_the_server_to_probe_its_peer_so_a_stranded_lock_frees_within_a_minute()
+     {
+        let url = std::env::var("ANALYTICS_TEST_DATABASE_URL")
+            .expect("storage tests need a disposable PostgreSQL in ANALYTICS_TEST_DATABASE_URL");
+        let mut session = Store::new(&url)
+            .unwrap()
+            .connect(Duration::from_secs(2))
+            .await
+            .unwrap();
+        let mut settings = Vec::new();
+        for name in [
+            "tcp_keepalives_idle",
+            "tcp_keepalives_interval",
+            "tcp_keepalives_count",
+            "tcp_user_timeout",
+            "statement_timeout",
+        ] {
+            let value: String = sqlx::query_scalar("SELECT current_setting($1)")
+                .bind(name)
+                .fetch_one(&mut session.connection)
+                .await
+                .unwrap();
+            settings.push(value);
+        }
+        session.close().await;
+
+        assert_eq!(settings, ["20", "5", "4", "40000", "2s"]);
+    }
 }
