@@ -130,8 +130,9 @@ internal fun Engine.checkDigest(replica: ReplicaState, scope: ScopeRef, received
         else record.with("cursor" to Json.Null, "mismatchReset" to Json.of(true))
     }
 }
-// Each row with its hash, which its caller takes before the writer (§2.5); the stored row a row replaces is hashed here.
+// Each row with its hash, which its caller takes before the chunk's transaction (§2.5); the stored row a row replaces is hashed here.
 internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: List<Row>, hashes: List<ScopeDigest>, staging: Boolean) {
+    require(rows.size == hashes.size)
     var digest = ScopeDigest(if (staging) replica.staging.getValue(scope.text).member("digest").str() else replica.cursorOf(scope).member("digest").str())
     for ((row, hash) in rows.zip(hashes)) {
         val previous = if (staging) store.stagingRow(replica.id, scope, row.key) else store.row(replica.id, scope, row.key)

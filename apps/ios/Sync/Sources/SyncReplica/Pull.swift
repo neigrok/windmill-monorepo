@@ -417,6 +417,7 @@ public struct PageApplier: Sendable {
   // chunk restages.
   func applyChunk(_ rows: ArraySlice<Row>, hashed hashes: ArraySlice<ScopeDigest>, of scope: ScopeRef, first: Bool,
                   requestedUnder requested: String?, record: inout CursorRecord, to replica: inout LoadedReplica) throws {
+    precondition(rows.count == hashes.count, "each row of a chunk comes with its hash")
     record.behind = true
     replica.apply(.putCursor(scope, record))
     if first && requested == nil && !replica.rows(scope).isEmpty { replica.apply(.beginStaging(scope)) }
