@@ -11,6 +11,7 @@ import SyncReplica
 import SyncSchema
 import SyncStore
 import Synchronization
+import WindmillPlatform
 
 nonisolated struct BoardClock: WallClock {
   func nowMs() -> Int64 { 1_790_424_000_000 }
@@ -174,6 +175,7 @@ final class AppRuntime {
   let installation: AiInstallation
   let subscriptionStore: any SubscriptionStore
   let subscriptionTransport: any SubscriptionTransport
+  let allowanceReader: AiAllowanceReader?
   let connectivity: (any Connectivity)?
   var revoking = false
   var lastRevocationAttempt = Date.distantPast
@@ -202,9 +204,15 @@ final class AppRuntime {
     if !settings.automated, let baseURL = settings.baseURL {
       subscriptionStore = StoreKitSubscriptionStore()
       subscriptionTransport = HTTPSubscriptionTransport(baseURL: baseURL)
+      // The Plan page reads the account's AI allowance under gym Coach's use, which every account is issued: the AI service
+      // answers the account's allowance whatever use names the pass. An origin the AI transport refuses reads none.
+      allowanceReader = (try? AiURLSessionTransport(origin: baseURL, allowLoopbackHTTP: true)).map {
+        AiAllowanceReader(transport: $0, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"), telemetry: telemetry)
+      }
     } else {
       subscriptionStore = NoopSubscriptionStore()
       subscriptionTransport = UnconfiguredSubscriptionTransport()
+      allowanceReader = nil
     }
     let storage = try ProtectedStorage(directory: storageDirectory, telemetry: telemetry)
     do {
@@ -273,6 +281,7 @@ final class AppRuntime {
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: "works.windmill.tests.ai-installation." + UUID().uuidString), telemetry: telemetry)
     self.subscriptionStore = subscriptionStore
     self.subscriptionTransport = subscriptionTransport
+    allowanceReader = nil
     lifecycle = AppLifecycle(engine: engine, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())
   }

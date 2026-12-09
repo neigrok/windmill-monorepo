@@ -12,6 +12,7 @@ final class SubscriptionModel {
   static let productID = SubscriptionWire.productID
   static let defaultConfirmingPollInterval: Duration = .seconds(2)
   static let defaultConfirmingMaxAttempts = 15
+  static let allowanceRereads: [Duration] = [.seconds(2), .seconds(5), .seconds(15)]
 
   enum ReadState: Equatable {
     case idle
@@ -94,6 +95,7 @@ final class SubscriptionModel {
 
   let store: any SubscriptionStore
   let transport: any SubscriptionTransport
+  let allowanceReader: AiAllowanceReader?
   let telemetry: any Telemetry
   let sleep: @Sendable (Duration) async throws -> Void
   let confirmingPollInterval: Duration
@@ -122,6 +124,7 @@ final class SubscriptionModel {
   init(
     store: any SubscriptionStore = StoreKitSubscriptionStore(),
     transport: any SubscriptionTransport = UnconfiguredSubscriptionTransport(),
+    allowanceReader: AiAllowanceReader? = nil,
     telemetry: any Telemetry = NoopTelemetry(),
     session: @escaping @MainActor () -> SubscriptionSession? = { nil },
     sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -130,6 +133,7 @@ final class SubscriptionModel {
   ) {
     self.store = store
     self.transport = transport
+    self.allowanceReader = allowanceReader
     self.telemetry = telemetry
     self.sessionProvider = session
     self.sleep = sleep
@@ -366,24 +370,32 @@ final class SubscriptionModel {
     try? await loadProductIfAllowed(epoch: accountEpoch, accountId: session.accountId)
   }
 
+  // The allowance as the AI service answers it. An account holding Windmill One that the service still reads as free is
+  // one whose grant has not reached the service yet, as just after a purchase: it is read again after each of
+  // `allowanceRereads`, then left as it stands. The reader tells what failed; a read that failed shows no allowance.
   func refreshAllowance() async {
-    guard let session = sessionProvider(), let token = session.token else {
+    guard let allowanceReader, let session = sessionProvider(), let token = session.token else {
       allowance = nil
       return
     }
     let accountId = session.accountId
     let epoch = accountEpoch
-    let start = ContinuousClock.now
-    do {
-      let fetched = try await transport.fetchAllowance(token: token)
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      allowance = fetched
-    } catch is CancellationError {
-      return
-    } catch {
-      guard isCurrent(epoch: epoch, accountId: accountId) else { return }
-      allowance = nil
-      reportReadFailure(error, durationMs: Self.elapsedMs(since: start), route: "/v1/ai", metricOnlyNetworkErrors: true)
+    var rereads = Self.allowanceRereads[...]
+    while true {
+      do {
+        let read = try await allowanceReader.allowance(account: accountId, token: token)
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        allowance = read
+        guard windmillOne == true, read.tier != "one", let wait = rereads.popFirst() else { return }
+        try await sleep(wait)
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+      } catch is CancellationError {
+        return
+      } catch {
+        guard isCurrent(epoch: epoch, accountId: accountId) else { return }
+        allowance = nil
+        return
+      }
     }
   }
 
@@ -869,18 +881,13 @@ final class SubscriptionModel {
     }
   }
 
-  private func reportReadFailure(
-    _ error: any Error,
-    durationMs: Int64,
-    route: String = "/v1/subscription",
-    metricOnlyNetworkErrors: Bool = false
-  ) {
+  private func reportReadFailure(_ error: any Error, durationMs: Int64) {
     if let transportError = error as? SubscriptionTransportError {
       if transportError == .unconfigured { return }
       if transportError == .unauthorized {
         telemetry.event(
           "api_request_failed",
-          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": "http", "status": "401"],
+          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "401"],
           durationMs: durationMs
         )
         return
@@ -888,23 +895,14 @@ final class SubscriptionModel {
       if transportError == .http(status: 429) {
         telemetry.event(
           "api_request_failed",
-          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": "http", "status": "429"],
-          durationMs: durationMs
-        )
-        return
-      }
-      if metricOnlyNetworkErrors, transportError == .offline || transportError == .timeout {
-        let kind = transportError == .offline ? "offline" : "timeout"
-        telemetry.event(
-          "api_request_failed",
-          properties: ["operation": "subscription.read", "method": "GET", "route": route, "failure_kind": kind],
+          properties: ["operation": "subscription.read", "method": "GET", "route": "/v1/subscription", "failure_kind": "http", "status": "429"],
           durationMs: durationMs
         )
         return
       }
     }
     let (kind, status, _) = Self.classifyTransportError(error)
-    var properties = ["method": "GET", "route": route]
+    var properties = ["method": "GET", "route": "/v1/subscription"]
     if let status { properties["status"] = String(status) }
     telemetry.failure("subscription.read", kind: kind, properties: properties, durationMs: durationMs)
   }

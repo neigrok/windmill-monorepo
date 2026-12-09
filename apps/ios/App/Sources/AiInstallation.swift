@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import Security
+import SyncCore
 import SyncEngine
 
 nonisolated struct AiAllowance: Codable, Equatable, Sendable {
@@ -17,6 +18,19 @@ nonisolated struct AiAllowance: Codable, Equatable, Sendable {
   let budgetResetsAtMs: Int64?
   static let refusalCodes: Set<String> = ["subject_exhausted", "free_month_exhausted", "free_day_exhausted",
     "concurrency_exhausted", "debt_outstanding", "unconfigured", "device_bound"]
+}
+
+nonisolated extension AiAllowance {
+  // The allowance as the AI service answers it (AI service §6.3), in this shape: its money a decimal string of US dollars,
+  // its instants epoch milliseconds; none where it holds no code.
+  init?(service json: JSON?) {
+    guard let json, let code = try? json.member("code").asString() else { return nil }
+    let amount = { (key: String) in (try? json.member(key).asString()) ?? "0" }
+    self.init(code: code, currency: "USD", period: (try? json.member("period").asString()) ?? "", tier: (try? json.member("tier").asString()) ?? "",
+              configured: true, limit: try? json.member("limit").asString(), used: amount("used"), reserved: amount("reserved"),
+              remaining: amount("remaining"), resetsAtMs: try? json.member("resetsAt").asInteger(),
+              budgetResetsAtMs: try? json.member("budgetResetsAt").asInteger())
+  }
 }
 
 protocol InstallationCredentialStore {
