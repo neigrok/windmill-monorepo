@@ -137,11 +137,15 @@ export class SignedOutWorkout {
     return crossed === undefined ? null : predicted('session-overlap', this.session.id.ref, { sessionId: crossed.id.json });
   }
 
-  // The loads a person changed in this copy since `saved` meet their movements' floors; a load the copy recorded stands.
+  // The loads a retry of this copy enters: each lies within the bound, as the replay that adopts the copy holds every set
+  // it writes, and a load the person changed since `saved` meets its movement's floor, where a load the copy recorded stands.
   /** @param {SignedOutWorkout | null} saved @param {Catalogue} catalogue @returns {GymRefusal | null} */
-  floorRefusal(saved, catalogue) {
+  loadRefusal(saved, catalogue) {
+    /** @param {number} at */
+    const path = (at) => new Path('sets').plus(at).plus('weightKg');
     try {
-      this.sets.forEach((set, at) => SetRules.floored(set, saved?.sets ?? [], catalogue, new Path('sets').plus(at).plus('weightKg')));
+      this.sets.forEach((set, at) => SetRules.bounded(set, [], path(at)));
+      this.sets.forEach((set, at) => SetRules.floored(set, saved?.sets ?? [], catalogue, path(at)));
       return null;
     } catch (error) {
       if (error instanceof Violation) return GymRefusals.ofViolation(error);
@@ -209,10 +213,11 @@ export class SignedOutWorkout {
 }
 
 // `prepare` turns a signed-out workout into one import, or a start, before the replica changes hands; a start an older
-// build queued joining is replaced by one that does not. `keep` imports the saved copy as finished at its last set;
+// build queued joining is replaced by one that does not. A load the copy recorded past the bound stands in the import,
+// whose refusal by the account leaves the copy saved for `keep`. `keep` imports the saved copy as finished at its last set;
 // `restart` resubmits an open one's start with every set it holds, in one plan, or refuses the whole retry. Both replay
-// what the copy recorded and take a revised copy, whose changed loads meet their floors and which replaces the saved one
-// only when the retry is queued.
+// what the copy recorded and take a revised copy, whose loads lie within the bound, whose changed loads meet their floors
+// and which replaces the saved one only when the retry is queued.
 /**
  * @typedef {{ anonymous: boolean, commands: readonly QueuedCommand[], backup: readonly SignedOutWorkout[],
  *   workout: SignedOutWorkout | null, imported: { state: TrainingState, routine: import('./routines.js').RoutineValue | null } | null,
@@ -261,8 +266,8 @@ export function AdoptWorkout(id, mode, revised = null) {
         if (loaded.confirmed) return Decision.refuse(GymRefusals.ofRefused(new Refused('id-taken', id.ref, null, 'predicted')));
         if (loaded.imported === null) return Decision.unchanged(null);
         const { state } = loaded.imported;
-        const floor = workout.floorRefusal(loaded.backup.find((copy) => copy.session.id.equals(id)) ?? null, state.catalogue);
-        if (floor !== null) return Decision.refuse(floor);
+        const loads = workout.loadRefusal(loaded.backup.find((copy) => copy.session.id.equals(id)) ?? null, state.catalogue);
+        if (loads !== null) return Decision.refuse(loads);
         if (mode === 'restart') {
           const restarted = restart(id, workout, state);
           if (restarted.kind !== 'write') return restarted;

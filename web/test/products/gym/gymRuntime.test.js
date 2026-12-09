@@ -412,6 +412,29 @@ test('a past workout or a correction that enters a load under the floor is a ref
   assert.deepEqual(failures, []);
 });
 
+test('a load past ±2,000 kg is refused in the screen’s own words and written nowhere, never a failure; at the bound it lands', async (t) => {
+  const { api, engine, events, failures } = await open(t);
+  await assert.rejects(api.importSession({ ...trainingInput, sets: [{ ...trainingInput.sets[0], weightKg: 1e300 }] }),
+    { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
+  assert.equal(engine.device.activeReplica.entries().length, 0, 'nothing is written');
+  await api.importSession(trainingInput);
+  const owed = engine.device.activeReplica.entries().length;
+  await assert.rejects(api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000.01 }),
+    { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
+  const correction = { requestId: 'request00001', startedAt: 100, finishedAt: 900, routineName: null,
+    sets: [{ ...trainingInput.sets[0], setNumber: 1, weightKg: 2000.005 }] };
+  await assert.rejects(api.correctSession(trainingInput.id, correction), { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
+  assert.equal(engine.device.activeReplica.entries().length, owed, 'nothing is written');
+  await api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000 });
+  assert.deepEqual((await api.session(trainingInput.id)).sets, [{ ...trainingInput.sets[0], weightKg: 2000, note: '' }]);
+  assert.deepEqual(events, [
+    { operation: 'session-import', outcome: 'refused' }, { operation: 'session-import', outcome: 'saved-local' },
+    { operation: 'set-correct', outcome: 'refused' }, { operation: 'session-correct', outcome: 'refused' },
+    { operation: 'set-correct', outcome: 'saved-local' },
+  ]);
+  assert.deepEqual(failures, []);
+});
+
 test('offline corrections retain named sets and keep confirmed serials until admission after restart', async (t) => {
   const { api, engine, reopen } = await open(t);
   const sets = [
@@ -843,6 +866,41 @@ test('an open workout an older build started joining keeps its sets: the start t
     commands: [['gym.start', 'session1', false]],
     sets: ['set00001', 'set00002'],
     events: [{ operation: 'workout-adopt', outcome: 'saved-local' }],
+  });
+});
+
+// An older build's signed-out workouts each hold a set it stored past the load bound, and the open one's start is that
+// build's, naming no joinOpenSession. At sign-in both are saved to `rack:adoption`: the finished one's import carries its
+// set for the account to judge, and the open one's start, superseded by one that does not join, took its set with it, so
+// the copy alone keeps it for the person to fix. The seat changes, and nothing is reported.
+test('an older build\'s signed-out workouts holding sets past the load bound are saved to rack:adoption at sign-in, and the seat changes with nothing reported', async (t) => {
+  const { browser, run, events, failures, told, saved, commands, sets } = await signedOutBrowser(t);
+  const finished = new Id('session1', Session), open = new Id('session2', Session), startedAt = new Instant(DEFAULT_NOW - 30_000);
+  await run(StartSession({ id: finished, startedAt: new Instant(DEFAULT_NOW - 60_000) }));
+  await run(AppendSet(benchSet('set00001', finished, DEFAULT_NOW - 50_000)));
+  await run(FinishSession({ id: finished, finishedAt: new Instant(DEFAULT_NOW - 40_000) }));
+  await run({ scope: Session.scope, refusals: GymRefusals, load: () => null,
+    decide: () => Decision.write(Plan.running({ name: 'gym.start', args: { id: open.json, startedAt: startedAt.ms }, specs: [] },
+      [Prediction.create(open, new SessionValue(open, startedAt, null, null, null, null, null).fields())]), open) });
+  await run(AppendSet(benchSet('set00002', open, DEFAULT_NOW - 20_000)));
+  for (const id of ['set00001', 'set00002']) {
+    await browser.engine.commit(Session.scope, () => ({ value: null, gesture: { changes: [{ op: 'update', t: 'set', id, f: { weightKg: 1e300 } }],
+      opts: { gestureId: crypto.randomUUID(), atomic: false, hold: false, guard: [], retire: [], predict: [], local: {} } } }));
+  }
+  const reported = [];
+  const products = [{ id: 'gym', sync: { seatWillChange: (moving) => createGymApi(moving, told).saveSignedOutWorkouts() } }];
+  await new DeviceSeat(products, { timers: new FakeTimers(), reportWillChange: (product, outcome) => reported.push([product, outcome]) })
+    .willChange(browser.engine);
+  assert.equal((await browser.engine.signIn('A')).complete, true);
+  const adoption = browser.runner.read(Session.scope, (read) => read.device('rack:adoption'));
+  assert.deepEqual({ reported, account: browser.engine.getSnapshot().account, adoption: Object.keys(adoption ?? {}).sort(), saved: saved(),
+    commands: commands(), sets: sets(), events, failures }, {
+    reported: [], account: 'A', adoption: ['session1', 'session2'],
+    saved: [['session1', false, ['set00001']], ['session2', true, ['set00002']]],
+    commands: [['gym.importSession', 'session1', null], ['gym.start', 'session2', false]],
+    sets: ['set00001'],
+    events: [{ operation: 'workout-adopt', outcome: 'saved-local' }],
+    failures: [],
   });
 });
 

@@ -6,7 +6,7 @@ const OTHER = 'other';
 const ROUTE = '/app/gym';
 
 const ABILITY_OUTCOMES = new Set(['ok', 'not-offered', 'seat-required', 'invalid-input', 'invalid-arguments', 'refused', 'load-floor',
-  'result-too-large', 'coach-turn-volume', 'one-proposal', 'one-note', 'stopped', 'product-refused']);
+  'load-bound', 'result-too-large', 'coach-turn-volume', 'one-proposal', 'one-note', 'stopped', 'product-refused']);
 const FAULTS = new Set(['storage', 'share', 'refusal', 'settle', 'picture', 'decode']);
 // What this page reports once while it lives: a Coach message it cannot read and a stale interrupt the store refused, each
 // by its message's id, and a store failure of the sweep of the messages by the kind of its error.

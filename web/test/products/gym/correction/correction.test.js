@@ -20,6 +20,7 @@ test('refused text remains in the draft and identifies its exact input without c
   assert.deepEqual(readSetFields(fields), { field: 'weightKg', reason: 'That is not a number yet.' });
   assert.deepEqual(fields, { weightKg: '1e999', reps: '8', note: '' });
   assert.deepEqual(readSetFields({ ...fields, weightKg: '-20,5' }), { value: { weightKg: -20.5, reps: 8, note: '' } });
+  assert.deepEqual(readSetFields({ ...fields, weightKg: '2000,01' }), { value: { weightKg: 2000.01, reps: 8, note: '' } });
   assert.deepEqual(readSetFields({ ...fields, weightKg: '60', reps: '1.5' }), { field: 'reps', reason: 'Enter 1 to 500 reps.' });
 });
 

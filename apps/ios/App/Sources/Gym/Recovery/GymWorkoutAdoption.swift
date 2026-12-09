@@ -46,13 +46,15 @@ extension GymModel {
         throw AppFailure(message: String(localized: "Your signed-out workout is kept on this phone. \(message(refusal))"))
       }
     }
+    // An open copy's set the superseded start took with it is recorded again. One stored past the load bound stays in the
+    // copy alone, which offers it to fix and restore once the account holds the workout.
     let saved = try runner.read(Gym.scope) { try SignedOutWorkout.read($0) }
     for workout in saved where workout.session.isOpen {
       for set in workout.sets {
         let present = try runner.read(Gym.scope) { try $0.repository(TrainingSet.self).find(set.id, in: .drawn) != nil }
-        if !present, let refusal = try runner.run(AppendSet(set).recorded).refusal {
-          throw AppFailure(message: String(localized: "Your signed-out sets are kept on this phone. \(message(refusal))"))
-        }
+        guard !present, let refusal = try runner.run(AppendSet(set).recorded).refusal else { continue }
+        if case .invalid(let violation) = refusal, violation.rule == SetRules.loadBound { continue }
+        throw AppFailure(message: String(localized: "Your signed-out sets are kept on this phone. \(message(refusal))"))
       }
     }
   }

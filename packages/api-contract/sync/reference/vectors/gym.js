@@ -754,6 +754,9 @@ function conversations() {
       // A pattern holds for the whole id: its `$` is the end of the text, never of a line.
       ['a receipt result whose id ends in a line break is refused invalid', { receipt: { ...RECEIPT, results: [{ t: 'note', id: 'note0001\n' }] } }],
     ].map(([name, values]) => admitted(name, { state: conversation(RUNNING), intent: gym([coach(s(T + 8), values)]) })),
+    admitted('a call a load rule refused, the floor or the bound, is admitted with its rule\'s code', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
+      calls: [call({ name: 'create_routine', outcome: 'load-floor', read: NONE }), call({ callId: 'toolu_05', name: 'log_set', outcome: 'load-bound', read: NONE })],
+    })]) }),
     admitted('a call whose read names week 2^53 - 1 and a receipt counting 2^31 - 1 are admitted', { state: conversation(RUNNING), intent: gym([coach(s(T + 8), {
       calls: [call({ read: { sessions: [], sets: [], weeks: [2 ** 53 - 1] } })], receipt: { ...RECEIPT, read: { sets: 2 ** 31 - 1, sessions: 0, weeks: 0 } },
     })]) }),
@@ -859,8 +862,69 @@ function loadFloors() {
   ];
 }
 
+// M14: the load bound (A.2): every load a write sets lies within ±2,000 kg: a set's, a routine's target, a proposal's
+// line of either kind, a plan's and an apply's, on every door, a recorded workout's included. What a write leaves as it
+// stood keeps what it held, and a start freezes a routine's targets as they stand.
+function loadBounds() {
+  const HUGE = 1e300;
+  const workout = (a = [], session = openWorkout()) => base({ a: [session, SQUATTED, ...a] });
+  const dipSet = (weightKg) => gym([create('set', 'set00000006', s(T + 9 * H), { sessionId: 'session0002', exerciseId: 'dip', weightKg, reps: 8, note: '', completedAt: T + 9 * H })]);
+  const heavySet = rec('set', 'set00000001', { stamp: s(T + 3), seq: 4, f: { sessionId: 'session0001', exerciseId: 'back-squat', weightKg: HUGE, reps: 5, note: '', completedAt: T + 600_000 }, v: { setNumber: 1 } });
+  const heavyLog = gymState({ rows: { [GYM_A]: [EXERCISE, ROUTINE, FINISHED, heavySet], [GYM_B]: [] } });
+  const importing = (weightKg) => cmd('gym.importSession', { id: 'session0003', startedAt: T + 2 * H, finishedAt: T + 3 * H,
+    sets: [{ id: 'set00000003', exerciseId: 'dip', weightKg, reps: 10, completedAt: T + 2 * H + 60_000 }] });
+  const correcting = (weightKg, reps) => cmd('gym.correctSession', { sessionId: 'session0001', requestId: 'fix-000002', startedAt: T - 60_000, finishedAt: T + H, routineName: 'Legs',
+    sets: [{ id: 'set00000001', exerciseId: 'back-squat', setNumber: 1, weightKg, reps, completedAt: T + 600_000 }] });
+  const upper = (entries) => gym([create('routine', 'routine0002', s(T + 9 * H), { name: 'Upper', position: 1, entries })]);
+  const heavyLine = { exerciseId: 'back-squat', restSeconds: 180, sets: [{ reps: 5, weightKg: HUGE }] };
+  const heavyRoutine = rec('routine', 'routine0003', { stamp: s(T + 1), seq: 6, f: { name: 'Old Lower', position: 1, entries: [heavyLine], revision: 1, createdEntries: 1 } });
+  const mint = (changes, extra = {}) => gym([{ t: 'proposal', id: 'proposal003', born: null, life: ['alive', null], f: regs(null, {
+    routineId: 'routine0001', intent: 'revise', proposedName: 'Lower A', summary: 'Heavier', changes, door: 'mcp', connection: 'conn-1', agent: 'Claude', ...extra }) }]);
+  const pastBar = [{ kind: 'retargeted', exerciseId: 'back-squat', before: { restSeconds: 180, sets: [{ reps: 5, weightKg: 80 }] }, after: { restSeconds: 180, sets: [{ reps: 5, weightKg: 2000.01 }] } }];
+  const keptHeavy = [
+    { kind: 'kept', exerciseId: 'back-squat', before: { restSeconds: 180, sets: [{ reps: 5, weightKg: HUGE }] }, after: { restSeconds: 180, sets: [{ reps: 5, weightKg: HUGE }] } },
+    { kind: 'added', exerciseId: 'dip', after: { sets: [{ reps: 8, weightKg: -2000 }] } },
+  ];
+  const plan = (entries) => gym([update('session', 'session0002', OPENED, s(T + 9 * H), { plan: { ...PLAN, entries } })], { guard: [PLAN_GUARD] });
+  const heavyPlan = { routine: 'Lower A', entries: [...SQUAT, { exerciseId: 'dip', sets: [{ reps: 8, weightKg: HUGE }] }] };
+  const dipsPast = [
+    { kind: 'kept', exerciseId: 'back-squat', before: { restSeconds: 180, sets: [{ reps: 5, weightKg: 80 }] }, after: { restSeconds: 180, sets: [{ reps: 5, weightKg: 80 }] } },
+    { kind: 'retargeted', exerciseId: 'dip', before: { sets: [{ reps: 8 }] }, after: { sets: [{ reps: 8, weightKg: -2000.01 }] } },
+  ];
+  const workoutMint = (changes) => gym([create('workoutProposal', 'wproposal02', null, { sessionId: 'session0002', summary: 'Assisted dips', changes, door: 'mcp', connection: 'conn-1', agent: 'Claude' })]);
+  return [
+    admitted('a new set of 2000 kg lands', { state: workout(), intent: dipSet(2000) }),
+    admitted('a new set of 2000.01 kg is invalid', { state: workout(), intent: dipSet(2000.01) }),
+    admitted('a new set of -1e300 kg is invalid', { state: workout(), intent: dipSet(-HUGE) }),
+    admitted('a fix moving a set\'s load past the bound is invalid', { state: base(), intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { weightKg: -2000.01 })]) }),
+    admitted('a fix of the reps of a set stored past the bound stands', { state: heavyLog, intent: gym([update('set', 'set00000001', s(T + 3), s(T + 9 * H), { reps: 4 })]) }),
+    admitted('an import of a set at -2000 kg lands', { state: base(), intent: importing(-2000) }),
+    admitted('an import of a set past the bound is invalid, a recorded workout\'s included', { state: base(), intent: importing(HUGE) }),
+    admitted('a correction moving a set past the bound is invalid', { state: base(), intent: correcting(2000.01, 5) }),
+    admitted('a correction keeping a load stored past the bound as it stood stands', { state: heavyLog, intent: correcting(HUGE, 4) }),
+    admitted('a routine created with a target of 2000 kg is admitted', { state: base(), intent: upper([{ exerciseId: 'back-squat', sets: [{ reps: 1, weightKg: 2000 }] }]) }),
+    admitted('a routine created with a target of -2000.01 kg is invalid', { state: base(), intent: upper([{ exerciseId: 'dip', sets: [{ reps: 8, weightKg: -2000.01 }] }]) }),
+    admitted('a routine edit retargeting past the bound is invalid', { state: base(), intent: gym([update('routine', 'routine0001', s(T + 1), s(T + 9 * H), { entries: [{ ...SQUAT[0], sets: [{ reps: 5, weightKg: HUGE }] }] })]) }),
+    admitted('a routine edit keeping a target past the bound it held stands', { state: base({ a: [heavyRoutine] }),
+      intent: gym([update('routine', 'routine0003', s(T + 1), s(T + 9 * H), { entries: [{ ...heavyLine, restSeconds: 120 }, { exerciseId: 'dip' }] })]) }),
+    admitted('a proposal setting a line past the bound is refused invalid', { state: base(), origin: SERVER_A, intent: mint(pastBar) }),
+    admitted('a proposal keeping a line past the bound its routine holds, beside a line at -2000 kg, is admitted', { state: base({ a: [heavyRoutine] }), origin: SERVER_A,
+      intent: mint(keptHeavy, { routineId: 'routine0003', proposedName: 'Old Lower' }) }),
+    admitted('apply of a proposal stored with a line past the bound is refused invalid', { state: base({ a: [proposalRow('proposal002', 6, { changes: pastBar, door: 'ask', connection: '', agent: '' })] }),
+      intent: cmd('gym.applyProposal', { proposalId: 'proposal002' }) }),
+    admitted('a plan write retargeting past the bound is invalid', { state: workout(), intent: plan([...SQUAT, { exerciseId: 'dip', sets: [{ reps: 8, weightKg: -2000.01 }] }]) }),
+    admitted('a plan write keeps an entry the routine froze past the bound', { state: workout([], openWorkout({ plan: heavyPlan })),
+      intent: plan([...heavyPlan.entries, { exerciseId: 'bench-press' }]) }),
+    admitted('a workout proposal retargeting past the bound is refused invalid', { state: workout(), origin: SERVER_A, intent: workoutMint(dipsPast) }),
+    admitted('apply of a workout proposal stored with a line past the bound is refused invalid', { state: workout([workoutProposalRow('wproposal01', 8, { changes: dipsPast })]),
+      intent: cmd('gym.applyWorkoutProposal', { proposalId: 'wproposal01' }) }),
+    admitted('a start freezes a routine\'s targets stored past the bound as they stand', { state: base({ a: [heavyRoutine] }),
+      intent: cmd('gym.start', { id: 'session0002', startedAt: T + 9 * H, joinOpenSession: true, routineId: 'routine0003' }) }),
+  ];
+}
+
 export function files() {
   return {
-    'gym/admit.json': [...weighins(), ...catalog(), ...sets(), ...routines(), ...proposals(), ...sessions(), ...notes(), ...names(), ...historicalNames(), ...adversarial(), ...metadata(), ...conversations(), ...workoutPlans(), ...workoutProposals(), ...lastSets(), ...loadFloors()],
+    'gym/admit.json': [...weighins(), ...catalog(), ...sets(), ...routines(), ...proposals(), ...sessions(), ...notes(), ...names(), ...historicalNames(), ...adversarial(), ...metadata(), ...conversations(), ...workoutPlans(), ...workoutProposals(), ...lastSets(), ...loadFloors(), ...loadBounds()],
   };
 }

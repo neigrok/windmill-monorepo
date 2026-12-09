@@ -68,6 +68,7 @@ class ProposeWorkout(val id: Id<WorkoutProposal>, val sessionId: Id<Session>, va
         }?.let { (at, _) -> throw Violation(WorkoutPlanRules.duplicate, Path("entries") + at + "exerciseId", Violation.Reason.Custom("duplicate")) }
         val changed = (stored + entries).map { it.exerciseId }.firstOrNull { it in over.logged && held(stored, it) != held(entries, it) }
         if (changed != null) return Proposed.Refuse(WorkoutPlanRules.logged(changed, id.ref))
+        RoutineRules.bounded(proposal.value.changes)
         RoutineRules.floored(proposal.value.changes, over.catalogue)
         val plan = Plan()
         plan.create(proposal)
@@ -144,6 +145,7 @@ class ApplyWorkoutProposal(val id: Id<WorkoutProposal>) : Action<WorkoutProposal
         val proposal = loaded.proposal!!
         if (proposal.state == "applied") return Decision.Unchanged(Unit)
         val workout = loaded.workout!!
+        RoutineRules.bounded(proposal.changes)
         RoutineRules.floored(proposal.changes, workout.catalogue)
         val settled = Prediction.update(WorkoutProposal, id, mapOf("state" to Json.of("applied"), "settledAt" to Json.of(loaded.moment.now.ms)))
         val plan = Prediction.update(Session, proposal.sessionId, mapOf("plan" to workout.plan.copy(entries = proposal.document).json))

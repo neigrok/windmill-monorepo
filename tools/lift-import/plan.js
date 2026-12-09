@@ -3,6 +3,8 @@
 export const MAX_INSTANT_MS = 253402300799000;   // 9999-12-31T23:59:59Z — Training.h kMaxInstantMs
 export const MIN_REPS = 1;
 export const MAX_REPS = 500;
+// Every gym load lies within this many kilograms of zero once rounded to the cent; the log refuses a set past it.
+export const MAX_LOAD_KG = 2000;
 
 export class ImportRefusal extends Error {}
 
@@ -255,6 +257,11 @@ export function planSessions(document, resolved) {
         cents = (digits + divisor / 2n) / divisor;
       }
       const weightKg = Number(`${rawSet.weight < 0 ? -cents : cents}e-2`);
+      if (Math.abs(weightKg) > MAX_LOAD_KG) {
+        counts.setsSkippedWeightOutOfBand += 1;
+        skips.push({ scope: 'set', label: setLabel, reason: `weight past the ±${MAX_LOAD_KG} kg load bound: ${rawSet.weight}` });
+        continue;
+      }
       if (weightKg !== rawSet.weight) counts.setsWeightRounded += 1;
 
       seenSetIds.add(setId);

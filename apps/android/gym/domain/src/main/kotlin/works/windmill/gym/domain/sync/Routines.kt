@@ -42,6 +42,9 @@ data class RoutineEntry(val exerciseId: Id<Exercise>, val sets: List<SetTarget>?
             restSeconds = RoutineRules.rest.applyOptional(restSeconds, at + "restSeconds"))
     }
     val isOpen: Boolean get() = sets == null
+    // A line a write leaves as it stood, its movement with the sets a line of `before` held, keeps the loads it held: the
+    // load rules judge only the targets a write sets.
+    fun heldIn(before: List<RoutineEntry>): Boolean = before.any { it.exerciseId == exerciseId && it.sets == sets }
     companion object : ValueType<RoutineEntry> {
         override fun decode(f: Fields) = RoutineEntry(f.ref("exerciseId", Exercise), f.optionalList("sets", SetTarget), f.optionalInt("restSeconds"))
     }
@@ -95,9 +98,10 @@ object RoutineRules {
     val targetWeight = NumberSpec("routine.entries.sets.weightKg", quantum = 0.01)
     val rest = NumberSpec("routine.entries.restSeconds", 15.0, 900.0, integer = true)
     val exercise = TextSpec("routine.entries.exerciseId", MeasureUnit.chars, 1, 64, false, false)
+    const val loadBound = "routine.loadBound"
     const val loadFloor = "routine.loadFloor"
     val rules = listOf(name, position, entries, targets, targetReps, targetWeight, rest, exercise).map(Rule::local) +
-        Rule.local("routine.zeroTarget", Routine.type) + Rule.local(loadFloor, Routine.type)
+        Rule.local("routine.zeroTarget", Routine.type) + Rule.local(loadBound, Routine.type) + Rule.local(loadFloor, Routine.type)
 
     // The floor a save holds a line's target loads to: its movement's wherever the save touches the line, by changing
     // its targets or the movement's loading (a new movement counts as one). A line the save leaves alone keeps what it held.
@@ -106,13 +110,15 @@ object RoutineRules {
         return if (retargeted || reloaded) ExerciseRules.loadFloor(equipment, loadCount) else null
     }
 
-    fun floored(entries: List<RoutineEntry>, base: List<RoutineEntry>, movements: List<RoutineMovementChange>, catalogue: Catalogue, at: Path) {
+    // The load rules on the lines a write sets: each target load lies within the bound on a line whose targets the write
+    // changes, then meets its floor where `targetFloor` holds it. A line `base` holds as it stood keeps what it held.
+    fun heldLoads(entries: List<RoutineEntry>, base: List<RoutineEntry>, movements: List<RoutineMovementChange>, catalogue: Catalogue, at: Path) {
+        entries.forEachIndexed { index, entry -> if (!entry.heldIn(base)) bounded(entry.sets, at + index) }
         entries.forEachIndexed { index, entry ->
             val staged = movements.firstOrNull { it.current.id == entry.exerciseId }
             val movement = staged?.current ?: catalogue.find(entry.exerciseId) ?: return@forEachIndexed
             val loading = if (staged == null) movement.equipment to movement.loadCount else staged.base?.let { it.equipment to it.loadCount }
-            val retargeted = base.firstOrNull { it.exerciseId == entry.exerciseId }?.sets != entry.sets
-            val floor = targetFloor(retargeted, movement.equipment, movement.loadCount, loading) ?: return@forEachIndexed
+            val floor = targetFloor(!entry.heldIn(base), movement.equipment, movement.loadCount, loading) ?: return@forEachIndexed
             entry.sets?.forEachIndexed { number, set ->
                 val weightKg = set.weightKg ?: return@forEachIndexed
                 if (weightKg < floor) throw Violation(loadFloor, at + index + "sets" + number + "weightKg", Violation.Reason.Below(floor))
@@ -120,14 +126,22 @@ object RoutineRules {
         }
     }
 
-    // An added change line or a retarget of its sets takes its movement's floor; a rest-only retarget or a kept line keeps what it held.
+    // A change line that sets new targets lies within the bound, in change order then set order.
+    fun bounded(changes: List<RoutineChange>) = changes.forEachIndexed { index, change ->
+        if (change.setsNewTargets) bounded(change.after?.sets, Path("changes") + index + "after")
+    }
+
+    // A change line that sets new targets takes its movement's floor.
     fun floored(changes: List<RoutineChange>, catalogue: Catalogue) = changes.forEachIndexed { index, change ->
-        val sets = change.after?.sets ?: return@forEachIndexed
-        val retargets = change.kind == "added" || (change.kind == "retargeted" && change.before?.sets != sets)
-        val movement = catalogue.find(change.exerciseId)?.takeIf { retargets } ?: return@forEachIndexed
-        sets.forEachIndexed { number, set ->
+        val movement = catalogue.find(change.exerciseId)?.takeIf { change.setsNewTargets } ?: return@forEachIndexed
+        change.after?.sets?.forEachIndexed { number, set ->
             set.weightKg?.let { movement.floored(it, loadFloor, Path("changes") + index + "after" + "sets" + number + "weightKg") }
         }
+    }
+
+    // Every target load of one line, at `<line>.sets.<j>.weightKg`, lies within the bound.
+    fun bounded(sets: List<SetTarget>?, line: Path) = sets?.forEachIndexed { number, set ->
+        set.weightKg?.let { LoadBound.held(it, loadBound, line + "sets" + number + "weightKg") }
     }
 }
 
@@ -159,7 +173,7 @@ class SaveRoutinePlan(val base: Routine, val current: Routine, val isNew: Boolea
             return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, current.id.ref, path = Refused.Path.predicted)))
         val touched = current.fields().keys.filter { isNew || current.fields()[it] != base.fields()[it] }.sorted()
         val valid = Valid(current, Routine, touched, loaded.moment)
-        RoutineRules.floored(valid.value.entries, base.entries, movements, loaded.catalogue, Path("entries"))
+        RoutineRules.heldLoads(valid.value.entries, base.entries, movements, loaded.catalogue, Path("entries"))
         val changed = touched.filter { loaded.routine?.fields()?.get(it) != valid.value.fields()[it] }
         if (!isNew && changed.any { loaded.routine?.fields()?.get(it) != base.fields()[it] })
             return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.stale, current.id.ref, path = Refused.Path.predicted)))

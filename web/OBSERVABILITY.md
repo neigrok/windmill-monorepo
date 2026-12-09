@@ -25,8 +25,9 @@ Only a deployed build reports as `environment: production`. `scripts/test.mjs` d
 Sentry, though a branch that predates that rule can still report from CI as `development`: read production's failures under
 `environment:production`.
 
-Gym load validation accepts finite normalized values without a fixed kg cap; explicit zero remains
-distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
+Gym load validation accepts finite normalized values; a load a write enters past ±2,000 kg is a domain refusal
+(`set.loadBound`, `routine.loadBound`) with its bounded `refused` outcome, never a technical failure, and a load stored
+past it stands until a write changes it. Explicit zero remains distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
 existing unavailable slots, and creates no technical failure or event. Existing set, target, fix and
 import actions retain their bounded outcome events and storage/transport failure reporters. Fresh
 sender hellos use the existing sync diagnostics. Loads, numeric buffers, metric values and raw
@@ -380,10 +381,10 @@ each decision on a proposal's card in Coach or in the routines review, by the pa
 `outcome: decided` once the log took it, or `failed` with `reason` once the log refused it: `replaced`, `workout-changed`,
 `workout-moved` (a movement logged since, also the log's `plan-logged`), `workout-finished` (also the log's `session-finished`
 for a change that reached it after the workout finished, the decision folded into that refusal), `routine-changed`, `settled`
-(decided on another device first), `invalid` (a load under a movement's floor), `gone` (the proposal or its workout deleted)
+(decided on another device first), `invalid` (a load past the load bound or under a movement's floor), `gone` (the proposal or its workout deleted)
 or `other`. A decision that finds the proposal standing as asked writes nothing and is `decided` at once, unless another
 page's decision on it waits on the log and tells it. One this copy's rules refuse is told at once: `refused` for a value
-they hold invalid, such as a load under a movement's floor, `failed` with its `reason` otherwise; one that broke is `failed`
+they hold invalid, such as a load past the load bound or under a movement's floor, `failed` with its `reason` otherwise; one that broke is `failed`
 with no reason; and a routine's decision the log has not answered in 15 s is told `stalled` once besides. A reload, a remount or another tab tells nothing of a
 decision, and a page that closes before the log answers tells nothing of it either. A workout proposal's decision that fails
 unexpectedly reports `gym-workout-proposal-apply` or `gym-workout-proposal-dismiss` with the error's stack frames; a refusal,

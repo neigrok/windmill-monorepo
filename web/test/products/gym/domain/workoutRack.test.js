@@ -95,6 +95,26 @@ test('a load set in one tab makes the other tab’s offer stale, and the other t
   assert.deepEqual(tab.read(Session.scope, (read) => read.repository(TrainingSet).all('drawn').map((set) => set.weightKg)), [18]);
 });
 
+test('a load past the bound, typed or filled from a set an older build stored past it, is refused and leaves the set on offer to log', async (t) => {
+  const { a } = await browser(t);
+  const now = a.runner.read(Session.scope, (read) => read.moment.now.ms);
+  await a.engine.commit(Session.scope, () => ({ value: null, gesture: { changes: [{ op: 'create', t: 'set', id: 'set00001',
+    f: { sessionId: 'session1', exerciseId: 'bench-press', weightKg: 1e300, reps: 8, note: '', completedAt: now } }],
+  opts: { gestureId: crypto.randomUUID(), atomic: false, hold: false, guard: [], retire: [], predict: [], local: {} } } }));
+  ended(await a.runner.run(SettleRack(sessionId)), 'committed');
+  const filled = rows(a.runner);
+  const offer = String(filled.offer);
+  /** @param {{ kind: string, refusal?: any }} outcome */
+  const violated = (outcome) => (outcome.kind === 'refused' && outcome.refusal?.kind === 'invalid' ? outcome.refusal.violation.json : outcome.kind);
+  const bound = { rule: 'set.loadBound', path: 'weightKg', reason: 'above', max: 2000 };
+  assert.equal(filled.rack?.weightKg, 1e300);
+  assert.deepEqual(violated(await a.runner.run(LogRackSet({ sessionId, offer, weightKg: 1e300, reps: 8 }))), bound);
+  assert.deepEqual(violated(await a.runner.run(LogRackSet({ sessionId, offer, weightKg: 2000.01, reps: 8 }))), bound);
+  assert.equal(rows(a.runner).offer, offer);
+  ended(await a.runner.run(LogRackSet({ sessionId, offer, weightKg: 2000, reps: 8 })), 'committed');
+  assert.deepEqual(a.drawn(TrainingSet).map((set) => [set.id.record, set.weightKg]).sort(), [[offer, 2000], ['set00001', 1e300]].sort());
+});
+
 test('a movement chosen fills the rack from its own plan, and a plan edit a second tab made stale is refused', async (t) => {
   const { a, tab, plan } = await browser(t);
   ended(await a.runner.run(SettleRack(sessionId)), 'committed');

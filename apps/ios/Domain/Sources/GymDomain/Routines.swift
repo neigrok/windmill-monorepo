@@ -55,6 +55,12 @@ public struct RoutineEntry: ValueObject, Equatable {
                          "restSeconds": restSeconds.map(JSON.init)])
   }
 
+  // A line a write leaves as it stood, its movement with the sets a line of `before` held, keeps the loads it held: the
+  // load rules judge only the targets a write sets.
+  public func held(in before: [RoutineEntry]) -> Bool {
+    before.contains { $0.exerciseId == exerciseId && $0.sets == sets }
+  }
+
   public func validated(at path: Path) throws(Violation) -> RoutineEntry {
     _ = try RoutineRules.exercise.apply(exerciseId.record.string ?? "", at: path + "exerciseId")
     return RoutineEntry(exerciseId: exerciseId, sets: try RoutineRules.targets.apply(sets, at: path + "sets"),
@@ -142,30 +148,48 @@ public enum RoutineRules {
   public static let targetWeight = NumberSpec("routine.entries.sets.weightKg", quantum: 0.01)
   public static let rest = NumberSpec("routine.entries.restSeconds", min: 15, max: 900, integer: true)
   public static let exercise = TextSpec("routine.entries.exerciseId", unit: .chars, min: 1, max: 64, trim: false, nfc: false)
+  public static let loadBound = "routine.loadBound"
   public static let loadFloor = "routine.loadFloor"
   static let rules: [Rule] = [.local(name), .local(position), .local(entries), .local(targets), .local(targetReps),
                              .local(targetWeight), .local(rest), .local(exercise), .local("routine.zeroTarget", subject: Routine.type),
-                             .local(loadFloor, subject: Routine.type)]
+                             .local(loadBound, subject: Routine.type), .local(loadFloor, subject: Routine.type)]
 
-  // A target load meets its movement's floor wherever the save touches it: a line whose targets changed, or one whose
-  // movement changed its loading. A line the save leaves alone keeps what it held.
-  static func floored(_ routine: Routine, base: Routine, movements: [RoutineMovementChange], catalogue: Catalogue) throws(Violation) {
+  // The load rules on the lines a save sets: each target load lies within the bound on a line whose targets the save
+  // changes, then meets its movement's floor on a line whose targets or staged movement loading it changes. A line the
+  // save leaves as it stood keeps what it held.
+  static func heldLoads(_ routine: Routine, base: Routine, movements: [RoutineMovementChange], catalogue: Catalogue) throws(Violation) {
+    for (index, entry) in routine.entries.enumerated() where !entry.held(in: base.entries) {
+      try bounded(entry.sets, at: Path("entries") + index)
+    }
     for (index, entry) in routine.entries.enumerated() {
       let staged = movements.first { $0.current.id == entry.exerciseId }
-      let retargeted = base.entries.first { $0.exerciseId == entry.exerciseId }?.sets != entry.sets
       let reloaded = staged.map { $0.base == nil || $0.base?.equipment != $0.current.equipment || $0.base?.loadCount != $0.current.loadCount } ?? false
-      guard retargeted || reloaded, let movement = staged?.current ?? catalogue.find(entry.exerciseId) else { continue }
+      guard !entry.held(in: base.entries) || reloaded, let movement = staged?.current ?? catalogue.find(entry.exerciseId) else { continue }
       try floored(entry.sets, of: movement, at: Path("entries") + index)
     }
   }
 
-  // A proposal's change lines meet their movements' floors where they set new targets: an added line, or a retargeted line
-  // whose sets changed. A kept line or a rest-only change keeps what it held; a movement the catalogue lacks has no floor here.
+  // A proposal's change lines that set new targets lie within the bound, in change order then set order.
+  public static func bounded(_ changes: [RoutineChange]) throws(Violation) {
+    for (index, change) in changes.enumerated() where change.setsNewTargets {
+      try bounded(change.after?.sets, at: Path("changes") + index + "after")
+    }
+  }
+
+  // A proposal's change lines that set new targets meet their movements' floors; a movement the catalogue lacks has no
+  // floor here.
   public static func floored(_ changes: [RoutineChange], catalogue: Catalogue) throws(Violation) {
-    for (index, change) in changes.enumerated() {
-      let retargeted = change.kind == "added" || (change.kind == "retargeted" && change.before?.sets != change.after?.sets)
-      guard retargeted, let movement = catalogue.find(change.exerciseId) else { continue }
+    for (index, change) in changes.enumerated() where change.setsNewTargets {
+      guard let movement = catalogue.find(change.exerciseId) else { continue }
       try floored(change.after?.sets, of: movement, at: Path("changes") + index + "after")
+    }
+  }
+
+  // Every target load of one line, at `<line>.sets.<j>.weightKg`, lies within the bound.
+  static func bounded(_ sets: [SetTarget]?, at line: Path) throws(Violation) {
+    for (at, target) in (sets ?? []).enumerated() {
+      guard let weightKg = target.weightKg else { continue }
+      try LoadBound.held(weightKg, rule: loadBound, at: line + "sets" + at + "weightKg")
     }
   }
 
@@ -240,7 +264,7 @@ public struct SaveRoutinePlan: Action {
     }
     let touched = current.fields.keys.filter { isNew || current.fields[$0] != base.fields[$0] }.sorted()
     let valid = try Valid(current, fields: isNew ? Array(current.fields.keys) : touched, at: loaded.moment)
-    try RoutineRules.floored(valid.value, base: base, movements: movements, catalogue: loaded.catalogue)
+    try RoutineRules.heldLoads(valid.value, base: base, movements: movements, catalogue: loaded.catalogue)
     let changed = touched.filter { loaded.routine?.fields[$0] != valid.value.fields[$0] }
     if !isNew && changed.contains(where: { loaded.routine?.fields[$0] != base.fields[$0] }) {
       return .refuse(GymRefusal(Refused(.stale, subject: current.id.ref, path: .predicted)))

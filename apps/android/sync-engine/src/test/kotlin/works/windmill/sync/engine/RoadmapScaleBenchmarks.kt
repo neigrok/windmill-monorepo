@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import java.util.UUID
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -48,13 +49,19 @@ class RoadmapScaleBenchmarks {
         for ((scenario, expected) in scenarios) {
             if (selected != null && selected != scenario) continue
             val server = ModelServer(registry, ProbeServerRules(), ServerState(Json.parse(File(directory, "$scenario.json").readBytes())))
+            val phase = AtomicReference("initialOpen")
+            val serverNanos = ConcurrentHashMap<String, Long>()
             val transport = object : SyncTransport {
+                fun <T> served(call: () -> T): T {
+                    val began = System.nanoTime()
+                    try { return call() } finally { serverNanos.merge(phase.get(), System.nanoTime() - began, Long::plus) }
+                }
                 override suspend fun hello(token: String?): Reply<SyncResponse> {
-                    val answer = server.hello(Credential.Account("A"), clock.now())
+                    val answer = served { server.hello(Credential.Account("A"), clock.now()) }
                     return Reply.Answer(SyncResponse(answer.status, answer.body))
                 }
                 override suspend fun pull(request: Json, token: String?): Reply<SyncResponse> {
-                    val answer = server.pull(request, Credential.Account("A"), clock.now())
+                    val answer = served { server.pull(request, Credential.Account("A"), clock.now()) }
                     return Reply.Answer(SyncResponse(answer.status, answer.body))
                 }
                 override suspend fun push(request: Json, token: String): Reply<SyncResponse> = error("benchmark never drains pending gestures")
@@ -76,7 +83,6 @@ class RoadmapScaleBenchmarks {
                 "java" to Json.of(System.getProperty("java.runtime.version") ?: "unknown"), "os" to Json.of(System.getProperty("os.name") ?: "unknown"),
                 "openCache" to Json.of("same-process reopen; OS pages may be warm"),
             )
-            val phase = AtomicReference("initialOpen")
             val writerSamples = Collections.synchronizedList(mutableListOf<WriterSample>())
             val observer = WriterObserver { timing ->
                 val current = phase.get()
@@ -98,7 +104,7 @@ class RoadmapScaleBenchmarks {
                     assertTrue(runtime.signIn("A", "scale").isComplete)
                     phase.set("firstPull")
                     val began = System.nanoTime()
-                    pull(engine, server, clock, expected.member("followedScopes").long().toInt())
+                    pull(engine, transport, clock, expected.member("followedScopes").long().toInt())
                     result["firstPullMs"] = Json.of((System.nanoTime() - began) / 1_000_000.0)
                 }
                 runtime.close(); engine.close()
@@ -128,7 +134,7 @@ class RoadmapScaleBenchmarks {
                     val queued = engine.device.current().outbox.size
                     phase.set("firstPull")
                     val began = System.nanoTime()
-                    pull(engine, server, clock, 1, listOf(ScopeRef.product("probe")))
+                    pull(engine, transport, clock, 1, listOf(ScopeRef.product("probe")))
                     result["firstPullMs"] = Json.of((System.nanoTime() - began) / 1_000_000.0)
                     assertEquals(queued, engine.device.current().outbox.size)
                     assertFalse(engine.device.current().cursors[scope.text]?.flag("booted") == true)
@@ -137,6 +143,7 @@ class RoadmapScaleBenchmarks {
                 assertEquals(count, engine.read(scope) { it.drawn("tag").size + it.drawn("link").size })
                 assertEquals(expected.member("pendingEntries").long().toInt() + 1, engine.device.current().outbox.size)
                 result["pendingEntries"] = Json.of(engine.device.current().outbox.size)
+                result["serverMs"] = Json.Obj(serverNanos.entries.sortedBy { it.key }.map { (name, nanos) -> name to Json.of(nanos / 1_000_000.0) })
                 val samples = synchronized(writerSamples) { writerSamples.toList() }
                 assertEquals(1, samples.count { it.phase == "gesture" && it.timing.operation == EngineOperation.commit && it.timing.outcome == WriterTiming.Outcome.success })
                 assertTrue(samples.any { it.phase == "firstPull" && it.timing.operation != EngineOperation.commit })
@@ -165,7 +172,7 @@ class RoadmapScaleBenchmarks {
         }
     }
 
-    private fun pull(engine: Engine, server: ModelServer, clock: EngineClock, expected: Int, only: List<ScopeRef>? = null) {
+    private suspend fun pull(engine: Engine, transport: SyncTransport, clock: EngineClock, expected: Int, only: List<ScopeRef>? = null) {
         repeat(2_000) {
             val scopes = only ?: engine.subscriptions(listOf("probe")).sorted()
             engine.reconcile(scopes.toSet())
@@ -174,9 +181,9 @@ class RoadmapScaleBenchmarks {
             for (batch in pending.chunked(Constants.PULL_MAX_SCOPES)) {
                 val request = engine.pullRequest(batch) ?: error("no pull for unfinished scopes")
                 val send = clock.reading()
-                val reply = server.pull(request, Credential.Account("A"), clock.now())
+                val reply = (transport.pull(request, null) as Reply.Answer).value
                 assertEquals(200, reply.status)
-                engine.onPullResponse(request, SyncResponse(reply.status, reply.body), RequestTiming(send, clock.reading()), appVersion = "scale")
+                engine.onPullResponse(request, reply, RequestTiming(send, clock.reading()), appVersion = "scale")
                 while (engine.sweepReleased()) { }
             }
         }

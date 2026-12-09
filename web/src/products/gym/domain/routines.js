@@ -12,7 +12,7 @@ import { setOwn } from '../../../../../packages/api-contract/sync/reference/core
 import { Catalogue, Exercise, ExerciseName, ExerciseNameValue, ExerciseValue, renamedAliases } from './catalogue.js';
 import { GymRefusals, RoutineRules } from './gymRules.js';
 import { SeedExercises } from './seedExercises.js';
-import { inLoggedOrder } from './training.js';
+import { LoadBound, inLoggedOrder } from './training.js';
 import { WeightLadder } from './units.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
@@ -54,6 +54,14 @@ export class SetTarget {
     return new SetTarget(reps, weightKg);
   }
 
+  // Each set's load lies within the bound, which every door that writes targets holds.
+  /** @param {readonly SetTarget[]} sets @param {Path} path */
+  static bounded(sets, path) {
+    sets.forEach((set, at) => {
+      if (set.weightKg !== null) LoadBound.held(set.weightKg, RoutineRules.loadBound, path.plus(at).plus('weightKg'));
+    });
+  }
+
   // Each set's load meets its movement's floor: the editor's refusal, which every door that writes targets holds.
   /** @param {readonly SetTarget[]} sets @param {ExerciseValue} movement @param {Path} path */
   static floored(sets, movement, path) {
@@ -92,6 +100,15 @@ export class RoutineEntry {
   }
 
   get isOpen() { return this.sets === null; }
+
+  // A line a write leaves as it stood, its movement with the sets a line of `before` held, keeps the loads it held: the
+  // load rules judge only the targets a write sets.
+  /** @param {readonly RoutineEntry[]} before */
+  heldIn(before) {
+    /** @param {RoutineEntry} entry */
+    const sets = (entry) => entry.sets?.map((set) => set.json) ?? null;
+    return before.some((line) => line.exerciseId.equals(this.exerciseId) && sameJson(sets(line), sets(this)));
+  }
 
   /** @param {Path} path */
   validated(path) {
@@ -231,7 +248,7 @@ export class SaveRoutinePlan {
     const currentFields = current.fields();
     const touched = uniqueInByteOrder(Object.keys(currentFields)).filter((field) => isNew || !sameJson(currentFields[field], baseFields[field]));
     const valid = new Valid(current, loaded.moment, touched);
-    this.floor(valid.value, loaded.catalogue);
+    this.holdLoads(valid.value, loaded.catalogue);
     /** @type {Record<string, Json> | undefined} */
     const storedFields = loaded.routine?.fields();
     const changed = touched.filter((field) => !sameJson(storedFields?.[field], valid.written[field]));
@@ -303,18 +320,21 @@ export class SaveRoutinePlan {
     return wrote ? Decision.write(plan, current.id) : Decision.unchanged(current.id);
   }
 
-  // A target load meets its movement's floor on each line whose targets or staged movement loading this save changes.
+  // The load rules on the lines this save sets: each target load lies within the bound on a line whose targets it
+  // changes, then meets its movement's floor on a line whose targets or staged movement loading it changes.
   /** @param {RoutineValue} routine @param {Catalogue} catalogue */
-  floor(routine, catalogue) {
+  holdLoads(routine, catalogue) {
+    const path = (/** @type {number} */ index) => new Path('entries').plus(index).plus('sets');
+    routine.entries.forEach((entry, index) => {
+      if (!entry.heldIn(this.base.entries)) SetTarget.bounded(entry.sets ?? [], path(index));
+    });
     routine.entries.forEach((entry, index) => {
       const staged = this.movements.find((movement) => movement.current.id.equals(entry.exerciseId)) ?? null;
-      const before = this.base.entries.find((line) => line.exerciseId.equals(entry.exerciseId));
-      const retargeted = !sameJson(before?.sets?.map((set) => set.json) ?? null, entry.sets?.map((set) => set.json) ?? null);
       const reloaded = staged !== null && (staged.base === null || staged.base.equipment !== staged.current.equipment
         || staged.base.loadCount !== staged.current.loadCount);
-      if (!retargeted && !reloaded) return;
+      if (entry.heldIn(this.base.entries) && !reloaded) return;
       const movement = staged?.current ?? catalogue.find(entry.exerciseId);
-      if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, new Path('entries').plus(index).plus('sets'));
+      if (movement !== null) SetTarget.floored(entry.sets ?? [], movement, path(index));
     });
   }
 }

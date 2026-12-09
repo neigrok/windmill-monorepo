@@ -126,6 +126,27 @@ the two applies a pending proposal only, after the refusal of its state. `Import
 line of each routine it creates, after that routine's identity and movement checks, at
 `routines.<k>.entries.<i>.sets.<j>.weightKg`, a movement the import brings resolved from the import.
 
+**Load bound.** A load a write enters lies within −2000…2000 kg once rounded to the cent. The bound is a rule beside
+the floor, listed in `rules.json` ahead of it and stated by no `weightKg` spec, and it follows the floor's paths and its one test of what
+a write enters (`SetRules.enteredLoad`, `RoutineEntry`'s held line): `AppendSet`, `CorrectSet`, `ImportSession` and
+`CorrectSession` refuse each set whose movement or load differs from the set recorded under its id with
+`set.loadBound` (`reason` `above` with `max` 2000, or `below` with `min` −2000), at `weightKg` for one set and
+`sets.<i>.weightKg` for a session; `SaveRoutinePlan`, `ReviseWorkoutPlan`, `ProposeRoutine`, `ApplyProposal`,
+`ProposeWorkout`, `ApplyWorkoutProposal` and `ImportCoachRoutineBatch` refuse each target on a line the write adds or
+whose `sets` it changes with `routine.loadBound`, at the floor's path (`entries.<i>.sets.<j>.weightKg`,
+`plan.entries.<i>.sets.<j>.weightKg`, `changes.<i>.after.sets.<j>.weightKg`,
+`routines.<k>.entries.<i>.sets.<j>.weightKg`); a proposal's `before` side is never judged. Each action judges every
+bound before any floor, once its own checks pass. Unlike the floor, the `recorded` replays meet the bound, as the
+server refuses a load past it on every door: a set recorded with the same id, movement and load stays a fact it never
+refuses, so `AdoptWorkout`'s `prepare` imports a signed-out workout holding a set an older build stored past the bound,
+the account refuses that import, and the copy stays saved for `keep`. `keep`, `restart` and `WorkoutFix` judge every set
+of the copy at `sets.<i>.weightKg`, so the person brings the load within the bound in the fix editor. What a write
+leaves as it stood keeps its load: `CorrectSet` of a set's reps, a line a save or a revision leaves untouched, and
+`StartSession`, which freezes a routine's targets as they stand. A record stored past the bound decodes and reads as it
+stands, every read and total finite or null (`training-reads.json`). The server's binding holds the bound on the same
+terms (engine A.2): an entry a write leaves as it stood keeps what it held, and a set keeps a load the write does not
+change.
+
 `RoutineEntry` has `exerciseId`, optional `sets` and optional `restSeconds`.
 `ImportCoachRoutineBatch` takes the captured replica, full result identity, a supplied SHA-256 fingerprint of the normalized payload, a bounded device receipt key, preassigned routine identities and required custom movements. The adapter derives `rack:coachImport` plus 48 lowercase hexadecimal SHA-256 digits from the result identity; its 59-character rack suffix fits the existing device-key grammar. One Plan writes every record and that receipt together. A matching receipt returns the same identities without writes; a full result-identity or fingerprint conflict refuses. Receipt keys are separate per result so Add preserves unrelated account and anonymous receipts. Record-identity adoption rewrites the receipt's routine and movement references while retaining its fingerprint. Swift also replays, without writing, a result an earlier iOS build imported under the single `rack:coachOnboarding` key.
 A `SetTarget` has optional `reps` and `weightKg`; omission means max reps or last load.
@@ -169,7 +190,7 @@ separately and is outside the v4 rule book because v4 has no such type.
 | `StartSession` | `{id,routineId?,startedAt?}` | Predicted session id; sends `joinOpenSession:false`. A replay of its own id is `unchanged`; otherwise a session `drawn` holds open, by the stale rule over the `stored` sets, refuses it `sessionOpen`: a set held for deletion has not been sent, so its workout is still open on the account |
 | `FinishSession` | `{id,finishedAt?}`; without `finishedAt` it finishes at the later of now and the workout's last activity (its last `stored` set's `completedAt`, else its start), and a `finishedAt` before that is `badInstant` | `null` |
 | `AppendSet`, `CorrectSet` | `{set:{id,fields}}` | Set id or `null` |
-| `AppendSet.recorded`, `CorrectSet.recorded`, `ImportSession.recorded`, `CorrectSession.recorded` | as the action | as the action; the replay of a recorded fact, never refused by the load floor |
+| `AppendSet.recorded`, `CorrectSet.recorded`, `ImportSession.recorded`, `CorrectSession.recorded` | as the action | as the action; the replay of a recorded fact, never refused by the load floor and held to the load bound |
 | `DiscardSession` | `{id}` | `null`; held, refuses an active non-stale session |
 | `ImportSession` | `{id,routineId?,startedAt,finishedAt,sets:[ImportedSet]}` | Session id |
 | `CorrectSession` | `{sessionId,requestId,startedAt,finishedAt,routineName,sets:[CorrectedSet],preserveOtherSets?}` | `null` |

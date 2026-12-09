@@ -359,16 +359,14 @@ TEST(pg_gym_history_volume_folds_the_full_scope_independently_of_page_and_progre
   if (!std::getenv("WM_PG_TEST")) SKIP("requires WM_SYNC_DATABASE_URL");
   Harness h;
   const auto now = h.clock.now;
-  started(h, h.user, "ses_flat001", now - 10000);
-  auto large = bench("set_flat001", 1e16, now - 9000); large.reps = 1;
-  logged(h, h.user, "ses_flat001", large);
-  finished(h, h.user, "ses_flat001", now - 8000);
-  started(h, h.user, "ses_flat002", now - 7000);
-  auto small = bench("set_flat003", 1, now - 6000); small.reps = 1;
-  logged(h, h.user, "ses_flat002", small);
-  small.id = SetId{"set_flat002"}; small.completedAtMs += 1;
-  logged(h, h.user, "ses_flat002", small);
-  finished(h, h.user, "ses_flat002", now - 5000);
+  // A load past ±2,000 kg is one a workout stored before the bound, past every door.
+  Json::Value records(Json::arrayValue);
+  records.append(storedWorkout("ses_flat001", now - 10000, now - 8000));
+  records.append(storedSet("set_flat001", "ses_flat001", "bench-press", 1, 1e16, 1, now - 9000));
+  records.append(storedWorkout("ses_flat002", now - 7000, now - 5000));
+  records.append(storedSet("set_flat003", "ses_flat002", "bench-press", 1, 1, 1, now - 6000));
+  records.append(storedSet("set_flat002", "ses_flat002", "bench-press", 2, 1, 1, now - 5999));
+  seed(h.user, records);
   for (const bool progress : {false, true}) {
     HistoryQuery query; query.limit = 1; query.includeProgress = progress; query.asOfMs = now;
     const auto page = h.repo.log.history(h.user, query);

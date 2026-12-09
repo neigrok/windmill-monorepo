@@ -2588,6 +2588,14 @@ Android. It and the product differ in these places.
   *saves notes* (`presentation/ConnectedLog.kt:61`), and its head names *Claude, Cursor or Codex* where both
   phones now say *Your log, read by ChatGPT or Claude.* (`presentation/ConnectedLog.kt:10`).
 
+- **A load past the bound reads *Check weightKg.* (Android build).** Every surface refuses a load a write enters
+  past ±2,000 kg (`set.loadBound`, `routine.loadBound`). Android words that refusal from the violation's path, so Fix
+  set, a routine's targets, a proposal's decision and the fix editor say *Check weightKg.*, the wire's field name
+  (`store/EngineTraining.kt:1107`, `gym_store_check_field` in `res/values/strings_store.xml:26`). The web says *The log
+  wouldn’t take this change as written.* (`gym.errors.refused`) and the iPhone *Check the values and try again.*;
+  the floor beside it reads *Load, 0 or more.* on Android. Word the bound's refusal in the person's language on every
+  phone (2h / 2w / 5k below).
+
 - **2h / 2w / 5k · Refusals.** Set one wording rule for invalid numeric entry, byte-limit errors
   and failed session deletion. A refusal must identify the affected act, retain the user's input
   and give a recovery; do not overwrite a useful server explanation.

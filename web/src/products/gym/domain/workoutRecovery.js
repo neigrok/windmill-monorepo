@@ -202,12 +202,13 @@ export class WorkoutFix {
     return new SignedOutWorkout(session, [...kept, ...this.sets.map((set) => set.set(session.id))]);
   }
 
-  // The editor's live line: what this device would refuse before asking the account. A load the person changed meets its
-  // floor; a landed workout's sets must be valid and on known movements; a whole copy passes what its retry would meet.
+  // The editor's live line: what this device would refuse before asking the account. Every load lies within the bound and
+  // a load the person changed meets its floor; a landed workout's sets must be valid and on known movements; a whole copy
+  // passes what its retry would meet.
   /** @param {Moment} moment @param {readonly SessionValue[]} sessions @param {Catalogue} catalogue @returns {GymRefusal | null} */
   refusal(moment, sessions, catalogue) {
-    const floor = this.workout.floorRefusal(this.original, catalogue);
-    if (floor !== null) return floor;
+    const loads = this.workout.loadRefusal(this.original, catalogue);
+    if (loads !== null) return loads;
     if (!this.landed) return this.workout.retryRefusal(moment, sessions, catalogue);
     for (const fix of this.sets) {
       try { new Valid(fix.set(this.original.session.id), moment); }
@@ -270,8 +271,8 @@ export function DiscardSignedOutWorkout(id) {
 // `intoWorkout` puts the sets inside the workout's window back into it: appended while it is open, else corrected in,
 // numbered after the ones it kept, its times left alone. `separately` makes the sets outside the window a saved copy of
 // their own, from the first to the last, and queues its import, so a refusal of it is that copy's to fix. Either replays
-// what the copy recorded and takes a revised copy, whose changed loads meet their floors and which replaces the saved one
-// only when the retry is queued.
+// what the copy recorded and takes a revised copy, whose loads lie within the bound, whose changed loads meet their floors
+// and which replaces the saved one only when the retry is queued.
 /**
  * @typedef {{ backup: readonly SignedOutWorkout[], workout: SignedOutWorkout | null, session: SessionValue | null,
  *   stranded: readonly TrainingSetValue[], state: TrainingState }} StrandedLoaded
@@ -296,8 +297,8 @@ export function RecoverStrandedSets(id, placement, revised = null) {
     decide({ backup, workout, session, stranded, state }, ids) {
       if (workout === null || stranded.length === 0) return Decision.unchanged(null);
       if (session === null) return Decision.refuse(GymRefusals.ofRefused(new Refused('unknown-record', id.ref, null, 'predicted')));
-      const floor = workout.floorRefusal(backup.find((copy) => copy.session.id.equals(id)) ?? null, state.catalogue);
-      if (floor !== null) return Decision.refuse(floor);
+      const loads = workout.loadRefusal(backup.find((copy) => copy.session.id.equals(id)) ?? null, state.catalogue);
+      if (loads !== null) return Decision.refuse(loads);
       const { finishedAt } = session;
       const inside = stranded.filter((set) => set.completedAt.ms >= session.startedAt.ms && (finishedAt === null || set.completedAt.ms <= finishedAt.ms));
       if (placement === 'intoWorkout') {

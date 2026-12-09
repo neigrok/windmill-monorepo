@@ -13,6 +13,8 @@ extension Benchmarks {
   @Suite(.enabled(if: ProcessInfo.processInfo.environment["SYNC_ROADMAP_SCALE_FIXTURES"] != nil,
                  "SYNC_ROADMAP_SCALE_FIXTURES names the generated probe fixtures"))
   struct RoadmapScale {
+    static let scenarios = ProcessInfo.processInfo.environment["SYNC_ROADMAP_SCALE_SCENARIO"].map { [$0] } ?? ["large", "many", "pending"]
+
     @Test func pendingAdoptionPlan() throws {
       let directory = try #require(ProcessInfo.processInfo.environment["SYNC_ROADMAP_SCALE_FIXTURES"])
       let file = URL(fileURLWithPath: directory).appendingPathComponent("pending-entries.json")
@@ -37,7 +39,7 @@ extension Benchmarks {
         ("sourceHead", ProcessInfo.processInfo.environment["SYNC_BENCH_SOURCE_HEAD"] ?? "unspecified")])
     }
 
-    @Test(arguments: ["large", "many", "pending"])
+    @Test(arguments: scenarios)
     func deviceCopy(_ scenario: String) async throws {
       let directory = try #require(ProcessInfo.processInfo.environment["SYNC_ROADMAP_SCALE_FIXTURES"])
       let manifest = try JSON(parsing: [UInt8](Data(contentsOf: URL(fileURLWithPath: directory).appendingPathComponent("manifest.json"))))

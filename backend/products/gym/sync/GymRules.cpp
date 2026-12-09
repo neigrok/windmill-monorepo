@@ -1,6 +1,7 @@
 #include "products/gym/sync/GymRules.h"
 
 #include "products/gym/domain/Proposal.h"
+#include "products/gym/domain/Training.h"
 
 #include "platform/adapters/json/JsonSchema.h"
 #include "platform/application/WriteObservation.h"
@@ -116,8 +117,16 @@ bool writerEnded(const Row& message) {
 }
 constexpr std::array<const char*, 5> kCoachRegisters{"replica", "state", "truncated", "receipt", "calls"};
 constexpr std::array<const char*, 4> kFinalRegisters{"state", "text", "receipt", "calls"};
-// What the admission's line names a refusal of a Coach message's calls or receipt by, so those refusals can be counted.
-const WriteMetadataField kShapeRule{"rule", {"coach-message-shape"}};
+// What the admission's line names a rule's refusal by, so those refusals can be counted: a Coach message's calls or
+// receipt out of shape, or a load past the load bound.
+const WriteMetadataField kRefusalRule{"rule", {"coach-message-shape", "load-bound"}};
+
+// A.2's load bound refuses a load a write enters past ±2,000 kg, and names itself on the admission's line.
+void holdLoadBound(const Json::Value& load) {
+  if (!load.isNumeric() || withinLoadBound(load.asDouble())) return;
+  labelCurrentWrite(kRefusalRule, "load-bound");
+  throw Refusal(code::invalid);
+}
 
 std::vector<Delta> staleClose(const GymFacts& facts, Ms now) {
   for (const Row& row : facts.rows) {
@@ -332,16 +341,25 @@ bool floored(const GymFacts& facts, const Current& current, const Json::Value& e
   return equipment == "barbell" || (equipment == "dumbbell" && !single);
 }
 
-// A.2's load floor over a write of targets: an entry whose sets no `before` entry of its movement holds takes its
-// movement's floor, so a scheme the write leaves as it stood keeps what it held.
-void checkLoadFloor(const GymFacts& facts, const Current& current, const Json::Value& before, const Json::Value& after) {
-  const auto held = [&](const Json::Value& entry) {
-    return std::any_of(before.begin(), before.end(), [&](const Json::Value& line) {
-      return line["exerciseId"] == entry["exerciseId"] && same(line["sets"], entry["sets"]);
-    });
-  };
+// A.2's load rules judge only what a write of targets sets: an entry a write leaves as it stood keeps what it held.
+bool heldAsItStood(const Json::Value& before, const Json::Value& entry) {
+  return std::any_of(before.begin(), before.end(), [&](const Json::Value& line) {
+    return line["exerciseId"] == entry["exerciseId"] && same(line["sets"], entry["sets"]);
+  });
+}
+
+// A.2's load bound over a write of targets: every load of an entry it sets lies within ±2,000 kg.
+void checkLoadBound(const Json::Value& before, const Json::Value& after) {
   for (const Json::Value& entry : after) {
-    if (held(entry) || !floored(facts, current, entry["exerciseId"])) continue;
+    if (heldAsItStood(before, entry)) continue;
+    for (const Json::Value& set : entry["sets"]) holdLoadBound(set["weightKg"]);
+  }
+}
+
+// A.2's load floor over a write of targets: an entry it sets takes its movement's floor.
+void checkLoadFloor(const GymFacts& facts, const Current& current, const Json::Value& before, const Json::Value& after) {
+  for (const Json::Value& entry : after) {
+    if (heldAsItStood(before, entry) || !floored(facts, current, entry["exerciseId"])) continue;
     for (const Json::Value& set : entry["sets"])
       if (set["weightKg"].isNumeric() && set["weightKg"].asDouble() < 0) throw Refusal(code::invalid);
   }
@@ -385,6 +403,7 @@ GymOutcome settleWorkoutProposal(bool apply, const std::string& id, const GymFac
   const Row& session = *facts.row("session", value(&proposal, "sessionId").asString());
   const Json::Value plan = object({{"routine", value(&session, "plan")["routine"]}, {"entries", documentOf(value(&proposal, "changes"))}});
   const Current stored = [&](const std::string& type, const Json::Value& id) { return id.isString() ? facts.row(type, id.asString()) : nullptr; };
+  checkLoadBound(planEntries(value(&session, "plan")), plan["entries"]);
   checkLoadFloor(facts, stored, planEntries(value(&session, "plan")), plan["entries"]);
   append(result.command, fields(proposal, object({{"state", "applied"}, {"settledAt", Json::UInt64(now)}})));
   append(result.command, fields(session, object({{"plan", plan}})));
@@ -498,6 +517,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
         const auto supplied = after.v.find("setNumber");
         if (supplied != after.v.end() && (supplied->second.asInt64() < 1 || supplied->second.asInt64() > 2'147'483'647)) throw Refusal(code::invalid);
       }
+      if (created(change) || changed(change, "weightKg")) holdLoadBound(value(&after, "weightKg"));
       if (!created(change)) {
         for (const Delta& delta : intent.d) {
           if (delta.t == "set" && delta.id == after.id && delta.lattice.f.contains("completedAt") && change.stored) throw Refusal(code::invalid);
@@ -550,6 +570,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
         if (before.isNull() || plan.isNull() || !same(plan["routine"], before["routine"])) throw Refusal(code::invalid);
         if (closed(prior, activity(prior), now)) throw Refusal("session-finished");
         checkPlanShape(planEntries(before), planEntries(plan));
+        checkLoadBound(planEntries(before), planEntries(plan));
       }
       if (same(value(&prior, "plan"), value(&after, "plan"))) continue;
       checkLoggedKept(planEntries(value(&prior, "plan")), planEntries(value(&after, "plan")), after.id.json());
@@ -581,6 +602,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
       if (proposed.size() > 50 || !same(changes, proposalChanges(base, proposed))) throw Refusal(code::invalid);
       checkPlanShape(base, proposed);
       checkLoggedKept(base, proposed, sessionId);
+      checkLoadBound(base, proposed);
       checkLoadFloor(facts, current, base, proposed);
       append(fields(after, object({{"baseRevision", Json::Int64(planRevision(*session))}, {"changeCount", changeCountOf(base, changes)}})));
       for (const Row* other : rowsOf("workoutProposal")) {
@@ -609,7 +631,9 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
           if (entry.isMember("sets") && entry["sets"].empty()) throw Refusal(code::invalid);
         }
         for (const Json::Value& entry : entries) if (!known(entry["exerciseId"])) throw Refusal("unknown-exercise");
-        checkLoadFloor(facts, current, value(change.isNew || !change.stored ? nullptr : &*change.stored, "entries"), entries);
+        const Json::Value before = value(change.isNew || !change.stored ? nullptr : &*change.stored, "entries");
+        checkLoadBound(before, entries);
+        checkLoadFloor(facts, current, before, entries);
       }
       if (created(change) && value(&after, "createdDoor") == "ask") {
         if (current("routineCreation", after.id.json())) throw Refusal(code::invalid);
@@ -685,7 +709,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
       } else if (created(change) && value(&after, "replica").isNull()) throw Refusal(code::invalid);
       static const JsonSchema shapes{parseJson(coachMessageSchemaText())};
       if (shapes.violation(written)) {
-        labelCurrentWrite(kShapeRule, "coach-message-shape");
+        labelCurrentWrite(kRefusalRule, "coach-message-shape");
         throw Refusal(code::invalid);
       }
       if (!change.wasAlive() || !writerEnded(*change.stored)) continue;
@@ -707,6 +731,7 @@ std::vector<Delta> checkGym(const GymFacts& facts, const std::vector<Change>& ch
     }
     if (!same(value(&after, "changes"), proposalChanges(value(routine, "entries"), proposed))) throw Refusal(code::invalid);
     for (const Json::Value& entry : proposed) if (!known(entry["exerciseId"])) throw Refusal("unknown-exercise");
+    checkLoadBound(value(routine, "entries"), proposed);
     checkLoadFloor(facts, current, value(routine, "entries"), proposed);
     append(fields(after, object({{"baseRevision", value(routine, "revision")},
         {"baseName", value(routine, "name")},
