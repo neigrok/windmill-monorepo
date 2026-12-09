@@ -63,6 +63,7 @@ enum QuickAction: Equatable {
   static var waiting: QuickAction?
 
   static func perform(_ action: QuickAction) {
+    OnboardingLaunch.current.doorOpened()
     guard let model else { waiting = action; return }
     model.perform(action)
   }
@@ -75,8 +76,24 @@ enum QuickAction: Equatable {
   }
 }
 
-// A quick action chosen while Windmill runs reaches the scene; one that launched it arrives with the scene's connection.
+// Every scene takes the delegate below.
+final class AppDelegate: NSObject, UIApplicationDelegate {
+  func application(_ application: UIApplication, configurationForConnecting session: UISceneSession,
+                   options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+    let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+    configuration.delegateClass = QuickActionSceneDelegate.self
+    return configuration
+  }
+}
+
+// What launched Windmill arrives with the scene's connection, on every cold launch and before the first screen. A link or a
+// user activity that comes with it is a door the launch knows of here, since the link's own callback can come after the launch
+// has decided. A quick action that launched Windmill comes with it too; one chosen while Windmill runs reaches the scene.
 @MainActor final class QuickActionSceneDelegate: NSObject, UIWindowSceneDelegate {
+  func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+    if !options.urlContexts.isEmpty || !options.userActivities.isEmpty { OnboardingLaunch.current.doorOpened() }
+    if let action = options.shortcutItem.flatMap(QuickAction.init) { QuickActionHandler.perform(action) }
+  }
   func windowScene(_ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
                    completionHandler: @escaping (Bool) -> Void) {
     guard let action = QuickAction(shortcutItem) else { completionHandler(false); return }

@@ -1,0 +1,141 @@
+name: Analytics CI
+
+# Runs on what the service reads too (analytics-service.md §10.3); Backend CI publishes its image once every job passes.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/analytics/**'
+      - 'packages/api-contract/ai/**'
+      - 'services/ai/config/tiers.toml'
+      - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
+      - '.github/workflows/analytics.yml'
+      - '!services/analytics/**/*.md'
+      - '!packages/api-contract/ai/**/*.md'
+  pull_request:
+    paths:
+      - 'services/analytics/**'
+      - 'packages/api-contract/ai/**'
+      - 'services/ai/config/tiers.toml'
+      - 'backend/db/schema.sql'
+      - 'backend/deploy/analytics-db/**'
+      - 'backend/deploy/subscriptions-db/provision.sh'
+      - 'backend/test/deploy/analytics_*'
+      - '.github/workflows/analytics.yml'
+      - '!services/analytics/**/*.md'
+      - '!packages/api-contract/ai/**/*.md'
+  workflow_dispatch:
+  workflow_call:
+
+concurrency:
+  group: ${{ github.workflow }}-analytics-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/analytics
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # The storage and service tests create and drop databases beside this one.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      ANALYTICS_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/analytics
+      - name: Dependency boundaries
+        run: ./check-dependencies.sh
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      # crates/sources/tests/ai.rs reads the AI door's shared example, past-period row included (spec §10.3).
+      - name: Tests, the AI door's shared example read by the service's own adapter among them
+        run: cargo test --locked
+
+  database-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: The analytics database admits its own role alone, and the backend and the other ledgers keep theirs
+        run: python3 ../../backend/test/deploy/analytics_db_test.py -v
+
+  backend-reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: On a database built from schema.sql, the reader gets every function's count and no table, and a dropped or renamed column a function reads fails it
+        run: python3 ../../backend/test/deploy/analytics_reader_test.py -v
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v4
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/analytics
+          load: true
+          tags: windmill-analytics:ci
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          cache-from: type=gha,scope=analytics
+          cache-to: type=gha,scope=analytics,mode=max
+      - name: Start its database
+        run: |
+          docker network create ci
+          docker run -d --name db --network ci -e POSTGRES_USER=windmill_analytics \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_analytics postgres:16
+          for _ in $(seq 1 30); do
+            docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics && break
+            sleep 1
+          done
+          docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics
+      # An https DSN makes the Sentry client build its TLS verifier at start, and the three Telegram values make the
+      # Telegram client build its own whatever the scheme of its URL; both need the image's CA bundle. The Telegram
+      # values are fakes, and 192.0.2.1 (TEST-NET-1) answers no one, so no run contacts Telegram.
+      - name: Read-only and without capabilities, the image migrates, holds the lock, turns healthy and stops on SIGTERM
+        run: |
+          trap 'docker logs analytics; docker rm -f analytics > /dev/null' EXIT
+          docker run -d --name analytics --network ci --read-only --tmpfs /tmp:noexec,nosuid,size=1m \
+            --cap-drop ALL --security-opt no-new-privileges \
+            -e ANALYTICS_DATABASE_URL=postgresql://windmill_analytics:ci@db:5432/windmill_analytics \
+            -e SENTRY_DSN=https://public@sentry.invalid/1 -e SENTRY_ENVIRONMENT=ci \
+            -e ANALYTICS_TELEGRAM_TOKEN=123456789:ci-fake-token-never-sent-anywhere \
+            -e ANALYTICS_TELEGRAM_CHAT_ID=-1001234567890 -e ANALYTICS_TELEGRAM_OWNER_ID=424242424 \
+            -e ANALYTICS_TELEGRAM_API_URL=https://192.0.2.1 windmill-analytics:ci
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy ] && break
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy
+          docker logs analytics | grep -qF '"operation":"lock.held"'
+          docker logs analytics | grep -F '"operation":"service.start"' | grep -qF '"telegram":true'
+          docker stop --timeout 10 analytics
+          test "$(docker inspect -f '{{.State.ExitCode}}' analytics)" = 0
+          docker logs analytics | grep -qF '"operation":"service.stop"'

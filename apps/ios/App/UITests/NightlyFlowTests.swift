@@ -145,6 +145,131 @@ import XCTest
     }
   }
 
+  // MARK: The introduction and doors from outside
+
+  // Log set on a workout's Live Activity starts an ended Windmill in the background, where its scene connects with no
+  // door. The Live Activity's body, tapped once that set is logged, opens the workout with no introduction over it, and the
+  // next plain launch presents the introduction. The install's first launch is through the workout's link, so nothing
+  // has presented it; the launches SpringBoard makes carry no arguments and borrow the first launch's. The board keeps the
+  // phone's clock, which a Live Activity needs.
+  func testADoorAfterABackgroundWakeOpensWithNoIntroductionAndTheNextPlainLaunchPresentsIt() {
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-live-activity"]; app.launch()
+      XCTAssertTrue(app.staticTexts["onboarding-title"].waitForExistence(timeout: 20), "The seeding launch ends the workout and its Live Activity")
+      app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-live-activity", "-coach-fixture", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30)); app.tabBars.buttons["Routines"].tap()
+    let routine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Push A")).firstMatch
+    XCTAssertTrue(routine.waitForExistence(timeout: 20)); routine.tap()
+    XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 15))
+    XCUIDevice.shared.press(.home)
+    springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001)).press(forDuration: 0.05,
+      thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+    let activity = springboard.staticTexts["Push A"], log = springboard.buttons["Log set"]
+    XCTAssertTrue(activity.waitForExistence(timeout: 30), springboard.debugDescription)
+    let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Always Allow"])).firstMatch
+    if allow.waitForExistence(timeout: 2) { allow.tap() }
+    XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 20))
+    app.terminate()
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    XCTAssertFalse(springboard.staticTexts["Since last set"].exists)
+
+    log.tap()
+    XCTAssertTrue(springboard.staticTexts["Since last set"].waitForExistence(timeout: 30), "Log set starts Windmill behind the Live Activity and logs the set")
+    XCTAssertNotEqual(app.state, .runningForeground)
+    activity.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 15))
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-live-activity", "-coach-fixture", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The door left the introduction to this plain launch")
+  }
+
+  // A quick action chosen over the introduction closes it and opens its place, and the next plain launch presents the
+  // introduction again. The Home Screen lists Windmill's quick actions once a first screen has set them, so the install's
+  // first launch is through a link, which presents no introduction.
+  func testAQuickActionOverTheIntroductionClosesItAndTheNextPlainLaunchPresentsItAgain() {
+    if springboard.responds(to: NSSelectorFromString("setIdleAnimationWaitEnabled:")) {
+      springboard.setValue(false, forKey: "idleAnimationWaitEnabled")
+    }
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]; app.launch(); app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30))
+    XCTAssertFalse(introduction.exists)
+    app.terminate()
+    app.launchArguments.append("-restore-board"); app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20))
+
+    XCUIDevice.shared.press(.home)
+    let icon = springboard.icons["Windmill"]
+    XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 10)); icon.press(forDuration: 1.5)
+    let action = springboard.buttons["Write tonight"]
+    XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5)); action.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+    XCTAssertTrue(app.buttons["done-writing"].waitForExistence(timeout: 15), "Write tonight opens tonight's page with the keyboard up")
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The quick action left the introduction to this plain launch")
+  }
+
+  // Windmill ended and its introduction not yet presented, the Start workout shortcut and the Control Center control each
+  // start it in the Gym room with no introduction over it, and the next plain launch presents the introduction.
+  func testAnIntentThatStartsWindmillOpensWithNoIntroductionAndTheNextPlainLaunchPresentsIt() {
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"], gym = app.tabBars.buttons["Routines"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]; app.launch(); app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(gym.waitForExistence(timeout: 30))
+    XCTAssertFalse(introduction.exists)
+    app.terminate()
+
+    let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+    shortcuts.launch()
+    let whatsNew = shortcuts.buttons["Continue"], library = shortcuts.navigationBars.buttons["Library"]
+    let windmill = shortcuts.buttons["Windmill"]
+    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || library.exists || windmill.exists }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 15), .completed, "Shortcuts opens")
+    if whatsNew.exists { whatsNew.tap() }
+    if !windmill.exists, library.waitForExistence(timeout: 10) { library.tap() }
+    XCTAssertTrue(windmill.waitForExistence(timeout: 10)); windmill.tap()
+    let tiles = shortcuts.cells.containing(.staticText, identifier: "Log set").firstMatch
+    XCTAssertTrue(tiles.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.state, .notRunning)
+    tiles.buttons["dumbbell.fill"].tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+    XCTAssertTrue(gym.waitForExistence(timeout: 15), "Start workout opens the Gym room")
+    XCTAssertFalse(introduction.exists)
+    app.terminate(); shortcuts.terminate()
+
+    XCUIDevice.shared.press(.home)
+    let control = controlCenterControl()
+    XCTAssertTrue(control.wait(for: \.label, toEqual: "Start workout", timeout: 10), "\(control.debugDescription)")
+    app.terminate()
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    control.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+    XCTAssertTrue(gym.waitForExistence(timeout: 15), "The control opens the Gym room")
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The intents left the introduction to this plain launch")
+  }
+
   // MARK: Journal writing geometry
 
   func launchJournal(_ board: String, layout: Bool = false) -> XCUIApplication {
@@ -403,30 +528,31 @@ import XCTest
 
   // MARK: Onboarding at accessibility sizes
 
-  // The glimpse takes the height the whole text block leaves it, from full down to its 220 pt floor, scaled uniformly and
-  // centred: a page a few points too tall shrinks its picture, never its words.
-  func testTheGlimpseTakesTheHeightTheTextLeavesDownToItsFloor() {
+  // One picture, 9 pt under the top row, round and centred, the same on every page: the height the tallest page's words leave
+  // it, from full down to its 150 pt floor. A page a few points too tall shrinks the picture, never its words.
+  func testThePictureTakesTheHeightTheTextLeavesDownToItsFloor() {
     let pages = OnboardingPages.launch(), app = pages.app
+    var pictures: [CGRect] = [], rooms: [CGFloat] = [], column: CGFloat = 0, evidence = ""
     for page in 0..<4 {
       pages.assertPage(page)
-      let picture = pages.glimpse(page).frame
+      let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
       let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
       let end = scroll.staticTexts[page == 0 ? OnboardingPages.bodies[0] : page == 1 ? "On the web" : "In this app"].frame.maxY
-      let full: CGFloat = page == 0 ? 320 : 340, slot = top - 26 - picture.minY, column = scroll.frame.width - 48
-      let room = slot + scroll.frame.maxY - (end + 16)
-      let scale = min(column / 354, slot / full), evidence = "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame)"
+      evidence += "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame). "
       // Accessibility frames round outward to whole points, so each is checked to within one.
-      XCTAssertEqual(slot, min(full, max(220, room)), accuracy: 1, evidence)
-      XCTAssertEqual(picture.width, 354 * scale, accuracy: 1, evidence)
-      XCTAssertEqual(picture.height, full * scale, accuracy: 1, evidence)
+      XCTAssertEqual(picture.minY, scroll.frame.minY + 9, accuracy: 1, evidence)
+      XCTAssertEqual(picture.maxY + 26, top, accuracy: 1, evidence)
+      XCTAssertEqual(picture.width, picture.height, accuracy: 1, evidence)
       XCTAssertEqual(picture.midX, scroll.frame.midX, accuracy: 1, evidence)
+      pictures.append(picture); rooms.append(picture.height + scroll.frame.maxY - (end + 16)); column = scroll.frame.width - 48
       app.buttons["onboarding-next"].tap()
     }
+    for picture in pictures { XCTAssertEqual(picture.height, min(346, column, max(150, rooms.min()!)), accuracy: 1, evidence) }
     pages.assertWhereToStart()
   }
 
-  // At the accessibility sizes the text leads: each page opens on its title and body with the glimpse after them, and at
+  // At the accessibility sizes the text leads: each page opens on its title and body with the picture after them, and at
   // AX3 page 1's honesty sentence stands whole in the first screen, above the fade a scrolling page draws at its foot.
   func testTheTextLeadsAtAccessibilitySizesAndPageOneSaysItWhole() {
     let pages = OnboardingPages.launch(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])
@@ -434,8 +560,8 @@ import XCTest
     for page in 0..<4 {
       pages.assertPage(page)
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
-      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.glimpse(page)
-      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), glimpse \(picture.frame) in \(scroll.frame)"
+      let title = pages.title(page), body = app.staticTexts[OnboardingPages.bodies[page]], picture = pages.picture(page)
+      let evidence = "Page \(page + 1): title \(title.frame), body \(body.frame), picture \(picture.frame) in \(scroll.frame)"
       XCTAssertTrue(title.frame.maxY <= body.frame.minY && body.frame.maxY < picture.frame.minY, evidence)
       XCTAssertGreaterThanOrEqual(title.frame.minY, scroll.frame.minY, evidence)
       XCTAssertEqual(picture.frame.height, 260, accuracy: 1, evidence)
@@ -460,7 +586,7 @@ import XCTest
       let scroll = app.scrollViews.firstMatch
       XCTAssertTrue(scroll.exists)
       XCTAssertLessThanOrEqual(scroll.frame.maxY, app.pageIndicators["onboarding-page-control"].frame.minY)
-      XCTAssertEqual(pages.glimpse(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-height glimpse")
+      XCTAssertEqual(pages.picture(page).frame.height, 260, accuracy: 1, "The largest text leaves no room for the full-size picture")
       let body = app.staticTexts[OnboardingPages.bodies[page]]
       let bodyTop = body.frame.minY
       scroll.swipeUp()
@@ -471,5 +597,42 @@ import XCTest
       primary.tap()
     }
     pages.assertWhereToStart()
+  }
+
+  // A first run swipes to its second page, and Skip leaves from there for Where to start?.
+  func testSkipLeavesAFirstRunFromThePageASwipeReached() {
+    let pages = OnboardingPages.launch(), app = pages.app
+    pages.assertPage(0)
+    app.swipeLeft()
+    pages.assertPage(1)
+    app.buttons["onboarding-exit"].tap()
+    pages.assertWhereToStart()
+  }
+
+  // In German at AX3 Skip cannot stand on one line beside the wordmark, so the mark stands alone at its own height and
+  // Skip stays as tall as it is on the second page, where nothing stands beside it.
+  func testTheFirstPageKeepsSkipOnOneLineWhereTheWordmarkDoesNotFit() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(de)", "-AppleLocale", "de_DE",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    let identity = app.descendants(matching: .any)["onboarding-identity"], skip = app.buttons["onboarding-exit"]
+    XCTAssertTrue(identity.waitForExistence(timeout: 10))
+    let first = skip.frame.height
+    XCTAssertEqual(identity.label, "Windmill")
+    XCTAssertEqual(identity.frame.height, 44, accuracy: 1)
+    app.buttons["onboarding-next"].tap()
+    XCTAssertTrue(identity.waitForNonExistence(timeout: 10))
+    XCTAssertEqual(first, skip.frame.height, accuracy: 1)
+  }
+
+  // In French at AX3 every phone's column holds "Cartographie" whole, about 320 pt wide, so the balanced title stays
+  // that wide; at the 302 pt that still keeps its three lines it would hyphenate the word.
+  func testBalancedLinesLeaveTheWidestWordWhole() {
+    let app = OnboardingPages.launch(arguments: ["-AppleLanguages", "(fr)", "-AppleLocale", "fr_FR",
+                                                 "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]).app
+    app.buttons["onboarding-next"].tap()
+    let title = app.staticTexts.matching(identifier: "onboarding-title")
+      .matching(NSPredicate(format: "label == %@", "Cartographie ce que tu apprends.")).firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertGreaterThan(title.frame.width, 315)
   }
 }

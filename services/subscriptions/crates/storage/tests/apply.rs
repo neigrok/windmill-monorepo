@@ -426,13 +426,22 @@ async fn a_claim_retried_after_it_committed_answers_its_seq_and_its_store_hint_s
         ledger.apply(purchase).await.unwrap();
         let claimed = ledger.apply(claim()).await.unwrap();
         let retried = ledger.apply(claim()).await.unwrap();
-        let owed = ledger.store_hints(10).await.unwrap();
+        let owed = ledger
+            .store_hints(Environment::Production, 10)
+            .await
+            .unwrap();
         let mut to_someone_else = owed[0].clone();
         to_someone_else.account_id = AccountId::new(someone_else.to_string());
         ledger.clear_store_hint(&to_someone_else).await.unwrap();
-        let still_owed = ledger.store_hints(10).await.unwrap();
+        let still_owed = ledger
+            .store_hints(Environment::Production, 10)
+            .await
+            .unwrap();
         ledger.clear_store_hint(&owed[0]).await.unwrap();
-        let cleared = ledger.store_hints(10).await.unwrap();
+        let cleared = ledger
+            .store_hints(Environment::Production, 10)
+            .await
+            .unwrap();
 
         let Applied::Recorded {
             change,

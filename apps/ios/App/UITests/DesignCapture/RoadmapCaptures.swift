@@ -2,7 +2,7 @@ import UIKit
 import XCTest
 
 // The Roadmap room's boards (Roadmap · iOS): its Board, a step's page, the step form, its roadmaps, its Guide, a shared
-// roadmap's cover and Fork, the account's questions that name its work, its door on Where to start? (Shell 02a), and the
+// roadmap's cover and Fork, the account's questions that name its work, its window on Where to start? (Shell W3), and the
 // room at the largest text, on a 320 pt screen and on iOS 18 (section 12).
 final class RoadmapCaptures: DesignCapture {
   // 01.1: *Learn to sail* on its Board, as it arrives from its account.
@@ -1351,9 +1351,9 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // Shell 02a: Where to start? with its third door.
-  func testRoadmapDoor() {
-    captureBoard("02a-where-to-start-roadmap-door", settle: 1.5) { look in
+  // Shell W3: Where to start? in a build that carries the Roadmap room.
+  func testWhereToStartWithTheRoadmapRoom() {
+    captureBoard("W3-where-to-start-roadmap-room", settle: 1.5) { look in
       let app = launch("shell-anonymous", look)
       XCTAssertTrue(app.buttons["open-roadmap"].waitForExistence(timeout: 30))
       return app

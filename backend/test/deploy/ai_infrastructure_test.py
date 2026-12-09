@@ -19,7 +19,7 @@ class AiInfrastructureTest(unittest.TestCase):
         guard = textwrap.dedent(workflow[start:workflow.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
         environment = {**os.environ, **{key: "configured" for key in
             ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD", "RESEND_FROM", "CF_IPS")},
-            "SUBSCRIPTIONS_DB_PASSWORD": "a" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "",
+            "SUBSCRIPTIONS_DB_PASSWORD": "a" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "", "ANALYTICS_DB_PASSWORD": "",
             "AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}",
             "AI_CARRY_KEY": "A" * 43, "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32}
         for key in ("AI_DB_PASSWORD", "AI_CARRY_KEY", "AI_FUNDING_SECRET", "AI_OPERATOR_SECRET"):
@@ -31,6 +31,9 @@ class AiInfrastructureTest(unittest.TestCase):
                 "(CF_IPS is not configured anywhere — if it is listed, both the live fetch and the compose fallback came back empty.)\n", ""))
         for changes in ({"AI_CARRY_KEY": "PRIVATE_CARRY_CANARY"},
                         {"AI_OPERATOR_SECRET": "f" * 32},
+                        {"AI_READER_SECRET": "o" * 32},
+                        {"AI_READER_SECRET": "A" * 43},
+                        {"AI_READER_SECRET": "PRIVATE_READER_CANARY"},
                         {"AI_PASS_KEYS": '{"test-private":"' + "A" * 43 + '"}'},
                         {"AI_ANTHROPIC_KEY": "PRIVATE_PROVIDER_CANARY\ninjected=true"},
                         {"AI_OPENAI_KEY": "PRIVATE_PROVIDER_$CANARY"}):
@@ -38,6 +41,10 @@ class AiInfrastructureTest(unittest.TestCase):
                 env={**environment, **changes}, capture_output=True, text=True, timeout=5)
             self.assertEqual((result.returncode, result.stdout, result.stderr), (1, "",
                 "Refusing to render — AI database, carry, public keys or internal secrets are invalid.\n"))
+        for reader in ("", "r" * 32):
+            result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard],
+                env={**environment, "AI_READER_SECRET": reader}, capture_output=True, text=True, timeout=5)
+            self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     def test_dependency_rule_rejects_normal_and_build_edges_including_renames(self):
         root = Path(__file__).resolve().parents[3]
@@ -70,7 +77,7 @@ class AiInfrastructureTest(unittest.TestCase):
         carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
         self.assertEqual(carrying("AI_FUNDING_SECRET"), ["ai", "server"])
         self.assertEqual(carrying("AI_OPERATOR_SECRET"), ["ai"])
-        self.assertEqual(carrying("AI_INTERNAL_URL"), ["server"])
+        self.assertEqual(carrying("AI_INTERNAL_URL"), ["analytics", "server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["server"])
         self.assertIn("      AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}\n", blocks["ai"])
         # The URL arrives only with the secret, so the server never starts with one of the pair.
@@ -82,6 +89,18 @@ class AiInfrastructureTest(unittest.TestCase):
             result = subprocess.run(["bash", "-c", 'printf %s "${AI_FUNDING_SECRET:+http://ai:8085}"'],
                 env={"AI_FUNDING_SECRET": value}, capture_output=True, text=True, timeout=5)
             self.assertEqual(result.stdout, rendered)
+
+    def test_the_reader_secret_reaches_the_ai_service_and_the_analytics_service_alone_and_analytics_the_internal_listener(self):
+        root = Path(__file__).resolve().parents[3]
+        compose = (root / "backend/deploy/docker-compose.yml").read_text()
+        services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
+        blocks = dict(re.findall(r"^  ([a-z][a-z0-9-]*):\n((?:(?:    .*)?\n)*)", services, re.MULTILINE))
+        carrying = lambda key: sorted(name for name, block in blocks.items() if re.search(rf"^      {key}:", block, re.MULTILINE))
+        self.assertEqual(carrying("AI_READER_SECRET"), ["ai", "analytics"])
+        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["ai"])
+        self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["analytics"])
+        # The address arrives only with the secret, so the analytics service holds both or neither.
+        self.assertIn("      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}\n", blocks["analytics"])
 
     def test_the_backends_period_amount_is_the_one_tiers_amount_while_both_ledgers_fund_a_paid_period(self):
         # Owner ruling 2026-11-28: every default of AI_ONE_PERIOD_USD is the tier table's `one` amount, both read as text.
@@ -108,7 +127,8 @@ class AiInfrastructureTest(unittest.TestCase):
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
+        compose = re.split(r"\n  (?! )",
+                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         config = (root / "services/ai/crates/server/src/config.rs").read_text()
         grace = int(re.search(r"stop_grace_period: (\d+)s", compose)[1])
         drain = int(re.search(r"pub const DRAIN: Duration = Duration::from_secs\((\d+)\)", config)[1])
@@ -126,7 +146,8 @@ class AiInfrastructureTest(unittest.TestCase):
 
     def test_the_containers_memory_limit_stands_against_the_bounds_it_was_measured_at(self):
         root = Path(__file__).resolve().parents[3]
-        compose = (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1].split("\n  caddy:", 1)[0]
+        compose = re.split(r"\n  (?! )",
+                           (root / "backend/deploy/docker-compose.yml").read_text().split("\n  ai:\n", 1)[1], maxsplit=1)[0]
         bounds = {}
         for source, names in (("services/ai/crates/server/src/config.rs",
                                ("ARRIVING_BYTES", "ARRIVING_SHARE", "LINGER_TOTAL", "LINGER_PER_PRINCIPAL",

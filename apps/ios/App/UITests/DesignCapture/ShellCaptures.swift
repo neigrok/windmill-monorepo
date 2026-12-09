@@ -1,20 +1,23 @@
 import XCTest
 
 final class ShellCaptures: DesignCapture {
-  func testWelcome() {
-    for look in Look.both {
-      let app = launch("shell-anonymous", look)
-      XCTAssertTrue(app.staticTexts["Where to start?"].waitForExistence(timeout: 15))
-      capture("shell-welcome-signed-out", look, app, settle: 1.5)
-    }
+  // Where to start?: the three windows, and at AX3 the rows that take their place.
+  func welcome(_ look: Look) {
+    let app = launch("shell-anonymous", look)
+    XCTAssertTrue(app.staticTexts["Where to start?"].waitForExistence(timeout: 15))
+    capture("shell-welcome-signed-out", look, app, settle: 1.5)
   }
+  func testWelcome() { for look in Look.both { welcome(look) } }
+  func testWelcomeAtAX3() { for look in Look.bothAtAX3 { welcome(look) } }
 
-  // Every page at rest, whole. Run on a 375 pt phone for the -375 set.
+  // Every page at rest, whole, in any language: each Next lands on a page the control has not named before. Run on a 375 pt
+  // phone for the -375 set.
   func onboarding(_ look: Look) {
     let app = launch("onboarding-fresh", look)
+    var named: Set<String> = []
     for page in 1...4 {
       XCTAssertTrue(app.staticTexts["onboarding-title"].waitForExistence(timeout: 10))
-      XCTAssertEqual(app.pageIndicators["onboarding-page-control"].label, "Page \(page) of 4")
+      XCTAssertTrue(named.insert(app.pageIndicators["onboarding-page-control"].label).inserted)
       capture("shell-onboarding-\(page)", look, app, settle: 1.6)
       app.buttons["onboarding-next"].tap()
     }
