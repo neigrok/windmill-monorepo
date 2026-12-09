@@ -427,7 +427,7 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
     let reader = "s3cret-reader_0123456789abcdefghijk";
     let token = "123456:s3cret-token_0123456789";
-    let cases: [(&[(&str, &str)], &str); 18] = [
+    let cases: [(&[(&str, &str)], &str); 22] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -537,6 +537,43 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
                 ("ANALYTICS_TELEGRAM_API_URL", "http://8.8.8.8:8081"),
             ],
             "ANALYTICS_TELEGRAM_API_URL",
+        ),
+        // A chat of 0 and an owner of 0 or below are no Telegram ids; neither is one past what 64 bits hold.
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "0"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-9223372036854775809"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "0"),
+            ],
+            "ANALYTICS_TELEGRAM_OWNER_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "-987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_OWNER_ID",
         ),
         // Telegram's values are refused in the order they are listed: the token, the chat, the owner, then the API.
         (

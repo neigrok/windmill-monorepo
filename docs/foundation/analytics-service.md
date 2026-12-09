@@ -579,9 +579,11 @@ changes committed; the sender, retention, the report clock and the Telegram poll
 - **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
   given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. The Telegram values are all three
   or none: none leaves the service running with nothing sent, and a partial or malformed set stops the
-  start, naming the first variable it cannot use. The deploy passes them from the repository's secrets of the
-  same names and checks their form first: the token digits, `:` and 20 to 100 of `A-Za-z0-9_-`, the chat an
-  integer, the owner a positive integer. Once any is set, a set with one unset or malformed renders all three
+  start, naming the first variable it cannot use; the service takes a chat id that is a nonzero 64-bit integer
+  and an owner id that is a positive one. The deploy passes them from the repository's secrets of the same
+  names and checks their form first, so that what it passes the service always takes: the token digits, `:`
+  and 20 to 100 of `A-Za-z0-9_-`; the chat a nonzero integer and the owner a positive one, each of at most 18
+  digits with no leading zero. Once any is set, a set with one unset or malformed renders all three
   empty, with a `::warning::` naming each variable at fault and never a value, and the rest of the deploy
   goes on, so the service runs and sends nothing. An empty reader credential leaves that source unread,
   which counts as stale.

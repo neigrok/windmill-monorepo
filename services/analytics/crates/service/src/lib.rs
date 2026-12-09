@@ -85,8 +85,9 @@ impl Config {
         let sink = match telegram.map(optional) {
             [None, None, None] => None,
             [Some(token), Some(chat), Some(owner)] => {
-                let chat = chat.parse::<i64>();
-                let owner = owner.parse::<i64>();
+                // A chat's id is never 0, and a user's is positive.
+                let chat = chat.parse::<i64>().ok().filter(|chat| *chat != 0);
+                let owner = owner.parse::<i64>().ok().filter(|owner| *owner > 0);
                 // Only tests point the sink elsewhere, and in the clear only to this machine or a private network.
                 let api = optional("ANALYTICS_TELEGRAM_API_URL")
                     .unwrap_or_else(|| Telegram::API.to_owned());
@@ -102,18 +103,18 @@ impl Config {
                 let built = Telegram::new(
                     &api,
                     BotToken::new(token),
-                    ChatId(chat.clone().unwrap_or_default()),
-                    UserId(owner.clone().unwrap_or_default()),
+                    ChatId(chat.unwrap_or_default()),
+                    UserId(owner.unwrap_or_default()),
                 );
                 // Refused in the order the values are listed: the token, the chat, the owner, then the API's address.
                 match (built, chat, owner) {
                     (Err(TelegramSetup::Token), _, _) => return Err("ANALYTICS_TELEGRAM_TOKEN"),
-                    (_, Err(_), _) => return Err("ANALYTICS_TELEGRAM_CHAT_ID"),
-                    (_, _, Err(_)) => return Err("ANALYTICS_TELEGRAM_OWNER_ID"),
+                    (_, None, _) => return Err("ANALYTICS_TELEGRAM_CHAT_ID"),
+                    (_, _, None) => return Err("ANALYTICS_TELEGRAM_OWNER_ID"),
                     (Err(TelegramSetup::ApiUrl), _, _) => return Err("ANALYTICS_TELEGRAM_API_URL"),
                     (Err(TelegramSetup::Tls), _, _) => return Err("tls"),
                     (Ok(_), _, _) if !allowed => return Err("ANALYTICS_TELEGRAM_API_URL"),
-                    (Ok(sink), Ok(_), Ok(_)) => Some(sink),
+                    (Ok(sink), Some(_), Some(_)) => Some(sink),
                 }
             }
             partial => {

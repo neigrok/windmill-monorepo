@@ -391,8 +391,9 @@ holds both or neither and, with neither, reads no AI source; `ANALYTICS_READER_D
 and `ANALYTICS_TIME_ZONE`, so that with either empty, or the zone `malformed`, it reads no backend;
 `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them,
 never `ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render
-checks the Telegram three before it writes them: once any is set, a set with one unset or malformed is written as all
-three empty, and the step warns `::warning::The analytics service sends nothing to Telegram: unset or malformed:
+checks the Telegram three before it writes them, in the forms
+[the service's runbook](../../services/analytics/RUNBOOK.md#connect-it-to-telegram) states, each one the service
+takes: once any is set, a set with one unset or malformed is written as all three empty, and the step warns `::warning::The analytics service sends nothing to Telegram: unset or malformed:
 <names>`, naming each value at fault and never a value; the deploy goes on and the service sends nothing. Its image
 carries its own release. Compose recreates the container when any of these changes, so a deploy that writes a new
 `AI_READER_SECRET`, reader password, time zone or Telegram value restarts it on the new value;

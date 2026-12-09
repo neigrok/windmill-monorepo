@@ -116,9 +116,9 @@ jobs:
             sleep 1
           done
           docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics
-      # An https DSN and an https Bot API make the Sentry and Telegram clients build their TLS verifiers, which need the
-      # image's CA bundle. The Telegram values are fakes, and 192.0.2.1 (TEST-NET-1) answers no one, so no run contacts
-      # Telegram.
+      # An https DSN makes the Sentry client build its TLS verifier at start, and the three Telegram values make the
+      # Telegram client build its own whatever the scheme of its URL; both need the image's CA bundle. The Telegram
+      # values are fakes, and 192.0.2.1 (TEST-NET-1) answers no one, so no run contacts Telegram.
       - name: Read-only and without capabilities, the image migrates, holds the lock, turns healthy and stops on SIGTERM
         run: |
           trap 'docker logs analytics; docker rm -f analytics > /dev/null' EXIT

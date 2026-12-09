@@ -106,7 +106,8 @@ SENTRY_DSN`, `analytics: SENTRY_ENVIRONMENT`, `analytics: AI_INTERNAL_URL` (set 
 `_` or `-`), `analytics: ANALYTICS_READER_DATABASE_URL` (set with a time zone, and not a `postgresql://` URL),
 `analytics: ANALYTICS_TELEGRAM_TOKEN`, `analytics: ANALYTICS_TELEGRAM_CHAT_ID` or `analytics:
 ANALYTICS_TELEGRAM_OWNER_ID` (the first of the three, in that order, that is unset while another is set, or that it
-cannot use: a token of other than letters, digits, `:`, `_` or `-`, an id that is not an integer), then `analytics:
+cannot use: a token of other than letters, digits, `:`, `_` or `-`, a chat id that is not a nonzero 64-bit integer, an
+owner id that is not a positive one), then `analytics:
 ANALYTICS_TELEGRAM_API_URL` (not `https://`, nor `http://` to a loopback or private address) on stderr, exit code 1; `analytics: tls` when its
 HTTP client cannot be built. A rules file it cannot take stops it after one `config.load` line, with `analytics:
 config.load` on stderr, exit code 1. A loop that ended on its own stops it with `analytics: loop_ended`, exit code 1.
@@ -250,7 +251,7 @@ file, a chat, an issue or a command's arguments, where a shell history or `ps` w
    ```sh
    read -rs TOKEN
    printf 'url = "https://api.telegram.org/bot%s/getUpdates"\n' "$TOKEN" | curl -s --config - |
-     jq '.result[].message | {chat: .chat.id, owner: .from.id}'
+     jq '.result[] | .message // empty | {chat: .chat.id, owner: .from.id}'
    unset TOKEN
    ```
 
@@ -269,9 +270,10 @@ file, a chat, an issue or a command's arguments, where a shell history or `ps` w
    keyed by the token over the chat's id, never the id itself, so a later deploy with the same token and chat sends
    nothing; a new token or chat is told once more. A crash between the send and its record can tell the chat twice.
 
-The deploy checks the three before it renders them: the token is digits, `:` and 20 to 100 of `A-Za-z0-9_-`, the chat
-an integer, the owner a positive integer. Once any is set, a set with one unset or malformed is rendered as all three
-empty, and the render step writes a warning that names each value at fault and never a value, for example
+The deploy checks the three before it renders them, in forms the service always takes: the token is digits, `:` and 20
+to 100 of `A-Za-z0-9_-`; the chat a nonzero integer and the owner a positive one, each of at most 18 digits with no
+leading zero. Once any is set, a set with one unset or malformed is rendered as all three empty, and the render step
+writes a warning that names each value at fault and never a value, for example
 `::warning::The analytics service sends nothing to Telegram: unset or malformed: ANALYTICS_TELEGRAM_OWNER_ID`. The
 rest of the deploy goes on; the service runs, logs `"telegram":false` and sends nothing. Set the named secrets again
 and deploy.
