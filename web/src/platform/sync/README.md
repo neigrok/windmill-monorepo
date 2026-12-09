@@ -226,7 +226,7 @@ those four held it, since an IndexedDB commit can wait on work the chunks before
 carry several of the response's pages, each checked in the chunk that applies it. A chunk's rows are made as the
 store keeps them and hashed for the digest before the chunk asks for the writer, and the engine keeps the hash of
 each row it hashed for as long as the row stands (`RowHashes`), so a chunk's write hashes only a row it replaces
-that this engine has not hashed: one read from IndexedDB. Settling slices take 64 entries.
+that this engine has not hashed, such as one stored before it opened or by another tab. Settling slices take 64 entries.
 Web Locks serialize sender ownership and first-tab registration; BroadcastChannel delivers
 invalidations, opened scopes, upgrade stops and replica changes. The leader reconciles durable control
 state and outbox every second and on refresh; notifications are hints. Server retry floors survive
