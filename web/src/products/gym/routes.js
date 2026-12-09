@@ -10,6 +10,7 @@ import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { forgetRetiredCoach } from './coach/retiredCoach.js';
 import { renameDeviceKey } from './domain/workoutRack.js';
+import { COACH_USE } from './coach/use.js';
 
 const importGymApp = () => import('./GymApp.jsx').then((m) => ({ default: m.GymApp }));
 const GymApp = lazy(importGymApp);
@@ -84,6 +85,8 @@ export const gymRoutes = {
   // Gym's one section of Settings and its rail mark: its own dials and its Notes door. The dials run on the browser's own
   // copy, so the section runs signed out too. The gym has no export.
   settingsSections: { section: GymSettingsSection, icon: Dumbbell, signedOut: true },
+  // The use gym asks the AI service under: Coach's, which every account is issued a pass for.
+  aiUse: COACH_USE,
   landing: {
     head: gymLandingHead,
     href: '/gym',

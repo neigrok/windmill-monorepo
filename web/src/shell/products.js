@@ -3,15 +3,14 @@
 import { roadmapRoutes } from '../products/roadmap/routes.js';
 import { journalRoutes } from '../products/journal/routes.js';
 import { gymRoutes } from '../products/gym/routes.js';
-import { COACH_USE } from '../products/gym/coach/use.js';
 import { t } from './i18n/entry/index.js';
 
 // In rail order; a product holds itself shut through `shell.status: 'pre-open'` in its route table.
 export const PRODUCTS = [roadmapRoutes, journalRoutes, gymRoutes];
 
-// The use Settings reads the account's AI allowance under. The AI service answers the account's allowance whatever use
-// names the pass (AI service §6.3), and gym Coach's is one every account is issued.
-export const ALLOWANCE_USE = COACH_USE;
+// The AI use Settings reads the account's allowance under: the first a product declares (`aiUse`), since the AI service
+// answers the account's allowance whatever use names the pass (AI service §6.3). With none, Settings draws no meter.
+export const ALLOWANCE_USE = PRODUCTS.find((product) => product.aiUse)?.aiUse ?? null;
 
 export function joinLabels(labels) {
   if (labels.length <= 1) return labels[0] ?? '';
