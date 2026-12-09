@@ -22,7 +22,9 @@ ANALYTICS_TEST_DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:<port>/po
 
 `python3 backend/test/deploy/analytics_db_test.py`, from the repository root, provisions
 `windmill_analytics` beside the subscription and AI ledgers on the production compose file's Postgres and
-needs Docker with compose.
+needs Docker with compose. `python3 backend/test/deploy/analytics_reader_test.py` builds the backend's database from
+`backend/db/schema.sql` there, provisions the reader on it and calls every function as the reader, as Analytics CI's
+`backend-reader` job does.
 
 ## What it logs
 
@@ -122,6 +124,21 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
 7. **Did the check-in leave?** A running service that holds the lock and logs no `cycle.stalled` sends a
    check-in each minute. `sentry` is `false` on `service.start` when the container has no `SENTRY_DSN`; a DSN
    Sentry does not accept, or a host that cannot reach Sentry, leaves no trace in the service's log.
+
+## Its reader of the backend's database
+
+`windmill_analytics_reader` may call the count functions in the schema `analytics_reader` of the backend's database,
+`windmill`, and nothing else. No process signs in as it yet. `analytics-db` provisions it on every deploy while
+`ANALYTICS_READER_DB_PASSWORD` is set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`,
+`FAIL windmill_analytics_reader role: <what failed>`, `NOTE analytics reader: …` while the secret is empty, or `FAIL
+analytics reader: …` while it is not 64 lowercase hex characters
+([deployment runbook](../../backend/deploy/README.md#the-reader-of-the-backends-database)). To call a function as the
+reader, from `~/windmill`:
+
+```sh
+PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose exec -T -e PGPASSWORD db \
+  psql "host=db user=windmill_analytics_reader dbname=windmill" -XAtc 'select analytics_reader.one_paying(now())'
+```
 
 ## Memory limit
 

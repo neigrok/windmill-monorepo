@@ -80,6 +80,14 @@ jobs:
       - name: The analytics database admits its own role alone, and the backend and the other ledgers keep theirs
         run: python3 ../../backend/test/deploy/analytics_db_test.py -v
 
+  backend-reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - name: On a database built from schema.sql, the reader gets every function's count and no table, and a dropped or renamed column a function reads fails it
+        run: python3 ../../backend/test/deploy/analytics_reader_test.py -v
+
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
