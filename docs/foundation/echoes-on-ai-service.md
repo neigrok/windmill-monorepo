@@ -139,7 +139,7 @@ that version names the model and effort. The service answers with a class, not a
   the next month. Nothing says so. This holds for every plan: a subscriber's Echoes draw on the
   background budget, not on their $7.
 
-## §8 What the backend no longer does for Echoes
+## §8 What the backend does not do for Echoes
 
 - It holds no provider adapter or provider key and keeps no ledger: the AI service's call rows under the
   label `echoes` record Echoes' calls.

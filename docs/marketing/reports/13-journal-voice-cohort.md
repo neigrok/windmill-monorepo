@@ -3,7 +3,7 @@
 **Deferred manual-retention experiment.** Journal is on the web and in the iOS TestFlight app. When one of the two initial
 pilot slots becomes free and a Journal question merits the slot, ask whether someone who already writes will choose to
 write again. Manual writing is a job that can be tested now. Talk requires Windmill One, which is not on
-sale. The current accounting contract describes automatic Echoes processing; the release moves it onto the new service.
+sale. Automatic Echoes run on the AI service, on Windmill's own background budgets rather than a person's allowance.
 Live Journal Talk is required by the [launch contract](../strategy.md#launch-contract), independently of this
 research slot. Journal tutorials and store assets proceed under [the editorial plan](17-distribution-and-editorial.md).
 [Journal product role](../../PRODUCT_LOG.md#journal) · [Metered operations](../../foundation/ai-service.md)

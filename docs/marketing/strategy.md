@@ -46,7 +46,7 @@ The [iOS release tree](https://windmill.works/app/roadmap#/app/t_4549f1f8cc783f1
 
 **There is no launch date.** Derive a realistic release window from those dependencies. The web as a device runs alongside; Android, Google Play and Paddle do not gate this release. Marketing does not narrow the release scope to make an announcement date. A scope change belongs to the owner.
 
-The available iOS beta carries Journal and Gym; that is not evidence that the planned three-room launch is available. Verify the exact build and storefront before promising native Roadmap, live Talk, the new Coach or a purchase. Hosted-AI accounting is documented in [the AI service](../foundation/ai-service.md). Do not turn today's allowance or server behavior into a promise about the upcoming service. The contract above describes launch requirements, not completed work.
+The available iOS beta carries Journal and Gym; that is not evidence that the planned three-room launch is available. Verify the exact build and storefront before promising native Roadmap, live Talk, the new Coach or a purchase. Hosted AI is metered by [the AI service](../foundation/ai-service.md). Do not turn today's allowances into a promise: its tier table can change an amount at once. The contract above describes launch requirements, not completed work.
 
 | Readiness stage | Owner and evidence |
 |---|---|
