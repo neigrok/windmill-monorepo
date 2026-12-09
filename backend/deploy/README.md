@@ -137,6 +137,7 @@ there before dispatching again.
 | `ANALYTICS_DB_PASSWORD` | Optional: the analytics database role's password, 64 lowercase hex characters; empty leaves the analytics service undeployed ([below](#the-analytics-service)) |
 | `ANALYTICS_READER_DB_PASSWORD` | Optional: the password of `windmill_analytics_reader`, the analytics service's reader of the backend's database, 64 lowercase hex characters; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`), in which the reader's functions count days; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
+| `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 
 **Variables** — same page → Variables:
@@ -337,11 +338,12 @@ spending capacity. Reopening admission is a separate decision after that account
 
 ## The analytics service
 
-The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) sends nothing yet: it
-migrates its own database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it,
-and keeps what it reads: while `AI_READER_SECRET` is set, the AI service's budgets door each minute, and while
+The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) migrates its own
+database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it, and keeps what it
+reads: while `AI_READER_SECRET` is set, the AI service's budgets door each minute, and while
 `ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE` are set, the backend's database every 15 minutes through
-[its reader](#the-reader-of-the-backends-database). A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
+[its reader](#the-reader-of-the-backends-database). While its three Telegram secrets are set it sends the alerts its
+rules open to the owner's Telegram chat, which it tells once for each token that it writes to it. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
 characters from `openssl rand -hex 32`.
 
 While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
@@ -386,9 +388,14 @@ capabilities, no privilege escalation, core dumps disabled and a memory limit se
 `ANALYTICS_DB_PASSWORD`; `AI_READER_SECRET`, and `AI_INTERNAL_URL` set to `http://ai:8085` only with it, so the service
 holds both or neither and, with neither, reads no AI source; `ANALYTICS_READER_DATABASE_URL`, built from
 `ANALYTICS_READER_DB_PASSWORD` as `postgresql://windmill_analytics_reader:…@db:5432/windmill` and empty without it,
-and `ANALYTICS_TIME_ZONE`, so that with either empty, or the zone `malformed`, it reads no backend; and `SENTRY_DSN`
-and `SENTRY_ENVIRONMENT`. Its image carries its own release. Compose recreates the container when any of these
-changes, so a deploy that writes a new `AI_READER_SECRET`, reader password or time zone restarts it on the new value;
+and `ANALYTICS_TIME_ZONE`, so that with either empty, or the zone `malformed`, it reads no backend;
+`ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them,
+never `ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render
+checks the Telegram three before it writes them: once any is set, a set with one unset or malformed is written as all
+three empty, and the step warns `::warning::The analytics service sends nothing to Telegram: unset or malformed:
+<names>`, naming each value at fault and never a value; the deploy goes on and the service sends nothing. Its image
+carries its own release. Compose recreates the container when any of these changes, so a deploy that writes a new
+`AI_READER_SECRET`, reader password, time zone or Telegram value restarts it on the new value;
 none of them is built into the image, so none counts toward `ANALYTICS_INPUTS`. A deploy that leaves the analytics
 service out leaves its container on the values it started with: a rotated `AI_READER_SECRET` the AI service then
 refuses, and the service reports `source.read` with cause `status_401`; a rotated reader password the database refuses
@@ -402,7 +409,7 @@ once `analytics-db` has run, with cause `28P01`.
 - **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat, the samples the
   service read and their daily rollups, each source's last reading, each closed day's counts and its cursor over the
   backend's events, the alerts with what was last sent for each, the severity each message with an Acknowledge button
-  showed, and the Telegram poll's offset.
+  showed, the Telegram poll's offset, and the digest of each chat told that the service writes to it.
 
 ### The reader of the backend's database
 

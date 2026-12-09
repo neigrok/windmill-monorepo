@@ -381,8 +381,8 @@ services:
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
   # Holds its lock, checks in to Sentry's analytics-cycle monitor, reads the AI service's budgets door and the backend's
-  # database as windmill_analytics_reader, and sends nothing yet (services/analytics/RUNBOOK.md). No port, and on default
-  # alone, which reaches db and ai:8085.
+  # database as windmill_analytics_reader, and sends its alerts to Telegram while it holds the three Telegram values
+  # (services/analytics/RUNBOOK.md). No port, and on default alone, which reaches db, ai:8085 and the internet.
   analytics:
     image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
     restart: unless-stopped
@@ -413,6 +413,10 @@ services:
       # source unread.
       ANALYTICS_READER_DATABASE_URL: ${ANALYTICS_READER_DB_PASSWORD:+postgresql://windmill_analytics_reader:${ANALYTICS_READER_DB_PASSWORD}@db:5432/windmill}
       ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
+      # All three or none, as the deploy renders them; none leaves the service running with nothing sent.
+      ANALYTICS_TELEGRAM_TOKEN: ${ANALYTICS_TELEGRAM_TOKEN:-}
+      ANALYTICS_TELEGRAM_CHAT_ID: ${ANALYTICS_TELEGRAM_CHAT_ID:-}
+      ANALYTICS_TELEGRAM_OWNER_ID: ${ANALYTICS_TELEGRAM_OWNER_ID:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 

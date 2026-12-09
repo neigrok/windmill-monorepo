@@ -116,20 +116,26 @@ jobs:
             sleep 1
           done
           docker exec db pg_isready -h 127.0.0.1 -U windmill_analytics -d windmill_analytics
-      # An https DSN makes the Sentry client build its TLS verifier, which needs the image's CA bundle.
+      # An https DSN and an https Bot API make the Sentry and Telegram clients build their TLS verifiers, which need the
+      # image's CA bundle. The Telegram values are fakes, and 192.0.2.1 (TEST-NET-1) answers no one, so no run contacts
+      # Telegram.
       - name: Read-only and without capabilities, the image migrates, holds the lock, turns healthy and stops on SIGTERM
         run: |
           trap 'docker logs analytics; docker rm -f analytics > /dev/null' EXIT
           docker run -d --name analytics --network ci --read-only --tmpfs /tmp:noexec,nosuid,size=1m \
             --cap-drop ALL --security-opt no-new-privileges \
             -e ANALYTICS_DATABASE_URL=postgresql://windmill_analytics:ci@db:5432/windmill_analytics \
-            -e SENTRY_DSN=https://public@sentry.invalid/1 -e SENTRY_ENVIRONMENT=ci windmill-analytics:ci
+            -e SENTRY_DSN=https://public@sentry.invalid/1 -e SENTRY_ENVIRONMENT=ci \
+            -e ANALYTICS_TELEGRAM_TOKEN=123456789:ci-fake-token-never-sent-anywhere \
+            -e ANALYTICS_TELEGRAM_CHAT_ID=-1001234567890 -e ANALYTICS_TELEGRAM_OWNER_ID=424242424 \
+            -e ANALYTICS_TELEGRAM_API_URL=https://192.0.2.1 windmill-analytics:ci
           for _ in $(seq 1 60); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy ] && break
             sleep 1
           done
           test "$(docker inspect -f '{{.State.Health.Status}}' analytics)" = healthy
           docker logs analytics | grep -qF '"operation":"lock.held"'
+          docker logs analytics | grep -F '"operation":"service.start"' | grep -qF '"telegram":true'
           docker stop --timeout 10 analytics
           test "$(docker inspect -f '{{.State.ExitCode}}' analytics)" = 0
           docker logs analytics | grep -qF '"operation":"service.stop"'

@@ -473,14 +473,18 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_an_analytics_password_that_is_not_hex_leaves_every_analytics_line_and_container_as_it_was(self):
         live = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_READER_DB_PASSWORD=" + "b" * 64 +
-                "\nANALYTICS_TIME_ZONE=Etc/GMT+3\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n")
+                "\nANALYTICS_TIME_ZONE=Etc/GMT+3\nANALYTICS_TELEGRAM_TOKEN=123456789:" + "L" * 35 +
+                "\nANALYTICS_TELEGRAM_CHAT_ID=-1001234567890\nANALYTICS_TELEGRAM_OWNER_ID=424242424\nANALYTICS_INPUTS=" +
+                "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n")
         for password in ("e" * 63, "E" * 64, "malformed", "${PRIVATE_ANALYTICS_CANARY"):
             with self.subTest(password=password):
                 self.upload_candidate()
                 (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + live)
                 with (self.work / "rendered.env").open("a") as rendered:
                     rendered.write("ANALYTICS_INPUTS=" + "9" * 64 + "\nANALYTICS_DB_PASSWORD=" + password +
-                                   "\nANALYTICS_READER_DB_PASSWORD=" + "e" * 64 + "\nANALYTICS_TIME_ZONE=Etc/UTC\n")
+                                   "\nANALYTICS_READER_DB_PASSWORD=" + "e" * 64 + "\nANALYTICS_TIME_ZONE=Etc/UTC\n"
+                                   "ANALYTICS_TELEGRAM_TOKEN=987654321:" + "R" * 35 + "\nANALYTICS_TELEGRAM_CHAT_ID=-1009876543210\n"
+                                   "ANALYTICS_TELEGRAM_OWNER_ID=535353535\n")
                 self.state(commands=[])
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stderr.splitlines()[0]), (1,
@@ -2046,6 +2050,49 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
         self.assertIn("~/windmill/analytics-db.next'", workflow)
 
+    def test_the_telegram_values_render_all_three_or_none_and_a_warning_names_each_at_fault_never_its_value(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        start = text.index("          missing=\n")
+        guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
+        guard += ('printf %s/%s/%s "${ANALYTICS_TELEGRAM_TOKEN:-}" "${ANALYTICS_TELEGRAM_CHAT_ID:-}"'
+                  ' "${ANALYTICS_TELEGRAM_OWNER_ID:-}"\n')
+        required = {key: "configured" for key in ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD",
+                                                  "RESEND_FROM", "CF_IPS")}
+        required.update({"AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}", "AI_CARRY_KEY": "A" * 43,
+                         "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32,
+                         "SUBSCRIPTIONS_DB_PASSWORD": "f" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "",
+                         "ANALYTICS_DB_PASSWORD": ""})
+        token, chat, owner = "123456789:" + "A" * 35, "-1001234567890", "424242424"
+        warned = lambda *keys: ("::warning::The analytics service sends nothing to Telegram: unset or malformed: " +
+                                " ".join("ANALYTICS_TELEGRAM_" + key for key in keys) + "\n//")
+        for values, outcome in (
+                (("", "", ""), "//"),
+                ((token, chat, owner), f"{token}/{chat}/{owner}"),
+                (("1:" + "a_b-" * 5, "7", "1"), "1:" + "a_b-" * 5 + "/7/1"),
+                (("9" * 20 + ":" + "Z" * 100, "-" + "9" * 20, "9" * 20), "9" * 20 + ":" + "Z" * 100 + "/-" + "9" * 20 + "/" + "9" * 20),
+                ((token, chat, ""), warned("OWNER_ID")),
+                (("", "", owner), warned("TOKEN", "CHAT_ID")),
+                (("123456789:short", chat, owner), warned("TOKEN")),
+                (("9" * 21 + ":" + "A" * 35, chat, owner), warned("TOKEN")),
+                ((token + "\n", chat, owner), warned("TOKEN")),
+                (("${PRIVATE_TOKEN_CANARY}" + "A" * 20, chat, owner), warned("TOKEN")),
+                ((token, chat + "x", owner), warned("CHAT_ID")),
+                ((token, "-100 1234", owner), warned("CHAT_ID")),
+                ((token, chat, "-424242424"), warned("OWNER_ID")),
+                (("token", "chat", "owner"), warned("TOKEN", "CHAT_ID", "OWNER_ID"))):
+            with self.subTest(values=[len(value) for value in values]):
+                telegram = dict(zip(("ANALYTICS_TELEGRAM_TOKEN", "ANALYTICS_TELEGRAM_CHAT_ID", "ANALYTICS_TELEGRAM_OWNER_ID"),
+                                    values))
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
+                                        env={**os.environ, **required, **telegram})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), (0, outcome))
+        workflow = text.split("\n          main < /dev/null\n", 1)[0]
+        render = re.search(r"for key in (POSTGRES_PASSWORD[\s\S]*?); do", workflow).group(1).split()
+        for key in ("ANALYTICS_TELEGRAM_TOKEN", "ANALYTICS_TELEGRAM_CHAT_ID", "ANALYTICS_TELEGRAM_OWNER_ID"):
+            self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
+            self.assertEqual(render.count(key), 1)
+        self.assertNotIn("ANALYTICS_TELEGRAM_API_URL", text)
+
     def test_the_analytics_service_runs_on_default_alone_with_no_port_and_only_its_database_its_two_readers_and_sentry(self):
         compose = (SCRIPT.parents[2] / "backend/deploy/docker-compose.yml").read_text()
         services = compose.split("\nservices:\n", 1)[1].split("\nnetworks:\n", 1)[0]
@@ -2057,7 +2104,11 @@ class DeployWorkflowTest(unittest.TestCase):
                          ["analytics", "analytics-db"])
         self.assertEqual(environment("analytics"), ["ANALYTICS_DATABASE_URL", "AI_INTERNAL_URL", "AI_READER_SECRET",
                                                     "ANALYTICS_READER_DATABASE_URL", "ANALYTICS_TIME_ZONE",
-                                                    "SENTRY_DSN", "SENTRY_ENVIRONMENT"])
+                                                    "ANALYTICS_TELEGRAM_TOKEN", "ANALYTICS_TELEGRAM_CHAT_ID",
+                                                    "ANALYTICS_TELEGRAM_OWNER_ID", "SENTRY_DSN", "SENTRY_ENVIRONMENT"])
+        # The Telegram values as the deploy renders them, and never the Bot API's address, so the service calls Telegram.
+        for key in ("ANALYTICS_TELEGRAM_TOKEN", "ANALYTICS_TELEGRAM_CHAT_ID", "ANALYTICS_TELEGRAM_OWNER_ID"):
+            self.assertIn("      " + key + ": ${" + key + ":-}\n", analytics)
         # The backend's database as its reader alone, whose URL arrives only with its password, and the owner's zone.
         self.assertEqual(sorted(name for name, block in blocks.items() if "ANALYTICS_READER_DB_PASSWORD" in block),
                          ["analytics", "analytics-db"])
@@ -2070,7 +2121,7 @@ class DeployWorkflowTest(unittest.TestCase):
                       analytics)
         self.assertIn("      ANALYTICS_DATABASE_URL: postgresql://windmill_analytics:${ANALYTICS_DB_PASSWORD:-}@db:5432/"
                       "windmill_analytics\n", analytics)
-        for absent in ("\n    ports:", "\n    networks:", "\n    expose:", "internal-doors", "TELEGRAM"):
+        for absent in ("\n    ports:", "\n    networks:", "\n    expose:", "internal-doors", "ANALYTICS_TELEGRAM_API_URL"):
             self.assertNotIn(absent, analytics)
         for present in ("\n    read_only: true\n", "\n      - /tmp:noexec,nosuid,size=1m,mode=1777\n",
                         "\n      core:\n        soft: 0\n        hard: 0\n", "\n    cap_drop: [ALL]\n",
@@ -2094,17 +2145,24 @@ class DeployWorkflowTest(unittest.TestCase):
         shutil.copyfile(SCRIPT.parents[2] / "backend/deploy/docker-compose.yml", work / "docker-compose.yml")
         (work / "roadmap-engine.env").write_text("")
         password = "0123456789abcdef" * 4
+        # The Telegram values as they are while rendered, and empty while the .env holds no line of them.
+        telegram = ("123456789:" + "A" * 35, "-1001234567890", "424242424")
         for reader, zone, url in ((password, "Etc/GMT+3", f"postgresql://windmill_analytics_reader:{password}@db:5432/windmill"),
                                   ("", "Etc/GMT+3", ""), (password, "", f"postgresql://windmill_analytics_reader:{password}@db:5432/windmill"),
                                   ("", "", "")):
             with self.subTest(reader=bool(reader), zone=bool(zone)):
+                sink = telegram if reader else ("", "", "")
+                lines = "".join(f"{key}={value}\n" for key, value in zip(
+                    ("ANALYTICS_TELEGRAM_TOKEN", "ANALYTICS_TELEGRAM_CHAT_ID", "ANALYTICS_TELEGRAM_OWNER_ID"), sink) if value)
                 (work / ".env").write_text("POSTGRES_PASSWORD=p\nDOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\n"
                                            "ACME_EMAIL=ops@example.invalid\nANALYTICS_DB_PASSWORD=" + "d" * 64 + "\n"
-                                           f"ANALYTICS_READER_DB_PASSWORD={reader}\nANALYTICS_TIME_ZONE={zone}\n")
+                                           f"ANALYTICS_READER_DB_PASSWORD={reader}\nANALYTICS_TIME_ZONE={zone}\n" + lines)
                 result = subprocess.run(["docker", "compose", "config", "--format", "json"], cwd=work, capture_output=True,
                                         text=True, timeout=60, check=True)
                 environment = json.loads(result.stdout)["services"]["analytics"]["environment"]
                 self.assertEqual((environment["ANALYTICS_READER_DATABASE_URL"], environment["ANALYTICS_TIME_ZONE"]), (url, zone))
+                self.assertEqual((environment["ANALYTICS_TELEGRAM_TOKEN"], environment["ANALYTICS_TELEGRAM_CHAT_ID"],
+                                  environment["ANALYTICS_TELEGRAM_OWNER_ID"]), sink)
 
     def test_windmill_one_settings_render_from_variables_to_the_server_and_default_to_closed(self):
         root = SCRIPT.parents[2]
