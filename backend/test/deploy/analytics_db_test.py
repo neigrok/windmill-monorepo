@@ -94,11 +94,14 @@ class AnalyticsDbTest(unittest.TestCase):
         again = [self.provision(one_shot) for one_shot in reversed(one_shots)]
 
         passed = {"subscriptions-db": "windmill_subscriptions", "ai-db": "windmill_ai", "analytics-db": "windmill_analytics"}
+        # Without the reader's secrets, analytics-db ends on a line that says so.
+        dark = {"analytics-db": "NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE "
+                                "are not set, so windmill_analytics_reader is not provisioned\n"}
         self.assertEqual([(result.returncode, result.stdout) for result in first + again], [
-            *[(0, f"PASS {passed[one_shot]} database: provisioned, refused to the backend role (rules installed)\n")
-              for one_shot in one_shots],
-            *[(0, f"PASS {passed[one_shot]} database: provisioned, refused to the backend role (rules unchanged)\n")
-              for one_shot in reversed(one_shots)]])
+            *[(0, f"PASS {passed[one_shot]} database: provisioned, refused to the backend role (rules installed)\n" +
+              dark.get(one_shot, "")) for one_shot in one_shots],
+            *[(0, f"PASS {passed[one_shot]} database: provisioned, refused to the backend role (rules unchanged)\n" +
+              dark.get(one_shot, "")) for one_shot in reversed(one_shots)]])
         self.assertEqual(self.hba(), written)
         self.assertTrue(written.startswith("# BEGIN windmill_ai: "))
         self.assertLess(written.index("# END windmill_ai\n"), written.index("# BEGIN windmill_analytics: "))

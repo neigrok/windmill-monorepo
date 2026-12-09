@@ -6,10 +6,14 @@
 # init that hands it the stop signal, as the cluster's OS user with the cluster's volume mounted, so it can rewrite
 # pg_hba.conf. Every step can run again.
 #
-# A ledger may have a reader of the backend's database, a role named after it with `_reader`: three more arguments name
-# the variable holding the reader's password, its pg_hba.conf rules and the SQL that gives it what it may call there.
-# analytics-db names windmill_analytics_reader so. The init hands its stop signal to this process alone, so the reader
-# is provisioned here too, in step 4, never by a script run after this one.
+# A ledger may have a reader of the backend's database, a role named after it with `_reader`: four more arguments name
+# the variable holding the reader's password, the variable holding the time zone it counts days in, its pg_hba.conf
+# rules and the SQL that gives it what it may call there. analytics-db names windmill_analytics_reader so. The init
+# hands its stop signal to this process alone, so the reader is provisioned here too, in step 4, never by a script run
+# after this one.
+#
+# It exits 0 once everything it provisions has passed, 3 once the ledger has and its reader has not, so the ledger's
+# service starts either way, and 1, or a stop's code, otherwise.
 #
 # psql reaches the cluster as the backend does: PGHOST, PGUSER (the backend's role, the cluster's superuser),
 # PGPASSWORD and PGDATABASE (the backend's database) are the backend's.
@@ -35,6 +39,7 @@ put_back() {
 
 finish() {
   trap '' HUP INT TERM
+  trap - ERR
   set +e
   if [[ -n "$replaced" ]] && put_back; then
     printf 'FAIL %s: the run ended before the rewritten pg_hba.conf was seen to hold, so pg_hba.conf as this run found it is in force\n' "$subject" >&2
@@ -51,15 +56,25 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap '' PIPE
 
+# The names given, as a sentence lists them: a, b and c.
+listing() {
+  local all=$1
+  shift
+  while [[ $# -gt 1 ]]; do
+    all+=", $1"
+    shift
+  done
+  printf '%s' "$all${1:+ and $1}"
+}
+
 # Every block pg_hba.conf may hold: one for each ledger and one for each ledger's reader.
 ledgers=(windmill_ai windmill_analytics windmill_subscriptions)
 readers=(windmill_analytics_reader)
-printf -v named '%s, ' "${ledgers[@]:0:${#ledgers[@]}-1}"
-named="${named%, } and ${ledgers[${#ledgers[@]}-1]}"
+named=$(listing "${ledgers[@]}")
 variable='^[A-Za-z_][A-Za-z0-9_]*$'
-if [[ ! ($# -eq 3 || $# -eq 6) || " ${ledgers[*]} " != *" $1 "* || ! "$2" =~ $variable ||
-      $# -eq 6 && (" ${readers[*]} " != *" ${1}_reader "* || ! "$4" =~ $variable) ]]; then
-  printf "FAIL ledger database: provision.sh takes one of %s, the variable holding its password and its rules, then, for a ledger with a reader, the variable holding the reader's password, its rules and its SQL\n" \
+if [[ ! ($# -eq 3 || $# -eq 7) || " ${ledgers[*]} " != *" $1 "* || ! "$2" =~ $variable ||
+      $# -eq 7 && (" ${readers[*]} " != *" ${1}_reader "* || ! "$4" =~ $variable || ! "$5" =~ $variable) ]]; then
+  printf "FAIL ledger database: provision.sh takes one of %s, the variable holding its password and its rules, then, for a ledger with a reader, the variables holding the reader's password and its time zone, its rules and its SQL\n" \
     "$named" >&2
   exit 1
 fi
@@ -67,18 +82,23 @@ ledger=$1
 password_variable=$2
 rules=$3
 reader=
-if [[ $# -eq 6 ]]; then
+if [[ $# -eq 7 ]]; then
   reader=${ledger}_reader
   reader_password_variable=$4
-  reader_rules=$5
-  reader_sql=$6
+  zone_variable=$5
+  reader_rules=$6
+  reader_sql=$7
 fi
 subject="$ledger database"
+failure_status=1
 
 fail() {
   printf 'FAIL %s: %s\n' "$subject" "$1" >&2
-  exit 1
+  exit "$failure_status"
 }
+# A command that fails where nothing checks it ends the run as fail does, so no failure leaves without its line.
+set -E
+trap 'fail "a command failed at line $LINENO of provision.sh"' ERR
 
 [[ -n "${!password_variable:-}" ]] || fail "$password_variable is not set"
 
@@ -122,7 +142,7 @@ take_back() {
 # step 1 tells. The third argument names whose way the rules close, and the rest is the command that answers once they
 # hold. `outcome` says whether the file changed.
 install_rules() {
-  local block=$1 block_rules=$2 whose=$3 next copy status=0 admits clear held_input
+  local block=$1 block_rules=$2 whose=$3 answer_file="$scratch/$1.answer" next copy status=0 admits clear held_input
   shift 3
   # `awk 1` ends every line of the rules with a newline, the last one included, so the end marker always stands on a
   # line of its own.
@@ -134,7 +154,7 @@ install_rules() {
   # The live file's leading blocks are read whole, this block dropped wherever it stands, and the rest kept as it is.
   # A marker names a block whole: windmill_analytics never names windmill_analytics_reader. A block left open would take
   # every line after it, and a block of another name than these would stand ahead of theirs, so either stops the run
-  # instead.
+  # instead; a name ending in _reader is told apart as a reader's.
   next=$(mktemp "$hba.next.XXXXXX")
   awk -v mine="$block" -v known=" ${ledgers[*]} ${readers[*]} " -v block="$scratch/block" '
     function marks(line, word, name,   after) {
@@ -146,7 +166,7 @@ install_rules() {
       name = substr($0, 9)
       sub(/[: \t].*/, "", name)
       if (index(known, " " name " ") == 0) {
-        forged = 1
+        forged = name ~ /_reader$/ ? 4 : 2
         exit
       }
     }
@@ -165,7 +185,7 @@ install_rules() {
     !inside { rest = rest $0 "\n" }
     marks($0, "END", mine) { inside = 0 }
     END {
-      if (forged) exit 2
+      if (forged) exit forged
       if (inside || open == mine) exit 1
       if (open != "") exit 3
       for (i = 1; i <= count; i++) if (order[i] < mine) printf "%s", text[order[i]]
@@ -177,12 +197,14 @@ install_rules() {
     0) ;;
     1) fail "pg_hba.conf holds a $block block with no end, so it is left as it was" ;;
     2) fail "pg_hba.conf holds a block marked as a ledger other than $named, so it is left as it was" ;;
-    3) fail "pg_hba.conf holds another ledger's block with no end, so it is left as it was" ;;
+    3) fail "pg_hba.conf holds another ledger's or reader's block with no end, so it is left as it was" ;;
+    4) fail "pg_hba.conf holds a block marked as a reader other than $(listing "${readers[@]}"), so it is left as it was" ;;
     *) fail "pg_hba.conf could not be rewritten, so it is left as it was" ;;
   esac
 
   # Postgres reads the rewrite where it stands, beside the live file, so included files resolve as they would for the
-  # cluster: comments, continued lines and included files alike.
+  # cluster: comments, continued lines and included files alike. Each block has an answer file of its own, so a block's
+  # read never finds another's answer.
   [[ -d "$scratch/cluster" ]] ||
     initdb --no-sync --no-instructions --auth=trust -D "$scratch/cluster" > "$scratch/initdb.log" 2>&1 ||
     fail "no Postgres could be set up here to read the rewritten pg_hba.conf, so it is left as it was"
@@ -190,7 +212,7 @@ install_rules() {
     -c windmill.role="$PGUSER" -c windmill.database="$PGDATABASE" \
     -c windmill.first="$(grep -n -m 1 "^# BEGIN $block:" "$next" | cut -d: -f1)" \
     -c windmill.last="$(grep -n -m 1 "^# END $block\$" "$next" | cut -d: -f1)" \
-    postgres > /dev/null 2>&1 <<SQL
+    postgres > /dev/null 2>&1 <<SQL ||
 copy (
   with backend_rule as (
     select rule_number, type, auth_method in ('trust', 'scram-sha-256', 'md5', 'password') as admits,
@@ -234,10 +256,11 @@ copy (
         where file_name = current_setting('hba_file')
           and line_number between current_setting('windmill.first')::int and current_setting('windmill.last')::int)
        as block
-) to '$scratch/answer';
+) to '$answer_file';
 
 SQL
-  read -r admits clear 2> /dev/null < "$scratch/answer" ||
+    fail "no Postgres here could read the rewritten pg_hba.conf, so it is left as it was"
+  read -r admits clear 2> /dev/null < "$answer_file" ||
     fail "no Postgres here could read the rewritten pg_hba.conf, so it is left as it was"
   [[ "$admits" == t ]] || fail "the rewritten pg_hba.conf would not admit the backend's role, so it is left as it was"
   [[ "$clear" == t ]] ||
@@ -350,48 +373,81 @@ admitted || fail "the backend's role no longer reaches its own database"
 
 printf 'PASS %s database: provisioned, refused to the backend role (rules %s)\n' "$ledger" "$outcome"
 
-# 4. The ledger's reader, when it has one and the reader's password is set; while it is empty nothing of the reader is
-#    made. Its rules go in as in step 1, in a block of their own, and hold once its role is refused the database
-#    `postgres`. The role then takes its password, and the reader's SQL runs in one transaction, as the backend's role
-#    in the backend's database. Over the network the reader signs in to the backend's database and is refused every
-#    ledger's and `postgres`, and the backend still reaches its own. As the reader, every table, view and sequence of
-#    the backend's database refuses it a read, and the database a temporary table.
-[[ -n "$reader" && -n "${!reader_password_variable:-}" ]] || exit 0
+# 4. The ledger's reader, when it has one. While its password or its time zone is empty, nothing of it is made, and a
+#    reader an earlier run made keeps its role and its rules but can no longer sign in, and loses its sessions. A time
+#    zone Postgres does not know leaves it as it is. Its rules go in as in step 1, in a block of their own, and hold
+#    once its role is refused the database `postgres`. The role then takes its password, and the reader's SQL runs in
+#    one transaction, as the backend's role in the backend's database, with the time zone as the psql variable `zone`.
+#    Over the network the reader signs in to the backend's database and is refused every ledger's and `postgres`, and
+#    the backend still reaches its own. Read from the catalog, which waits on no lock a table holds, the reader holds
+#    no privilege on a table, view, sequence or column of the backend's database, may make no temporary table and
+#    create nothing there, and may take no advisory lock and write no large object.
+[[ -n "$reader" ]] || exit 0
 subject="$reader role"
+failure_status=3
+if [[ -z "${!reader_password_variable:-}" || -z "${!zone_variable:-}" ]]; then
+  if [[ -z "${!reader_password_variable:-}" && -z "${!zone_variable:-}" ]]; then
+    why="$reader_password_variable and $zone_variable are not set"
+  elif [[ -z "${!reader_password_variable:-}" ]]; then
+    why="$reader_password_variable is not set"
+  else
+    why="$zone_variable is not set"
+  fi
+  made=$(psql -XAtq -v ON_ERROR_STOP=1 -v role="$reader" <<'SQL'
+select exists (select from pg_roles where rolname = :'role');
+SQL
+  ) || fail "whether the role exists could not be read"
+  if [[ "$made" == f ]]; then
+    printf 'NOTE %s: %s, so %s is not provisioned\n' "$subject" "$why" "$reader"
+    exit 0
+  fi
+  psql -XAq -v ON_ERROR_STOP=1 -v role="$reader" > /dev/null <<'SQL' || fail "the role could not be kept from signing in"
+alter role :"role" with nologin;
+select pg_terminate_backend(pid) from pg_stat_activity where usename = :'role';
+SQL
+  printf 'NOTE %s: %s, so %s cannot sign in\n' "$subject" "$why" "$reader"
+  exit 0
+fi
+known=$(psql -XAtq -v ON_ERROR_STOP=1 -v zone="${!zone_variable}" <<'SQL'
+select exists (select from pg_timezone_names where name = :'zone');
+SQL
+) || fail "the time zones Postgres knows could not be read"
+[[ "$known" == t ]] || fail "$zone_variable names no time zone Postgres knows, so the reader is left as it was"
 install_rules "$reader" "$reader_rules" "the reader's role" refused "$reader" postgres
 sign_in "$reader" "$reader_password_variable" || fail "the role could not be created"
-psql -XAq -1 -v ON_ERROR_STOP=1 -c 'set client_min_messages = warning' -f "$reader_sql" ||
-  fail "${reader_sql##*/} could not be applied"
+psql -XAq -1 -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v zone="${!zone_variable}" -c 'set client_min_messages = warning' \
+  -f "$reader_sql" || fail "${reader_sql##*/} could not be applied"
 PGPASSWORD=${!reader_password_variable} psql -XAtq "dbname=$PGDATABASE user=$reader" -c 'select 1' > /dev/null 2>&1 ||
   fail "the role $reader cannot sign in to the database $PGDATABASE"
 for database in "${ledgers[@]}" postgres; do
   refused "$reader" "$database" || fail "the role $reader reaches the database $database"
 done
 admitted || fail "the backend's role no longer reaches its own database"
-PGPASSWORD=${!reader_password_variable} psql -XAtq -v ON_ERROR_STOP=1 "dbname=$PGDATABASE user=$reader" \
-  > /dev/null 2>&1 <<'SQL' || fail "the role $reader reads a table or makes a temporary table in the database $PGDATABASE"
-do $$
-declare
-  relation regclass;
-begin
-  for relation in
-    select class.oid from pg_class class join pg_namespace namespace on namespace.oid = class.relnamespace
-    where class.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
-      and namespace.nspname <> 'information_schema' and namespace.nspname !~ '^pg_'
-  loop
-    begin
-      execute format('select from %s limit 1', relation);
-      raise exception 'read %', relation;
-    exception when insufficient_privilege then
-      null;
-    end;
-  end loop;
-  begin
-    create temporary table reader_probe ();
-    raise exception 'made a temporary table';
-  exception when insufficient_privilege then
-    null;
-  end;
-end $$;
+reached=$(psql -XAtq -v ON_ERROR_STOP=1 -v role="$reader" <<'SQL'
+select coalesce(string_agg(what, ', ' order by what), '') from (
+  select class.oid::regclass::text as what
+  from pg_class class join pg_namespace namespace on namespace.oid = class.relnamespace
+  where class.relkind in ('r', 'p', 'v', 'm', 'f', 'S')
+    and namespace.nspname <> 'information_schema' and namespace.nspname !~ '^pg_'
+    and case class.relkind
+          when 'S' then has_sequence_privilege(:'role', class.oid, 'USAGE, SELECT, UPDATE')
+          else has_table_privilege(:'role', class.oid, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+            or has_any_column_privilege(:'role', class.oid, 'SELECT, INSERT, UPDATE, REFERENCES')
+        end
+  union all
+  select privilege || ' on the database' from unnest(array['CREATE', 'TEMPORARY']) as privilege
+  where has_database_privilege(:'role', current_database(), privilege)
+  union all
+  select format('CREATE in the schema %I', nspname) from pg_namespace
+  where nspname <> 'information_schema' and nspname !~ '^pg_' and has_schema_privilege(:'role', oid, 'CREATE')
+  union all
+  select proc.oid::regprocedure::text from pg_proc proc
+  where proc.pronamespace = 'pg_catalog'::regnamespace
+    and (proc.proname like 'pg\_advisory\_%' or proc.proname like 'pg\_try\_advisory\_%'
+         or proc.proname in ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_put', 'lowrite', 'lo_import', 'lo_open'))
+    and has_function_privilege(:'role', proc.oid, 'EXECUTE')
+) as reached;
 SQL
+) || fail "what the role may do in the database $PGDATABASE could not be read"
+[[ -z "$reached" ]] || fail "the role $reader may use what it must not in the database $PGDATABASE: $reached"
 printf 'PASS %s role: provisioned, admitted to the database %s alone (rules %s)\n' "$reader" "$PGDATABASE" "$outcome"

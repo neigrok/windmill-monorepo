@@ -23,10 +23,13 @@ AI_DEPLOYED = ("PASS windmill_ai database: provisioned, refused to the backend r
                "PASS AI service: healthy on its pinned image\n")
 ANALYTICS_DARK = ("NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the "
                   "service is not started\n")
-ANALYTICS_DEPLOYED = ("PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n"
-                      "PASS analytics service: healthy on its pinned image\n")
-READER_DARK = ("NOTE analytics reader: ANALYTICS_READER_DB_PASSWORD is not set, so windmill_analytics_reader is not "
-               "provisioned\n")
+# The last line analytics-db prints, which the deploy shows: its reader's, here while neither of the reader's secrets
+# is set.
+READER_DARK = ("NOTE windmill_analytics_reader role: ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are not set, so "
+               "windmill_analytics_reader is not provisioned\n")
+READER_PASSED = ("PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone (rules "
+                 "unchanged)\n")
+ANALYTICS_DEPLOYED = READER_DARK + "PASS analytics service: healthy on its pinned image\n"
 DEPLOYED = ("PASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + ANALYTICS_DARK +
             "PASS deployed: immutable image, sync compatibility, process environment and Caddy verified; DB password preserved\n")
 SUBSCRIPTIONS_RED = "FAIL deploy: the subscription service did not pass; the backend is deployed and serving\n"
@@ -124,10 +127,8 @@ def compose(state, arguments):
     if command == ["ps", "-q", "analytics"]:
         return 0, state.get("analyticsRunning", "")
     if command == ["logs", "--no-log-prefix", "--tail", "1", "analytics-db"]:
-        return 0, "PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n"
+        return 0, state.get("analyticsProvisioningLine", READER_DARK)
     if command == ANALYTICS_UP[0][1:]:
-        # What compose takes the reader's password from: the environment, when the deploy sets it there, or else .env.
-        state["readerPasswordOverride"] = os.environ.get("ANALYTICS_READER_DB_PASSWORD")
         return 1 if state.get("analyticsProvisionUpFails") else 0, ""
     if command == ANALYTICS_UP[1][1:]:
         return 1 if state.get("analyticsUpFails") else 0, ""
@@ -452,7 +453,7 @@ class DeployProductionTest(unittest.TestCase):
         self.light_analytics()
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED.replace(ANALYTICS_DARK, ANALYTICS_DEPLOYED + READER_DARK), ""))
+                         (0, PROVISIONED + "\n" + DEPLOYED.replace(ANALYTICS_DARK, ANALYTICS_DEPLOYED), ""))
         self.assertEqual(result.replaced[-1], "NOTE analytics service: pulls this commit's image, since this commit's render "
                                               "holds no fingerprint for it\n")
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
@@ -471,15 +472,15 @@ class DeployProductionTest(unittest.TestCase):
             ["inspect", "--format", "{{.State.Status}} {{.State.ExitCode}}", "ai-provisioning-container"]])
 
     def test_an_analytics_password_that_is_not_hex_leaves_every_analytics_line_and_container_as_it_was(self):
-        live = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_READER_DB_PASSWORD=" + "b" * 64 + "\nANALYTICS_INPUTS=" +
-                "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n")
+        live = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_READER_DB_PASSWORD=" + "b" * 64 +
+                "\nANALYTICS_TIME_ZONE=Etc/GMT+3\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" + "7" * 64 + "\n")
         for password in ("e" * 63, "E" * 64, "malformed", "${PRIVATE_ANALYTICS_CANARY"):
             with self.subTest(password=password):
                 self.upload_candidate()
                 (self.work / ".env").write_text("IMAGE_TAG=old\nPOSTGRES_PASSWORD=live-secret\n" + live)
                 with (self.work / "rendered.env").open("a") as rendered:
                     rendered.write("ANALYTICS_INPUTS=" + "9" * 64 + "\nANALYTICS_DB_PASSWORD=" + password +
-                                   "\nANALYTICS_READER_DB_PASSWORD=" + "e" * 64 + "\n")
+                                   "\nANALYTICS_READER_DB_PASSWORD=" + "e" * 64 + "\nANALYTICS_TIME_ZONE=Etc/UTC\n")
                 self.state(commands=[])
                 result = self.deploy()
                 self.assertEqual((result.returncode, result.stderr.splitlines()[0]), (1,
@@ -491,21 +492,23 @@ class DeployProductionTest(unittest.TestCase):
                 self.assertEqual([command for command in self.state()["commands"]
                                   if any("analytics" in argument for argument in command)], [])
 
-    def test_with_the_reader_password_analytics_db_takes_it_from_the_promoted_env_and_no_note_is_printed(self):
+    def test_with_the_reader_password_and_time_zone_analytics_db_takes_them_from_the_promoted_env(self):
         self.light_analytics()
         with (self.work / "rendered.env").open("a") as rendered:
-            rendered.write("ANALYTICS_READER_DB_PASSWORD=" + "b" * 64 + "\n")
+            rendered.write("ANALYTICS_READER_DB_PASSWORD=" + "b" * 64 + "\nANALYTICS_TIME_ZONE=Etc/GMT+3\n")
+        self.state(analyticsProvisioningLine=READER_PASSED)
         result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED.replace(ANALYTICS_DARK, ANALYTICS_DEPLOYED), ""))
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, PROVISIONED + "\n" + DEPLOYED.replace(
+            ANALYTICS_DARK, READER_PASSED + "PASS analytics service: healthy on its pinned image\n"), ""))
         self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" + self.ai_env +
                          "ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\nANALYTICS_READER_DB_PASSWORD=" + "b" * 64 +
-                         "\nPOSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
-                         "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
+                         "\nANALYTICS_TIME_ZONE=Etc/GMT+3\nPOSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" +
+                         "a" * 64 + "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 +
                          "\nANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n")
-        self.assertIsNone(self.state()["readerPasswordOverride"])
+        self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
+                         ANALYTICS_UP)
 
-    def test_a_reader_password_that_is_not_hex_leaves_the_reader_as_it_was_and_turns_the_run_red_once_every_unit_deployed(self):
+    def test_a_reader_password_that_is_not_hex_is_not_taken_and_turns_the_run_red_once_every_unit_deployed(self):
         live = "ANALYTICS_READER_DB_PASSWORD=" + "d" * 64 + "\n"
         for lit in (True, False):
             for password in ("e" * 63, "E" * 64, "malformed", "${PRIVATE_READER_CANARY"):
@@ -515,24 +518,45 @@ class DeployProductionTest(unittest.TestCase):
                     if lit:
                         self.light_analytics()
                     with (self.work / "rendered.env").open("a") as rendered:
-                        rendered.write("ANALYTICS_READER_DB_PASSWORD=" + password + "\n")
-                    self.state(commands=[], readerPasswordOverride=None)
+                        rendered.write("ANALYTICS_READER_DB_PASSWORD=" + password + "\nANALYTICS_TIME_ZONE=Etc/UTC\n")
+                    self.state(commands=[], analyticsProvisioningLine=READER_PASSED)
                     result = self.deploy()
                     self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
                         PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED +
-                        (ANALYTICS_DEPLOYED if lit else ANALYTICS_DARK),
-                        "FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters, so "
-                        "windmill_analytics_reader is not provisioned; the backend is deployed and serving\n"
+                        (READER_PASSED + "PASS analytics service: healthy on its pinned image\n" if lit else ANALYTICS_DARK),
+                        "FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters, so the "
+                        "reader keeps the password it has; the backend is deployed and serving\n"
                         "FAIL deploy: the analytics reader did not pass; the backend is deployed and serving\n"))
                     self.assertEqual((self.work / ".env").read_text(), "IMAGE_TAG=new\nDOMAIN_APP=example.test\n" +
-                                     self.ai_env + ("ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n" if lit else "") + live +
+                                     self.ai_env + ("ANALYTICS_DB_PASSWORD=" + "e" * 64 + "\n" if lit else "") +
+                                     "ANALYTICS_TIME_ZONE=Etc/UTC\n" + live +
                                      "POSTGRES_PASSWORD=live-secret\nBACKEND_TAG=new\nSERVER_IMAGE=sha256:" + "a" * 64 +
                                      "\nSUBSCRIPTIONS_IMAGE=sha256:" + "b" * 64 + "\nAI_IMAGE=sha256:" + "d" * 64 + "\n" +
                                      ("ANALYTICS_IMAGE=sha256:" + "9" * 64 + "\n" if lit else ""))
-                    state = self.state()
-                    self.assertEqual([command for command in state["commands"] if command[:2] == ["compose", "up"]][-2:],
+                    self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
                                      ANALYTICS_UP if lit else AI_UP)
-                    self.assertEqual(state["readerPasswordOverride"], "" if lit else None)
+
+    def test_a_reader_analytics_db_could_not_provision_turns_the_run_red_and_the_analytics_service_still_starts(self):
+        failed = "FAIL windmill_analytics_reader role: reader.sql could not be applied\n"
+        for state, stderr in (
+                ({}, "FAIL deploy: the analytics reader did not pass; the backend is deployed and serving\n"),
+                ({"analyticsHealth": ["unhealthy"]},
+                 "FAIL analytics service was unhealthy after 0 s; the backend is deployed and serving\n"
+                 "FAIL deploy: the analytics service did not pass; the backend is deployed and serving\n")):
+            with self.subTest(state=state):
+                self.upload_candidate()
+                self.light_analytics()
+                self.state(commands=[], analyticsProvisioningOutcome="exited 3", analyticsProvisioningLine=failed,
+                           analyticsHealth=["healthy"])
+                self.state(**state)
+                result = self.deploy()
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (1,
+                    PROVISIONED + "\nPASS subscription service: healthy on its pinned image\n" + AI_DEPLOYED + failed +
+                    ("" if state else "PASS analytics service: healthy on its pinned image\n"),
+                    "FAIL analytics database's reader provisioning did not succeed; the backend is deployed and serving\n" +
+                    stderr))
+                self.assertEqual([command for command in self.state()["commands"] if command[:2] == ["compose", "up"]][-2:],
+                                 ANALYTICS_UP)
 
     def test_with_its_password_and_no_image_it_can_pin_analytics_keeps_its_live_image_or_is_left_as_it_was(self):
         absent = ("ANALYTICS_DB_PASSWORD=" + "d" * 64 + "\nANALYTICS_INPUTS=" + "0" * 64 + "\nANALYTICS_IMAGE=sha256:" +
@@ -614,12 +638,11 @@ class DeployProductionTest(unittest.TestCase):
                         "\nNOTE subscription service: nothing it is built from changed, so it keeps its image, sha256:" +
                         "c" * 64 + "\nNOTE AI service: nothing it is built from changed, so it keeps its image, sha256:" +
                         "f" * 64 + "\n")
-                started = (DEPLOYED.split(ANALYTICS_DARK)[0] +
-                           "PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n" +
+                started = (DEPLOYED.split(ANALYTICS_DARK)[0] + READER_DARK +
                            ("NOTE analytics service: its running container runs another image, so compose replaces it, "
                             "waiting up to 10 s for it to stop\nPASS analytics service: healthy on its pinned image\n"
                             if changed else "PASS analytics service: its running container kept, not recreated, healthy on "
-                            "its pinned image\n") + READER_DARK + DEPLOYED.split(ANALYTICS_DARK)[1])
+                            "its pinned image\n") + DEPLOYED.split(ANALYTICS_DARK)[1])
                 self.assertEqual((result.returncode, result.stdout, result.stderr), (0, kept + (
                     "" if changed else "NOTE analytics service: nothing it is built from changed, so it keeps its image, "
                     "sha256:" + "7" * 64 + "\n") + PROVISIONED + "\n" + started, ""))
@@ -1985,11 +2008,11 @@ class DeployWorkflowTest(unittest.TestCase):
                                              "SUBSCRIPTIONS_INTERNAL_TOKEN": value, "ANALYTICS_DB_PASSWORD": ""})
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
-    def test_the_analytics_passwords_render_once_and_only_empty_as_hex_or_as_the_word_malformed(self):
+    def test_the_analytics_secrets_render_once_and_only_empty_in_their_shape_or_as_the_word_malformed(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
         guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
-        guard += 'printf %s/%s "$ANALYTICS_DB_PASSWORD" "$ANALYTICS_READER_DB_PASSWORD"\n'
+        guard += 'printf %s/%s/%s "$ANALYTICS_DB_PASSWORD" "$ANALYTICS_READER_DB_PASSWORD" "${ANALYTICS_TIME_ZONE:-}"\n'
         required = {key: "configured" for key in ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD",
                                                   "RESEND_FROM", "CF_IPS")}
         required.update({"AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}", "AI_CARRY_KEY": "A" * 43,
@@ -2005,10 +2028,19 @@ class DeployWorkflowTest(unittest.TestCase):
                     result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
                                             env={**os.environ, **required, **passwords})
                     self.assertEqual((result.returncode, result.stdout + result.stderr),
-                                     (0, "/" + outcome if reader else outcome + "/"))
+                                     (0, "/" + outcome + "/" if reader else outcome + "//"))
+        for zone, outcome in (("", ""), ("Europe/Berlin", "Europe/Berlin"),
+                              ("America/Argentina/Buenos_Aires", "America/Argentina/Buenos_Aires"),
+                              ("Etc/GMT+3", "Etc/GMT+3"), ("Etc/GMT-14", "Etc/GMT-14"), ("Europe/Berlin\nx=1", "malformed"),
+                              ("Europe/Berlin ", "malformed"), ("${PRIVATE_ZONE_CANARY}", "malformed"), ("a" * 65, "malformed")):
+            with self.subTest(zone=zone):
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
+                                        env={**os.environ, **required, "ANALYTICS_DB_PASSWORD": "",
+                                             "ANALYTICS_READER_DB_PASSWORD": "", "ANALYTICS_TIME_ZONE": zone})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), (0, "//" + outcome))
         workflow = text.split("\n          main < /dev/null\n", 1)[0]
         render = re.search(r"for key in (POSTGRES_PASSWORD[\s\S]*?); do", workflow).group(1).split()
-        for key in ("ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD"):
+        for key in ("ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE"):
             self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
             self.assertEqual(render.count(key), 1)
         self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
@@ -2038,10 +2070,11 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("\n    depends_on:\n      ai-db:\n        condition: service_completed_successfully\n"
                       "      migrate:\n        condition: service_completed_successfully\n", blocks["analytics-db"])
         self.assertIn('\n    command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",\n'
-                      '              "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "/analytics-db/reader.pg_hba.conf",\n'
-                      '              "/analytics-db/reader.sql"]\n', blocks["analytics-db"])
+                      '              "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",\n'
+                      '              "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]\n', blocks["analytics-db"])
         self.assertEqual(environment("analytics-db"), ["PGHOST", "PGUSER", "PGPASSWORD", "PGDATABASE", "PGCONNECT_TIMEOUT",
-                                                       "ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD"])
+                                                       "ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD",
+                                                       "ANALYTICS_TIME_ZONE"])
 
     def test_windmill_one_settings_render_from_variables_to_the_server_and_default_to_closed(self):
         root = SCRIPT.parents[2]

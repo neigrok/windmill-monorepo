@@ -1,109 +1,174 @@
 -- What windmill_analytics_reader may do in the backend's database (docs/foundation/analytics-service.md §3.2): call the
--- functions in the schema analytics_reader, which count and return only counts, and nothing else. provision.sh applies
--- this file in one transaction, as the backend's role, each time analytics-db provisions the reader; every statement
--- can run again. A PL/pgSQL body holds no dependency on a column, so a backend migration that drops or renames one
--- still applies, and the function that reads it fails until this file reads it again.
+-- functions in the schema analytics_reader, which return counts and nothing else. provision.sh applies this file in one
+-- transaction, as the backend's role, each time analytics-db provisions the reader, with the psql variable `zone`: the
+-- owner's time zone, a name pg_timezone_names holds. Every statement can run again. Each grant and revoke is read from
+-- the catalog and issued only where it changes something, so a run with nothing to change rewrites no table's,
+-- column's, schema's or the database's privileges; the functions are made anew on every run. A PL/pgSQL body holds no
+-- dependency on a column, so a backend migration that drops or renames one still applies, and the function that reads
+-- it fails until this file reads it again.
 
 -- The definer owns the functions and reads, through them alone, the columns granted to it below. It cannot sign in.
-do $$
-begin
-  if not exists (select from pg_roles where rolname = 'windmill_analytics_definer') then
-    create role windmill_analytics_definer;
-  end if;
-end $$;
+select 'create role windmill_analytics_definer'
+where not exists (select from pg_roles where rolname = 'windmill_analytics_definer') \gexec
 alter role windmill_analytics_definer with nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
 
--- The reader holds at most two sessions, and none runs a statement past READER_STATEMENT_TIMEOUT (§13).
+-- The reader holds at most two sessions. Each starts under these limits, which a session may change for itself; the
+-- lock_timeout each function sets holds whatever the session set.
 alter role windmill_analytics_reader with connection limit 2;
 alter role windmill_analytics_reader set statement_timeout = '5s';
+alter role windmill_analytics_reader set lock_timeout = '1s';
+alter role windmill_analytics_reader set idle_in_transaction_session_timeout = '10s';
 
--- The definer reads these columns and no other column, table or sequence. Revoking a table's privileges revokes its
--- columns' too, so a grant made by hand does not outlive this file.
-revoke all on all tables in schema public from windmill_analytics_definer;
-revoke all on all sequences in schema public from windmill_analytics_definer;
-grant select (created_at) on public.users to windmill_analytics_definer;
-grant select (id, ts, name, user_id) on public.events to windmill_analytics_definer;
-grant select (production_access_until) on public.account_entitlements to windmill_analytics_definer;
-grant select (period_start_ms, refunded_at_ms) on public.period_grants to windmill_analytics_definer;
+-- Neither role holds a privilege on a whole table, view or sequence. Revoking one revokes it on each column too.
+select format('revoke %s on %s %s from %s', grant_.privilege_type,
+              case class.relkind when 'S' then 'sequence' else 'table' end, class.oid::regclass, grant_.grantee::regrole)
+from pg_class class, aclexplode(class.relacl) as grant_
+where grant_.grantee in ('windmill_analytics_definer'::regrole, 'windmill_analytics_reader'::regrole) \gexec
 
--- The reader connects, uses the schema and executes its functions. It reads no table or sequence, and no role makes a
--- temporary table here but the backend's, which owns the database and keeps TEMPORARY with it.
-revoke all on all tables in schema public from windmill_analytics_reader;
-revoke all on all sequences in schema public from windmill_analytics_reader;
-revoke all on database windmill from windmill_analytics_reader;
-grant connect on database windmill to windmill_analytics_reader;
-revoke temporary on database windmill from public;
+-- The definer reads these columns, and neither role holds any other privilege on a column.
+with wanted (relation, column_name) as (
+  values ('public.users'::regclass, 'created_at'::name),
+         ('public.events'::regclass, 'id'::name), ('public.events'::regclass, 'ts'::name),
+         ('public.events'::regclass, 'name'::name), ('public.events'::regclass, 'user_id'::name),
+         ('public.account_entitlements'::regclass, 'production_access_until'::name),
+         ('public.period_grants'::regclass, 'period_start_ms'::name),
+         ('public.period_grants'::regclass, 'refunded_at_ms'::name)
+), held as (
+  select attribute.attrelid::regclass as relation, attribute.attname as column_name, grant_.grantee,
+         grant_.privilege_type,
+         grant_.grantee = 'windmill_analytics_definer'::regrole and grant_.privilege_type = 'SELECT'
+           and not grant_.is_grantable and (attribute.attrelid::regclass, attribute.attname) in (select * from wanted)
+           as kept
+  from pg_attribute attribute, aclexplode(attribute.attacl) as grant_
+  where grant_.grantee in ('windmill_analytics_definer'::regrole, 'windmill_analytics_reader'::regrole)
+)
+select statement from (
+  select 1 as step, format('revoke %s (%I) on table %s from %s', privilege_type, column_name, relation,
+                           grantee::regrole) as statement
+  from held where not kept
+  union all
+  select 2, format('grant select (%I) on table %s to windmill_analytics_definer', column_name, relation)
+  from wanted where (relation, column_name) not in (select relation, column_name from held where kept)
+) as statements order by step \gexec
 
+-- The reader connects to this database and does nothing else in it, and no role makes a temporary table here but the
+-- backend's, which owns the database and keeps TEMPORARY with it.
+select statement from (
+  select 1 as step, format('revoke %s on database %I from %s', grant_.privilege_type, database.datname,
+                           case grant_.grantee when 0 then 'public' else grant_.grantee::regrole::text end) as statement
+  from pg_database database, aclexplode(coalesce(database.datacl, acldefault('d', database.datdba))) as grant_
+  where database.datname = current_database()
+    and (grant_.grantee = 'windmill_analytics_reader'::regrole and (grant_.privilege_type <> 'CONNECT' or grant_.is_grantable)
+         or grant_.grantee = 0 and grant_.privilege_type = 'TEMPORARY')
+  union all
+  select 2, format('grant connect on database %I to windmill_analytics_reader', database.datname)
+  from pg_database database
+  where database.datname = current_database() and not exists (
+    select from aclexplode(database.datacl) as grant_
+    where grant_.grantee = 'windmill_analytics_reader'::regrole and grant_.privilege_type = 'CONNECT'
+      and not grant_.is_grantable)
+) as statements order by step \gexec
+
+-- No role but the backend's takes an advisory lock here, where the backend takes its own, or writes a large object:
+-- every role may otherwise, through PUBLIC, and the reader is one.
+select format('revoke execute on function %s from public', proc.oid::regprocedure)
+from pg_proc proc
+where proc.pronamespace = 'pg_catalog'::regnamespace
+  and (proc.proname like 'pg\_advisory\_%' or proc.proname like 'pg\_try\_advisory\_%'
+       or proc.proname in ('lo_create', 'lo_creat', 'lo_from_bytea', 'lo_put', 'lowrite', 'lo_import', 'lo_open'))
+  and exists (select from aclexplode(coalesce(proc.proacl, acldefault('f', proc.proowner))) as grant_
+              where grant_.grantee = 0) \gexec
+
+-- The definer owns the schema, and the reader uses it and does nothing else in it.
 create schema if not exists analytics_reader authorization windmill_analytics_definer;
-alter schema analytics_reader owner to windmill_analytics_definer;
-revoke all on schema analytics_reader from public;
-grant usage on schema analytics_reader to windmill_analytics_reader;
+select 'alter schema analytics_reader owner to windmill_analytics_definer'
+from pg_namespace where nspname = 'analytics_reader' and nspowner <> 'windmill_analytics_definer'::regrole \gexec
+select statement from (
+  select 1 as step, format('revoke %s on schema analytics_reader from %s', grant_.privilege_type,
+                           case grant_.grantee when 0 then 'public' else grant_.grantee::regrole::text end) as statement
+  from pg_namespace namespace, aclexplode(namespace.nspacl) as grant_
+  where namespace.nspname = 'analytics_reader' and grant_.grantee <> namespace.nspowner
+    and not (grant_.grantee = 'windmill_analytics_reader'::regrole and grant_.privilege_type = 'USAGE'
+             and not grant_.is_grantable)
+  union all
+  select 2, 'grant usage on schema analytics_reader to windmill_analytics_reader'
+  from pg_namespace namespace
+  where namespace.nspname = 'analytics_reader' and not exists (
+    select from aclexplode(namespace.nspacl) as grant_
+    where grant_.grantee = 'windmill_analytics_reader'::regrole and grant_.privilege_type = 'USAGE'
+      and not grant_.is_grantable)
+) as statements order by step \gexec
 
--- The schema holds the functions below and no other. The definer makes them, so it owns them. Each runs as the
--- definer, with a search_path no caller can change, and names every table by its schema.
+-- The schema holds the functions below and no other, whoever made them: a restore leaves them its own role's. The
+-- definer makes them, so it owns them. Each runs as the definer, with a search_path no caller can change, names every
+-- table by its schema, waits at most a second for a lock whatever its caller set, and runs in the owner's time zone, so
+-- a day runs from its midnight to the next there.
+select format('drop function %s', oid::regprocedure) from pg_proc
+where pronamespace = 'analytics_reader'::regnamespace \gexec
 set local role windmill_analytics_definer;
-do $$
-declare
-  stale regprocedure;
+
+-- Accounts created on day.
+create function analytics_reader.accounts_created(day date) returns bigint
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
-  for stale in select oid from pg_proc where pronamespace = 'analytics_reader'::regnamespace loop
-    execute format('drop function %s', stale);
-  end loop;
+  return (select count(*) from public.users where created_at >= day::timestamptz and created_at < (day + 1)::timestamptz);
 end $$;
 
--- Accounts created in [from_at, to_at).
-create function analytics_reader.accounts_created(from_at timestamptz, to_at timestamptz) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
-begin
-  return (select count(*) from public.users where created_at >= from_at and created_at < to_at);
-end $$;
-
--- Accounts that recorded an event named in event_names in [from_at, to_at), each counted once: an account id leaves
--- this function only as part of that count.
-create function analytics_reader.accounts_active(from_at timestamptz, to_at timestamptz, event_names text[])
-returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+-- Accounts that recorded an event named in event_names on day, each counted once: an account id leaves this function
+-- only as part of that count.
+create function analytics_reader.accounts_active(day date, event_names text[]) returns bigint
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
   return (select count(distinct user_id) from public.events
-          where ts >= from_at and ts < to_at and name = any (event_names));
+          where ts >= day::timestamptz and ts < (day + 1)::timestamptz and name = any (event_names));
 end $$;
 
--- The highest id of an event recorded before before_at, or 0: how far a cursor over events may move.
+-- The highest id of an event recorded before the minute before_at falls in, or 0: how far a cursor over events may move.
+-- It tells an event's time to the minute, never finer.
 create function analytics_reader.events_cursor(before_at timestamptz) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
-  return (select coalesce(max(id), 0) from public.events where ts < before_at);
+  return (select coalesce(max(id), 0) from public.events where ts < date_trunc('minute', before_at));
 end $$;
 
 -- Events named event_name with an id past after_id and up to through_id.
 create function analytics_reader.events_counted(after_id bigint, through_id bigint, event_name text) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
   return (select count(*) from public.events where id > after_id and id <= through_id and name = event_name);
 end $$;
 
--- Accounts whose production access holds at as_of; access holds until its epoch millisecond.
-create function analytics_reader.one_paying(as_of timestamptz) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+-- Accounts whose production access holds now; access holds until its epoch millisecond.
+create function analytics_reader.one_paying() returns bigint
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
   return (select count(*) from public.account_entitlements
-          where production_access_until > extract(epoch from as_of) * 1000);
+          where production_access_until > extract(epoch from now()) * 1000);
 end $$;
 
--- Paid production periods that started in [from_at, to_at).
-create function analytics_reader.one_periods_started(from_at timestamptz, to_at timestamptz) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+-- Paid production periods that started on day.
+create function analytics_reader.one_periods_started(day date) returns bigint
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
   return (select count(*) from public.period_grants
-          where period_start_ms >= extract(epoch from from_at) * 1000 and period_start_ms < extract(epoch from to_at) * 1000);
+          where period_start_ms >= extract(epoch from day::timestamptz) * 1000
+            and period_start_ms < extract(epoch from (day + 1)::timestamptz) * 1000);
 end $$;
 
--- Paid production periods refunded in [from_at, to_at).
-create function analytics_reader.one_periods_refunded(from_at timestamptz, to_at timestamptz) returns bigint
-language plpgsql stable security definer set search_path = pg_catalog, pg_temp as $$
+-- Paid production periods refunded on day.
+create function analytics_reader.one_periods_refunded(day date) returns bigint
+language plpgsql stable security definer
+set search_path = pg_catalog, pg_temp set lock_timeout = '1s' set timezone = :'zone' as $$
 begin
   return (select count(*) from public.period_grants
-          where refunded_at_ms >= extract(epoch from from_at) * 1000 and refunded_at_ms < extract(epoch from to_at) * 1000);
+          where refunded_at_ms >= extract(epoch from day::timestamptz) * 1000
+            and refunded_at_ms < extract(epoch from (day + 1)::timestamptz) * 1000);
 end $$;
 
 revoke all on all functions in schema analytics_reader from public;

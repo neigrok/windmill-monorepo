@@ -128,16 +128,17 @@ A healthy container has logged `service.start`, `store.migrate` and either `lock
 ## Its reader of the backend's database
 
 `windmill_analytics_reader` may call the count functions in the schema `analytics_reader` of the backend's database,
-`windmill`, and nothing else. No process signs in as it yet. `analytics-db` provisions it on every deploy while
-`ANALYTICS_READER_DB_PASSWORD` is set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`,
-`FAIL windmill_analytics_reader role: <what failed>`, `NOTE analytics reader: …` while the secret is empty, or `FAIL
-analytics reader: …` while it is not 64 lowercase hex characters
+`windmill`, and nothing else; they count by day in the owner's time zone, `ANALYTICS_TIME_ZONE`. No process signs in
+as it yet. `analytics-db` provisions it on every deploy while `ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE`
+are set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`, `FAIL windmill_analytics_reader
+role: <what failed>`, `NOTE windmill_analytics_reader role: …` while either secret is empty, or `FAIL analytics
+reader: …` while the password is not 64 lowercase hex characters
 ([deployment runbook](../../backend/deploy/README.md#the-reader-of-the-backends-database)). To call a function as the
 reader, from `~/windmill`:
 
 ```sh
 PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose exec -T -e PGPASSWORD db \
-  psql "host=db user=windmill_analytics_reader dbname=windmill" -XAtc 'select analytics_reader.one_paying(now())'
+  psql "host=db user=windmill_analytics_reader dbname=windmill" -XAtc 'select analytics_reader.one_paying()'
 ```
 
 ## Memory limit
