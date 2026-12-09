@@ -83,6 +83,13 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     private fun <T> pullerBackoff(body: SenderWait.(Long) -> T): T { val now = mono(); return synchronized(pullerWait) { pullerWait.body(now) } }
     // A puller that has not failed reads no clock to know it may step.
     private fun pullerDue() = synchronized(pullerWait) { pullerWait.k == 0 } || pullerBackoff { due(it) }
+    // The changes that may leave something to send.
+    private val sending = setOf(EngineOperation.commit, EngineOperation.undo, EngineOperation.release, EngineOperation.lifecycle, EngineOperation.subscription)
+    // A change kicks the backoffs it starts over under the write that made it, so no kick lands after a later step's failure and undoes that step's backoff: one that may leave something to send kicks the sender's, and a lifecycle change, as a sign-in, a sign-out or another replica, the puller's.
+    private val startOver: (Engine.Invalidation) -> Unit = { change ->
+        if (change.operation in sending) senderBackoff { kick(it) }
+        if (change.operation == EngineOperation.lifecycle) pullerBackoff { kick(it) }
+    }
     @Volatile private var pullFloor = 0L
     private val nextPull = mutableMapOf<ScopeRef, Long>()
     private val pullWanted = ConcurrentHashMap.newKeySet<ScopeRef>()
@@ -180,16 +187,12 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         }
     }
     init {
+        engine.changeListeners.add(startOver)
         launchWorker(EngineOperation.sync) { engine.changes.collect { change ->
             if (change.version == Long.MIN_VALUE) { close(); return@collect }
             heldWake.trySend(Unit)
             when (change.operation) {
-                EngineOperation.commit, EngineOperation.undo, EngineOperation.release, EngineOperation.lifecycle, EngineOperation.subscription -> {
-                    senderBackoff { kick(it) }; senderWake.trySend(Unit)
-                    // A sign-in, a sign-out or another replica starts the puller's backoff over.
-                    if (change.operation == EngineOperation.lifecycle) pullerBackoff { kick(it) }
-                    engine.subscriptions(products).forEach(pullWanted::add); pullerWake.trySend(Unit); liveWake.trySend(Unit)
-                }
+                in sending -> { senderWake.trySend(Unit); engine.subscriptions(products).forEach(pullWanted::add); pullerWake.trySend(Unit); liveWake.trySend(Unit) }
                 EngineOperation.push -> { engine.subscriptions(products).forEach(pullWanted::add); pullerWake.trySend(Unit) }
                 EngineOperation.pull, EngineOperation.live -> liveWake.trySend(Unit)
                 else -> Unit
@@ -314,14 +317,16 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     fun enter() {
         if (!activityAllowed()) return
         heldWake.trySend(Unit)
-        engine.lock.withLock { if (!foreground) { foreground = true; readinessGeneration++ } }
+        // A return, here or to the network, kicks the backoffs before it lets a step start, so a step that starts as it lands and fails keeps its backoff.
         senderBackoff { kick(it) }; pullerBackoff { kick(it) }
+        engine.lock.withLock { if (!foreground) { foreground = true; readinessGeneration++ } }
         // The scopes it wants read the engine, which may be closed by now; a worker answers that.
         launchWorker(EngineOperation.sync) { engine.subscriptions(products).forEach(pullWanted::add); wakeAll() }
     }
     fun connectivity(online: Boolean) {
         if (!activityAllowed()) return
         heldWake.trySend(Unit)
+        senderBackoff { kick(it) }; pullerBackoff { kick(it) }
         val reconnected = engine.lock.withLock {
             val wasOnline = this.online
             if (wasOnline != online) readinessGeneration++
@@ -335,7 +340,6 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
             val account = engine.lock.withLock { engine.device.current().takeIf { it.state == "bound" }?.account }
             account?.let { storageIO { tokens.token(it) } }?.let { hello(it, activityAllowed) }
         }
-        senderBackoff { kick(it) }; pullerBackoff { kick(it) }
         // The scopes it wants read the engine, which may be closed by now; a worker answers that.
         launchWorker(EngineOperation.sync) { engine.subscriptions(products).forEach(pullWanted::add); wakeAll() }
     }
@@ -809,6 +813,6 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         withTimeoutOrNull(timeoutMs) { scope.coroutineContext[Job]?.join() }
     }
     override fun close() {
-        if (!closed) { closed = true; activePush?.cancel(); closeLive(); scope.cancel(); senderWake.close(); pullerWake.close(); liveWake.close(); heldWake.close() }
+        if (!closed) { closed = true; engine.changeListeners.remove(startOver); activePush?.cancel(); closeLive(); scope.cancel(); senderWake.close(); pullerWake.close(); liveWake.close(); heldWake.close() }
     }
 }

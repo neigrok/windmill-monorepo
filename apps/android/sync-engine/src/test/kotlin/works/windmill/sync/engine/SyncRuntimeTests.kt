@@ -868,21 +868,14 @@ class SyncRuntimeTests {
             val completions = workers.map { worker -> CompletableDeferred<Throwable?>().also { ended ->
                 worker.invokeOnCompletion { ended.complete(it) }
             } }
-            val entered = CompletableDeferred<Unit>()
-            val release = java.util.concurrent.CountDownLatch(1)
-            val once = AtomicBoolean(true)
-            fixture.clock.beforeReading = {
-                if (once.compareAndSet(true, false)) {
-                    entered.complete(Unit)
-                    check(release.await(2, java.util.concurrent.TimeUnit.SECONDS))
-                }
-            }
+            // The change collector hears the subscription and waits, inside its callback, for the engine's lock this thread holds while the engine closes.
+            fixture.engine.lock.lock()
             try {
                 fixture.engine.subscribe(product)
-                withTimeout(2_000) { entered.await() }
+                until { Thread.getAllStackTraces().keys.any { it.name.contains("@sync#") && fixture.engine.lock.hasQueuedThread(it) } }
                 if (closeRuntime) fixture.runtime.close()
                 fixture.engine.close()
-            } finally { release.countDown() }
+            } finally { fixture.engine.lock.unlock() }
             withTimeout(2_000) { workers.joinAll() }
             assertTrue(owner.isCancelled)
             assertTrue(completions.map { it.await() }.all { it == null || it is CancellationException })
@@ -894,22 +887,29 @@ class SyncRuntimeTests {
         for (cancelled in listOf(false, true)) Fixture().use { fixture ->
             val owner = (SyncRuntime::class.java.getDeclaredField("scope").also { it.isAccessible = true }
                 .get(fixture.runtime) as CoroutineScope).coroutineContext[Job]!!
-            val collector = owner.children.first()
-            val completion = CompletableDeferred<Throwable?>()
-            collector.invokeOnCompletion { completion.complete(it) }
+            val workers = owner.children.toSet()
+            val entered = CompletableDeferred<Unit>()
+            val release = java.util.concurrent.CountDownLatch(1)
             val once = AtomicBoolean(true)
+            // The hello a re-authentication starts runs on a worker of its own and reads the clock as it sends.
             fixture.clock.beforeReading = {
-                if (once.compareAndSet(true, false)) {
+                if (Thread.currentThread().name.contains("@hello#") && once.compareAndSet(true, false)) {
+                    entered.complete(Unit)
+                    release.await(2, java.util.concurrent.TimeUnit.SECONDS)
                     if (cancelled) throw CancellationException("cancelled")
                     throw java.io.IOException("secret-token/private-content")
                 }
             }
-            fixture.engine.subscribe(product)
+            fixture.runtime.reauthenticate("token:A")
+            withTimeout(2_000) { entered.await() }
+            val completion = CompletableDeferred<Throwable?>()
+            owner.children.single { it !in workers }.invokeOnCompletion { completion.complete(it) }
+            release.countDown()
             val failure = withTimeout(2_000) { completion.await() }
             if (cancelled) assertTrue(failure is CancellationException) else assertNull(failure)
             fixture.engine.report(EngineOperation.hello, EngineOutcome.refused)
             until { fixture.events.any { it.operation == EngineOperation.hello && it.outcome == EngineOutcome.refused } }
-            assertEquals(if (cancelled) emptyList() else listOf(EngineEvent(EngineOperation.sync, EngineOutcome.failure)),
+            assertEquals(if (cancelled) emptyList() else listOf(EngineEvent(EngineOperation.hello, EngineOutcome.failure)),
                 fixture.events.filter { it.outcome == EngineOutcome.failure })
             assertTrue(owner.isActive)
         }
@@ -2200,6 +2200,71 @@ class SyncRuntimeTests {
         }
     }
 
+    // A return to the foreground or to the network kicks the backoffs before it lets a step start, so a step that starts as it lands and fails keeps the backoff its failure set.
+    @Test fun aStepThatStartsAsAReturnLandsKeepsItsBackoff() = runBlocking {
+        for (network in listOf(false, true)) {
+            val clock = Clock()
+            val time = VirtualTime(clock)
+            Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+                fixture.transport.failPull = true
+                if (network) { fixture.runtime.connectivity(false); fixture.runtime.enter() }
+                until { time.rests(EngineOperation.pull) }
+                val returning = Thread.currentThread()
+                val once = AtomicBoolean(true)
+                // As the return reads the clock for its kicks, a commit wakes the puller, which steps if the return already lets it.
+                clock.beforeReading = {
+                    if (Thread.currentThread() === returning && once.compareAndSet(true, false)) {
+                        val slept = time.begun(EngineOperation.pull)
+                        fixture.create()
+                        runBlocking { until { time.begun(EngineOperation.pull) > slept } }
+                    }
+                }
+                if (network) fixture.runtime.connectivity(true) else fixture.runtime.enter()
+                assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get))
+            }
+        }
+    }
+
+    // The change collector's first clock read waits until the first pull has failed, so a kick it made for the fixture's sign-in would land after that failure: the sign-in starts the puller's backoff over as it is made, and the failure's backoff stands.
+    @Test fun aSignInHeardAfterAFailedPullLeavesItsBackoff() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        val failed = java.util.concurrent.CountDownLatch(1)
+        val held = AtomicBoolean(false)
+        clock.beforeReading = { if (Thread.currentThread().name.contains("@sync#") && held.compareAndSet(false, true)) failed.await(2, java.util.concurrent.TimeUnit.SECONDS) }
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            fixture.transport.failPull = true
+            fixture.runtime.enter()
+            until { fixture.transport.pulling.get() == 1 && time.rests(EngineOperation.pull) }
+            failed.countDown()
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get))
+        }
+    }
+
+    // The change collector's first clock read waits until the first push has failed, so a kick it made for the fixture's sign-in or a commit would land after that failure: each starts the sender's backoff over as it is made, and the failure's backoff stands.
+    @Test fun aCommitHeardAfterAFailedPushLeavesItsBackoff() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        val failed = java.util.concurrent.CountDownLatch(1)
+        val held = AtomicBoolean(false)
+        clock.beforeReading = { if (Thread.currentThread().name.contains("@sync#") && held.compareAndSet(false, true)) failed.await(2, java.util.concurrent.TimeUnit.SECONDS) }
+        Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
+            // The first pull's epoch kicks the sender as it lands, so once that pull has ended the kick is behind it, before there is
+            // anything to push.
+            fixture.transport.freshSockets = true
+            fixture.runtime.enter()
+            until { fixture.engine.device.current().meta["serverEpoch"] == Json.of("ep-1") && fixture.runtime.pulls.value.ended >= 1 }
+            // Offline, the commit is pushed once the network returns, whichever wake reaches the sender first.
+            fixture.runtime.connectivity(false)
+            fixture.transport.failPush = true
+            fixture.create()
+            fixture.runtime.connectivity(true)
+            until { fixture.transport.pushing.get() == 1 && time.rests(EngineOperation.push) }
+            failed.countDown()
+            assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.push, fixture.transport.pushing::get))
+        }
+    }
+
     // A store failure as a pull's answer applies is filed once, as `storage` by the transaction, never again as `pull`, and the puller goes
     // again on its own backoff ladder.
     @Test fun aStoreFailureWhileAPullAppliesFilesStorageOnceAndBacksOff() = runBlocking {
@@ -2276,15 +2341,13 @@ class SyncRuntimeTests {
             fixture.transport.freshSockets = true
             fixture.transport.failPull = true
             fixture.runtime.enter()
-            // The fixture's sign-in starts the puller's backoff over, and that start may land after the first failed pull and send one more at once.
-            until { fixture.transport.pulling.get() >= 1 && time.rests(EngineOperation.pull) }
+            until { fixture.transport.pulling.get() == 1 && time.rests(EngineOperation.pull) }
             time.turn(EngineOperation.pull)
-            until { fixture.transport.pulling.get() >= 2 && time.rests(EngineOperation.pull) }
-            val failed = fixture.transport.pulling.get()
+            until { fixture.transport.pulling.get() == 2 && time.rests(EngineOperation.pull) }
             fixture.transport.failPull = false
             fixture.runtime.leave()
             fixture.runtime.enter()
-            until { fixture.transport.pulling.get() > failed }
+            until { fixture.transport.pulling.get() >= 3 }
             assertEquals(1_000L, clock.wall - start)
         }
     }
