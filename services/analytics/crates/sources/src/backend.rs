@@ -5,6 +5,7 @@ use analytics_domain::{
 };
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
+use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
 
@@ -46,14 +47,91 @@ impl BackendSource {
     pub async fn read(&self, at: UnixMillis, counted: &Counted) -> Result<Answer, Cause> {
         let reading = async {
             let mut session = PgConnection::connect_with(&self.options).await?;
-            let answer = self.count(&mut session, at, counted).await;
+            let today: i32 = sqlx::query_scalar(
+                "SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date - date '1970-01-01'",
+            )
+            .bind(at.0)
+            .bind(&self.zone.0)
+            .fetch_one(&mut session)
+            .await?;
+            let paying: i64 = sqlx::query_scalar("SELECT analytics_reader.one_paying()")
+                .fetch_one(&mut session)
+                .await?;
+            let to: i64 = sqlx::query_scalar(
+                "SELECT analytics_reader.events_cursor(to_timestamp($1 / 1000.0))",
+            )
+            .bind(at.0 - CURSOR_LAG.as_millis() as i64)
+            .fetch_one(&mut session)
+            .await?;
+            let mut events = HashMap::new();
+            if let Some((from, to)) = EventStep::span(counted.cursor, EventId(to)) {
+                for event in Event::ALL {
+                    let count: i64 =
+                        sqlx::query_scalar("SELECT analytics_reader.events_counted($1, $2, $3)")
+                            .bind(from.0)
+                            .bind(to.0)
+                            .bind(event.as_str())
+                            .fetch_one(&mut session)
+                            .await?;
+                    events.insert(event, count);
+                }
+            }
+            let names = Product::ALL.map(|product| {
+                let names: Vec<&str> = Event::ALL
+                    .iter()
+                    .filter(|event| event.product() == product)
+                    .map(|event| event.as_str())
+                    .collect();
+                (product, names)
+            });
+            let mut days = Vec::new();
+            for day in counted.days_to_count(Day(today)) {
+                let created: i64 = sqlx::query_scalar(
+                    "SELECT analytics_reader.accounts_created(date '1970-01-01' + $1::int4)",
+                )
+                .bind(day.0)
+                .fetch_one(&mut session)
+                .await?;
+                let mut active = HashMap::new();
+                for (product, names) in &names {
+                    let count: i64 = sqlx::query_scalar(
+                        "SELECT analytics_reader.accounts_active(date '1970-01-01' + $1::int4, $2)",
+                    )
+                    .bind(day.0)
+                    .bind(names)
+                    .fetch_one(&mut session)
+                    .await?;
+                    active.insert(*product, count);
+                }
+                let (started, refunded): (i64, i64) = sqlx::query_as(
+                    "SELECT analytics_reader.one_periods_started(date '1970-01-01' + $1::int4), \
+                     analytics_reader.one_periods_refunded(date '1970-01-01' + $1::int4)",
+                )
+                .bind(day.0)
+                .fetch_one(&mut session)
+                .await?;
+                days.push(CountedDay::new(
+                    day,
+                    created,
+                    |product| active.get(&product).copied().unwrap_or(0),
+                    started,
+                    refunded,
+                ));
+            }
             let _ = session.close().await;
-            answer
+            Ok(Answer {
+                samples: vec![Sample::count(Metric::OnePaying, paying)],
+                days,
+                events: Some(EventStep::new(counted.cursor, EventId(to), |event| {
+                    events.get(&event).copied().unwrap_or(0)
+                })),
+                ..Answer::default()
+            })
         };
         tokio::time::timeout(READ_DEADLINE, reading)
             .await
             .map_err(|_| Cause::Timeout)?
-            .map_err(|error| match error {
+            .map_err(|error: sqlx::Error| match error {
                 sqlx::Error::Database(error) if error.code().as_deref() == Some("57014") => {
                     Cause::Timeout
                 }
@@ -70,96 +148,4 @@ impl BackendSource {
                 _ => Cause::Connect,
             })
     }
-
-    async fn count(
-        &self,
-        session: &mut PgConnection,
-        at: UnixMillis,
-        counted: &Counted,
-    ) -> Result<Answer, sqlx::Error> {
-        let today: i32 = sqlx::query_scalar(
-            "SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date - date '1970-01-01'",
-        )
-        .bind(at.0)
-        .bind(&self.zone.0)
-        .fetch_one(&mut *session)
-        .await?;
-        let paying: i64 = sqlx::query_scalar("SELECT analytics_reader.one_paying()")
-            .fetch_one(&mut *session)
-            .await?;
-        let lag = i64::try_from(CURSOR_LAG.as_millis()).unwrap_or(i64::MAX);
-        let cursor: i64 =
-            sqlx::query_scalar("SELECT analytics_reader.events_cursor(to_timestamp($1 / 1000.0))")
-                .bind(at.0.saturating_sub(lag))
-                .fetch_one(&mut *session)
-                .await?;
-        let to = EventId(cursor);
-        let mut events = Vec::new();
-        if let Some((from, to)) = EventStep::span(counted.cursor, to) {
-            for event in Event::ALL {
-                let count: i64 =
-                    sqlx::query_scalar("SELECT analytics_reader.events_counted($1, $2, $3)")
-                        .bind(from.0)
-                        .bind(to.0)
-                        .bind(event.as_str())
-                        .fetch_one(&mut *session)
-                        .await?;
-                events.push((event, count));
-            }
-        }
-        let mut days = Vec::new();
-        for day in counted.days_to_count(Day(today)) {
-            let created: i64 = sqlx::query_scalar(
-                "SELECT analytics_reader.accounts_created(date '1970-01-01' + $1::int4)",
-            )
-            .bind(day.0)
-            .fetch_one(&mut *session)
-            .await?;
-            let mut active = Vec::new();
-            for product in Product::ALL {
-                let names: Vec<&str> = Event::ALL
-                    .iter()
-                    .filter(|event| event.product() == product)
-                    .map(|event| event.as_str())
-                    .collect();
-                let count: i64 = sqlx::query_scalar(
-                    "SELECT analytics_reader.accounts_active(date '1970-01-01' + $1::int4, $2)",
-                )
-                .bind(day.0)
-                .bind(names)
-                .fetch_one(&mut *session)
-                .await?;
-                active.push((product, count));
-            }
-            let (started, refunded): (i64, i64) = sqlx::query_as(
-                "SELECT analytics_reader.one_periods_started(date '1970-01-01' + $1::int4), \
-                 analytics_reader.one_periods_refunded(date '1970-01-01' + $1::int4)",
-            )
-            .bind(day.0)
-            .fetch_one(&mut *session)
-            .await?;
-            days.push(CountedDay::new(
-                day,
-                created,
-                |product| count_of(&active, product),
-                started,
-                refunded,
-            ));
-        }
-        Ok(Answer {
-            samples: vec![Sample::count(Metric::OnePaying, paying)],
-            days,
-            events: Some(EventStep::new(counted.cursor, to, |event| {
-                count_of(&events, event)
-            })),
-            ..Answer::default()
-        })
-    }
-}
-
-fn count_of<T: PartialEq>(counts: &[(T, i64)], subject: T) -> i64 {
-    counts
-        .iter()
-        .find(|(counted, _)| *counted == subject)
-        .map_or(0, |(_, count)| *count)
 }
