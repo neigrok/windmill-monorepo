@@ -295,7 +295,7 @@ pub struct Reads {
     pub since: UnixMillis,
 }
 
-// The samples of `Reads`, each at the instant of the reading that kept it, and what the store knows of their source.
+// The samples of `Reads`, each at its reading's instant or, for a closed day's count, its day's close, and their source.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct History {
     read: ReadState,
@@ -1279,7 +1279,7 @@ mod tests {
     }
 
     #[test]
-    fn a_count_fires_while_its_window_holds_its_number_whether_kept_once_a_day_or_as_deltas() {
+    fn a_count_fires_while_its_window_holds_its_number_whether_counted_by_closed_day_or_by_step() {
         let refunded = Metric::OnePeriodsRefunded;
         let count = |reaches| {
             rule(
@@ -1308,22 +1308,22 @@ mod tests {
             |counted| Verdict::Firing(Firing::new(Severity::Warning, Facts::Count { counted }));
         let vectors = [
             (
-                "a day's count before the reading that keeps it",
+                "a day's count before its day closed",
                 judge(1, -1, &[(0, 1)]),
                 Verdict::Clear,
             ),
             (
-                "a day's count at the reading that keeps it",
+                "a day's count at the instant its day closed",
                 judge(1, 0, &[(0, 1)]),
                 counted(1),
             ),
             (
-                "a day's count until a day after its reading",
+                "a day's count until a day after its day closed",
                 judge(1, day - 1, &[(0, 1)]),
                 counted(1),
             ),
             (
-                "a day's count a day after its reading",
+                "a day's count a day after its day closed",
                 judge(1, day, &[(0, 1)]),
                 Verdict::Clear,
             ),
@@ -1338,7 +1338,27 @@ mod tests {
                 Verdict::Clear,
             ),
             (
-                "deltas reaching the number",
+                "missed days counted by one reading, each at its own close",
+                judge(
+                    1,
+                    35 * day + 600,
+                    &(1..=35)
+                        .map(|closed| (closed * day, i64::from(closed < 35) * 5))
+                        .collect::<Vec<_>>(),
+                ),
+                Verdict::Clear,
+            ),
+            (
+                "missed days counted by one reading, the last with a refund",
+                judge(
+                    1,
+                    35 * day + 600,
+                    &(1..=35).map(|closed| (closed * day, 1)).collect::<Vec<_>>(),
+                ),
+                counted(1),
+            ),
+            (
+                "steps reaching the number",
                 judge(
                     3,
                     day,
@@ -1352,12 +1372,12 @@ mod tests {
                 counted(3),
             ),
             (
-                "deltas short of the number",
+                "steps short of the number",
                 judge(3, day, &[(day - 36_000, 1), (day, 1)]),
                 Verdict::Clear,
             ),
             (
-                "deltas whose oldest left the window",
+                "steps whose oldest left the window",
                 judge(3, day, &[(0, 1), (day - 36_000, 1), (day, 1)]),
                 Verdict::Clear,
             ),

@@ -182,8 +182,9 @@ text.
 
 ### Rule kinds
 
-`Rule::reads(subject, now)` names the metrics an evaluation reads and from when; the caller loads those samples, each at
-the instant of the reading that kept it, into a `History` with the source's `ReadState`. `Rule::evaluate` answers
+`Rule::reads(subject, now)` names the metrics an evaluation reads and from when; the caller loads those samples into a
+`History` with the source's `ReadState`, each at the instant it stands for: the reading that took it, or, for a closed
+day's count, the instant that day closed in the owner's time zone. `Rule::evaluate` answers
 `Firing`, `Clear` or `Unknown`. A stale source answers `Unknown` for every kind (spec §5.2), and so does a pool its latest
 reading left unread. Money compares in 128-bit integers (spec INV-4).
 
@@ -200,9 +201,10 @@ reading left unread. Money compares in 128-bit integers (spec INV-4).
 - **`flag`** fires once the flag has been up for `duration`, from the first sample of its run of samples at 1 to the latest
   reading. A gap in the samples is not a fall: two samples at 1 with none at 0 between show it held between them. An open
   alert stays open while the flag is up and clears once a reading says it is down.
-- **`count`** sums the samples kept after `now − window` and up to `now`, and fires while the sum reaches `reaches`. Each
-  sample counts what no other sample of its metric counts, a delta since the last reading or a day's count kept once, at
-  the instant it was read, so a day's count holds its window for the window's length after the reading that kept it.
+- **`count`** sums the samples whose instant lies after `now − window` and up to `now`, and fires while the sum reaches
+  `reaches`. Each sample counts what no other sample of its metric counts: a step of events at the reading that took it,
+  or a closed day's count at the instant the day closed, so a day's count holds the window for the window's length after
+  its day closed, and a reading that counts several missed days at once never sums them into one window.
 
 The counts toward `CLEAR_AFTER` live in the `Firing` an alert keeps (`lower`, toward a fall, and `clear`, toward the
 clear), so a restart keeps them. `Unknown` changes nothing, the counts included.
