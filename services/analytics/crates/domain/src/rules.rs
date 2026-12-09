@@ -1585,6 +1585,28 @@ mod tests {
                 Verdict::Clear,
             ),
             (
+                "an open count whose window passed after its last reading",
+                rule(
+                    Kind::Count {
+                        window: minutes(30),
+                        reaches: 1,
+                        severity: Severity::Warning,
+                    },
+                    vec![refunded],
+                )
+                .evaluate(
+                    refunded,
+                    &history(Source::Backend, 0, &[(0, refunded, 1)]),
+                    at(31 * 60),
+                    Some(&Firing::new(
+                        Severity::Warning,
+                        Facts::Count { counted: 1 },
+                        at(0),
+                    )),
+                ),
+                Verdict::Clear,
+            ),
+            (
                 "a stale source",
                 count(1).evaluate(
                     refunded,
