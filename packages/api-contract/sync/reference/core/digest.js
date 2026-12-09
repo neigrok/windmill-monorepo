@@ -28,9 +28,9 @@ export function replaceRow(digestHex, before, after, hash = rowHash) {
   return toHex((next + MODULUS) % MODULUS);
 }
 
-// The hash of each stored row an engine hashed, kept by the row, as the client MAY keep it beside the row. A stored row
-// is replaced, never changed in place (§3.4), so its hash stands while the row does: a row is hashed once, and a change
-// that replaces it hashes it no second time.
+// The hash of each stored row an engine hashed, kept with the row's object, as the client MAY keep it beside the row. A
+// stored row is replaced, never changed in place (§3.4), so its hash stands while that object does: a change that replaces
+// the object hashes it no second time, and the same row read again as another object is hashed again.
 export class RowHashes {
   #hashes = new WeakMap();
 
