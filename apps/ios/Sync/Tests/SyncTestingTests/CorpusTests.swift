@@ -80,7 +80,7 @@ struct CorpusTests {
       #expect(reply.status == 200)
       var steps = PageApplier(registry: registry).steps(for: .ok(try PullResponse(json: reply.body)), to: request, account: account)
       while let step = steps.next(sizes: WriterSlices(.fixed(.init(chunkRows: 1))), settles: .max) {
-        _ = try store.apply(step, replica: replica, account: account, subscribed: .given([scope]), instance: &instance,
+        _ = try store.apply([step], replica: replica, account: account, subscribed: .given([scope]), instance: &instance,
           timing: .steady(send: instance.deviceNow, recv: instance.deviceNow), identities: identities)
       }
     }

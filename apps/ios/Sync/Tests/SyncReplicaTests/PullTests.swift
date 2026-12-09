@@ -182,6 +182,34 @@ struct PullTests {
     #expect(steps.next(sizes: one, settles: 1) == nil)
   }
 
+  // §2.5: the pages after a page's last chunk join its transaction whole while each fits its scope's chunk and their shares,
+  // a page without rows sharing one, fit the size for pages; steps a transaction left unapplied are taken again, in order.
+  @Test func pagesShareATransactionWhileTheyFitAndStepsPutBackAreTakenAgain() throws {
+    let (answer, request) = try Self.answerOfThreeCardsAndATreeReset()
+    let applier = PageApplier(registry: Self.probe)
+    let cards = { (rows: Range<Int>, isLast: Bool) in
+      PullStep.page(answer.pages[0], requested: Self.booted(seq: 0).cursor, chunk: PageChunk(rows: rows, isLast: isLast, settles: 1))
+    }
+    let reset = PullStep.page(answer.pages[1], requested: nil, chunk: PageChunk(rows: 0..<0, isLast: true, settles: 1))
+    let opening: [[PullStep]] = [[.sample(serverTime: 5_000)], [.epoch("ep-1")]]
+    let transactions = { (sizes: WriterSlicing.Sizes) in
+      Array(sequence(state: applier.steps(for: .ok(answer), to: request, account: "A")) { steps in
+        steps.nextTransaction(sizes: WriterSlices(.fixed(sizes)), settles: 1)
+      })
+    }
+    #expect(transactions(.init(chunkRows: 2)) == opening + [[cards(0..<2, false)], [cards(2..<3, true), reset]])
+    #expect(transactions(.init(chunkRows: 3, pageRows: 3)) == opening + [[cards(0..<3, true)], [reset]])
+    #expect(transactions(.init(chunkRows: 3, pageRows: 4)) == opening + [[cards(0..<3, true), reset]])
+    var steps = applier.steps(for: .ok(answer), to: request, account: "A")
+    let sizes = WriterSlices(.fixed(.init(chunkRows: 3)))
+    #expect((0..<3).compactMap { _ in steps.nextTransaction(sizes: sizes, settles: 1) } == opening + [[cards(0..<3, true), reset]])
+    steps.putBack([cards(0..<3, true), reset])
+    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == [cards(0..<3, true), reset])
+    steps.putBack([reset])
+    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == [reset])
+    #expect(steps.nextTransaction(sizes: sizes, settles: 1) == nil)
+  }
+
   // A size below one cuts one row, so a page always ends.
   @Test func aChunkOfNoRowsIsOneRow() throws {
     let (answer, _) = try Self.answerOfThreeCardsAndATreeReset()
@@ -405,13 +433,13 @@ struct PullTests {
     let whole = PageChunk.whole(page, settles: .max)
     let outcome = try applier.apply(page, requestedUnder: replica.cursors[page.scope]?.cursor, chunk: whole, to: &after,
                                     subscribed: everyScope, instance: instance).outcome
-    return (outcome?.rawValue ?? "nil", applier.next(after: page, chunk: whole, outcome, from: replica, in: after))
+    return (outcome?.rawValue ?? "nil", applier.next(after: page, chunk: whole, outcome, knownBefore: replica.known, in: after))
   }
 
   static func land(_ frame: LiveFrame, on replica: LoadedReplica) throws -> (String, [ScopeRef]) {
     let applier = PageApplier(registry: probe)
     var after = replica
     let outcome = try applier.apply(frame, to: &after, subscribed: everyScope, settling: .max, instance: instance).outcome
-    return (outcome.rawValue, applier.next(after: frame, outcome, from: replica, in: after))
+    return (outcome.rawValue, applier.next(after: frame, outcome, knownBefore: replica.known, in: after))
   }
 }

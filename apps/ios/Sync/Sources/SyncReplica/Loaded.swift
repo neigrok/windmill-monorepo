@@ -184,7 +184,8 @@ public struct LoadedReplica: Sendable {
   // The acked entries with an uncovered effect in `scope` its stored cursor now covers, in commit order; a partial load
   // reads its covered selection.
   public func covered(in scope: ScopeRef) -> [OutboxEntry] {
-    unloadedReads.require(entrySelection.all || entrySelection.covered?.scope == scope, .entries, "the covered entries of \(scope) were read but not loaded")
+    unloadedReads.require(entrySelection.all || entrySelection.covered.contains { $0.scope == scope }, .entries,
+                          "the covered entries of \(scope) were read but not loaded")
     return loadedEntries.map(\.entry).filter { entry in
       guard let predictions = entry.predictions else { return entry.scope == scope && covers(entry) }
       return predictions.contains { $0.scope == scope && !$0.covered && covers(entry, in: scope, at: $0.resultSeq) }

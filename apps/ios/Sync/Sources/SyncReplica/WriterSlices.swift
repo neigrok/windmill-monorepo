@@ -1,29 +1,35 @@
 import SyncCore
 
-// §2.5 the engine's sliced steps, a pull page's chunks, its settling slices and a push answer's result batches, and their sizes.
+// §2.5 the engine's sliced steps, a pull page's chunks, the pages that share a transaction, a page's settling slices and a
+// push answer's result batches, and their sizes.
 
 // How the engine sizes its sliced steps: each by how long the last of its kind held the writer, or every one alike.
 public enum WriterSlicing: Sendable, Hashable {
   case measured
   case fixed(Sizes)
 
-  // A chunk's rows, a settling slice's entries and a batch's results, one at least; measured sizes start at the defaults.
+  // A chunk's rows, the rows of pages that share a transaction (a page without rows counting one), a settling slice's
+  // entries and a batch's results, one at least; measured sizes start at the defaults.
   public struct Sizes: Sendable, Hashable {
     public let chunkRows: Int
+    public let pageRows: Int
     public let settleEntries: Int
     public let resultsPerBatch: Int
 
-    public init(chunkRows: Int = 64, settleEntries: Int = 32, resultsPerBatch: Int = 16) {
+    public init(chunkRows: Int = 64, pageRows: Int = 64, settleEntries: Int = 32, resultsPerBatch: Int = 16) {
       self.chunkRows = max(1, chunkRows)
+      self.pageRows = max(1, pageRows)
       self.settleEntries = max(1, settleEntries)
       self.resultsPerBatch = max(1, resultsPerBatch)
     }
   }
 }
 
-// A chunk is sized per scope, whose types set a row's cost; a settling slice and a batch per kind, an entry costing what its deltas do.
+// A chunk is sized per scope, whose types set a row's cost; the pages that share a transaction, a settling slice and a batch
+// per kind, each page bringing its own cursor and checks beside its rows, and an entry costing what its deltas do.
 public enum SlicedStep: Sendable, Hashable {
   case chunk(ScopeRef)
+  case pages
   case settle
   case results
 }
@@ -38,6 +44,7 @@ public struct WriterSlices: Sendable {
   let isMeasured: Bool
   let start: WriterSlicing.Sizes
   var chunkRows: [ScopeRef: Int] = [:]
+  var pageRows: Int
   var settleEntries: Int
   var resultsPerBatch: Int
 
@@ -50,6 +57,7 @@ public struct WriterSlices: Sendable {
       isMeasured = false
       start = sizes
     }
+    pageRows = start.pageRows
     settleEntries = start.settleEntries
     resultsPerBatch = start.resultsPerBatch
   }
@@ -57,6 +65,7 @@ public struct WriterSlices: Sendable {
   public func size(_ step: SlicedStep) -> Int {
     switch step {
     case .chunk(let scope): chunkRows[scope] ?? start.chunkRows
+    case .pages: pageRows
     case .settle: settleEntries
     case .results: resultsPerBatch
     }
@@ -68,9 +77,20 @@ public struct WriterSlices: Sendable {
     let next = Self.next(offered: size(step), took: taken, held: held)
     switch step {
     case .chunk(let scope): chunkRows[scope] = next
+    case .pages: pageRows = next
     case .settle: settleEntries = next
     case .results: resultsPerBatch = next
     }
+  }
+
+  // A transaction applied page chunks, each nil where it took nothing, and held the writer `held`: one sizes its scope's next
+  // chunk, several the next transaction of pages, each by its share.
+  public mutating func record(chunks: [(scope: ScopeRef, taken: PageChunk?)], held: Duration) {
+    guard chunks.count > 1 else {
+      if let only = chunks.first { record(.chunk(only.scope), took: only.taken?.rows.count ?? 0, held: held) }
+      return
+    }
+    record(.pages, took: chunks.reduce(0) { $0 + ($1.taken?.share ?? 0) }, held: held)
   }
 
   // A step that took nothing says nothing of the rate, and a hold too short for the clock to see doubles the size.

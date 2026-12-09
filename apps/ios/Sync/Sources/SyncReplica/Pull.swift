@@ -29,6 +29,20 @@ public enum PullStep: Sendable, Hashable {
   case page(PullPage, requested: String?, chunk: PageChunk)
 }
 
+// What a step of a pull answer did in its transaction: a page's outcome, nil for a chunk before its page's last and for a
+// step that is no page; whether entries the page's cursor covers are left to settle; and the scopes it leaves to pull.
+public struct AppliedStep: Sendable, Hashable {
+  public let outcome: PageOutcome?
+  public let unsettled: Bool
+  public let next: [ScopeRef]
+
+  public init(outcome: PageOutcome?, unsettled: Bool, next: [ScopeRef] = []) {
+    self.outcome = outcome
+    self.unsettled = unsettled
+    self.next = next
+  }
+}
+
 // §7.5 step 2 the rows of a page one transaction applies, in page order, the last settling `settles`; a whole page is one.
 public struct PageChunk: Sendable, Hashable {
   public let rows: Range<Int>
@@ -54,12 +68,16 @@ public struct PageChunk: Sendable, Hashable {
 
   public var isFirst: Bool { rows.lowerBound == 0 }
 
+  // What the chunk takes of a transaction that several pages share: its rows, one at least for its cursor and checks.
+  public var share: Int { max(1, rows.count) }
+
   public static func whole(_ page: PullPage, settles: Int) -> PageChunk {
     PageChunk(of: page, from: 0, size: .max, settles: settles)
   }
 }
 
-// §7.5 steps 1–2 a pull answer's transactions in order: the sample, then a 401's pause or a 200's epoch and pages, each chunk cut as taken.
+// §7.5 steps 1–2 a pull answer's transactions in order: the sample, then a 401's pause or a 200's epoch and pages, each chunk cut as
+// taken, and pages that fit the writer slice together sharing one.
 public struct PullSteps: Sendable {
   enum Part: Sendable {
     case step(PullStep)
@@ -81,6 +99,32 @@ public struct PullSteps: Sendable {
       if chunk.isLast { parts.removeFirst() } else { parts[0] = .page(page, requested: requested, row: chunk.rows.upperBound) }
       return .page(page, requested: requested, chunk: chunk)
     }
+  }
+
+  // The next transaction: a sample, a pause or an epoch alone; a page's next chunk as `next` cuts it; and after a page's last
+  // chunk the whole pages that follow, while each fits its scope's chunk and their shares fit what `sizes` gives pages that
+  // share a transaction.
+  public mutating func nextTransaction(sizes: WriterSlices, settles: Int) -> [PullStep]? {
+    guard let first = next(sizes: sizes, settles: settles) else { return nil }
+    guard case .page(_, _, let chunk) = first, chunk.isLast else { return [first] }
+    var steps = [first]
+    var taken = chunk.share
+    while case .page(let page, let requested, let row)? = parts.first {
+      let rest = PageChunk(of: page, from: row, size: .max, settles: settles)
+      guard rest.rows.count <= sizes.size(.chunk(page.scope)), taken + rest.share <= sizes.size(.pages) else { break }
+      parts.removeFirst()
+      steps.append(.page(page, requested: requested, chunk: rest))
+      taken += rest.share
+    }
+    return steps
+  }
+
+  // The steps a transaction left unapplied, taken again next, in their order.
+  public mutating func putBack(_ steps: some Collection<PullStep>) {
+    parts.insert(contentsOf: steps.map { step in
+      guard case .page(let page, let requested, let chunk) = step else { return Part.step(step) }
+      return Part.page(page, requested: requested, row: chunk.rows.lowerBound)
+    }, at: 0)
   }
 
   // A chunk of `scope`'s page failed its check, so nothing more of the page applies (§7.5 step 2).
@@ -185,8 +229,8 @@ public struct PageApplier: Sendable {
   // §7.5: what a page's transaction leaves to pull at once. Its own scope after a stale or reset page, after the last
   // chunk of a page short of its head or whose digest check reset the cursor, and after a not-found ignored while the
   // governing create waits; and the tree and overlay scopes an alive governing row of its chunk brought back (§7.9).
-  // `outcome` is nil for a chunk before the last; `before` is the replica as the chunk found it.
-  public func next(after page: PullPage, chunk: PageChunk, _ outcome: PageOutcome?, from before: LoadedReplica,
+  // `outcome` is nil for a chunk before the last; `knownBefore` is what the replica knew of scopes as the chunk found it.
+  public func next(after page: PullPage, chunk: PageChunk, _ outcome: PageOutcome?, knownBefore: [ScopeRef: KnownKind],
                    in replica: LoadedReplica) -> [ScopeRef] {
     switch outcome {
     case .stale?, .reset?: return [page.scope]
@@ -195,29 +239,29 @@ public struct PageApplier: Sendable {
     case .applied?, nil:
       guard case .rows(let rows) = page.body else { return [] }
       let again = outcome == .applied && (rows.more || replica.cursors[page.scope]?.cursor == nil)
-      return (again ? [page.scope] : []) + rejoins(Array(rows.rows[chunk.rows]), in: before)
+      return (again ? [page.scope] : []) + rejoins(Array(rows.rows[chunk.rows]), known: knownBefore)
     }
   }
 
   // What a frame leaves to pull: its own scope when it was not admitted, its digest check reset the cursor, or it was a
   // not-found ignored while the governing create waits; and the scopes an alive governing row of an applied change
   // brought back.
-  public func next(after frame: LiveFrame, _ outcome: FrameOutcome, from before: LoadedReplica, in replica: LoadedReplica) -> [ScopeRef] {
+  public func next(after frame: LiveFrame, _ outcome: FrameOutcome, knownBefore: [ScopeRef: KnownKind], in replica: LoadedReplica) -> [ScopeRef] {
     switch (outcome, frame) {
     case (.pull, .change(let change)): return [change.scope]
     case (.ignored, .notFound(let scope, _)): return awaitsGoverningCreate(scope, in: replica) ? [scope] : []
     case (.applied, .change(let change)):
       let again = replica.cursors[change.scope]?.cursor == nil
-      return (again ? [change.scope] : []) + rejoins(change.rows ?? [], in: before)
+      return (again ? [change.scope] : []) + rejoins(change.rows ?? [], known: knownBefore)
     default: return []
     }
   }
 
-  // §7.9: the tree and overlay scopes the replica knows not found whose governing record `rows` holds alive. The answer
-  // that recorded each is stale (a restore, then a create re-sent after it), so the rows delete the record, and the
-  // scopes rejoin the subscription set.
-  public func rejoins(_ rows: [Row], in replica: LoadedReplica) -> [ScopeRef] {
-    rows.filter(\.isAlive).flatMap(governed).filter { replica.known[$0] == .notFound }
+  // §7.9: the tree and overlay scopes `known` holds not found whose governing record `rows` holds alive. The answer that
+  // recorded each is stale (a restore, then a create re-sent after it), so the rows delete the record, and the scopes
+  // rejoin the subscription set.
+  public func rejoins(_ rows: [Row], known: [ScopeRef: KnownKind]) -> [ScopeRef] {
+    rows.filter(\.isAlive).flatMap(governed).filter { known[$0] == .notFound }
   }
 
   // The tree and overlay scopes a row of the governing type governs; none for any other row.
@@ -289,7 +333,7 @@ public struct PageApplier: Sendable {
         return EntrySelection(scopes: ends(of: step))
       }
       return EntrySelection(
-        covered: CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast), scopes: ends(of: step))
+        covered: [CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast)], scopes: ends(of: step))
     }
   }
 
@@ -302,7 +346,7 @@ public struct PageApplier: Sendable {
   // What of the outbox a frame reads (§7.5 step 3): a change what it settles and one more, the entries of the scopes it ends, never every entry.
   public func entries(of frame: LiveFrame, settling count: Int) -> EntrySelection {
     guard case .change(let change) = frame else { return EntrySelection(scopes: ends(of: frame)) }
-    return EntrySelection(covered: CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast),
+    return EntrySelection(covered: [CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast)],
                           scopes: ends(of: frame))
   }
 
@@ -314,7 +358,7 @@ public struct PageApplier: Sendable {
   // What a settling slice of `scope` reads: the first `count` entries its stored cursor covers, and one more.
   public func entries(settling scope: ScopeRef, count: Int, in replica: LoadedReplica) -> EntrySelection {
     guard let cleanSeq = replica.cursors[scope]?.cleanSeq, let epoch = replica.meta.serverEpoch else { return EntrySelection() }
-    return EntrySelection(covered: CoveredEntries(scope: scope, epoch: epoch, cleanSeq: cleanSeq, limit: count.onePast))
+    return EntrySelection(covered: [CoveredEntries(scope: scope, epoch: epoch, cleanSeq: cleanSeq, limit: count.onePast)])
   }
 
   public func reads(of frame: LiveFrame) -> [ScopeRef: RowSelection] {
@@ -495,7 +539,7 @@ public struct PageApplier: Sendable {
       if previous != nil { replica.apply(staged ? .deleteStagedRow(scope, row.key) : .deleteRow(scope, row.key)) }
       return digest - ScopeDigest(row: previous?.json)
     }
-    for rejoined in rejoins([row], in: replica) { replica.apply(.deleteKnown(rejoined)) }
+    for rejoined in rejoins([row], known: replica.known) { replica.apply(.deleteKnown(rejoined)) }
     replica.apply(staged ? .putStagedRow(scope, row) : .putRow(scope, row))
     return digest - ScopeDigest(row: previous?.json) + hash
   }

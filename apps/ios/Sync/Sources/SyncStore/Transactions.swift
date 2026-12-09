@@ -372,27 +372,44 @@ extension Store {
     }
   }
 
-  // One pull answer step, nil once its replica is not active or not of `account` (§7.12); a page checked against the set (§7.9).
-  // A chunk reads the journal only where it may end a scope, so one that ends none costs what its rows and entries do,
-  // whatever acts are journaled.
-  public func apply(_ step: PullStep, replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
+  // One transaction of a pull answer: a sample, a pause or an epoch, or the chunks of one page or of several (`PullSteps`);
+  // nil once its replica is not active or not of `account` (§7.12). It reads the subscription set once (§7.9), checks each
+  // page against it, and stops after a step whose writes may move it: the steps after that one are left unapplied, for
+  // the next transaction. Each applied step answers its outcome, whether entries it covers are left to settle, and what
+  // it leaves to pull. A chunk reads the journal only where it may end a scope, so one that ends none costs what its rows
+  // and entries do, whatever acts are journaled.
+  public func apply(_ steps: [PullStep], replica id: String, account: String?, subscribed: SubscriptionSet, instance: inout Instance,
                     timing: Timing, identities: IdentitySource)
-    throws -> Written<(outcome: PageOutcome?, unsettled: Bool, next: [ScopeRef], replica: String)?> {
-    try write(step.transaction) { tx in
-      let page: (page: PullPage, chunk: PageChunk)? = if case .page(let page, _, let chunk) = step { (page, chunk) } else { nil }
-      let reads = planners.pages.reads(of: step).merging(page == nil ? [:] : planners.lifecycle.reads(of: subscribed)) { $0.union($1) }
+    throws -> Written<(applied: [AppliedStep], replica: String)?> {
+    try write(steps[0].transaction) { tx in
       guard try tx.activeReplica().utf8.elementsEqual(id.utf8), let meta = try tx.meta(of: id) else { return Planned(nil, ReplicaBatch()) }
-      var entries = planners.pages.entries(of: step, in: meta)
-      entries.projectionTargets = page != nil
-      guard var replica = try tx.replica(id, reads: reads, entries: entries, journal: planners.pages.journal(of: step, in: meta)),
+      let pages = steps.contains { if case .page = $0 { true } else { false } }
+      var reads = pages ? planners.lifecycle.reads(of: subscribed) : [:]
+      var entries = EntrySelection(projectionTargets: pages)
+      var journal = JournalSelection.unread
+      for step in steps {
+        reads.merge(planners.pages.reads(of: step)) { $0.union($1) }
+        entries = entries.union(planners.pages.entries(of: step, in: meta))
+        if planners.pages.journal(of: step, in: meta) == .whole { journal = .whole }
+      }
+      guard var replica = try tx.replica(id, reads: reads, entries: entries, journal: journal),
             replica.meta.account.map({ Array($0.utf8) }) == account.map({ Array($0.utf8) })
       else { return Planned(nil, ReplicaBatch()) }
-      let set = page == nil ? [] : Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))
-      let before = replica
-      let applied = try planners.pages.apply(step, to: &replica, subscribed: set, instance: &instance, timing: timing, identities: identities)
-      guard let page else { return Planned((applied.outcome, applied.unsettled, [], replica.id), replica.batch) }
-      let next = planners.pages.next(after: page.page, chunk: page.chunk, applied.outcome, from: before, in: replica)
-      return Planned((applied.outcome, applied.unsettled, next, replica.id), replica.batch)
+      let set = pages ? Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed)) : []
+      let state = replica.meta.state
+      var applied: [AppliedStep] = []
+      for step in steps {
+        let (known, written) = (replica.known, replica.batch.writes.count)
+        let result = try planners.pages.apply(step, to: &replica, subscribed: set, instance: &instance, timing: timing, identities: identities)
+        guard case .page(let page, _, let chunk) = step else {
+          applied.append(AppliedStep(outcome: result.outcome, unsettled: result.unsettled))
+          continue
+        }
+        applied.append(AppliedStep(outcome: result.outcome, unsettled: result.unsettled,
+                                   next: planners.pages.next(after: page, chunk: chunk, result.outcome, knownBefore: known, in: replica)))
+        if replica.batch.writes[written...].contains(where: { planners.lifecycle.movesSubscriptionSet($0, readIn: state) }) { break }
+      }
+      return Planned((applied, replica.id), replica.batch)
     }
   }
 
@@ -408,9 +425,9 @@ extension Store {
         return Planned(nil, ReplicaBatch())
       }
       let set = Set(try planners.lifecycle.subscriptionSet(of: replica, subscribed))
-      let before = replica
+      let known = replica.known
       let applied = try planners.pages.apply(frame, to: &replica, subscribed: set, settling: count, instance: instance)
-      let next = planners.pages.next(after: frame, applied.outcome, from: before, in: replica)
+      let next = planners.pages.next(after: frame, applied.outcome, knownBefore: known, in: replica)
       return Planned((applied.outcome, applied.unsettled, next), replica.batch)
     }
   }
@@ -424,7 +441,7 @@ extension Store {
         return Planned(nil, ReplicaBatch())
       }
       let entries = planners.pages.entries(settling: scope, count: count, in: cursors)
-      guard entries.covered != nil, var replica = try tx.replica(id, entries: entries, journal: .unread) else { return Planned((0, false), ReplicaBatch()) }
+      guard !entries.covered.isEmpty, var replica = try tx.replica(id, entries: entries, journal: .unread) else { return Planned((0, false), ReplicaBatch()) }
       let settled = try planners.pages.settle(scope, count: count, in: &replica)
       return Planned(settled, replica.batch)
     }

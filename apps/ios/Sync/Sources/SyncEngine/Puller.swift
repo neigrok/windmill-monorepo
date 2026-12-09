@@ -341,36 +341,42 @@ package actor Puller {
     var replica = meta.replica
     var reports: [PageReport] = []
     var steps = pages.steps(for: answer, to: request, account: meta.account)
-    while let step = steps.next(sizes: core.slices.withLock { $0 }, settles: Self.settledWithCursor) {
-      if step == .pauseAuth {
+    while let transaction = steps.nextTransaction(sizes: core.slices.withLock { $0 }, settles: Self.settledWithCursor) {
+      if transaction == [.pauseAuth] {
         wants.add(scopes)
         return try unauthenticated(replica, under: token)
       }
       let asked = replica
-      let chunkOf: ScopeRef? = if case .page(let page, _, _) = step { page.scope } else { nil }
+      let chunkOf: ScopeRef? = if case .page(let page, _, _) = transaction[0] { page.scope } else { nil }
       let written = try Result {
         try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
-          try store.apply(step, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
+          try store.apply(transaction, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
                           timing: timing, identities: core.identities)
         }
       }.mapError { error in chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error }.get()
       let (applied, held) = written
       guard let applied else { return .again }
       replica = applied.replica
+      steps.putBack(transaction.dropFirst(applied.applied.count))
       // §7.5 step 1: an epoch the replica did not hold wakes the sender, for a slot that waited for one and for the
       // entries an epoch change returned to ready.
-      if case .epoch(let epoch) = step, meta.serverEpoch?.utf8.elementsEqual(epoch.utf8) != true { core.wakes.sender.kick() }
-      guard case .page(let page, _, let chunk) = step else { continue }
-      let took = applied.outcome == nil || applied.outcome == .applied ? chunk.rows.count : 0
-      core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
-      wants.add(applied.next)
-      guard let outcome = applied.outcome else { continue }
-      core.stuckPulls.withLock { $0.landed(.pageChunk, of: page.scope) }
-      core.pullFaults.withLock { $0.ended(page.scope) }
-      if !chunk.isLast { steps.skipRest(of: page.scope) }
-      reports.append(PageReport(scope: page.scope, outcome: outcome))
-      doubt(page, outcome)
-      if applied.unsettled, try !settle(page.scope, in: replica) { return .again }
+      if case .epoch(let epoch) = transaction[0], meta.serverEpoch?.utf8.elementsEqual(epoch.utf8) != true { core.wakes.sender.kick() }
+      let chunks = zip(transaction, applied.applied).compactMap { step, result -> (page: PullPage, chunk: PageChunk, result: AppliedStep)? in
+        guard case .page(let page, _, let chunk) = step else { return nil }
+        return (page, chunk, result)
+      }
+      let taken = chunks.map { ($0.page.scope, $0.result.outcome == nil || $0.result.outcome == .applied ? $0.chunk : nil) }
+      core.slices.withLock { $0.record(chunks: taken, held: held) }
+      for (page, chunk, result) in chunks {
+        wants.add(result.next)
+        guard let outcome = result.outcome else { continue }
+        core.stuckPulls.withLock { $0.landed(.pageChunk, of: page.scope) }
+        core.pullFaults.withLock { $0.ended(page.scope) }
+        if !chunk.isLast { steps.skipRest(of: page.scope) }
+        reports.append(PageReport(scope: page.scope, outcome: outcome))
+        doubt(page, outcome)
+        if result.unsettled, try !settle(page.scope, in: replica) { return .again }
+      }
     }
     switch answer {
     case .ok:

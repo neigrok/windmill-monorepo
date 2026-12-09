@@ -61,23 +61,24 @@ struct WriterSlicesTests {
     #expect([slices.size(.settle), slices.size(.results)] == [1, 1])
   }
 
-  // Each scope's chunks keep a size of their own, so a cheap scope never oversizes a dear one; settling and batches keep one a kind.
+  // Each scope's chunks keep a size of their own, so a cheap scope never oversizes a dear one; pages sharing a transaction,
+  // settling and batches keep one a kind.
   @Test func eachScopesChunksAndEachKindOfEntryStepKeepTheirOwnSize() {
     var slices = WriterSlices(.measured)
     let (cheap, dear) = (ScopeRef.product("probe"), ScopeRef.tree("b_00000001"))
     for _ in 0..<3 { slices.record(.chunk(cheap), took: slices.size(.chunk(cheap)), held: .milliseconds(1)) }
     slices.record(.chunk(dear), took: 64, held: .milliseconds(24))
     slices.record(.settle, took: 32, held: .milliseconds(3))
-    #expect([slices.size(.chunk(cheap)), slices.size(.chunk(dear)), slices.size(.chunk(.tree("b_00000002"))), slices.size(.settle),
-             slices.size(.results)] == [512, 32, 64, 64, 16])
+    #expect([slices.size(.chunk(cheap)), slices.size(.chunk(dear)), slices.size(.chunk(.tree("b_00000002"))), slices.size(.pages),
+             slices.size(.settle), slices.size(.results)] == [512, 32, 64, 64, 64, 16])
   }
 
   // Fixed sizes never move, whatever a step held, and a size below one is one.
   @Test func fixedSizesAreOneAtLeastAndNeverMove() {
-    var slices = WriterSlices(.fixed(.init(chunkRows: 0, settleEntries: 3, resultsPerBatch: -1)))
-    let steps: [SlicedStep] = [.chunk(.product("probe")), .settle, .results]
+    var slices = WriterSlices(.fixed(.init(chunkRows: 0, pageRows: 5, settleEntries: 3, resultsPerBatch: -1)))
+    let steps: [SlicedStep] = [.chunk(.product("probe")), .pages, .settle, .results]
     for step in steps { slices.record(step, took: 1, held: .milliseconds(100)) }
-    #expect(steps.map(slices.size) == [1, 3, 1])
+    #expect(steps.map(slices.size) == [1, 5, 3, 1])
   }
 
   // `count` chunks of one scope on a fake clock, the step numbered from 0 of `rows` rows holding the writer `hold(step, rows)` ms.

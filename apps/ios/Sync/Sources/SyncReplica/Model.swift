@@ -733,7 +733,8 @@ public struct EntrySelection: Sendable, Hashable {
   public var all: Bool
   public var heldGestures: Bool
   public var numbered: Set<Int64>
-  public var covered: CoveredEntries?
+  // The entries the stored cursor of each page a transaction applies covers (§7.5 step 2).
+  public var covered: Set<CoveredEntries>
   public var scopes: Set<ScopeRef>
   // The scopes uncovered projections target, which a subscription set read in the transaction joins (§7.9).
   public var projectionTargets: Bool
@@ -749,7 +750,7 @@ public struct EntrySelection: Sendable, Hashable {
   // holds the joined predictions a pull's plan reads (§7.7).
   public var acked: Bool
 
-  public init(all: Bool = false, heldGestures: Bool = false, numbered: Set<Int64> = [], covered: CoveredEntries? = nil,
+  public init(all: Bool = false, heldGestures: Bool = false, numbered: Set<Int64> = [], covered: Set<CoveredEntries> = [],
               scopes: Set<ScopeRef> = [], projectionTargets: Bool = false, localIds: Set<String> = [], records: Set<RecordAddress> = [],
               numbering: Int? = nil, acked: Bool = false) {
     self.all = all
@@ -765,6 +766,15 @@ public struct EntrySelection: Sendable, Hashable {
   }
 
   public static let every = EntrySelection(all: true)
+
+  // What either selection reads.
+  public func union(_ other: EntrySelection) -> EntrySelection {
+    EntrySelection(
+      all: all || other.all, heldGestures: heldGestures || other.heldGestures, numbered: numbered.union(other.numbered),
+      covered: covered.union(other.covered), scopes: scopes.union(other.scopes), projectionTargets: projectionTargets || other.projectionTargets,
+      localIds: localIds.union(other.localIds), records: records.union(other.records), numbering: [numbering, other.numbering].compactMap { $0 }.max(),
+      acked: acked || other.acked)
+  }
 }
 
 // What a planner reads of one replica's journal (§7.3 Undo of an act): none of it, as a reader's load, whose cost does not

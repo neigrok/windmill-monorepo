@@ -104,7 +104,7 @@ public struct StoreTransaction {
     var reads = reads
     // §7.5 step 2: a settle that covers a joined projection (§7.7 joined predictions) reads the records queued entries write
     // in its scope, with those entries, so it rebases them; any other settle reads nothing more.
-    if let covered = selection.covered, !selection.all {
+    for covered in selection.covered where !selection.all {
       let queued = try joinedQueuedKeys(of: handle, covered)
       if !queued.isEmpty { reads[covered.scope] = (reads[covered.scope] ?? RowSelection()).union(RowSelection(keys: queued)) }
     }
@@ -440,7 +440,7 @@ public struct StoreTransaction {
     for n in selection.numbered {
       queries.append(("SELECT local_id FROM outbox WHERE replica = ? AND state = 'sent' AND n = ?", [handle.value, n]))
     }
-    if let covered = selection.covered {
+    for covered in selection.covered {
       queries.append(("""
         SELECT local_id FROM outbox WHERE replica = ? AND scope = ? AND state = 'acked' AND result_epoch = ? AND result_seq <= ?
           AND predictions IS NULL

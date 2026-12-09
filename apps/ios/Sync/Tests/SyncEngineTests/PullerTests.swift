@@ -304,6 +304,26 @@ struct PullerTests {
       + Array(repeating: "applied offered 744 held 12", count: 5))
   }
 
+  // §2.5 pages share a transaction while their rows fit the writer slice, each checked against the set the transaction read:
+  // a page of boards may move the set, so it is the last its transaction applies, and the tree and overlay pages after it
+  // share the next, which sizes the next transaction of several pages as one chunk sizes its scope's next.
+  @Test func pagesShareATransactionThatEndsAtOneThatMayMoveTheSet() async throws {
+    let transactions = Mutex(0)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      if point == .afterCommit(.pullPage) { transactions.withLock { $0 += 1 } }
+    })
+    try rig.engine.subscribe(Self.tree)
+    let (board, meta) = (try Self.board(seq: 1), try Rig.metaRow(seq: 1))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([board], seq: 1), Rig.rows([meta], in: Self.tree, seq: 1), Rig.rows(in: Self.overlay, seq: 0)]))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope, Self.tree, Self.overlay))
+    #expect(rig.transport.pulls == [PullRequest(scopes: [Self.pulled(Rig.scope, nil), Self.pulled(Self.tree, nil), Self.pulled(Self.overlay, nil)])])
+    #expect(transactions.withLock { $0 } == 2)
+    #expect(try [Self.rows(rig), Self.rows(rig, Self.tree), Self.rows(rig, Self.overlay)] == [[board.json], [meta.json], []])
+    #expect(try [Rig.scope, Self.tree, Self.overlay].map { try Self.cursor(rig, $0)?.cursor } == [Self.live(1), Self.live(1), Self.live(0)])
+    #expect(rig.engine.slices.size(.chunk(Rig.scope)) == 128)
+    #expect(rig.engine.slices.size(.pages) == 128)
+  }
+
   // Each settling slice is sized by how long the last held the writer (§2.5): 60 entries a page covers, the first slice holding 50 ms.
   @Test func eachSettlingSliceIsSizedByHowLongTheLastHeldTheWriterOnTheEnginesClock() async throws {
     let store = Mutex<(store: Store, clock: SimClock)?>(nil)

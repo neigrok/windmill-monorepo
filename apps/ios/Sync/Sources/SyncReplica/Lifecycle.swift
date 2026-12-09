@@ -569,6 +569,21 @@ public struct ReplicaLifecycle: Sendable {
     return scopes.filter { replica.known[$0] == nil && seen.insert($0).inserted }
   }
 
+  // Whether `write` may move the subscription set a transaction read while the replica was `state`: what the set is read
+  // from (the replica's state, a known scope, an entry's uncovered projections, the governing records), or a scope
+  // swapped, forgotten or purged whole.
+  public func movesSubscriptionSet(_ write: StoreWrite, readIn state: ReplicaMeta.State) -> Bool {
+    guard case .replica(_, let write) = write else { return true }
+    let governs = { (key: RecordKey) in registry.governingType.map { key.type.utf8.elementsEqual($0.name.utf8) } ?? false }
+    switch write {
+    case .meta(let meta): return meta.state != state
+    case .putRow(_, let row): return governs(row.key)
+    case .deleteRow(_, let key): return governs(key)
+    case .rename, .putEntry, .patchEntry, .deleteEntry, .swapStaging, .forgetScope, .putKnown, .deleteKnown, .purgeCaches: return true
+    default: return false
+    }
+  }
+
   // The rows `subscriptionSet` reads: the governing records of the replica's products.
   public func reads(of set: SubscriptionSet) -> [ScopeRef: RowSelection] {
     guard case .own(let subscriptions) = set, let governing = registry.governingType, let product = governing.scope.productName,
