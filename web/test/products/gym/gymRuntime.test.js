@@ -415,15 +415,15 @@ test('a past workout or a correction that enters a load under the floor is a ref
 test('a load past ±2,000 kg is refused in the screen’s own words and written nowhere, never a failure; at the bound it lands', async (t) => {
   const { api, engine, events, failures } = await open(t);
   await assert.rejects(api.importSession({ ...trainingInput, sets: [{ ...trainingInput.sets[0], weightKg: 1e300 }] }),
-    { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+    { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
   assert.equal(engine.device.activeReplica.entries().length, 0, 'nothing is written');
   await api.importSession(trainingInput);
   const owed = engine.device.activeReplica.entries().length;
   await assert.rejects(api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000.01 }),
-    { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+    { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
   const correction = { requestId: 'request00001', startedAt: 100, finishedAt: 900, routineName: null,
     sets: [{ ...trainingInput.sets[0], setNumber: 1, weightKg: 2000.005 }] };
-  await assert.rejects(api.correctSession(trainingInput.id, correction), { name: 'GymRefusal', code: 'invalid', sentence: 'The log wouldn’t take this change as written.' });
+  await assert.rejects(api.correctSession(trainingInput.id, correction), { name: 'GymRefusal', code: 'load-bound', sentence: 'The log wouldn’t take this change as written.' });
   assert.equal(engine.device.activeReplica.entries().length, owed, 'nothing is written');
   await api.fixSet(trainingInput.id, trainingInput.sets[0].id, { weightKg: 2000 });
   assert.deepEqual((await api.session(trainingInput.id)).sets, [{ ...trainingInput.sets[0], weightKg: 2000, note: '' }]);
@@ -866,6 +866,30 @@ test('an open workout an older build started joining keeps its sets: the start t
     commands: [['gym.start', 'session1', false]],
     sets: ['set00001', 'set00002'],
     events: [{ operation: 'workout-adopt', outcome: 'saved-local' }],
+  });
+});
+
+test('a set an older build stored past the load bound is saved with its workout for adoption, finished or open: the import carries it for the account to judge, and the open copy alone keeps it to fix', async (t) => {
+  const { browser, run, events, failures, told, saved, commands, sets } = await signedOutBrowser(t);
+  const finished = new Id('session1', Session), open = new Id('session2', Session), startedAt = new Instant(DEFAULT_NOW - 30_000);
+  await run(StartSession({ id: finished, startedAt: new Instant(DEFAULT_NOW - 60_000) }));
+  await run(AppendSet(benchSet('set00001', finished, DEFAULT_NOW - 50_000)));
+  await run(FinishSession({ id: finished, finishedAt: new Instant(DEFAULT_NOW - 40_000) }));
+  await run({ scope: Session.scope, refusals: GymRefusals, load: () => null,
+    decide: () => Decision.write(Plan.running({ name: 'gym.start', args: { id: open.json, startedAt: startedAt.ms }, specs: [] },
+      [Prediction.create(open, new SessionValue(open, startedAt, null, null, null, null, null).fields())]), open) });
+  await run(AppendSet(benchSet('set00002', open, DEFAULT_NOW - 20_000)));
+  for (const id of ['set00001', 'set00002']) {
+    await browser.engine.commit(Session.scope, () => ({ value: null, gesture: { changes: [{ op: 'update', t: 'set', id, f: { weightKg: 1e300 } }],
+      opts: { gestureId: crypto.randomUUID(), atomic: false, hold: false, guard: [], retire: [], predict: [], local: {} } } }));
+  }
+  await createGymApi(browser.engine, told).saveSignedOutWorkouts();
+  assert.deepEqual({ saved: saved(), commands: commands(), sets: sets(), events, failures }, {
+    saved: [['session1', false, ['set00001']], ['session2', true, ['set00002']]],
+    commands: [['gym.importSession', 'session1', null], ['gym.start', 'session2', false]],
+    sets: ['set00001'],
+    events: [{ operation: 'workout-adopt', outcome: 'saved-local' }],
+    failures: [],
   });
 });
 

@@ -14,6 +14,18 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
+// A set an older build stored past the load bound, written as that build wrote it: no rule of this build stands in its way.
+struct StorePastBound: Action {
+  let set: TrainingSet
+  var scope: ScopeRef { Gym.scope }
+  func load(_ read: Reader) throws -> Moment { read.moment }
+  func decide(_ moment: Moment, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    var plan = Plan()
+    plan.create(try Valid(set, at: moment))
+    return .write(plan)
+  }
+}
+
 @Suite(.serialized) @MainActor struct WorkoutStateTests {
   let start = Instant(ms: 1_790_424_000_000)
   var first: ID<Exercise> { ID("workout-squat") }
@@ -201,6 +213,54 @@ import SyncTesting
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_workout_adjusted" }.map(\.properties) } == [
       ["screen": "workout", "field": "weight", "outcome": "ok"], ["screen": "workout", "field": "reps", "outcome": "ok"],
       ["screen": "workout", "field": "weight", "outcome": "refused"]])
+  }
+
+  // The rack filled from a set an older build stored past the load bound, or moved past it, is refused at Log set in the
+  // log's words and told as a refusal: the workout stays open to the next set, and a load inside the bound logs.
+  @Test func aLoadPastTheBoundAtLogSetIsRefusedAndTheWorkoutLogsTheNextSet() throws {
+    let recorder = TelemetryRecorder(), (_, gym) = try fixture(telemetry: recorder), workout = try begin(gym)
+    let session = try #require(workout.session)
+    #expect(gym.run(StorePastBound(set: value(gym, session: session, weight: 1e300, reps: 8, at: Instant(ms: start.ms + 1_000))))?.refusal == nil)
+    workout.reconcile()
+    #expect(workout.weightKg == 1e300)
+    recorder.entries.withLock { $0.removeAll() }
+    #expect(!workout.logSet() && workout.message == "Check the values and try again.")
+    workout.weightKg = -2000.01
+    #expect(!workout.logSet() && workout.message == "Check the values and try again.")
+    workout.weightKg = -2000
+    #expect(workout.logSet() && workout.message == nil)
+    #expect(workout.sets.map(\.weightKg) == [1e300, -2000])
+    #expect(recorder.failures.withLock { $0.isEmpty })
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_action" }.map(\.properties) }.prefix(2) == [
+      ["screen": "gym", "outcome": "refused"], ["screen": "gym", "outcome": "refused"]])
+  }
+
+  // A signed-out workout holding a set an older build stored past the load bound is saved for the account at sign-in, open
+  // or finished, without a word: the finished copy's import carries the set for the account to judge, and the open copy
+  // alone keeps it, to fix and restore once the account holds the workout.
+  @Test func aSignInSavesEverySignedOutWorkoutASetPastTheBoundIncluded() async throws {
+    let recorder = TelemetryRecorder(), (harness, gym) = try fixture(telemetry: recorder)
+    let earlier = try begin(gym), done = try #require(earlier.session)
+    #expect(earlier.logSet())
+    let past = value(gym, session: done, weight: 2000.01, at: Instant(ms: start.ms + 1))
+    #expect(gym.run(StorePastBound(set: past))?.refusal == nil)
+    harness.advance(ms: 60_000)
+    earlier.finish(); earlier.closeReceipt(); earlier.reconcile()
+    #expect(gym.openSession == nil)
+    harness.advance(ms: 60_000)
+    let workout = try begin(gym), open = try #require(workout.session)
+    let openPast = value(gym, session: open, weight: -1e300, reps: 8, at: Instant(ms: start.ms + 120_001))
+    #expect(gym.run(StorePastBound(set: openPast))?.refusal == nil)
+    let binding = GymBinding(); binding.gym = gym
+
+    try await binding.seatWillChange()
+    await binding.seatChangeFinished()
+
+    let saved = try gym.runner.read(Gym.scope) { try SignedOutWorkout.read($0) }
+    #expect(Set(saved.map(\.session.id)) == [done.id, open.id])
+    #expect(saved.first { $0.session.id == open.id }?.sets.map(\.id).contains(openPast.id) == true)
+    #expect(try gym.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == Gym.Commands.importSession }.count } == 1)
+    #expect(recorder.failures.withLock { $0.isEmpty })
   }
 
   @Test func hidingAndRestoringWorkoutIsDurableAndKeepsItsSets() throws {

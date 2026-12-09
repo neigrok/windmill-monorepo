@@ -8,11 +8,11 @@ import SyncCore
 
 @Suite(.serialized) @MainActor struct SetEditorTests {
   // The decimal pad's text reads in any separator and any script's digits; a sign reads only where the basis is signed, and
-  // the load stays within 500 kg of zero at the hundredth.
+  // the load stays within the load bound, 2,000 kg of zero, at the hundredth.
   @Test func aTypedLoadReadsAnySeparatorAndScriptItsSignOnlyWhereSignedAndStaysInBounds() {
-    let typed = ["16", "12.5", "12,5", ".5", "5.", "102.256", "500", "500.004", "−12.5", "-7,5", "-0", "", " ", ".", "-", "1.2.3",
-                 "1,2.3", "1e2", "12a", "500.01", "−500.01", "٣", "١٢٫٥", "۱۲٫۵", "12٫5", "\u{200F}−١٢٫٥", "٫", "١٢٫٥٫"]
-    #expect(typed.map { LoadText.parse($0, signed: true) } == [16, 12.5, 12.5, 0.5, 5, 102.26, 500, 500, -12.5, -7.5, 0,
+    let typed = ["16", "12.5", "12,5", ".5", "5.", "102.256", "2000", "2000.004", "−12.5", "-7,5", "-0", "", " ", ".", "-", "1.2.3",
+                 "1,2.3", "1e2", "12a", "2000.01", "−2000.01", "٣", "١٢٫٥", "۱۲٫۵", "12٫5", "\u{200F}−١٢٫٥", "٫", "١٢٫٥٫"]
+    #expect(typed.map { LoadText.parse($0, signed: true) } == [16, 12.5, 12.5, 0.5, 5, 102.26, 2000, 2000, -12.5, -7.5, 0,
                                                               nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, 3, 12.5, 12.5,
                                                               12.5, -12.5, nil, nil])
     #expect(["−12.5", "-7,5", "-0", "12,5"].map { LoadText.parse($0, signed: false) } == [nil, nil, nil, 12.5])
