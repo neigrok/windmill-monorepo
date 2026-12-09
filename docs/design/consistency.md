@@ -777,11 +777,23 @@ words centred beneath in balanced lines.
     drawing.
   - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
     no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
-    leaves a picture under three fifths of its height, which would cut a head or a hand. In the build without the
-    Roadmap room, on a 375 pt phone, French, Russian and Bengali take the rows at the largest ordinary size, and
-    Bengali takes them at the default size while the kept-work note stands above Sign in. Where the windows stand, the
-    three plates draw their words at one scale, so the names stay one size. For the owner: whether those two cases
-    keep the rows.
+    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured in the build without
+    the Roadmap room on a 375 pt phone (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary
+    one (XXXL): without the kept-work note, French takes the rows from XXL and Russian and Bengali at XXXL, and
+    English, German, Spanish, Portuguese and Indonesian keep the windows throughout; with the note above Sign in,
+    Bengali takes the rows from the default size, Spanish and French from XL, Portuguese from XXL, and German,
+    Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
+    plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
+    rows.
+  - **Sign in under the rows.** With the rows the app stands Sign in at the foot of the screen, whole at every text
+    size, 24 pt from the sides and 16 pt above the bottom safe area. The column scrolls above it, ends in the
+    kept-work note, and fades into the canvas above the button and at the status bar. W5
+    ([`619:8436`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=619-8436)) draws Sign in last in the
+    column, below the fold at the larger sizes. To fix in the drawing.
+  - **The rows' words.** The app draws the three rows' words at one scale, the one that stands the widest whole on
+    one line beside its picture: 0.70 at the least, French at the largest accessibility size on a 375 pt phone, in
+    the build with the Roadmap room and the one without. W5 draws each row's words at their own size, wrapped where
+    they are wide. To fix in the drawing.
 
 ## Roadmap
 
