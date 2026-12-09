@@ -208,7 +208,7 @@ signup fork and the erasure of an account a sign-in finds past its grace.
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
 and requires the shared registrar, including handlers in headers and computed method lists; a second
 case requires the registered retired paths to equal the Retire rows of gym's route ledger, and roadmap's routes case
-(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `roadmap_routes` asks the real server each of them, and reads its
+(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `retired_routes` asks the real server each of them, and reads its
 refusal lines back. MCP
 and command tests enumerate the real catalogs and exercise each write through the dispatcher
 or admission. Failure, refusal, asynchronous correlation, exact JSON preservation and callback

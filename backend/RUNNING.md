@@ -410,7 +410,7 @@ checks committed rotation, concurrent retries, rollback and lock timeouts using 
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
 `DATABASE_URL` and tells it to stop — with a write of roadmap's door still running, with a second request read
 behind one being served and with a sync pull a worker answers late — and checks its exit code, the deadline it exits by, what landed
-after the signal and its log. `roadmap_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
+after the signal and its log. `retired_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
 `DATABASE_URL` and asks every route of roadmap's own sync, `/v1/socket`'s upgrade and a plain GET of it, and the
 routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
@@ -442,7 +442,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes)$' -V
 ```
 
 `period_grants` follows feed pages into `period_grants`, drives the grant sweep through
@@ -517,7 +517,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

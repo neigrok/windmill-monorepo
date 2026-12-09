@@ -528,9 +528,9 @@ add_test(NAME server_stop COMMAND ${Python3_EXECUTABLE}
 set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
 # The real server, under WM_PG_TEST: the routes and the socket roadmap's own sync served answer 410
 # `client-update-required` (roadmap-on-the-engine.md §8.3), and the routes the move keeps do not.
-add_test(NAME roadmap_routes COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_routes_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(roadmap_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+add_test(NAME retired_routes COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/retired_routes_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 add_test(NAME auth_differential COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/e2e/auth_differential_test.py)
 add_test(NAME gym_http COMMAND ${Python3_EXECUTABLE}

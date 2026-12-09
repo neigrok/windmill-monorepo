@@ -50,8 +50,8 @@ def free_port():
 
 
 @unittest.skipUnless(os.environ.get("WM_PG_TEST"), "SKIP: set WM_PG_TEST and DATABASE_URL for Postgres cases")
-class RoadmapRoutesTest(unittest.TestCase):
-    # The real server, asked roadmap's routes with a body none can parse.
+class RetiredRoutesTest(unittest.TestCase):
+    # The real server, asked the routes it retired, and those beside them it keeps, with a body none can parse.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -85,7 +85,7 @@ class RoadmapRoutesTest(unittest.TestCase):
 
     def start(self):
         port = free_port()
-        log = tempfile.NamedTemporaryFile(prefix="roadmap-routes-", suffix=".log", delete=False)
+        log = tempfile.NamedTemporaryFile(prefix="retired-routes-", suffix=".log", delete=False)
         environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                        "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN}
         server = subprocess.Popen([SERVER], stdout=log, stderr=subprocess.STDOUT, env=environment)
