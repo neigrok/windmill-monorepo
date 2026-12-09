@@ -190,6 +190,16 @@ impl Alert {
         }
     }
 
+    // The severity a press on one of the alert's messages covers: what the store recorded that message showing, but for
+    // the message an edit changes, which an edit the sink took but the store never recorded may have lowered, the lower
+    // of that and the alert's severity now, so a doubt errs toward more alerts (spec §6.1).
+    pub fn pressed(&self, recorded: Severity, current: bool) -> Severity {
+        match current {
+            true => recorded.min(self.severity()),
+            false => recorded,
+        }
+    }
+
     // The owner pressed Acknowledge on a message that showed `shown`, which covers it and every lower severity; false,
     // changing nothing, once resolved or when an acknowledgement covers it already.
     pub fn acknowledge(&mut self, shown: Severity, now: UnixMillis) -> bool {
@@ -210,6 +220,15 @@ impl Alert {
     // The sink took the message `owed` named, so the record of what it shows moves on.
     pub fn delivered(&mut self, record: Sent) {
         self.sent = Some(record);
+    }
+
+    // When the clock alone next owes the alert a message: its repeat, while it is open at critical and the sink is set.
+    pub fn next_due(&self, sink: Sink) -> Option<UnixMillis> {
+        let repeats = self.state() == State::Open && self.severity() == Severity::Critical;
+        match sink {
+            Sink::Configured { .. } if repeats => self.sent?.repeat_at,
+            Sink::Configured { .. } | Sink::Unconfigured => None,
+        }
     }
 
     // The difference between what the alert is and what was last sent for it; a resolution recorded is the last.
@@ -361,7 +380,7 @@ impl Judgement {
         let source = read.source;
         let mine: Vec<(AlertId, Alert)> = open
             .iter()
-            .filter(|(_, alert)| alert.subject.source() == source)
+            .filter(|(_, alert)| alert.subject.source() == Some(source))
             .cloned()
             .collect();
         let mut judgement = Self {
@@ -1043,6 +1062,54 @@ mod tests {
         assert_eq!(
             (pressed_on_the_critical, alert.state()),
             (true, State::Acknowledged)
+        );
+    }
+
+    #[test]
+    fn a_press_on_the_message_an_edit_changes_covers_the_lower_of_what_it_was_recorded_showing_and_the_alert_now()
+     {
+        let mut alert = opened(Severity::Critical);
+        alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(5));
+        let fallen = [
+            alert.pressed(Severity::Critical, true),
+            alert.pressed(Severity::Critical, false),
+            alert.pressed(Severity::Warning, true),
+        ];
+        alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(9));
+        let risen = [
+            alert.pressed(Severity::Warning, true),
+            alert.pressed(Severity::Critical, true),
+        ];
+
+        assert_eq!(
+            fallen,
+            [Severity::Warning, Severity::Critical, Severity::Warning]
+        );
+        assert_eq!(risen, [Severity::Warning, Severity::Critical]);
+    }
+
+    #[test]
+    fn the_clock_owes_an_alert_its_next_message_only_while_it_repeats_and_the_sink_is_set() {
+        let configured = Sink::Configured { since: minute(0) };
+        let mut critical = opened(Severity::Critical);
+        let unsent = critical.next_due(configured);
+        critical.delivered(critical.owed(configured, minute(0)).unwrap().record);
+        let open = [
+            critical.next_due(configured),
+            critical.next_due(Sink::Unconfigured),
+        ];
+        let mut acknowledged = critical.clone();
+        acknowledged.acknowledge(Severity::Critical, minute(3));
+        let mut fallen = critical.clone();
+        fallen.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(4));
+        let mut resolved = critical.clone();
+        resolved.update(Verdict::Clear, minute(5));
+
+        assert_eq!(unsent, None);
+        assert_eq!(open, [Some(minute(30)), None]);
+        assert_eq!(
+            [&acknowledged, &fallen, &resolved].map(|alert| alert.next_due(configured)),
+            [None, None, None]
         );
     }
 

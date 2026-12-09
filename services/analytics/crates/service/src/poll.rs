@@ -35,14 +35,16 @@ impl Reader {
         }
     }
 
-    // The longest the loop goes without progress: a tick, then a reading that runs to its deadline and keeps what it
-    // read in a statement, then the evaluation's load of history, its wait for the lock's session and its commit.
-    pub fn bound(&self, pace: Pace) -> Duration {
-        let deadline = match self {
+    // The longest the loop goes without progress, where `fenced` bounds fenced work, the longer of its two stretches: a
+    // tick, then a reading to its deadline (the backend's after loading its counts on a session of its own) and keeping it
+    // on another; or the evaluation's load of history on a session of its own and its fenced commit.
+    pub fn bound(&self, pace: Pace, fenced: Duration) -> Duration {
+        let session = Store::CONNECT_DEADLINE + pace.statement;
+        let reading = match self {
             Self::Ai(_) => AiSource::READ_DEADLINE,
-            Self::Backend(_) => BackendSource::READ_DEADLINE,
+            Self::Backend(_) => session + BackendSource::READ_DEADLINE,
         };
-        self.every(pace) + deadline + pace.statement * 4
+        (self.every(pace) + reading + session).max(session + fenced)
     }
 
     // What the source answered at `at`, or why the service's own database left it unread.
@@ -51,17 +53,18 @@ impl Reader {
         store: &Store,
         pace: Pace,
         at: UnixMillis,
-    ) -> Result<Result<Answer, Cause>, (Failure, StoreError)> {
+    ) -> Result<Result<Answer, Cause>, (Failure, StoreError, Option<&'static str>)> {
         match self {
             Self::Ai(ai) => Ok(ai.read(at).await),
             Self::Backend(backend) => {
                 let mut session = store
                     .connect(pace.statement)
                     .await
-                    .map_err(|error| (Failure::StoreConnect, error))?;
+                    .map_err(|error| (Failure::StoreConnect(Door::Poll), error, None))?;
                 let counted = session.counted().await;
                 session.close().await;
-                let counted = counted.map_err(|error| (Failure::StoreRead, error))?;
+                let counted = counted
+                    .map_err(|error| (Failure::StoreRead(Door::Poll), error, Some("counts")))?;
                 Ok(backend.read(at, &counted).await)
             }
         }
@@ -83,28 +86,17 @@ pub async fn read(
     judge: Judge,
     store: Store,
     pace: Pace,
-    mut holding: Holding,
+    holding: Holding,
     progress: Progress,
     stop: CancellationToken,
 ) {
     let source = reader.source();
     let every = reader.every(pace);
     // Every failure of the service's own database while reading leaves the reading unkept, and says which.
-    let store_failed = |failure: Failure, error: StoreError, started: Instant| {
-        let operation = failure.as_str();
-        let cause = error.cause();
-        let sentry_event_id = telemetry::report(failure, cause);
-        tracing::error!(
-            operation,
-            product = "analytics",
-            door = "poll",
-            source = source.as_str(),
-            outcome = "failed",
-            cause,
-            duration_ms = started.elapsed().as_millis() as u64,
-            sentry_event_id,
-            "{operation} failed"
-        );
+    let store_failed = |(failure, error, what): (Failure, StoreError, Option<&'static str>),
+                        outcome: &'static str,
+                        started: Instant| {
+        telemetry::store_failed(failure, error, outcome, what, Some(source), started);
     };
     let mut tick = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
     tick.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -132,10 +124,10 @@ pub async fn read(
                     let mut session = store
                         .connect(pace.statement)
                         .await
-                        .map_err(|error| (Failure::StoreConnect, error))?;
+                        .map_err(|error| (Failure::StoreConnect(Door::Poll), error, None))?;
                     let recorded = session.record(&reading, || holding.holds(term)).await;
                     session.close().await;
-                    recorded.map_err(|error| (Failure::StoreRecord, error))
+                    recorded.map_err(|error| (Failure::StoreRecord(Door::Poll), error, None))
                 }
                 .await;
                 Ok((reading, recorded))
@@ -143,7 +135,7 @@ pub async fn read(
             .await;
         match read {
             None => return,
-            Some(Err((failure, error))) => store_failed(failure, error, started),
+            Some(Err(failed)) => store_failed(failed, "failed", started),
             Some(Ok((reading, recorded))) => {
                 let duration_ms = started.elapsed().as_millis() as u64;
                 // Only the backend counts closed days.
@@ -184,7 +176,7 @@ pub async fn read(
                     (Ok(Recorded::Kept { samples, .. }), Ok(answer)) => {
                         let cause = Cause::AmbiguousBudget.to_string();
                         let sentry_event_id =
-                            telemetry::report(Failure::SourceRead(source), &cause);
+                            telemetry::report(Failure::SourceRead(source), &cause, &[]);
                         let ambiguous: Vec<&str> =
                             answer.ambiguous.iter().map(|pool| pool.as_str()).collect();
                         tracing::warn!(
@@ -204,7 +196,7 @@ pub async fn read(
                     (_, Err(cause)) => {
                         let cause = cause.to_string();
                         let sentry_event_id =
-                            telemetry::report(Failure::SourceRead(source), &cause);
+                            telemetry::report(Failure::SourceRead(source), &cause, &[]);
                         let stale = match &recorded {
                             Ok(Recorded::Kept { state, .. }) => Some(state.stale(at)),
                             _ => None,
@@ -224,36 +216,38 @@ pub async fn read(
                     }
                 }
                 match recorded {
-                    Err((failure, error)) => store_failed(failure, error, started),
+                    Err(failed) => store_failed(failed, "failed", started),
                     // A source with no rule has nothing to judge; one retired leaves its alerts to the sender.
                     Ok(Recorded::Kept { state, .. }) if judge.rules.of(source).next().is_some() => 'judge: {
                         progress.made();
                         let started = Instant::now();
                         let reads = judge.rules.reads(source, at);
                         let history = async {
-                            let mut session = store
-                                .connect(pace.statement)
-                                .await
-                                .map_err(|error| (Failure::StoreConnect, error))?;
+                            let mut session =
+                                store.connect(pace.statement).await.map_err(|error| {
+                                    (Failure::StoreConnect(Door::Poll), error, None)
+                                })?;
                             let history = session.history(&reads.metrics, reads.since, at).await;
                             session.close().await;
-                            history.map_err(|error| (Failure::StoreRead, error))
+                            history.map_err(|error| {
+                                (Failure::StoreRead(Door::Poll), error, Some("history"))
+                            })
                         };
                         // Judged without its history, a count would clear: an evaluation that cannot load it waits for the
                         // next reading.
                         let samples = match stop.run_until_cancelled(history).await {
                             None => return,
-                            Some(Err((failure, error))) => {
-                                store_failed(failure, error, started);
+                            Some(Err(failed)) => {
+                                store_failed(failed, "failed", started);
                                 break 'judge;
                             }
                             Some(Ok(samples)) => samples,
                         };
                         let judged = holding
                             .fenced(term, pace.statement, async |lock| {
-                                let open: Vec<(AlertId, Alert)> = lock
-                                    .open_alerts()
-                                    .await?
+                                let loaded = lock.open_alerts().await?;
+                                let open: Vec<(AlertId, Alert)> = loaded
+                                    .stored
                                     .into_iter()
                                     .map(|stored| (stored.id, stored.alert))
                                     .collect();
@@ -270,12 +264,13 @@ pub async fn read(
                                     batch.open(alert.clone());
                                 }
                                 let opened = lock.commit(batch).await?;
-                                Ok((judgement, opened))
+                                Ok((judgement, opened, loaded.undecodable))
                             })
                             .await;
                         let duration_ms = started.elapsed().as_millis() as u64;
                         match judged {
-                            Fenced::Done((judgement, opened)) => {
+                            Fenced::Done((judgement, opened, undecodable)) => {
+                                telemetry::undecodable(Door::Poll, undecodable);
                                 tracing::info!(
                                     operation = "rules.evaluate",
                                     product = "analytics",
@@ -327,8 +322,19 @@ pub async fn read(
                                 duration_ms,
                                 "dropped"
                             ),
-                            Fenced::Failed(error) => {
-                                store_failed(Failure::StoreRecord, error, started)
+                            Fenced::Failed(error) => store_failed(
+                                (Failure::StoreRecord(Door::Poll), error, None),
+                                "failed",
+                                started,
+                            ),
+                            // The term ended with it; what did land is sent at once.
+                            Fenced::Unknown(error) => {
+                                store_failed(
+                                    (Failure::StoreRecord(Door::Poll), error, None),
+                                    "unknown",
+                                    started,
+                                );
+                                judge.wake.wake(Door::Poll);
                             }
                         }
                     }

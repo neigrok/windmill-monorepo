@@ -8,7 +8,6 @@ use std::{collections::HashSet, future::Future, str::FromStr, time::Duration};
 
 // Advisory locks are scoped to their database, so this key, "analytic" in ASCII, is the service's alone.
 const SERVICE_LOCK: i64 = 7_020_655_987_639_216_483;
-const CONNECT_DEADLINE: Duration = Duration::from_secs(10);
 // A session whose peer goes silent is dropped by the server within 40 s: it probes after 20 s idle, four times 5 s apart,
 // and gives up on data unacknowledged for 40 s. The lock's session beats every few seconds, so it is never idle that long
 // while its process lives, and a lock stranded by a half-open connection frees within a minute.
@@ -26,6 +25,9 @@ pub struct Store {
 }
 
 impl Store {
+    // The longest a session takes to open, whatever deadline its statements have.
+    pub const CONNECT_DEADLINE: Duration = Duration::from_secs(10);
+
     pub fn new(url: &str) -> Result<Self, StoreError> {
         let options = PgConnectOptions::from_str(url)
             .map_err(|_| StoreError::Configuration)?
@@ -42,7 +44,8 @@ impl Store {
             .clone()
             .options([("statement_timeout", deadline.as_millis())])
             .options(KEEPALIVES);
-        let connection = bounded(CONNECT_DEADLINE, PgConnection::connect_with(&options)).await?;
+        let connection =
+            bounded(Self::CONNECT_DEADLINE, PgConnection::connect_with(&options)).await?;
         Ok(Session {
             connection,
             deadline,
@@ -99,13 +102,16 @@ impl Session {
         .bind(until.0)
         .fetch_all(&mut self.connection);
         let rows = bounded(self.deadline, load).await?;
-        let mut counts = Vec::new();
-        for (closes_at, key, subject, value) in rows {
-            let metric = Metric::parse(&key, subject.as_deref()).ok_or(StoreError::Decode)?;
-            if metrics.contains(&metric) {
-                counts.push((UnixMillis(closes_at), Sample { metric, value }));
-            }
-        }
+        // A count of a metric or subject this build no longer knows is one of none of `metrics`.
+        let counts = rows
+            .into_iter()
+            .filter_map(|(closes_at, key, subject, value)| {
+                let metric = Metric::parse(&key, subject.as_deref())?;
+                metrics
+                    .contains(&metric)
+                    .then_some((UnixMillis(closes_at), Sample { metric, value }))
+            })
+            .collect();
         Ok(counts)
     }
 
@@ -287,13 +293,16 @@ impl Session {
         .bind(until.0)
         .fetch_all(&mut self.connection);
         let rows = bounded(self.deadline, load).await?;
-        let mut history = Vec::new();
-        for (read_at, key, subject, value) in rows {
-            let metric = Metric::parse(&key, subject.as_deref()).ok_or(StoreError::Decode)?;
-            if sampled.contains(&metric) {
-                history.push((UnixMillis(read_at), Sample { metric, value }));
-            }
-        }
+        // A sample of a metric or subject this build no longer knows is one of none of `metrics`.
+        let mut history: Vec<(UnixMillis, Sample)> = rows
+            .into_iter()
+            .filter_map(|(read_at, key, subject, value)| {
+                let metric = Metric::parse(&key, subject.as_deref())?;
+                sampled
+                    .contains(&metric)
+                    .then_some((UnixMillis(read_at), Sample { metric, value }))
+            })
+            .collect();
         if !counted.is_empty() {
             history.extend(self.day_counts(&counted, since, until).await?);
             history.sort_by_key(|(at, _)| *at);

@@ -323,42 +323,37 @@ async fn an_alert_opened_by_a_reading_is_sent_acknowledged_from_its_button_edite
     assert_eq!(shown, [(1, 501, "critical".to_owned())]);
     assert_eq!(offset, 2);
     let parsed = lines.parsed();
+    // Every line of a call to the sink names its door, alert, kind, severity and sound at its top level.
     let named = |operation: &str| {
         parsed
             .iter()
             .filter(|line| line["operation"] == operation)
             .map(|line| {
-                (
-                    line["door"].clone(),
-                    line["span"]["door"].clone(),
-                    line["span"]["kind"].clone(),
-                    line["span"]["severity"].clone(),
-                    line["outcome"].clone(),
-                )
+                let mut named = line.clone();
+                for noise in ["timestamp", "level", "fields", "duration_ms", "message"] {
+                    named.as_object_mut().unwrap().remove(noise);
+                }
+                assert!(line["duration_ms"].is_u64(), "{line}");
+                named
             })
             .collect::<Vec<_>>()
     };
-    let at = |door: &str, kind: &str, severity: &str, outcome: &str| {
-        (
-            Value::Null,
-            json!(door),
-            json!(kind),
-            json!(severity),
-            json!(outcome),
-        )
+    let at = |operation: &str, door: &str, kind: &str, loud: bool, outcome: &str| {
+        json!({"operation": operation, "product": "analytics", "door": door, "alert": 1, "kind": kind,
+               "severity": "critical", "loud": loud, "outcome": outcome})
     };
     assert_eq!(
         named("sink.send"),
         [
-            at("poll", "new", "critical", "sent"),
-            at("poll", "resolution", "critical", "sent"),
+            at("sink.send", "poll", "new", true, "sent"),
+            at("sink.send", "poll", "resolution", false, "sent"),
         ]
     );
     assert_eq!(
         named("sink.edit"),
         [
-            at("telegram", "edit", "critical", "edited"),
-            at("poll", "resolution", "critical", "edited"),
+            at("sink.edit", "telegram", "edit", false, "edited"),
+            at("sink.edit", "poll", "resolution", false, "edited"),
         ]
     );
     let alert_lines: Vec<(Value, Value, Value, Value)> = parsed
@@ -842,5 +837,460 @@ async fn a_press_on_an_older_warnings_message_acknowledges_the_warning_alone_and
             (json!("warning"), json!("covered")),
         ]
     );
+    database.finish().await;
+}
+
+// The sessions opened on the test's database over `window`: each sender pass opens one to load what is unfinished, and
+// each reading two, to keep it and to load its history.
+async fn sessions_over(database: &Database, window: Duration) -> i64 {
+    let opened = async || -> i64 {
+        let mut admin = database.admin().await;
+        let count = sqlx::query_scalar("SELECT sessions FROM pg_stat_database WHERE datname = $1")
+            .bind(&database.name)
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+        admin.close().await.unwrap();
+        count
+    };
+    let before = opened().await;
+    tokio::time::sleep(window).await;
+    opened().await - before
+}
+
+// A reading each second opens six sessions in three seconds; a sender that waits as it should adds a pass or two.
+const CALM: i64 = 15;
+
+#[tokio::test]
+async fn a_sink_refusal_that_outlived_the_edit_it_refused_never_hurries_the_sender() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        read_ai: Duration::from_secs(1),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    for _ in 0..1_000 {
+        fake.reply(
+            "editMessageText",
+            502,
+            r#"{"ok":false,"error_code":502,"description":"Bad Gateway"}"#,
+        );
+    }
+    door.answer(&ledger(85, 10));
+    running
+        .until("the fall's edit is refused", "sink.telegram", 1)
+        .await;
+    door.answer(&ledger(96, 10));
+    running.until("it rises back", "alert.escalate", 1).await;
+    let opened = sessions_over(&database, Duration::from_secs(3)).await;
+    let lines = running.stop().await;
+    let refused: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "sink.telegram")
+        .map(|line| {
+            json!([
+                line["scope"],
+                line["alert"],
+                line["kind"],
+                line["severity"],
+                line["cause"]
+            ])
+        })
+        .collect();
+
+    assert!(opened <= CALM, "{opened} sessions in 3 s");
+    assert!(!refused.is_empty());
+    assert!(
+        refused
+            .iter()
+            .all(|line| *line == json!(["sink", 1, "edit", "warning", "status_502"])),
+        "{refused:?}"
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_message_refusal_that_outlived_the_edit_it_refused_never_hurries_the_sender() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        read_ai: Duration::from_secs(1),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    for _ in 0..1_000 {
+        fake.reply(
+            "editMessageText",
+            400,
+            r#"{"ok":false,"error_code":400,"description":"Bad Request: something else"}"#,
+        );
+    }
+    door.answer(&ledger(85, 10));
+    running
+        .until("the fall's edit is refused", "sink.telegram", 1)
+        .await;
+    door.answer(&ledger(96, 10));
+    running.until("it rises back", "alert.escalate", 1).await;
+    let opened = sessions_over(&database, Duration::from_secs(3)).await;
+    running.stop().await;
+
+    assert!(opened <= CALM, "{opened} sessions in 3 s");
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn with_the_sink_unset_a_repeat_long_past_due_never_hurries_the_sender() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        read_ai: Duration::from_secs(1),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    running.stop().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE alerts SET sent_repeat_at_ms = 1 WHERE id = 1")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
+
+    let running = Running::start(&database, &door, &secret, None, pace);
+    running
+        .until("a reading is judged", "rules.evaluate", 1)
+        .await;
+    let opened = sessions_over(&database, Duration::from_secs(3)).await;
+    let lines = running.stop().await;
+
+    assert!(opened <= CALM, "{opened} sessions in 3 s");
+    assert_eq!(
+        lines
+            .parsed()
+            .iter()
+            .filter(|line| line["operation"].as_str().unwrap().starts_with("sink."))
+            .count(),
+        0
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_repeat_refused_waits_out_its_backoff_and_says_it_is_unsent_once_a_pass_at_most() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        read_ai: Duration::from_secs(1),
+        backoff: Backoff {
+            first: Duration::from_millis(1_500),
+            most: Duration::from_millis(1_500),
+        },
+        unsent_after: Duration::from_millis(300),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    running.stop().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("UPDATE alerts SET sent_repeat_at_ms = 1 WHERE id = 1")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
+    for _ in 0..1_000 {
+        fake.reply(
+            "sendMessage",
+            400,
+            r#"{"ok":false,"error_code":400,"description":"Bad Request: chat not found"}"#,
+        );
+    }
+
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    running
+        .until("the repeat is refused", "sink.telegram", 1)
+        .await;
+    let opened = sessions_over(&database, Duration::from_secs(3)).await;
+    let lines = running.stop().await;
+    let said = |operation: &str| {
+        lines
+            .parsed()
+            .into_iter()
+            .filter(|line| line["operation"] == operation)
+            .map(|line| json!([line["scope"], line["kind"], line["cause"]]))
+            .collect::<Vec<_>>()
+    };
+
+    let refused = said("sink.telegram");
+    let unsent = said("sink.unsent");
+    assert!(opened <= CALM, "{opened} sessions in 3 s");
+    // A pass when the repeat's backoff ends, each 1.5 s: two or three in the 3 s, and one unsent line a pass at most.
+    assert!((2..=4).contains(&refused.len()), "{refused:?}");
+    assert!((1..=refused.len()).contains(&unsent.len()), "{unsent:?}");
+    assert!(
+        refused
+            .iter()
+            .all(|line| *line == json!(["message", "repeat", "chat_not_found"])),
+        "{refused:?}"
+    );
+    assert!(
+        unsent
+            .iter()
+            .all(|line| *line == json!([null, null, "chat_not_found"])),
+        "{unsent:?}"
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_press_on_a_message_whose_edit_down_to_warning_was_never_recorded_acknowledges_the_warning_alone()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        read_ai: Duration::from_millis(300),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    // The store cannot record what the sink took: the fall's edit reaches Telegram, and its record is refused.
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN \
+         IF NEW.sent_severity = 'warning' THEN RAISE EXCEPTION 'refused'; END IF; RETURN NEW; END $$; \
+         CREATE TRIGGER refuse BEFORE UPDATE ON alerts FOR EACH ROW EXECUTE FUNCTION refuse();"
+            .to_owned(),
+    )
+    .await;
+    door.answer(&ledger(85, 10));
+    running
+        .until("the fall's edit is taken", "sink.edit", 1)
+        .await;
+    fake.push(press(1, 501, "1"));
+    running
+        .until("the press is taken", "alert.acknowledge", 1)
+        .await;
+    support::execute(&mut admin, "DROP TRIGGER refuse ON alerts".to_owned()).await;
+    let acknowledged: Option<String> =
+        sqlx::query_scalar("SELECT acknowledged_severity FROM alerts WHERE id = 1")
+            .fetch_one(&mut admin)
+            .await
+            .unwrap();
+    admin.close().await.unwrap();
+    door.answer(&ledger(96, 10));
+    running.until("it rises back", "alert.escalate", 1).await;
+    // The warning acknowledged never covers the critical: the message shows it again, with its button.
+    let asks = Given {
+        edits: Some(501),
+        head: head("Critical"),
+        rang: None,
+        button: Some("1".to_owned()),
+    };
+    running
+        .wait("the rise is edited in", || {
+            Given::all(&fake).last() == Some(&asks)
+        })
+        .await;
+    let lines = running.stop().await;
+    let pressed: Vec<(Value, Value)> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "alert.acknowledge")
+        .map(|line| (line["severity"].clone(), line["outcome"].clone()))
+        .collect();
+
+    assert_eq!(acknowledged.as_deref(), Some("warning"));
+    assert_eq!(pressed, [(json!("warning"), json!("acknowledged"))]);
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_resolution_whose_edit_telegram_refuses_for_that_message_alone_still_sends_its_quiet_message()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+
+    running.sent("the critical is sent", 1).await;
+    recorded(&database, "open").await;
+    fake.reply(
+        "editMessageText",
+        400,
+        r#"{"ok":false,"error_code":400,"description":"Bad Request: something else"}"#,
+    );
+    door.answer(&ledger(20, 10));
+    running.sent("the quiet resolution is sent", 2).await;
+    recorded(&database, "resolved").await;
+    let lines = running.stop().await;
+    let said = |operation: &str| {
+        lines
+            .parsed()
+            .into_iter()
+            .filter(|line| line["operation"] == operation)
+            .map(|line| json!([line["kind"], line["outcome"], line["cause"]]))
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        Given::all(&fake),
+        [
+            Given::send(head("Critical"), true, Some("1")),
+            Given::edit(501, head("Resolved")),
+            Given::send(head("Resolved"), false, None),
+        ]
+    );
+    assert_eq!(
+        said("sink.edit"),
+        [json!(["resolution", "failed", "status_400"])]
+    );
+    assert_eq!(said("sink.telegram"), Vec::<Value>::new());
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn an_evaluation_whose_commit_outlasts_its_deadline_says_its_outcome_is_unknown_and_what_landed_is_sent_at_once()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(10, 10));
+    let fake = FakeBotApi::start();
+    // A cycle far past the wait below, so only a wake sends the alert in time.
+    let pace = Pace {
+        cycle: Duration::from_secs(30),
+        ..pace()
+    };
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+    running
+        .until("a quiet reading is judged", "rules.evaluate", 1)
+        .await;
+    // Opening an alert takes 0.6 s and its commit 0.8 s: each statement within the 1 s deadline, the two past it.
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "CREATE FUNCTION slow() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.6); RETURN NEW; END $$; \
+         CREATE TRIGGER slow BEFORE INSERT ON alerts FOR EACH ROW EXECUTE FUNCTION slow(); \
+         CREATE FUNCTION slow_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_sleep(0.8); RETURN NULL; END $$; \
+         CREATE CONSTRAINT TRIGGER slow_commit AFTER INSERT ON alerts DEFERRABLE INITIALLY DEFERRED \
+         FOR EACH ROW EXECUTE FUNCTION slow_commit();"
+            .to_owned(),
+    )
+    .await;
+    admin.close().await.unwrap();
+    door.answer(&ledger(96, 10));
+    running
+        .until("the commit is cut off", "store.record", 1)
+        .await;
+    let cut_off = Instant::now();
+    running.sent("the critical that landed is sent", 1).await;
+    let sent_after = cut_off.elapsed();
+    let lines = running.stop().await;
+    let cut: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "store.record")
+        .map(|line| json!([line["door"], line["source"], line["outcome"], line["cause"]]))
+        .collect();
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    let opened: i64 = sqlx::query_scalar("SELECT count(*) FROM alerts")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+    admin.close().await.unwrap();
+
+    assert_eq!(cut, [json!(["poll", "ai", "unknown", "timeout"])]);
+    assert!(
+        sent_after < Duration::from_secs(10),
+        "sent {sent_after:?} after"
+    );
+    assert_eq!(opened, 1);
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_poll_telegram_refuses_is_said_with_its_cause_and_waits_out_a_backoff_that_a_poll_taken_ends()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(10, 10));
+    let fake = FakeBotApi::start();
+    let pace = Pace {
+        backoff: Backoff {
+            first: Duration::from_millis(500),
+            most: Duration::from_secs(1),
+        },
+        ..pace()
+    };
+    let revoked = r#"{"ok":false,"error_code":401,"description":"Unauthorized"}"#;
+    for _ in 0..1_000 {
+        fake.reply("getUpdates", 401, revoked);
+    }
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace);
+
+    running.until("a poll is refused", "sink.telegram", 1).await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let polls = || {
+        fake.requests()
+            .into_iter()
+            .filter(|(method, _)| method == "getUpdates")
+            .count()
+    };
+    let refused = polls();
+    fake.heal();
+    fake.push(press(1, 501, "1"));
+    running.until("a poll is taken", "telegram.update", 1).await;
+    fake.reply("getUpdates", 401, revoked);
+    fake.push(press(2, 501, "1"));
+    running
+        .until("the next poll is refused", "sink.telegram", refused + 1)
+        .await;
+    let lines = running.stop().await;
+    let said: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "sink.telegram")
+        .map(|line| {
+            json!([
+                line["door"],
+                line["scope"],
+                line["cause"],
+                line["backoff_ms"]
+            ])
+        })
+        .collect();
+    let backoff = |ms: u64| json!(["telegram", "poll", "status_401", ms]);
+
+    // Refused at once, after 0.5 s, then each 1 s: four or five polls in the 3 s, never one each retry.
+    assert!((4..=5).contains(&refused), "{refused} polls");
+    assert_eq!(said.len(), refused + 1);
+    assert_eq!(said[..3], [backoff(500), backoff(1_000), backoff(1_000)]);
+    assert!(
+        said[3..refused].iter().all(|line| *line == backoff(1_000)),
+        "{said:?}"
+    );
+    assert_eq!(said[refused], backoff(500));
     database.finish().await;
 }

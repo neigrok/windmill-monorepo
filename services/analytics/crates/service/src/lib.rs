@@ -10,7 +10,7 @@ pub mod telemetry;
 use analytics_domain::{BACKEND_READ_EVERY, Backoff, Rules, UNSENT_AFTER, UnixMillis};
 use analytics_sources::{AiSource, BackendSource, ReaderSecret, SetupFailure, TimeZone};
 use analytics_storage::Store;
-use analytics_telegram::{BotToken, ChatId, Telegram, UserId};
+use analytics_telegram::{BotToken, ChatId, SetupFailure as TelegramSetup, Telegram, UserId};
 use cycle::{Health, Liveness};
 use database::Lease;
 use poll::Reader;
@@ -85,27 +85,36 @@ impl Config {
         let sink = match telegram.map(optional) {
             [None, None, None] => None,
             [Some(token), Some(chat), Some(owner)] => {
-                let chat = chat.parse().map_err(|_| "ANALYTICS_TELEGRAM_CHAT_ID")?;
-                let owner = owner.parse().map_err(|_| "ANALYTICS_TELEGRAM_OWNER_ID")?;
+                let chat = chat.parse::<i64>();
+                let owner = owner.parse::<i64>();
                 // Only tests point the sink elsewhere, and in the clear only to this machine or a private network.
                 let api = optional("ANALYTICS_TELEGRAM_API_URL")
                     .unwrap_or_else(|| Telegram::API.to_owned());
-                let url = reqwest::Url::parse(&api).map_err(|_| "ANALYTICS_TELEGRAM_API_URL")?;
-                let host = url.host_str().unwrap_or_default();
-                let private = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
-                    Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
-                    Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local(),
-                    Err(_) => host == "localhost",
-                };
-                if !(url.scheme() == "https" || url.scheme() == "http" && private) {
-                    return Err("ANALYTICS_TELEGRAM_API_URL");
+                let allowed = reqwest::Url::parse(&api).is_ok_and(|url| {
+                    let host = url.host_str().unwrap_or_default();
+                    let private = match host.trim_matches(['[', ']']).parse::<IpAddr>() {
+                        Ok(IpAddr::V4(ip)) => ip.is_loopback() || ip.is_private(),
+                        Ok(IpAddr::V6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+                        Err(_) => host == "localhost",
+                    };
+                    url.scheme() == "https" || url.scheme() == "http" && private
+                });
+                let built = Telegram::new(
+                    &api,
+                    BotToken::new(token),
+                    ChatId(chat.clone().unwrap_or_default()),
+                    UserId(owner.clone().unwrap_or_default()),
+                );
+                // Refused in the order the values are listed: the token, the chat, the owner, then the API's address.
+                match (built, chat, owner) {
+                    (Err(TelegramSetup::Token), _, _) => return Err("ANALYTICS_TELEGRAM_TOKEN"),
+                    (_, Err(_), _) => return Err("ANALYTICS_TELEGRAM_CHAT_ID"),
+                    (_, _, Err(_)) => return Err("ANALYTICS_TELEGRAM_OWNER_ID"),
+                    (Err(TelegramSetup::ApiUrl), _, _) => return Err("ANALYTICS_TELEGRAM_API_URL"),
+                    (Err(TelegramSetup::Tls), _, _) => return Err("tls"),
+                    (Ok(_), _, _) if !allowed => return Err("ANALYTICS_TELEGRAM_API_URL"),
+                    (Ok(sink), Ok(_), Ok(_)) => Some(sink),
                 }
-                let sink = Telegram::new(&api, BotToken::new(token), ChatId(chat), UserId(owner));
-                Some(sink.map_err(|failure| match failure {
-                    analytics_telegram::SetupFailure::ApiUrl => "ANALYTICS_TELEGRAM_API_URL",
-                    analytics_telegram::SetupFailure::Token => "ANALYTICS_TELEGRAM_TOKEN",
-                    analytics_telegram::SetupFailure::Tls => "tls",
-                })?)
             }
             partial => {
                 let unset = telegram
@@ -131,7 +140,8 @@ pub struct Pace {
     pub cycle: Duration,
     pub probe: Duration,
     pub retry: Duration,
-    // How long a statement on the lock's session may take: a proof of the session, or an attempt to take the lock.
+    // How long a statement may take: on the lock's session, a proof of it or an attempt to take the lock; on a session
+    // of a loop's own, a load or a reading's keep. Fenced work as a whole is bounded by it too.
     pub statement: Duration,
     pub migration: Duration,
     // AI_READ_EVERY (spec §13).
@@ -205,15 +215,19 @@ impl Service {
         let lease = Lease::default();
         let holding = lease.holding();
         let (wake, wakes) = Wake::channel();
-        let mut loops = JoinSet::new();
-        for reader in [
+        let readers: Vec<Reader> = [
             ai.map(Reader::Ai),
             backend.map(|backend| Reader::Backend(Box::new(backend))),
         ]
         .into_iter()
         .flatten()
-        {
-            let progress = liveness.register(reader.source().as_str(), reader.bound(pace));
+        .collect();
+        // Each reader's evaluation, the poller and the sender fence their writes, one at a time each.
+        let fencing = readers.len() as u32 + u32::from(sink.is_some()) + 1;
+        let fenced = database::fenced_within(pace, fencing);
+        let mut loops = JoinSet::new();
+        for reader in readers {
+            let progress = liveness.register(reader.source().as_str(), reader.bound(pace, fenced));
             loops.spawn(poll::read(
                 reader,
                 poll::Judge {
@@ -234,7 +248,7 @@ impl Service {
                 pace,
                 holding.clone(),
                 wake.clone(),
-                liveness.register("telegram", acknowledge::bound(pace)),
+                liveness.register("telegram", acknowledge::bound(pace, fenced)),
                 stop.clone(),
             ));
         }
@@ -248,7 +262,7 @@ impl Service {
             }
             .run(
                 wakes,
-                liveness.register("sender", Sender::bound(pace)),
+                liveness.register("sender", Sender::bound(pace, fenced)),
                 stop.clone(),
             ),
         );
@@ -263,9 +277,10 @@ impl Service {
             store,
             pace,
             lease,
-            // A holder's session is proven at least this often, so past it the lock may be another's (INV-8): a beat waits
-            // for the one fenced write ahead of it, then runs its own statement.
-            liveness.register("lock", pace.probe + pace.statement * 2),
+            // A holder's session is proven at least this often: a probe's rest, then a beat behind the fenced work of every
+            // loop that fences. Past it the lock may be another's; INV-8 does not rest on it, since a write commits only on
+            // the lock's own session.
+            liveness.register("lock", pace.probe + fenced),
             stop.clone(),
         ));
         loops.spawn(cycle::run(

@@ -4,7 +4,7 @@ mod render;
 mod updates;
 
 pub use analytics_domain::AlertId;
-pub use client::{BotToken, Failure, SetupFailure, Sound, Telegram};
+pub use client::{BotToken, Edit, Failure, SetupFailure, Sound, Telegram};
 pub use message::Message;
 pub use updates::{Acknowledgement, Ignored, Offset, Updates};
 

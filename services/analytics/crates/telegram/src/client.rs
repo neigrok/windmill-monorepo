@@ -33,6 +33,22 @@ pub enum Sound {
     On,
 }
 
+// What an edit the sink took did: changed the message, or found it showing that already.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Edit {
+    Edited,
+    Unchanged,
+}
+
+impl Edit {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Edited => "edited",
+            Self::Unchanged => "unchanged",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Failure {
     Timeout,
@@ -224,17 +240,17 @@ impl Telegram {
         chat: ChatId,
         owner: UserId,
     ) -> Result<Self, SetupFailure> {
+        let BotToken(token) = token;
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-');
+        if token.is_empty() || !token.bytes().all(plain) {
+            return Err(SetupFailure::Token);
+        }
         let api = Url::parse(api).map_err(|_| SetupFailure::ApiUrl)?;
         if !matches!(api.scheme(), "http" | "https")
             || api.query().is_some()
             || api.fragment().is_some()
         {
             return Err(SetupFailure::ApiUrl);
-        }
-        let BotToken(token) = token;
-        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-');
-        if token.is_empty() || !token.bytes().all(plain) {
-            return Err(SetupFailure::Token);
         }
         let bot = format!("{}/bot{token}/", api.as_str().trim_end_matches('/'));
         let endpoint =
@@ -265,79 +281,31 @@ impl Telegram {
         })
     }
 
+    // The caller writes the line of each send and edit, since only it knows the alert and the message's kind.
     pub async fn send(&self, message: &Message, sound: Sound) -> Result<MessageId, Failure> {
-        let started = Instant::now();
         let body = message.body(self.chat).map(|mut body| {
             body["disable_notification"] = json!(sound == Sound::Off);
             body
         });
-        let sent = self
-            .deliver::<Sent>(&self.endpoints.send_message, body)
-            .await;
-        let duration_ms = started.elapsed().as_millis() as u64;
-        let loud = sound == Sound::On;
-        match sent {
-            Ok(sent) => {
-                tracing::info!(
-                    operation = "sink.send",
-                    product = "analytics",
-                    loud,
-                    outcome = "sent",
-                    duration_ms,
-                    "sent"
-                );
-                Ok(MessageId(sent.message_id))
-            }
-            Err(refusal) => {
-                tracing::warn!(
-                    operation = "sink.send",
-                    product = "analytics",
-                    loud,
-                    outcome = "failed",
-                    cause = refusal.failure().to_string(),
-                    retry_after_s = refusal.retry_after_s(),
-                    duration_ms,
-                    "failed"
-                );
-                Err(refusal.failure())
-            }
-        }
+        self.deliver::<Sent>(&self.endpoints.send_message, body)
+            .await
+            .map(|sent| MessageId(sent.message_id))
+            .map_err(Refusal::failure)
     }
 
-    pub async fn edit(&self, id: MessageId, message: &Message) -> Result<(), Failure> {
-        let started = Instant::now();
+    pub async fn edit(&self, id: MessageId, message: &Message) -> Result<Edit, Failure> {
         let body = message.body(self.chat).map(|mut body| {
             body["message_id"] = json!(id.0);
             body
         });
-        let edited = self
+        match self
             .deliver::<IgnoredAny>(&self.endpoints.edit_message_text, body)
-            .await;
-        let duration_ms = started.elapsed().as_millis() as u64;
-        let outcome = match edited {
-            Ok(_) => "edited",
-            Err(Refusal::Unchanged) => "unchanged",
-            Err(refusal) => {
-                tracing::warn!(
-                    operation = "sink.edit",
-                    product = "analytics",
-                    outcome = "failed",
-                    cause = refusal.failure().to_string(),
-                    retry_after_s = refusal.retry_after_s(),
-                    duration_ms,
-                    "failed"
-                );
-                return Err(refusal.failure());
-            }
-        };
-        tracing::info!(
-            operation = "sink.edit",
-            product = "analytics",
-            outcome,
-            duration_ms,
-            "edited"
-        );
-        Ok(())
+            .await
+        {
+            Ok(_) => Ok(Edit::Edited),
+            Err(Refusal::Unchanged) => Ok(Edit::Unchanged),
+            Err(refusal) => Err(refusal.failure()),
+        }
     }
 
     // A webhook set on the bot stops polling (§8): it is deleted before the first poll and again after a 409.

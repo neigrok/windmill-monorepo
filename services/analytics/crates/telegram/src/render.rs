@@ -99,7 +99,10 @@ impl Message {
                     now
                 }
             ));
-        if let (State::Acknowledged, Some(acknowledgement)) = (state, alert.acknowledged) {
+        // A resolved alert keeps the acknowledgement it was given.
+        if let (State::Acknowledged | State::Resolved, Some(acknowledgement)) =
+            (state, alert.acknowledged)
+        {
             message = message.line().text(format!(
                 "Acknowledged: {}",
                 Utc {
@@ -315,7 +318,8 @@ mod tests {
     }
 
     #[test]
-    fn an_alert_renders_from_typed_values_with_its_button_only_while_open() {
+    fn an_alert_renders_from_typed_values_with_its_button_only_while_open_and_keeps_its_acknowledgement_once_resolved()
+     {
         let opened = level(Severity::Warning);
         let mut risen = opened.clone();
         risen.update(
@@ -367,7 +371,7 @@ mod tests {
                     text(
                         "Resolved",
                         "10:05 UTC",
-                        "\nResolved: 10:50 UTC, reached critical"
+                        "\nAcknowledged: 10:07 UTC\nResolved: 10:50 UTC, reached critical"
                     ),
                     None
                 ),

@@ -724,7 +724,7 @@ async fn day_counts_are_loaded_at_the_instant_their_day_closed_when_it_falls_aft
     .execute(&mut admin)
     .await
     .unwrap();
-    let unknown = session
+    let beside_an_unknown = session
         .day_counts(&refunded, UnixMillis(0), UnixMillis(100 * hour))
         .await;
     session.close().await;
@@ -756,7 +756,15 @@ async fn day_counts_are_loaded_at_the_instant_their_day_closed_when_it_falls_aft
         ])
     );
     assert_eq!(after_the_last, Ok(vec![]));
-    assert_eq!(unknown, Err(StoreError::Decode));
+    // A count of a metric this build no longer knows is left out.
+    assert_eq!(
+        beside_an_unknown,
+        Ok(vec![
+            refund(10 * hour, 4),
+            refund(34 * hour, 8),
+            refund(57 * hour, 12)
+        ])
+    );
     database.finish().await;
 }
 

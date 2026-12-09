@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
-// The longest the loop goes without progress: a cycle's wait, then one pass.
+// The longest the loop goes without progress: a wait of at most a cycle, then one pass on a session of its own.
 pub fn bound(pace: Pace) -> Duration {
-    pace.cycle + pace.retain_within
+    pace.cycle + Store::CONNECT_DEADLINE + pace.retain_within
 }
 
 // Once each `pace.retain_every` while the lock is held, and as soon as it is taken: rolls each whole UTC day that has
@@ -19,7 +19,7 @@ pub fn bound(pace: Pace) -> Duration {
 pub async fn run(
     store: Store,
     pace: Pace,
-    mut holding: Holding,
+    holding: Holding,
     progress: Progress,
     stop: CancellationToken,
 ) {
@@ -47,7 +47,7 @@ pub async fn run(
                 let mut session = store
                     .connect(pace.retain_within)
                     .await
-                    .map_err(|error| (Failure::StoreConnect, error))?;
+                    .map_err(|error| (Failure::StoreConnect(Door::Clock), error))?;
                 let retained = session
                     .retain(Retention::at(unix_now()), || holding.holds(term))
                     .await;
@@ -83,19 +83,7 @@ pub async fn run(
                 "dropped"
             ),
             Some(Err((failure, error))) => {
-                let operation = failure.as_str();
-                let cause = error.cause();
-                let sentry_event_id = telemetry::report(failure, cause);
-                tracing::error!(
-                    operation,
-                    product = "analytics",
-                    door = Door::Clock.as_str(),
-                    outcome = "failed",
-                    cause,
-                    duration_ms,
-                    sentry_event_id,
-                    "{operation} failed"
-                );
+                telemetry::store_failed(failure, error, "failed", None, None, started)
             }
         }
     }

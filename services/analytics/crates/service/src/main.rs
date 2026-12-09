@@ -48,19 +48,36 @@ async fn run() -> Result<(), &'static str> {
     // The rules file is told by its rule's position, the problem's name and a field's name alone, never by a value.
     let rules = rules_file::load(Path::new("config/rules.toml")).map_err(|error| {
         let cause = error.problem.label();
-        let sentry_event_id = telemetry::report(Failure::ConfigLoad, cause);
+        let rule = error.rule.as_ref().map(|place| place.index);
+        let id = error
+            .rule
+            .as_ref()
+            .and_then(|place| place.id.as_ref())
+            .map(|id| id.as_str());
+        let field = error.problem.field();
+        let line = error.problem.line();
+        let (rule_tag, line_tag) = (
+            rule.map(|index| index.to_string()),
+            line.map(|line| line.to_string()),
+        );
+        let tags: Vec<(&str, &str)> = [
+            ("rule", rule_tag.as_deref()),
+            ("id", id),
+            ("field", field),
+            ("line", line_tag.as_deref()),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect();
+        let sentry_event_id = telemetry::report(Failure::ConfigLoad, cause, &tags);
         tracing::error!(
             operation = "config.load",
             product = "analytics",
             cause,
-            rule = error.rule.as_ref().map(|place| place.index),
-            id = error
-                .rule
-                .as_ref()
-                .and_then(|place| place.id.as_ref())
-                .map(|id| id.as_str()),
-            field = error.problem.field(),
-            line = error.problem.line(),
+            rule,
+            id,
+            field,
+            line,
             sentry_event_id,
             "config.load failed"
         );

@@ -135,8 +135,8 @@ impl Kind {
     fn watches(self, metric: Metric) -> bool {
         match self {
             Self::Level { .. } | Self::Runway { .. } => matches!(metric, Metric::PoolSpent(_)),
-            Self::Flag { .. } => metric.unit() == Unit::Flag,
-            Self::Count { .. } => metric.unit() == Unit::Count && metric != Metric::OnePaying,
+            Self::Flag { .. } => metric.unit() == Some(Unit::Flag),
+            Self::Count { .. } => metric.unit() == Some(Unit::Count) && metric != Metric::OnePaying,
         }
     }
 }
@@ -172,7 +172,7 @@ impl Rule {
         if matches!(kind, Kind::Runway { window, .. } if window < SHORTEST_RUNWAY_WINDOW) {
             return Err(Unfit::Window);
         }
-        let source = first.source();
+        let source = first.source().ok_or(Unfit::Metric)?;
         Ok(Self {
             id,
             kind,

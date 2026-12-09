@@ -212,6 +212,8 @@ impl Event {
 }
 
 // A named quantity together with its subject (spec §4), so a metric cannot be named with a subject it does not have.
+// `Unknown` is a metric or subject this build no longer knows, as an alert an earlier build kept is loaded: no rule
+// watches it and no source gives it, so its alert is retired.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Metric {
     PoolSpent(Pool),
@@ -227,10 +229,12 @@ pub enum Metric {
     OnePaying,
     OnePeriodsStarted,
     OnePeriodsRefunded,
+    Unknown,
 }
 
 impl Metric {
-    // Every metric with each of its subjects, in the order spec §4 lists them. A variant added to the enum is added here.
+    // Every metric with each of its subjects, in the order spec §4 lists them; never `Unknown`. A variant added to the
+    // enum is added here.
     pub fn every() -> Vec<Self> {
         let mut metrics = Vec::new();
         for pool in Pool::ALL {
@@ -277,6 +281,7 @@ impl Metric {
             Self::OnePaying => "one.paying",
             Self::OnePeriodsStarted => "one.periods_started",
             Self::OnePeriodsRefunded => "one.periods_refunded",
+            Self::Unknown => "unknown",
         }
     }
 
@@ -293,25 +298,27 @@ impl Metric {
             | Self::AccountsCreated
             | Self::OnePaying
             | Self::OnePeriodsStarted
-            | Self::OnePeriodsRefunded => None,
+            | Self::OnePeriodsRefunded
+            | Self::Unknown => None,
         }
     }
 
-    pub fn unit(self) -> Unit {
+    pub fn unit(self) -> Option<Unit> {
         match self {
             Self::PoolSpent(_)
             | Self::PoolHeld(_)
             | Self::PoolLimit(_)
             | Self::FuseSpent(_)
-            | Self::BackgroundHourUsed => Unit::NanoUsd,
-            Self::PoolResetsAt(_) => Unit::Ms,
-            Self::FusePaused(_) => Unit::Flag,
+            | Self::BackgroundHourUsed => Some(Unit::NanoUsd),
+            Self::PoolResetsAt(_) => Some(Unit::Ms),
+            Self::FusePaused(_) => Some(Unit::Flag),
             Self::AccountsCreated
             | Self::AccountsActive(_)
             | Self::EventsCounted(_)
             | Self::OnePaying
             | Self::OnePeriodsStarted
-            | Self::OnePeriodsRefunded => Unit::Count,
+            | Self::OnePeriodsRefunded => Some(Unit::Count),
+            Self::Unknown => None,
         }
     }
 
@@ -336,7 +343,7 @@ impl Metric {
     }
 
     // The source whose readings give the metric.
-    pub fn source(self) -> Source {
+    pub fn source(self) -> Option<Source> {
         match self {
             Self::PoolSpent(_)
             | Self::PoolHeld(_)
@@ -344,13 +351,14 @@ impl Metric {
             | Self::PoolResetsAt(_)
             | Self::FusePaused(_)
             | Self::FuseSpent(_)
-            | Self::BackgroundHourUsed => Source::Ai,
+            | Self::BackgroundHourUsed => Some(Source::Ai),
             Self::AccountsCreated
             | Self::AccountsActive(_)
             | Self::EventsCounted(_)
             | Self::OnePaying
             | Self::OnePeriodsStarted
-            | Self::OnePeriodsRefunded => Source::Backend,
+            | Self::OnePeriodsRefunded => Some(Source::Backend),
+            Self::Unknown => None,
         }
     }
 }
@@ -516,8 +524,8 @@ mod tests {
                 (
                     metric.key(),
                     metric.subject(),
-                    metric.unit().as_str(),
-                    metric.source().as_str(),
+                    metric.unit().unwrap().as_str(),
+                    metric.source().unwrap().as_str(),
                 )
             })
             .collect();

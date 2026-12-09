@@ -1,7 +1,7 @@
 mod support;
 
 use analytics_domain::Source;
-use analytics_service::telemetry::{Cadence, Failure};
+use analytics_service::telemetry::{Cadence, Door, Failure};
 use analytics_service::{Config, SentryConfig, telemetry};
 use serde_json::json;
 use std::time::{Duration, Instant};
@@ -86,10 +86,12 @@ async fn a_panic_reports_its_place_to_the_logs_and_to_sentry_and_never_its_messa
 }
 
 #[test]
-fn a_failure_reports_at_once_and_then_at_most_once_an_hour_for_each_operation_source_and_cause() {
+fn a_failure_reports_at_once_and_then_at_most_once_an_hour_for_each_operation_label_and_cause_and_a_change_unsent_for_its_name_alone()
+ {
     let mut cadence = Cadence::default();
     let start = Instant::now();
     let read = Failure::SourceRead(Source::Ai);
+    let connect = Failure::StoreConnect;
     let mut due = |failure, cause, minutes: u64| {
         cadence.due(failure, cause, start + Duration::from_secs(minutes * 60))
     };
@@ -98,19 +100,25 @@ fn a_failure_reports_at_once_and_then_at_most_once_an_hour_for_each_operation_so
         due(read, "status_401", 0),
         due(read, "status_401", 1),
         due(read, "timeout", 30),
-        due(Failure::StoreConnect, "status_401", 30),
+        due(connect(Door::Poll), "status_401", 30),
+        due(connect(Door::Clock), "status_401", 30),
+        due(connect(Door::Poll), "status_401", 31),
         due(read, "timeout", 31),
         due(read, "status_401", 59),
         due(read, "status_401", 60),
         due(read, "status_401", 119),
         due(read, "timeout", 90),
         due(read, "status_401", 120),
+        due(Failure::SinkUnsent, "timeout", 0),
+        due(Failure::SinkUnsent, "connect", 5),
+        due(Failure::SinkUnsent, "status_502", 61),
     ];
 
     assert_eq!(
         reports,
         [
-            true, false, true, true, false, false, true, false, true, true
+            true, false, true, true, true, false, false, false, true, false, true, true, true,
+            false, true
         ]
     );
 }

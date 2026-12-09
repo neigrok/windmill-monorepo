@@ -359,12 +359,20 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
     stop.cancel();
     let ended = service.await.unwrap();
 
-    let reports: Vec<(String, String)> = transport
+    // Each loop that connects reports the refusal once, under its own door.
+    let mut reports: Vec<(String, Option<String>, String)> = transport
         .fetch_and_clear_envelopes()
         .iter()
         .filter_map(Envelope::event)
-        .map(|event| (event.tags["operation"].clone(), event.tags["cause"].clone()))
+        .map(|event| {
+            (
+                event.tags["operation"].clone(),
+                event.tags.get("door").cloned(),
+                event.tags["cause"].clone(),
+            )
+        })
         .collect();
+    reports.sort();
     let mut kinds: Vec<(Value, Value, Option<Value>)> = Vec::new();
     for line in lines.parsed() {
         let kind = (
@@ -413,8 +421,17 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
     assert_eq!(
         reports,
         [
-            ("store.connect".to_owned(), "55000".to_owned()),
-            ("source.read".to_owned(), "decode".to_owned()),
+            ("source.read".to_owned(), None, "decode".to_owned()),
+            (
+                "store.connect".to_owned(),
+                Some("clock".to_owned()),
+                "55000".to_owned()
+            ),
+            (
+                "store.connect".to_owned(),
+                Some("poll".to_owned()),
+                "55000".to_owned()
+            ),
         ]
     );
     std::fs::remove_file(health).unwrap();
@@ -1160,11 +1177,11 @@ async fn a_backend_reading_whose_counts_the_store_cannot_load_reads_nothing_and_
     let ended = service.await.unwrap();
 
     let parsed: Vec<Value> = lines.parsed().into_iter().map(without_timestamp).collect();
-    let reports: Vec<(String, String)> = transport
+    let reports: Vec<_> = transport
         .fetch_and_clear_envelopes()
         .iter()
         .filter_map(Envelope::event)
-        .map(|event| (event.tags["operation"].clone(), event.tags["cause"].clone()))
+        .map(|event| event.tags.clone())
         .collect();
 
     assert_eq!(ended, Ok(()));
@@ -1185,13 +1202,25 @@ async fn a_backend_reading_whose_counts_the_store_cannot_load_reads_nothing_and_
     assert_eq!(
         failed,
         &json!({"level": "ERROR", "message": "store.read failed", "operation": "store.read",
-                "product": "analytics", "door": "poll", "source": "backend", "outcome": "failed",
+                "product": "analytics", "door": "poll", "source": "backend", "what": "counts", "outcome": "failed",
                 "cause": "42P01", "duration_ms": failed["duration_ms"], "sentry_event_id": failed["sentry_event_id"]})
     );
     assert!(failed["duration_ms"].as_u64().is_some());
     assert_eq!(failed["sentry_event_id"].as_str().map(str::len), Some(32));
     assert_eq!(unread, 1);
-    assert_eq!(reports, [("store.read".to_owned(), "42P01".to_owned())]);
+    assert_eq!(
+        reports,
+        [[
+            ("operation", "store.read"),
+            ("cause", "42P01"),
+            ("door", "poll"),
+            ("source", "backend"),
+            ("what", "counts"),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect()]
+    );
     std::fs::remove_file(health).unwrap();
     store.close().await.unwrap();
     backend.finish().await;

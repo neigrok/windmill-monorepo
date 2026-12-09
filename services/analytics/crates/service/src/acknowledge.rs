@@ -1,55 +1,57 @@
 use crate::cycle::Progress;
 use crate::database::{Fenced, Holding};
 use crate::send::Wake;
-use crate::telemetry::{self, Door, Failure};
+use crate::telemetry::{self, Door, Failure, Scope};
 use crate::{Pace, unix_now};
 use analytics_domain::{Alert, AlertId};
-use analytics_storage::{Batch, Store, StoreError};
+use analytics_storage::{Batch, Store};
 use analytics_telegram::{Offset, Telegram};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
-// The longest the loop goes without progress: loading its offset, one poll, the wait after a failed one, and keeping
-// what it took.
-pub fn bound(pace: Pace) -> Duration {
-    Telegram::POLL_DEADLINE + pace.retry + pace.statement * 3
+// The longest the loop goes without progress, where `fenced` bounds fenced work, the longest of its stretches: a wait of
+// at most a cycle; loading its offset on a session of its own; or one poll and keeping what it took.
+pub fn bound(pace: Pace, fenced: Duration) -> Duration {
+    pace.cycle
+        .max(Store::CONNECT_DEADLINE + pace.statement)
+        .max(Telegram::POLL_DEADLINE + fenced)
 }
 
 // Long-polls Telegram for the owner's presses while the lock is held (spec §8), from the offset stored at each take of
 // the lock. Each poll's acknowledgements commit with the offset past them, on the lock's session, so a press is taken
-// once and none is lost; a poll that cannot commit is polled again from the same offset. A failed poll is tried again
-// each `pace.retry`.
+// once and none is lost; a poll that cannot commit is polled again from the same offset. Polls that fail in a row back
+// off as sends do, until one succeeds.
 pub async fn poll(
     telegram: Arc<Telegram>,
     store: Store,
     pace: Pace,
-    mut holding: Holding,
+    holding: Holding,
     wake: Wake,
     progress: Progress,
     stop: CancellationToken,
 ) {
-    let failed = |failure: Failure, error: StoreError| {
-        let operation = failure.as_str();
-        let cause = error.cause();
-        let sentry_event_id = telemetry::report(failure, cause);
-        tracing::error!(
-            operation,
-            product = "analytics",
-            door = Door::Telegram.as_str(),
-            outcome = "failed",
-            cause,
-            sentry_event_id,
-            "{operation} failed"
-        );
+    // Waits `period` a cycle at most at a time, making progress at each; false once stopped.
+    let rest = async |period: Duration| {
+        let until = Instant::now() + period;
+        loop {
+            progress.made();
+            let now = Instant::now();
+            if now >= until {
+                return true;
+            }
+            let step = (until - now).min(pace.cycle);
+            if stop
+                .run_until_cancelled(tokio::time::sleep(step))
+                .await
+                .is_none()
+            {
+                return false;
+            }
+        }
     };
-    let rest = async |period| {
-        progress.made();
-        stop.run_until_cancelled(tokio::time::sleep(period))
-            .await
-            .is_some()
-    };
+    let mut refusals = 0;
     loop {
         let Some(term) = holding.term() else {
             progress.made();
@@ -60,20 +62,21 @@ pub async fn poll(
             }
             continue;
         };
+        let started = Instant::now();
         let stored = async {
             let mut session = store
                 .connect(pace.statement)
                 .await
-                .map_err(|error| (Failure::StoreConnect, error))?;
+                .map_err(|error| (Failure::StoreConnect(Door::Telegram), error))?;
             let stored = session.telegram_offset().await;
             session.close().await;
-            stored.map_err(|error| (Failure::StoreRead, error))
+            stored.map_err(|error| (Failure::StoreRead(Door::Telegram), error))
         }
         .await;
         let mut offset = match stored {
             Ok(stored) => Offset(stored.unwrap_or(0)),
             Err((failure, error)) => {
-                failed(failure, error);
+                telemetry::store_failed(failure, error, "failed", Some("offset"), None, started);
                 if !rest(pace.retry).await {
                     return;
                 }
@@ -85,11 +88,33 @@ pub async fn poll(
             let Some(polled) = stop.run_until_cancelled(telegram.poll(offset)).await else {
                 return;
             };
-            let Ok(updates) = polled else {
-                if !rest(pace.retry).await {
-                    return;
+            let updates = match polled {
+                Ok(updates) => {
+                    refusals = 0;
+                    updates
                 }
-                continue;
+                // The poll's own line says which call failed; the sink's refusal is reported like a send's.
+                Err(refusal) => {
+                    refusals += 1;
+                    let backoff = pace.backoff.after(refusals);
+                    let cause = refusal.to_string();
+                    let sentry_event_id =
+                        telemetry::report(Failure::SinkTelegram(Scope::Poll), &cause, &[]);
+                    tracing::error!(
+                        operation = "sink.telegram",
+                        product = "analytics",
+                        door = Door::Telegram.as_str(),
+                        scope = Scope::Poll.as_str(),
+                        cause,
+                        backoff_ms = backoff.as_millis() as u64,
+                        sentry_event_id,
+                        "sink.telegram failed"
+                    );
+                    if !rest(backoff).await {
+                        return;
+                    }
+                    continue;
+                }
             };
             if updates.acknowledgements.is_empty() && updates.next == offset {
                 continue;
@@ -104,11 +129,14 @@ pub async fn poll(
                     let mut outcomes = Vec::new();
                     for acknowledgement in &updates.acknowledgements {
                         let id = acknowledgement.alert;
-                        let outcome = match lock.pressed(id, acknowledgement.message.0).await? {
+                        let message = acknowledgement.message.0;
+                        let outcome = match lock.pressed(id, message).await? {
                             None => (id, None, "unknown_alert"),
                             Some((_, None)) => (id, None, "unknown_message"),
-                            Some((stored, Some(shown))) => {
+                            Some((stored, Some(recorded))) => {
+                                let current = stored.message == Some(message);
                                 let alert = pressed.entry(id).or_insert(stored.alert);
+                                let shown = alert.pressed(recorded, current);
                                 let outcome = match alert.acknowledge(shown, now) {
                                     true => {
                                         acknowledged.insert(id);
@@ -131,15 +159,26 @@ pub async fn poll(
                     Ok(outcomes)
                 })
                 .await;
+            let failed = |outcome, error| {
+                let failure = Failure::StoreRecord(Door::Telegram);
+                telemetry::store_failed(failure, error, outcome, None, None, started);
+            };
             let outcomes = match judged {
                 Fenced::Done(outcomes) => outcomes,
                 Fenced::Dropped => break,
+                // Polled again from the same offset: a press that did land is covered the second time.
                 Fenced::Failed(error) => {
-                    failed(Failure::StoreRecord, error);
+                    failed("failed", error);
                     if !rest(pace.retry).await {
                         return;
                     }
                     continue;
+                }
+                // The term ended with it; an acknowledgement that did land is edited in at once.
+                Fenced::Unknown(error) => {
+                    failed("unknown", error);
+                    wake.wake(Door::Telegram);
+                    break;
                 }
             };
             offset = updates.next;

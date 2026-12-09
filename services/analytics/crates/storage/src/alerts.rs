@@ -15,6 +15,27 @@ pub struct Stored {
     pub message: Option<i64>,
 }
 
+// The alerts a load read, and how many of its rows this build cannot read, which it leaves out so they never stop the
+// others: a row a newer build wrote, or one the database holds wrong.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Alerts {
+    pub stored: Vec<Stored>,
+    pub undecodable: usize,
+}
+
+impl Alerts {
+    fn of(rows: Vec<Row>) -> Self {
+        let mut alerts = Self::default();
+        for row in rows {
+            match row.stored() {
+                Ok(stored) => alerts.stored.push(stored),
+                Err(_) => alerts.undecodable += 1,
+            }
+        }
+        alerts
+    }
+}
+
 // The message the sink took for an alert, a new one or an edit of the one last sent, which later edits change; the
 // severity it now shows, which a press on its Acknowledge button covers (spec §6.1); and whether it carries the button.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,15 +98,14 @@ macro_rules! life {
 impl Session {
     // The alerts the sink may still be owed something for: every one but those whose resolution is recorded, the
     // earliest change first.
-    pub async fn unfinished(&mut self) -> Result<Vec<Stored>, StoreError> {
+    pub async fn unfinished(&mut self) -> Result<Alerts, StoreError> {
         let load = sqlx::query_as::<_, Row>(concat!(
             "SELECT ",
             columns!(),
             " FROM alerts WHERE sent_state IS DISTINCT FROM 'resolved' ORDER BY changed_at_ms, id"
         ))
         .fetch_all(&mut self.connection);
-        let rows = bounded(self.deadline, load).await?;
-        rows.into_iter().map(Row::stored).collect()
+        Ok(Alerts::of(bounded(self.deadline, load).await?))
     }
 
     pub async fn telegram_offset(&mut self) -> Result<Option<i64>, StoreError> {
@@ -97,19 +117,19 @@ impl Session {
 
 impl Lock {
     // Every alert not resolved, the oldest first.
-    pub async fn open_alerts(&mut self) -> Result<Vec<Stored>, StoreError> {
+    pub async fn open_alerts(&mut self) -> Result<Alerts, StoreError> {
         let load = sqlx::query_as::<_, Row>(concat!(
             "SELECT ",
             columns!(),
             " FROM alerts WHERE resolved_at_ms IS NULL ORDER BY id"
         ))
         .fetch_all(&mut self.session.connection);
-        let rows = bounded(self.session.deadline, load).await?;
-        rows.into_iter().map(Row::stored).collect()
+        Ok(Alerts::of(bounded(self.session.deadline, load).await?))
     }
 
-    // The alert a press on `message`'s Acknowledge button names, and the severity that message last showed; None when
-    // the store holds no such alert, and no severity when it holds no such message of it.
+    // The alert a press on `message`'s Acknowledge button names, and the severity that message was last recorded
+    // showing; None when the store holds no such alert or none this build can read, and no severity when it holds no
+    // such message of it.
     pub async fn pressed(
         &mut self,
         alert: AlertId,
@@ -143,8 +163,11 @@ impl Lock {
         let Some((row, shown)) = bounded(self.session.deadline, load).await? else {
             return Ok(None);
         };
+        let Ok(stored) = row.stored() else {
+            return Ok(None);
+        };
         let shown = shown.map(|name| severity(&name)).transpose()?;
-        Ok(Some((row.stored()?, shown)))
+        Ok(Some((stored, shown)))
     }
 
     // Commits the batch in one transaction on the lock's session, so only while the process holds the lock (INV-8). Its
@@ -339,7 +362,8 @@ struct Row {
 }
 
 impl Row {
-    // A row a newer build wrote, or one whose metric the code no longer knows, does not decode.
+    // A metric or subject this build no longer knows reads as `Metric::Unknown`, which no rule watches; any other value it
+    // cannot read leaves the row undecodable.
     fn stored(self) -> Result<Stored, StoreError> {
         let decode = StoreError::Decode;
         let need = |value: Option<i64>| value.ok_or(decode);
@@ -390,7 +414,8 @@ impl Row {
             id: AlertId(u64::try_from(self.id).map_err(|_| decode)?),
             alert: Alert {
                 rule: RuleId::new(&self.rule).ok_or(decode)?,
-                subject: Metric::parse(&self.metric, self.subject.as_deref()).ok_or(decode)?,
+                subject: Metric::parse(&self.metric, self.subject.as_deref())
+                    .unwrap_or(Metric::Unknown),
                 opened_at: UnixMillis(self.opened_at_ms),
                 changed_at: UnixMillis(self.changed_at_ms),
                 firing,
