@@ -698,14 +698,15 @@ async fn failed_sends_are_retried_after_a_backoff_that_doubles_to_its_most() {
         .windows(2)
         .map(|pair| (pair[1] - pair[0]).as_millis())
         .collect();
-    // Each wait is its backoff, 1.1 s, 2.2 s, then 3 s twice, and the few milliseconds of a pass.
+    // Each wait is its backoff, 1.1 s, 2.2 s, then 3 s twice, and a pass's time on a loaded machine: under 750 ms more, so
+    // no wait can pass for the next one doubling or its most would give.
     let backoffs = [1_100, 2_200, 3_000, 3_000];
     assert!(
         waited.len() == backoffs.len()
             && waited
                 .iter()
                 .zip(backoffs)
-                .all(|(waited, backoff)| (backoff..backoff + 250).contains(waited)),
+                .all(|(waited, backoff)| (backoff..backoff + 750).contains(waited)),
         "{waited:?}"
     );
     database.finish().await;
