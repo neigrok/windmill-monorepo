@@ -590,10 +590,22 @@ create table if not exists ai_installations (
   token_digest text not null unique check (token_digest ~ '^[0-9a-f]{64}$'),
   created_at_ms bigint not null check (created_at_ms > 0)
 );
--- The one account an installation is bound to for good once a person signs in on it; an erasure keeps the row.
-alter table if exists ai_budget_device_accounts rename to ai_installation_accounts;
-alter index if exists ai_budget_device_accounts_pkey rename to ai_installation_accounts_pkey;
-alter index if exists ai_budget_device_accounts_account rename to ai_installation_accounts_account;
+-- The one account an installation is bound to for good once a person signs in on it; an erasure keeps the row. The
+-- table's former name is taken over, and where an older schema put it back beside this one, its bindings join this
+-- table's, a binding here keeping its account.
+do $$ begin
+  if to_regclass('ai_budget_device_accounts') is null then return; end if;
+  if to_regclass('ai_installation_accounts') is null then
+    alter table ai_budget_device_accounts rename to ai_installation_accounts;
+    alter index if exists ai_budget_device_accounts_pkey rename to ai_installation_accounts_pkey;
+    alter index if exists ai_budget_device_accounts_account rename to ai_installation_accounts_account;
+    return;
+  end if;
+  insert into ai_installation_accounts (device_id, account_id, bound_at_ms)
+    select device_id, account_id, bound_at_ms from ai_budget_device_accounts
+    on conflict (device_id) do nothing;
+  drop table ai_budget_device_accounts;
+end $$;
 create table if not exists ai_installation_accounts (
   device_id   text primary key,
   account_id  text not null,

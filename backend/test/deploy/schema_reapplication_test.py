@@ -426,27 +426,52 @@ select right(period_id::text,2)||' owed='||case when owed_since_ms is null then 
 select count(*) from schema_steps where step = 'period_grants_owed_for_ai_grant_starts';
 """]).strip())
 
-    def test_installation_bindings_stored_under_the_old_table_name_keep_their_rows_and_match_a_fresh_schema(self):
+    # An older schema keeps bindings under the table's former name and, applied over this one, puts that table back
+    # empty: a rollback and a roll forward again. Every binding written under either name stays.
+    def test_installation_bindings_written_under_either_table_name_survive_a_rollback_and_match_a_fresh_schema(self):
         self.apply_schema()
         schema = lambda: re.sub(r"^\\(?:un)?restrict .+\n", "", command(["pg_dump", "--schema-only", "--dbname=" + self.database]),
                                 flags=re.MULTILINE)
         fresh = schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        older_schema = """
+create table if not exists ai_budget_device_accounts (
+  device_id   text primary key,
+  account_id  text not null,
+  bound_at_ms bigint not null
+);
+create index if not exists ai_budget_device_accounts_account on ai_budget_device_accounts (account_id);
+"""
         command([*query, """
 alter table ai_installation_accounts rename to ai_budget_device_accounts;
 alter index ai_installation_accounts_pkey rename to ai_budget_device_accounts_pkey;
 alter index ai_installation_accounts_account rename to ai_budget_device_accounts_account;
+""" + older_schema + """
 insert into ai_budget_device_accounts(device_id,account_id,bound_at_ms)
-  values('installation_bound','00000000-0000-4000-8000-000000000047',1);
+  values('installation_before','00000000-0000-4000-8000-000000000047',1);
 """])
         self.apply_schema()
-        renamed = self.snapshot()
+        command([*query, """
+insert into ai_installation_accounts(device_id,account_id,bound_at_ms)
+  values('installation_between','00000000-0000-4000-8000-000000000048',2);
+"""])
+        command([*query, older_schema + """
+insert into ai_budget_device_accounts(device_id,account_id,bound_at_ms)
+  values('installation_after','00000000-0000-4000-8000-000000000049',3),
+        ('installation_between','00000000-0000-4000-8000-000000000050',4);
+"""])
         self.apply_schema()
-        self.assertEqual(renamed, self.snapshot())
+        rolled_forward = self.snapshot()
+        self.apply_schema()
+        self.assertEqual(rolled_forward, self.snapshot())
         self.assertEqual(fresh, schema())
-        self.assertEqual("installation_bound 00000000-0000-4000-8000-000000000047 1 old table: -\n", command([*query, """
-select device_id||' '||account_id||' '||bound_at_ms||' old table: '||coalesce(to_regclass('ai_budget_device_accounts')::text, '-')
-from ai_installation_accounts;
+        self.assertEqual("""installation_after 00000000-0000-4000-8000-000000000049 3
+installation_before 00000000-0000-4000-8000-000000000047 1
+installation_between 00000000-0000-4000-8000-000000000048 2
+old table: -
+""", command([*query, """
+select device_id||' '||account_id||' '||bound_at_ms from ai_installation_accounts
+union all select 'old table: '||coalesce(to_regclass('ai_budget_device_accounts')::text, '-') order by 1;
 """]))
 
     def test_trees_stored_before_subtrees_become_roots_once_and_keep_every_other_column(self):
