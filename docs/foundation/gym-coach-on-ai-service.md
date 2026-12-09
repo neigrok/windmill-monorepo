@@ -412,12 +412,9 @@ every proposal door.
 
 ## §12 What must be built beneath
 
-Reading the backend, the two phone apps, the web and the AI service as built against this document
-on 2026-11-15 found these gaps. Each is work of this build.
-
-- `catalog/2` breaks the provider's strict mode, which the AI service sends a tool in unless told otherwise (§3).
-- A web bundle from before the cutover that a browser still holds does not read
-  `client-update-required`, and nothing tells it to reload.
+`catalog/2`, which broke the provider's strict mode (§3), is deleted (§9). A web tab from before the move speaks
+sync schema 13, under the server's minimum of 16, so its sync is refused with `client-update-required` and the tab
+asks to be reloaded.
 
 The server admits `interrupted` written on a `running` Coach message by any of the account's
 replicas, which a stale turn's end needs. It admits a writer's end from any of them too: a sign-in
