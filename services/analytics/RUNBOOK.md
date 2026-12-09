@@ -267,7 +267,9 @@ Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-com
 `memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104
 bytes (13.5 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
 read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting it to
-Sentry once, until the source went stale; 8.1 MiB of it was the process's own. It was
+Sentry once, until the source went stale; 8.1 MiB of it was the process's own. With the backend source alone, it
+reached at most 13,516,800 bytes (12.9 MiB) in a container that read the backend's database as it took the lock,
+counting 35 closed days, was started again to fail with `42703`, and again to read the events recorded since. Both were
 measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most four database sessions,
 the lock's, an AI reading's write, a backend reading's on its own database and its reader's on the backend's, one
 answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
