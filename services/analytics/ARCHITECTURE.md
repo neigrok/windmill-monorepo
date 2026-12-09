@@ -59,23 +59,30 @@ loop proves the session every 5 s by writing the one row of `heartbeat` through 
 runs out its deadline means the session, and with it the lock, may be gone: the loop marks the lock not held,
 logs `lock.lost`, reports `store.lock`, drops the session and, 5 s later, connects again and asks for the lock
 again. A loop that holds nothing claims nothing: the cycle checks in only while the lock is held. A session
-the server ends frees the lock at once, and a waiting process takes it at its next ask, within 5 s; the
-process that held it marks the lock not held at most 9 s after its last proof that succeeded: the 5 s to its next
-proof, the one fenced write a proof may wait behind, 2 s, and the proof's own 2 s deadline. So two processes count
-themselves holders for at most 9 s.
+the server ends frees the lock at once, and a waiting process takes it at its next ask, within 5 s. A proof waits
+behind the fenced work queued before it, at most one write of each loop that fences, each within 2 s
+(`database::fenced_within`), so the process that held the lock marks it not held at most 5 s, then 2 s for each loop
+that fences and 2 s for the proof itself, after its last proof that succeeded: 15 s with both readers, the Telegram
+poller and the sender, and 2 s less for each of them that does not run. So two processes count themselves holders for
+at most that long. INV-8 does not rest on this window: a write commits only on the lock's own session, so only the
+process whose session holds the lock can commit one.
 
 The lock loop publishes the lock in numbered terms: each take, at its first proof, and each loss begins the next.
 Whatever acts takes the term at its start and commits only while that term is still the current one, which the
 write asks in its own transaction just before it commits; so a reading begun before a loss is never kept, even once the
-lock is taken again (`database::Holding`). Within the 9 s two processes can count themselves holders, each may check in
+lock is taken again (`database::Holding`). Within that window two processes can count themselves holders, each may check in
 and keep a reading or a retention pass, which is harmless: a check-in twice says the same, each reading is kept at its
 own instant, and a day rolled twice keeps its first row.
 
 Every write to an alert, the Telegram offset included, runs on the lock's own session (`Holding::fenced`), so it
 commits only while that session holds the lock. The lock loop keeps the session in the `Lease`; fenced work takes it one
-at a time, only while the lock is held in the term the work began in, and gives up at 2 s. Work begun in a term a loss
-ended is dropped unrun, even once the lock is taken again on a new session; a proof waits for the one fenced write ahead
-of it. Every session of the service asks the server for TCP keepalives, idle 20 s and then every 5 s, 4 unanswered
+at a time, in the order it asked, only while the lock is held in the term the work began in, and gives up at 2 s. Work
+begun in a term a loss ended is dropped unrun, even once the lock is taken again on a new session. Work cut off by its
+deadline or by the connection (`StoreError::leaves_session_unknown`) leaves the session's state unknown, a transaction
+perhaps still open on the server: it ends the term and closes the session at once, and its outcome is `Fenced::Unknown`,
+since a commit cut off may have landed. The lock loop, finding no session at its next proof, logs `lock.lost` with no
+report of its own, the work's line being the report, and takes the lock again on a new session in a new term. Work the
+server refused with a SQLSTATE leaves the session as it is. Every session of the service asks the server for TCP keepalives, idle 20 s and then every 5 s, 4 unanswered
 ending it, and a 40 s user timeout, so the session of a process that vanished is ended, and its lock freed, within about
 40 s.
 
@@ -83,12 +90,16 @@ ending it, and a 40 s user timeout, so the session of a process that vanished is
 
 The cycle loop ticks once a minute. Each tick it writes the health file, `analytics-health` in the
 temporary directory, holding a deadline two ticks ahead, then, while the lock is held and every registered
-loop made progress within its bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. The lock
-loop is registered with a bound of 9 s, the 5 s between proofs, the fenced write a proof may wait behind and a proof's
-2 s deadline; the sender with 96 s, a minute's wait, one message's two calls of at most 15 s each and three statements;
-the Telegram poller with 91 s, a poll's 80 s deadline, the 5 s after a failed one and three statements; retention with
-90 s, a minute's wait and its pass's 30 s. A loop past its bound turns the check-in into a `cycle.stalled` line naming
-it. `analytics health`, the image's
+loop made progress within its bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. Each bound is the
+longest stretch the loop can go without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects;
+each loop's `bound` says its stretch beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences
+and 2 s more, 10 s with both readers, the poller and the sender. With all four running, the lock loop is registered
+with a bound of 15 s, the 5 s between proofs and a proof behind that fenced work; the sender with 122 s, a minute's
+wait, then at a take of the lock the retiring of alerts and a message's record, fenced work each, a load on a session
+of its own (10 s to connect and a 2 s statement) and one message's two calls of at most 15 s each; the Telegram poller
+with 90 s, a poll's 80 s deadline and its fenced commit, its backoff after a failed poll making progress each minute;
+retention with 100 s, a minute's wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the check-in
+into a `cycle.stalled` line naming it. `analytics health`, the image's
 `HEALTHCHECK`, answers `ready` while the file's deadline is ahead and exits 1 with `not ready` otherwise. So
 the container is healthy once it has migrated and while the cycle loop ticks, whether it holds the lock or
 waits for it: waiting is how a second process is meant to behave, and the Cron Monitor is what says that no
@@ -130,9 +141,9 @@ to `samples` and moves its source's `last_ok_ms` in `sources`; one that failed m
 is stale once no reading has succeeded for its `STALE_AFTER`, 10 min for `ai`, and a source never read is stale (spec
 §5.2). A failed reading has one cause: `timeout`, `connect` (an answer cut short, or one that is not HTTP),
 `status_<code>` or `decode`, never the URL, the secret or what the door answered. The loop is registered with the cycle
-under the name `ai` with a bound of its reading interval, a reading's 10 s deadline and a statement of its own
-database, the longest it goes without progress: a tick, then a reading that runs to its deadline and keeps what it
-read. While the lock is not held the loop reads nothing: it waits for the lock's take or its next tick, and counts each
+under the name `ai` with a bound of 82 s, the longest it goes without progress: a tick, then a reading that runs to its
+10 s deadline and keeps what it read on a session of its own (10 s to connect and a 2 s statement); an evaluation's
+load and fenced commit is shorter. While the lock is not held the loop reads nothing: it waits for the lock's take or its next tick, and counts each
 as progress. After a reading is kept, the rules that read the source judge it ([Evaluation](#evaluation)); samples are
 kept for 35 days ([Retention](#retention)).
 
@@ -247,9 +258,10 @@ answered, or `decode`. The SQLSTATEs a reading meets are `42703` (a function rea
 `55P03` (a function waited past its 1 s for a lock), `57P01` (the server ended the session), `53300` (the reader's two
 sessions are taken), `28P01` (the password is refused), `3D000` (no database `windmill`) and `22023` (a zone Postgres
 does not know); never the driver's message, the URL or the zone. The source is stale once no reading has succeeded for 60 min (`Source::Backend`). The loop is
-registered with the cycle under the name `backend` with a bound of its reading interval, a reading's 60 s deadline and
-a statement of its own database. A failure of the service's own database while reading, `store.connect`, `store.read`
-or `store.record`, is that reading's line, with `door`, `source` and `duration_ms`; the reading is not kept.
+registered with the cycle under the name `backend` with a bound of 984 s: its 15 min interval, a session of its own to
+load the counts it holds, a reading's 60 s deadline and another session to keep it. A failure of the service's own
+database while reading, `store.connect`, `store.read` with `what` `counts` or `history`, or `store.record`, is that
+reading's line, with `door`, `source` and `duration_ms`; the reading is not kept.
 
 ### The Telegram sink
 
@@ -270,9 +282,10 @@ in the owner's chat and surfaces it as an `Acknowledgement`, and counts every ot
 
 Every failure is one cause: `timeout`, `connect`, `decode` (Telegram's JSON or its shape), `message_gone`,
 `chat_not_found`, `too_long`, `parse`, `empty`, `blocked`, or `status_<code>` for any other refusal. Telegram's
-description is matched, never echoed. The client logs `sink.send`, `sink.edit`, `telegram.poll` (a failure,
-with the step that failed) and `telegram.update` with their outcome or cause and duration, plus
-`retry_after_s` on the line that received a `429`; never content. `Failure::stops_sending` tells a failure of the
+description is matched, never echoed. `send` and `edit` return what came of the call and write no line, so the
+sender writes each call's line with the alert it was for; the client logs `telegram.poll` (a failure, with the step
+that failed) and `telegram.update` with their outcome or cause and duration, plus `retry_after_s` on the line that
+received a `429`; never content. `Failure::stops_sending` tells a failure of the
 sink itself, `timeout`, `connect`, `decode`, `blocked`, `status_401`, `status_403`, `status_429` or a `5xx`, from the
 refusal of one message. `crates/telegram/tests/bot_api.rs` plays the Bot API with an in-process fake on loopback,
 `tests/support/fake_bot_api.rs`, which the service's tests share.
@@ -280,8 +293,9 @@ refusal of one message. `crates/telegram/tests/bot_api.rs` plays the Bot API wit
 `Message::alert(id, alert, kind, now)` renders an alert's message from its typed values alone (spec INV-3): a head
 saying what happened (`Warning`, `Critical`, `Rose to critical`, `Still critical`, `Resolved`) with the rule's id, the
 metric and subject, the facts its rule fired with in dollars, percent and counts, the reading it judged, when it
-opened and, as they happen, when it was acknowledged and when it resolved at its peak, with the Acknowledge button while
-it is open. `Message::resolution(alert, now)` is the quiet message a resolution sends. Every instant is UTC and ends in
+opened and, as they happen, when it was acknowledged, which a resolved alert's message keeps, and when it resolved at
+its peak, with the Acknowledge button while it is open. An alert of a metric this build no longer knows is named
+`unknown` in place of its metric and subject. `Message::resolution(alert, now)` is the quiet message a resolution sends. Every instant is UTC and ends in
 ` UTC`, with its date when it is not on today's UTC day; one still to come says how far off it is, `in 3 h 20 min
 (14:05 UTC)`. The widest message the renderer can make, every value at its extreme, is under 1,024 characters, a test
 renders it, so no alert's message is `too_long`.
@@ -415,7 +429,10 @@ subject.
 offset, so an alert a batch resolves makes room for the one it opens for the same rule and subject. A delivery writes
 only what was sent, and upserts the message's shown severity when it carries the button. `Lock::open_alerts` and
 `Lock::pressed(alert, message)` read on the lock's session; `Session::unfinished` loads every alert whose resolution
-was not yet sent, oldest change first.
+was not yet sent, oldest change first. A stored metric or subject this build no longer knows loads as
+`Metric::Unknown`, which no rule watches and no source gives, so its alert retires and its samples are in no history;
+any other row of `alerts` that does not decode is left out of `Alerts::stored` and counted in `Alerts::undecodable`,
+which its loader writes as `store.read` with `what: alerts`, `outcome: partial` and `cause: decode`.
 
 ### Evaluation
 
@@ -424,7 +441,8 @@ counts the rules read (`Rules::reads`) on a session of its own, then, fenced on 
 alerts, judges them (`Judgement::new`) and commits what opened, changed and retired. It logs `rules.evaluate` with
 `judged` and `unknown`, then a line for each alert opened, risen, fallen or resolved, and wakes the sender when any of
 them is more than a newer reading. A history it cannot load is that failure's `store.*` line and no evaluation: judged
-without its history, a count would clear. An evaluation the lock was lost under is `dropped`.
+without its history, a count would clear. An evaluation the lock was lost under is `dropped`; one whose commit was cut
+off is `store.record` with `outcome: unknown`, and wakes the sender, so what did land is sent at once.
 
 ### The sender
 
@@ -435,27 +453,35 @@ the lock's session once the sink took it, so a crash between the two sends it ag
 configured a resolution's record commits with no message, said as `sink.send` with `outcome: spared`.
 
 - New messages, escalations and repetitions are sent anew; an edit edits the message last sent, and one whose message is
-  gone is sent anew, quietly; a resolution edits it, skipping one gone, and sends its quiet message; a collapse sends the
-  quiet message alone.
+  gone is sent anew, quietly; a resolution edits it, skipping one gone or refused for that message alone, and sends its
+  quiet message; a collapse sends the quiet message alone.
 - A refusal of one message backs off that alert alone; a failure of the sink itself (`Failure::stops_sending`) ends the
-  pass and backs off every send. Each refusal is `sink.telegram` with `scope` (`message` or `sink`), `cause` and
-  `backoff_ms`, reported at once and then hourly. A backoff is `DELIVERY_BACKOFF`, 5 s doubling to 5 min, counted
+  pass and backs off every send. Each refusal is `sink.telegram` with `scope` (`message` or `sink`), the alert, kind and
+  severity, `cause` and `backoff_ms`, reported at once and then hourly. A backoff is `DELIVERY_BACKOFF`, 5 s doubling to 5 min, counted
   from refusals in a row, and ends with the next message the sink takes.
-- Changes left past `UNSENT_AFTER` are `sink.unsent` with how many and how long the oldest waited, and the cause of the
-  latest refusal.
+- Changes left past `UNSENT_AFTER` are `sink.unsent`, once a pass at most, with how many and how long the oldest waited,
+  and the cause of the latest refusal; reported at once and then hourly by its name alone.
+- A record dropped because the lock was lost after the sink took the message is `sink.send` (or `sink.edit`) with
+  `outcome: dropped` and `cause: lock_lost`; the next holder sends it again.
 
-A pass begins when woken, by a reading's change (door `poll`) or an acknowledgement (door `telegram`), at the next
-repetition or end of a backoff, or after a minute (door `clock`); each message's span carries that door, the kind and
-the severity. While the sink is backing off, a wake waits for the backoff's end.
+A pass begins when woken, by a reading's change (door `poll`) or an acknowledgement (door `telegram`), or by the clock
+(door `clock`) at the earliest instant still ahead of the last pass: the end of the sink's backoff or of the backoff of an
+alert still owed, an alert's next repetition while the sink is configured (`Alert::next_due`), or a minute. An instant
+already past is never waited for, and the backoff of an alert no longer owed is dropped each pass. Every line of a call
+to the sink carries the door, the alert, the kind, the severity, whether it rang and its outcome or cause at its top
+level. While the sink is backing off, a wake waits for the backoff's end.
 
 ### Acknowledgement
 
 While the lock is held and the Telegram values are set, `acknowledge::poll` loads the stored offset once each term and
 long-polls from it. A poll that brought presses or moved the offset is judged fenced on the lock's session: each press
-reads its alert and the severity its message showed, and `Alert::acknowledge` takes it; the acknowledged alerts and the
-offset past the poll commit together. Each press is one `alert.acknowledge` line, `acknowledged`, `covered`,
-`resolved`, `unknown_alert` or `unknown_message`, and an acknowledgement wakes the sender, whose edit shows it. A poll
-whose commit fails is polled again from the same offset; a poll that fails is tried again 5 s later.
+reads its alert and the severity its message showed, and `Alert::acknowledge` takes it, on the alert's current message
+at the lower of that and the alert's severity now (`Alert::pressed`); the acknowledged alerts and the offset past the
+poll commit together. Each press is one `alert.acknowledge` line, `acknowledged`, `covered`, `resolved`,
+`unknown_alert` or `unknown_message`, and an acknowledgement wakes the sender, whose edit shows it. A poll whose commit
+fails is polled again from the same offset; one whose commit was cut off wakes the sender too. A poll that fails is
+`sink.telegram` with `scope: poll` and its cause, reported at once and then hourly, and the next waits out
+`DELIVERY_BACKOFF`, 5 s doubling to 5 min, until a poll succeeds.
 
 ### Retention
 

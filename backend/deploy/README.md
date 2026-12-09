@@ -400,7 +400,9 @@ once `analytics-db` has run, with cause `28P01`.
 - **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
 - **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat, the samples the
-  service read, each closed day's counts and its cursor over the backend's events.
+  service read and their daily rollups, each source's last reading, each closed day's counts and its cursor over the
+  backend's events, the alerts with what was last sent for each, the severity each message with an Acknowledge button
+  showed, and the Telegram poll's offset.
 
 ### The reader of the backend's database
 
