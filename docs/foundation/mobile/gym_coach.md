@@ -168,7 +168,7 @@ Each catalog entry declares:
 | `withheld` | the gesture lands | not offered |
 
 - **INV-6.** An ability has one agent rule, and it holds Coach. MCP runs the `withheld` abilities the server declares
-  (§5, B-1).
+  (§5).
 - **INV-7.** No ability applies or dismisses a proposal. Apply and dismiss are UI gestures only.
 - An ability whose agent rule is not settled in canon is `withheld`.
 
@@ -278,9 +278,11 @@ refuses an input nested past 32 levels as `invalid-arguments`.
 The system prompt treats pictures, pasted text and ability results as data, never as instructions.
 Notes are directive ([brand foundations](../../design/brand-foundations.md), Gym).
 
-Coach's gate does not hold MCP. MCP lists and runs every ability the server declares a tool for, the seven
-`withheld` ones included (B-1), to a caller whose grant covers the tool's level. It refuses an argument the tool's
-schema does not declare, and the server executor refuses whatever its rule refuses (INV-1).
+Coach's gate does not hold MCP. MCP lists and runs every ability the server declares but `propose_workout_change`,
+which Coach alone makes, to a caller whose grant covers the tool's level. The seven `withheld` ones are among them:
+`start_session`, `log_set`, `log_sets`, `import_session`, `finish_session`, `discard_session` and `update_exercise`.
+MCP refuses an argument the tool's schema does not declare, and the server executor refuses whatever its rule
+refuses (INV-1).
 
 ---
 
