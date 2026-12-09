@@ -57,7 +57,6 @@ def server_config(environment=".env", state=None):
     if (state or {}).get("composeIgnoresSwitch"):
         switch = {}
     return {"image": env.get("SERVER_IMAGE", "ghcr.io/neigrok/windmill-monorepo:" + env.get("BACKEND_TAG", "latest")), "environment": {
-        "AI_ALLOWANCES_ENABLED": env.get("AI_ALLOWANCES_ENABLED", "false"),
         "AI_INSTALLATIONS_ENABLED": env.get("AI_INSTALLATIONS_ENABLED", "false"),
         "AI_INSTALLATION_PROXY_MODE": env.get("AI_INSTALLATION_PROXY_MODE", "cloudflare"),
         "AI_INSTALLATION_IP_HMAC_KEY": env.get("AI_INSTALLATION_IP_HMAC_KEY", ""),
@@ -1187,21 +1186,9 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(None, "FAIL required host command unavailable: docker compose\n",
                                               [["compose", "version"]])
 
-    def test_enabled_allowances_match_the_running_process_after_readiness(self):
-        with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\n")
-        self.state(healthFailures=1, healthResponses=["302"])
-        result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
-        self.assertEqual(sum(command[1:6] == ["exec", "-T", "server", "curl", "--silent"]
-                             for command in self.state()["commands"]), 8)
-        self.assertFalse(any(command[-1] == "installation-key-present" for command in self.state()["commands"]))
-        self.assertEqual(list(self.temporary.iterdir()), [])
-
     def test_enabled_installations_require_a_private_key_and_prove_the_running_mode(self):
         with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
+            out.write("AI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, PROVISIONED + "\n" + DEPLOYED, ""))
@@ -1210,7 +1197,7 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_enabled_installations_refuse_a_missing_running_key_without_logging_the_configured_key(self):
         with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
+            out.write("AI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
         self.state(serverEnvironment={"AI_INSTALLATION_IP_HMAC_KEY": ""})
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
@@ -1219,7 +1206,7 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_anonymous_ai_refuses_missing_key_or_wrong_proxy_without_disclosing_configuration(self):
         for fields, failure in [
-            ("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires allowances and an installation network key"),
+            ("AI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires an installation network key"),
             ("AI_INSTALLATION_PROXY_MODE=direct\n", "invalid intended installation configuration")]:
             with self.subTest(fields=fields):
                 self.upload_candidate()
@@ -1356,7 +1343,6 @@ class DeployProductionTest(unittest.TestCase):
         for state, failure in [
             ({"serverImage": "PRIVATE_DEPLOY_SECRET"}, "running server image differs from intended image"),
             ({"serverImageId": "sha256:old"}, "running server image differs from intended image"),
-            ({"serverEnvironment": {"AI_ALLOWANCES_ENABLED": "true"}}, "running server AI_ALLOWANCES_ENABLED differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATION_PROXY_MODE": "direct"}}, "running server AI_INSTALLATION_PROXY_MODE differs from intended configuration"),
             ({"unhealthy": True}, "running server did not advertise the candidate sync compatibility")]:

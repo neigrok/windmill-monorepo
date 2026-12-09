@@ -963,7 +963,6 @@ def main():
                 parser.error(f"Local port {port} is already in use.")
     origin = local_origin(f"http://127.0.0.1:{args.backend_port}")
     app_origin = local_origin(f"http://10.0.2.2:{args.backend_port}", emulator=True)
-    model_origin = local_origin(f"http://127.0.0.1:{args.model_port}")
     mail_origin = local_origin(f"http://127.0.0.1:{args.mail_port}")
     args.output = args.output.resolve()
     args.output.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -1008,12 +1007,10 @@ def main():
         stack.callback(mail.shutdown)
         backend_log = stack.enter_context((args.output / "backend.log").open("wb"))
         safe_env = {key: os.environ[key] for key in ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "TZ") if key in os.environ}
-        anonymous_coach = {"AI_ALLOWANCES_ENABLED": "true", "AI_INSTALLATIONS_ENABLED": "true",
-            "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": secrets.token_hex(32),
-            "WINDMILL_OWNER_EMAILS": "capture@example.test", "AI_ALLOWANCE_ALERT_EMAIL": "capture@example.test"} if args.capture_only else {}
+        anonymous_coach = {"AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "direct",
+            "AI_INSTALLATION_IP_HMAC_KEY": secrets.token_hex(32), "WINDMILL_OWNER_EMAILS": "capture@example.test"} if args.capture_only else {}
         backend = subprocess.Popen([str(args.backend_binary.resolve())], cwd=ROOT / "backend", env={**safe_env, **anonymous_coach,
-            "DATABASE_URL": database_url, "PORT": str(args.backend_port), "ANTHROPIC_API_KEY": "local-capture-only",
-            "ANTHROPIC_BASE_URL": model_origin,
+            "DATABASE_URL": database_url, "PORT": str(args.backend_port),
             "WINDMILL_ALLOWED_ORIGINS": "http://localhost:5173", "RESEND_BASE_URL": mail_origin,
             "RESEND_API_KEY": "local-capture-only", "RESEND_FROM": "Windmill <capture@example.test>"}, stdout=backend_log, stderr=subprocess.STDOUT)
         stack.callback(stop, backend)

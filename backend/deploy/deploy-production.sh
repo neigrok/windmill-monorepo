@@ -362,23 +362,19 @@ def capture(arguments):
 
 try:
     server = json.loads(capture(["docker", "compose", "config", "--format", "json"]))["services"]["server"]
-    mode = server["environment"]["AI_ALLOWANCES_ENABLED"]
     installations = server["environment"]["AI_INSTALLATIONS_ENABLED"]
     proxy = server["environment"]["AI_INSTALLATION_PROXY_MODE"]
     if installations not in ("true", "1", "false", "0") or proxy != "cloudflare":
         raise SystemExit("FAIL invalid intended installation configuration")
-    if installations in ("true", "1") and (mode not in ("true", "1") or len(server["environment"].get("AI_INSTALLATION_IP_HMAC_KEY", "")) < 32):
-        raise SystemExit("FAIL anonymous AI requires allowances and an installation network key")
-    if mode not in ("true", "1", "false", "0"):
-        raise SystemExit("FAIL invalid intended server AI configuration")
+    if installations in ("true", "1") and len(server["environment"].get("AI_INSTALLATION_IP_HMAC_KEY", "")) < 32:
+        raise SystemExit("FAIL anonymous AI requires an installation network key")
     container = capture(["docker", "compose", "ps", "-q", "server"])
     actual = json.loads(capture(["docker", "inspect", "--format",
         '{"image":{{json .Config.Image}},"id":{{json .Image}}}', container]))
     intended_id = capture(["docker", "image", "inspect", "--format", "{{.Id}}", server["image"]])
     if actual != {"image": server["image"], "id": intended_id}:
         raise SystemExit("FAIL running server image differs from intended image")
-    for key, expected in (("AI_ALLOWANCES_ENABLED", mode), ("AI_INSTALLATIONS_ENABLED", installations),
-                          ("AI_INSTALLATION_PROXY_MODE", proxy)):
+    for key, expected in (("AI_INSTALLATIONS_ENABLED", installations), ("AI_INSTALLATION_PROXY_MODE", proxy)):
         check = subprocess.run(["docker", "compose", "exec", "-T", "server", "sh", "-eu", "-c",
             'grep -Fzxq -- "$1=$2" /proc/1/environ', "sh", key, expected], capture_output=True, timeout=5)
         if check.returncode:

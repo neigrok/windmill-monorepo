@@ -308,8 +308,7 @@ class Stack:
         socket = lambda name: "postgresql:///" + name + "?host=/tmp"
         self.start_process([str(self.args.backend_binary.resolve())], {**common, "DATABASE_URL": socket(rest), "WM_SYNC_DATABASE_URL": socket(sync),
             "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
-            "WINDMILL_OWNER_EMAILS": self.owner, "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": self.owner, "RESEND_API_KEY": "local-fixture",
-            "RESEND_FROM": "Windmill <local@example.com>", "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "direct",
+            "WINDMILL_OWNER_EMAILS": self.owner, "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_PROXY_MODE": "direct",
             "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40, "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
             "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"gym.coach":1}', "REMINDERS_ENABLED": "false"},
             "backend", ROOT / "backend")
