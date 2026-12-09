@@ -977,7 +977,6 @@ between a door's read and its admission reaches the engine's own refusal.
 | `createExercise` · `create_exercise` | the caller's custom movement under the id → it; else an `exercise` create, `stepKg` at the column's precision | `id-taken`, `id-spent` → `idTaken` |
 | `saveInsight` · `save_note` | its `gym_note_saves` receipt, the caller's with this text → the saved note, else `idTaken`; a note under the id that is another account's or holds other text → `idTaken`; a standing note with this title and body → that note, the id spent, at ten too; the id held or spent → `idTaken`; ten notes → `full`; else a `note` create after the last `ord`, its receipt written before the commit | `cap` → `full`; `id-taken`, `id-spent` → `idTaken` |
 | `closeStale` · every settling read, `start`, `importSession` | before the call: the open session and its sets; none open, or not `isStale` → nothing admitted; else `gym.closeStale` | none mapped |
-| `interrupt` · `TurnService::sweep`, a `bound` turn past its linger; gym Coach §4.5 | the `message` under the id: absent, dead, a lifter's or its `state` not `running` (unset reads as `running`) → nothing admitted, answers false; else `state = interrupted`, answers true | none mapped |
 
 An engine refusal a door does not map is `GymUnavailable` (`gym-engine-unavailable`); an internal
 one is a failure. The outcomes reach callers in two shapes: `POST /v1/gym/sessions/import` answers on
@@ -1083,9 +1082,9 @@ consulted only after a name misses the live catalog, by `CompositeToolHost` over
   `list_routines` and sending it back under a fresh id. `catalog/3` does not declare the read's own
   fields on its writes, where they would spend strict mode's room on nothing: `gymToolCatalog()` names them
   as the tool's `readBack` (`create_routine`'s `revision`, `lastTrainedAt`, `pendingProposal` and
-  `entries[].position`; `propose_routine_change`'s `entries[].position`), and every door the server
-  hosts drops exactly those, unread and unlogged, before it checks the arguments: `CompositeToolHost`
-  for MCP and `TurnGate` for a `catalog/3` turn, neither of which holds its model to the schema. A document gym itself emitted is therefore never refused. A device
+  `entries[].position`; `propose_routine_change`'s `entries[].position`), and MCP, the one door the server
+  hosts, drops exactly those, unread and unlogged, before it checks the arguments (`CompositeToolHost`), since it
+  does not hold its model to the schema. A document gym itself emitted is therefore never refused. A device
   turn declares both tools strict (`"strict": true` in `catalog-3.json`), so its model never sends them. A routine's own `position`
   (0–2147483647, the registry's bound on every door) is required and stored.
 - **`delete` is never merged into `write`.** Two tools may merge where a parameter does the job
