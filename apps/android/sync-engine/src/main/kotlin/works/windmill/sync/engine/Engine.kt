@@ -141,9 +141,12 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal data class Invalidation(val version: Long, val records: Set<Pair<ScopeRef, RecordKey>>, val full: Boolean = false, val scopes: Set<ScopeRef> = emptySet(), val firstPullScopes: Set<ScopeRef> = emptySet(), val operation: EngineOperation = EngineOperation.commit,
         val replica: String? = null, val account: String? = null)
     internal val changes = MutableSharedFlow<Invalidation>(replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
-    // Hear each change under the lock, as the write that made it turns durable and before any collector of `changes` can, so what a change starts over lands as it is made. A listener neither blocks nor throws.
+    // Hear each change under the lock, as the write that made it turns durable and before any collector of `changes` can, so what a change starts over lands as it is made. A listener must not block; one that throws is filed as `sync`, and the change still reaches the next listener and the collectors, its write durable.
     internal val changeListeners = CopyOnWriteArrayList<(Invalidation) -> Unit>()
-    private fun publish(change: Invalidation) { changeListeners.forEach { it(change) }; changes.tryEmit(change) }
+    private fun publish(change: Invalidation) {
+        for (listener in changeListeners) try { listener(change) } catch (_: Exception) { report(EngineOperation.sync, EngineOutcome.failure) }
+        changes.tryEmit(change)
+    }
     // A null closes the collectors. A collector hears what commits after it subscribes; §7.12 holds no change for one that was not there.
     private val replicaChanges = MutableSharedFlow<ActiveReplicaChange?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val replicaRebinds = MutableSharedFlow<String?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)

@@ -64,14 +64,16 @@ class SyncRuntimeTests {
         // A sleep, by the worker that sleeps it: the runtime names each worker's coroutine for its operation.
         private class Sleep(val worker: String?, val ms: Long, val until: Long) { val woken = CompletableDeferred<Unit>() }
         private val sleeping = CopyOnWriteArrayList<Sleep>()
-        private val started = CopyOnWriteArrayList<String?>()
+        private val started = CopyOnWriteArrayList<Sleep>()
         override suspend fun sleep(ms: Long) {
             val sleep = Sleep(currentCoroutineContext()[CoroutineName]?.name, ms, clock.wall + ms)
-            started.add(sleep.worker); sleeping.add(sleep)
+            started.add(sleep); sleeping.add(sleep)
             try { sleep.woken.await() } finally { sleeping.remove(sleep) }
         }
         // How many sleeps `worker` has begun: once it sleeps, a higher count later shows it has woken and slept again.
-        fun begun(worker: EngineOperation) = started.count { it == worker.name }
+        fun begun(worker: EngineOperation) = started.count { it.worker == worker.name }
+        // How many turns `worker` has ended: each ends as its one-second rest begins, and a request's deadline it sleeps ends none.
+        fun turnsEnded(worker: EngineOperation) = started.count { it.worker == worker.name && it.ms == 1_000L }
         // Waits for a pending sleep of exactly `ms`, and answers when it ends.
         suspend fun pending(ms: Long): Long = withTimeout(2_000) {
             var found = sleeping.firstOrNull { it.ms == ms }
@@ -2211,16 +2213,17 @@ class SyncRuntimeTests {
                 until { time.rests(EngineOperation.pull) }
                 val returning = Thread.currentThread()
                 val once = AtomicBoolean(true)
-                // As the return reads the clock for its kicks, a commit wakes the puller, which steps if the return already lets it.
+                // As the return reads the clock for its kicks, a commit wakes the puller, and the return goes on once the puller has ended that turn: it pulled, and failed, only if the return already let it.
                 clock.beforeReading = {
                     if (Thread.currentThread() === returning && once.compareAndSet(true, false)) {
-                        val slept = time.begun(EngineOperation.pull)
+                        val ended = time.turnsEnded(EngineOperation.pull)
                         fixture.create()
-                        runBlocking { until { time.begun(EngineOperation.pull) > slept } }
+                        runBlocking { until { time.turnsEnded(EngineOperation.pull) > ended } }
                     }
                 }
                 if (network) fixture.runtime.connectivity(true) else fixture.runtime.enter()
-                assertEquals(listOf(0L, 1_000, 3_000, 7_000, 15_000), cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get))
+                assertEquals(if (network) "a return to the network" else "a return to the foreground", listOf(0L, 1_000, 3_000, 7_000, 15_000),
+                    cadence(time, clock, EngineOperation.pull, fixture.transport.pulling::get))
             }
         }
     }

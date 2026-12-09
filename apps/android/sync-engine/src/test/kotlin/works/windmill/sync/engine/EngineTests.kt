@@ -307,6 +307,23 @@ class EngineTests {
         }
     }
 
+    // A change listener that throws leaves the write it heard durable: memory and the store agree, the change reaches the next listener and the collectors, and the failure is filed once, as `sync`.
+    @Test fun aChangeListenerThatThrowsLeavesItsWriteDurableAndItsChangePublished() = runBlocking<Unit> {
+        val events = java.util.concurrent.CopyOnWriteArrayList<EngineEvent>()
+        engine(EngineTelemetry { events.add(it) }).use { engine ->
+            val heard = mutableListOf<Long>()
+            engine.changeListeners.add { error("secret-token/private-content") }
+            engine.changeListeners.add { heard.add(it.version) }
+            assertTrue(engine.commit(scope, create("card0001")) is CommitOutcome.Committed)
+            assertEquals(engine.store.metadata(), engine.device.json())
+            assertEquals(listOf(engine.readRevision()), heard)
+            assertEquals(listOf(engine.readRevision()), engine.changes.replayCache.map { it.version })
+            engine.report(EngineOperation.shutdown, EngineOutcome.success)
+            withTimeout(2_000) { while (events.none { it.operation == EngineOperation.shutdown }) delay(5) }
+            assertEquals(listOf(EngineEvent(EngineOperation.sync, EngineOutcome.failure)), events.filter { it.outcome == EngineOutcome.failure })
+        }
+    }
+
     private val registry = Registry(Json.parse(File(System.getProperty("windmill.contract"), "sync/probe.registry.json").readBytes()))
     private val identities = object : IdentitySource {
         var number = 0

@@ -510,7 +510,9 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
     fun reauthenticate(token: String) {
         engine.lock.withLock { liveReadiness = null; readinessGeneration++ }
         val account = engine.lock.withLock { engine.device.current().account } ?: throw EngineError(EngineError.Code.notSignedIn)
-        storageIO { tokens.save(account, token) }; reauthenticated(token); senderBackoff { kick(it) }; wakeAll()
+        storageIO { tokens.save(account, token) }
+        // The kick lands before the re-authentication lifts the pause, so a step that starts as it lands and fails keeps its backoff.
+        senderBackoff { kick(it) }; reauthenticated(token); wakeAll()
         launchWorker(EngineOperation.hello) { hello(token) }
     }
     suspend fun senderStep(leaving: Boolean = false): Boolean = runSenderStep(leaving, false) != SenderTurn.rest
