@@ -397,6 +397,7 @@ public struct GymServerRules: ServerRules {
     if let reason = workoutReason(proposal, in: context) { throw refuse("proposal-superseded", detail: ["reason": .string(reason)]) }
     let session = try alive(key("session", value(proposal, "sessionId")?.stringValue ?? ""), in: context)
     let entries = try document(value(proposal, "changes")?.arrayValue ?? [])
+    try checkLoadBound(before: value(session, "plan")?["entries"]?.arrayValue ?? [], after: entries)
     try checkLoadFloor(before: value(session, "plan")?["entries"]?.arrayValue ?? [], after: entries) {
       hasLoadFloor($0, product: context.product) { context.idState(of: $0).row }
     }
@@ -474,6 +475,9 @@ public struct GymServerRules: ServerRules {
       switch row.key.type {
       case "set":
         if row.isAlive, let number = row.serials["setNumber"], !(1...2_147_483_647).contains(number.integerValue) { throw Refusal(.invalid) }
+        if row.isAlive, created || changed(change, field: "weightKg"), let load = value(row, "weightKg")?.doubleValue, !Self.withinLoadBound(load) {
+          throw Refusal(.invalid)
+        }
         if !created {
           if before != nil, context.deltas.contains(where: { $0.key == row.key && $0.fields["completedAt"] != nil }) { throw Refusal(.invalid) }
           continue
@@ -531,6 +535,7 @@ public struct GymServerRules: ServerRules {
           }
           if closed(before, sets: records("set"), now: context.serverNow) { throw refuse("session-finished") }
           try checkPlanShape(before: prior["entries"]?.arrayValue ?? [], after: plan["entries"]?.arrayValue ?? [], knownExercise: knownExercise)
+          try checkLoadBound(before: prior["entries"]?.arrayValue ?? [], after: plan["entries"]?.arrayValue ?? [])
         }
         guard (value(before, "plan") ?? .null) != (value(row, "plan") ?? .null) else { continue }
         try checkLoggedKept(before: value(before, "plan")?["entries"]?.arrayValue ?? [], after: value(row, "plan")?["entries"]?.arrayValue ?? [],
@@ -556,6 +561,7 @@ public struct GymServerRules: ServerRules {
           guard let entries = value(row, "entries"), case .array(let lines) = entries, !lines.isEmpty,
                 lines.allSatisfy({ $0["sets"].map { !$0.arrayValue.isEmpty } ?? true }) else { throw Refusal(.invalid) }
           guard lines.allSatisfy({ knownExercise($0["exerciseId"]) }) else { throw refuse("unknown-exercise") }
+          try checkLoadBound(before: created ? [] : value(before, "entries")?.arrayValue ?? [], after: lines)
           try checkLoadFloor(before: created ? [] : value(before, "entries")?.arrayValue ?? [], after: lines, floored: floored)
         }
         if created, value(row, "createdDoor") == "ask" {
@@ -673,6 +679,7 @@ public struct GymServerRules: ServerRules {
         guard proposed.count <= 50, lines == diff(base, proposed) else { throw Refusal(.invalid) }
         try checkPlanShape(before: base, after: proposed, knownExercise: knownExercise)
         try checkLoggedKept(before: base, after: proposed, session: session.key.id.json, sets: records("set"))
+        try checkLoadBound(before: base, after: proposed)
         try checkLoadFloor(before: base, after: proposed, floored: floored)
         append(.serverUpdate(row.key, born: row.lattice.born, fields: ["baseRevision": planRevision(session), "changeCount": JSON(changeCount(base, lines))]))
         for other in records("workoutProposal") {
@@ -703,6 +710,7 @@ public struct GymServerRules: ServerRules {
     }
     guard changes == diff(base, proposed) else { throw Refusal(.invalid) }
     guard proposed.allSatisfy({ knownExercise($0["exerciseId"]) }) else { throw refuse("unknown-exercise") }
+    try checkLoadBound(before: base, after: proposed)
     try checkLoadFloor(before: base, after: proposed, floored: floored)
     return changeCount(base, changes) + (value(routine, "name") == value(proposal, "proposedName") ? 0 : 1)
   }
@@ -787,12 +795,29 @@ public struct GymServerRules: ServerRules {
     if after.contains(where: { count(after, $0["exerciseId"]) > max(count(before, $0["exerciseId"]), 1) }) { throw Refusal(.invalid) }
   }
 
+  // A.2's load bound: every load a write enters lies within ±2,000 kg; one already stored stands.
+  static let maxLoadKg = 2000.0
+  static func withinLoadBound(_ weightKg: Double) -> Bool { abs(weightKg) <= maxLoadKg }
+
+  // An entry whose sets a `before` entry of its movement holds as they stood: the write leaves its targets alone.
+  func heldAsItStood(_ entry: JSON, in before: [JSON]) -> Bool {
+    before.contains { $0["exerciseId"] == entry["exerciseId"] && ($0["sets"] ?? .null) == (entry["sets"] ?? .null) }
+  }
+
+  // A.2's load bound over a write of targets: every target of an entry the write sets lies within the bound.
+  func checkLoadBound(before: [JSON], after: [JSON]) throws(Refusal) {
+    for entry in after where !heldAsItStood(entry, in: before) {
+      if (entry["sets"]?.arrayValue ?? []).contains(where: { $0["weightKg"]?.doubleValue.map { !Self.withinLoadBound($0) } ?? false }) {
+        throw Refusal(.invalid)
+      }
+    }
+  }
+
   // A.2's load floor over a write of targets: an entry whose sets no `before` entry of its movement holds takes its
   // movement's floor, so a scheme the write leaves as it stood keeps what it held.
   func checkLoadFloor(before: [JSON], after: [JSON], floored: (JSON?) -> Bool) throws(Refusal) {
     for entry in after {
-      let held = before.contains { $0["exerciseId"] == entry["exerciseId"] && ($0["sets"] ?? .null) == (entry["sets"] ?? .null) }
-      guard !held, floored(entry["exerciseId"]) else { continue }
+      guard !heldAsItStood(entry, in: before), floored(entry["exerciseId"]) else { continue }
       if (entry["sets"]?.arrayValue ?? []).contains(where: { ($0["weightKg"]?.doubleValue ?? 0) < 0 }) { throw Refusal(.invalid) }
     }
   }
