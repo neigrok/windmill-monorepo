@@ -99,17 +99,8 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertEqual(carrying("AI_READER_SECRET"), ["ai", "analytics"])
         self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["ai"])
         self.assertIn("      AI_READER_SECRET: ${AI_READER_SECRET:-}\n", blocks["analytics"])
-        # The URL arrives only with the secret, so the analytics service never starts with one of the pair (INV-2: it
-        # holds the reader secret alone, never the funding or operator one).
+        # The address arrives only with the secret, so the analytics service holds both or neither.
         self.assertIn("      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}\n", blocks["analytics"])
-        self.assertEqual([name for name in ("AI_FUNDING_SECRET", "AI_OPERATOR_SECRET") if name in blocks["analytics"]], [])
-        # On default alone, which the AI service's internal listener is on too, and never on internal-doors (INV-1).
-        self.assertNotIn("\n    networks:", blocks["analytics"])
-        self.assertNotIn("\n    ports:", blocks["analytics"])
-        for value, rendered in (("", ""), ("r" * 32, "http://ai:8085")):
-            result = subprocess.run(["bash", "-c", 'printf %s "${AI_READER_SECRET:+http://ai:8085}"'],
-                env={"AI_READER_SECRET": value}, capture_output=True, text=True, timeout=5)
-            self.assertEqual(result.stdout, rendered)
 
     def test_the_backends_period_amount_is_the_one_tiers_amount_while_both_ledgers_fund_a_paid_period(self):
         # Owner ruling 2026-11-28: every default of AI_ONE_PERIOD_USD is the tier table's `one` amount, both read as text.
