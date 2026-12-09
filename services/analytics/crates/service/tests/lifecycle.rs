@@ -1,5 +1,8 @@
+#[path = "../../telegram/tests/support/fake_bot_api.rs"]
+mod fake_bot_api;
 mod support;
 
+use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection};
 use std::io::{BufRead, BufReader, Read};
@@ -7,12 +10,13 @@ use std::path::PathBuf;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use std::time::{SystemTime, UNIX_EPOCH};
 use support::{
-    Collector, Database, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
+    Collector, Database, FakeDoor, Lines, parse_lines, sqlx_migration_lock, steps, unique, until,
     without_timestamp,
 };
 
-// The binary on its own environment and temporary folder; a failed assertion still stops it.
+// The binary on its own environment, in a folder of its own holding its rules file; a failed assertion still stops it.
 struct Service {
     child: Child,
     lines: Lines,
@@ -31,9 +35,15 @@ struct Stopped {
 
 impl Service {
     fn start(environment: &[(&str, &str)]) -> Self {
+        Self::with_rules(environment, include_str!("../../../config/rules.toml"))
+    }
+
+    fn with_rules(environment: &[(&str, &str)], rules: &str) -> Self {
         let folder = std::env::temp_dir().join(unique("analytics_service"));
-        std::fs::create_dir(&folder).unwrap();
+        std::fs::create_dir_all(folder.join("config")).unwrap();
+        std::fs::write(folder.join("config/rules.toml"), rules).unwrap();
         let mut child = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .current_dir(&folder)
             .env_clear()
             .envs(environment.iter().copied())
             .env("TMPDIR", &folder)
@@ -136,7 +146,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
         ("ANALYTICS_DATABASE_URL", &database.url),
         ("SENTRY_RELEASE", "0123abcd"),
     ]);
-    service.logged("lock.held", 1).await;
+    service.logged("samples.retain", 1).await;
     until("the service reports ready", Duration::from_secs(10), || {
         service.health().status.success()
     })
@@ -152,11 +162,14 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false}),
+                       "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false,
+                       "telegram": false, "rules": 0}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
                        "product": "analytics"}),
+                json!({"level": "INFO", "message": "retained", "operation": "samples.retain",
+                       "product": "analytics", "door": "clock", "outcome": "ok", "days": 0, "daily": 0, "deleted": 0}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -245,7 +258,8 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             stderr: String::new(),
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
-                       "product": "analytics", "sentry": false, "ai": false, "backend": false}),
+                       "product": "analytics", "sentry": false, "ai": false, "backend": false,
+                       "telegram": false, "rules": 0}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -295,7 +309,7 @@ async fn a_database_that_refuses_the_password_is_reported_without_the_url_or_the
     assert_eq!(
         refusal,
         &json!({"level": "ERROR", "message": "store.connect failed", "operation": "store.connect",
-                "product": "analytics", "cause": "28P01",
+                "product": "analytics", "door": "clock", "cause": "28P01",
                 "sentry_event_id": events[0]["event_id"].as_str().unwrap().replace('-', "")})
     );
     assert_eq!(
@@ -305,8 +319,8 @@ async fn a_database_that_refuses_the_password_is_reported_without_the_url_or_the
             .collect::<Vec<_>>(),
         [(
             &json!("store.connect"),
-            &json!({"operation": "store.connect", "cause": "28P01"}),
-            &json!(["store.connect", "28P01"]),
+            &json!({"operation": "store.connect", "door": "clock", "cause": "28P01"}),
+            &json!(["store.connect", "clock", "28P01"]),
         )]
     );
     for leak in [&password, &url, authority, "password authentication"] {
@@ -326,7 +340,8 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     let zone = "Pacific/Chatham";
     let started = |backend: bool| {
         json!({"level": "INFO", "message": "started", "operation": "service.start",
-               "product": "analytics", "sentry": false, "ai": false, "backend": backend})
+               "product": "analytics", "sentry": false, "ai": false, "backend": backend,
+               "telegram": false, "rules": 0})
     };
     let migrated = json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                           "product": "analytics", "outcome": "ok"});
@@ -385,7 +400,11 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
         // A backend that is read is read as the lock is taken.
         tokio::time::sleep(Duration::from_secs(1)).await;
         let text = service.lines.text();
-        let stopped = service.stop();
+        let mut stopped = service.stop();
+        // Retention runs on a clock of its own, so its line falls anywhere after the lock's.
+        stopped
+            .lines
+            .retain(|line| line["operation"] != "samples.retain");
 
         assert_eq!(
             stopped,
@@ -406,7 +425,8 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
 fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
     let url = "postgresql://analytics:s3cret@db:5432/analytics";
     let reader = "s3cret-reader_0123456789abcdefghijk";
-    let cases: [(&[(&str, &str)], &str); 9] = [
+    let token = "123456:s3cret-token_0123456789";
+    let cases: [(&[(&str, &str)], &str); 18] = [
         (&[], "ANALYTICS_DATABASE_URL"),
         (
             &[("ANALYTICS_DATABASE_URL", "s3cret is not a URL")],
@@ -464,6 +484,89 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
             ],
             "ANALYTICS_READER_DATABASE_URL",
         ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "s3cret-chat"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_CHAT_ID",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", "s3cret token/with a path"),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+                ("ANALYTICS_TELEGRAM_API_URL", "http://s3cret.example.com"),
+            ],
+            "ANALYTICS_TELEGRAM_API_URL",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+                ("ANALYTICS_TELEGRAM_API_URL", "http://8.8.8.8:8081"),
+            ],
+            "ANALYTICS_TELEGRAM_API_URL",
+        ),
+        // Telegram's values are refused in the order they are listed: the token, the chat, the owner, then the API.
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", "s3cret token/with a path"),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "s3cret-chat"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", "s3cret token/with a path"),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "987654321"),
+                ("ANALYTICS_TELEGRAM_API_URL", "http://8.8.8.8:8081"),
+            ],
+            "ANALYTICS_TELEGRAM_TOKEN",
+        ),
+        (
+            &[
+                ("ANALYTICS_DATABASE_URL", url),
+                ("ANALYTICS_TELEGRAM_TOKEN", token),
+                ("ANALYTICS_TELEGRAM_CHAT_ID", "-100123456789"),
+                ("ANALYTICS_TELEGRAM_OWNER_ID", "s3cret-owner"),
+                ("ANALYTICS_TELEGRAM_API_URL", "ftp://s3cret.example.com"),
+            ],
+            "ANALYTICS_TELEGRAM_OWNER_ID",
+        ),
     ];
 
     for (environment, variable) in cases {
@@ -481,4 +584,362 @@ fn a_configuration_the_service_cannot_use_stops_it_naming_only_the_variable() {
             (Some(1), format!("analytics: {variable}\n"), Vec::new())
         );
     }
+}
+
+#[tokio::test]
+async fn a_rules_file_the_service_cannot_take_stops_it_with_one_line_and_one_report_naming_the_problem_and_never_a_value()
+ {
+    let level = |warning: &str| {
+        format!(
+            "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\nsubject = \"free_day\"\n\
+             warning = {warning}\ncritical = 95\n"
+        )
+    };
+    let cases = [
+        (
+            None,
+            json!({"cause": "unreadable"}),
+            json!({"cause": "unreadable"}),
+        ),
+        (
+            Some("[rules]\ns3cret = 1\n".to_owned()),
+            json!({"cause": "layout", "line": 1}),
+            json!({"cause": "layout", "line": "1"}),
+        ),
+        (
+            Some(level("\"s3cret\"")),
+            json!({"cause": "invalid", "rule": 0, "id": "ai.free_day.level", "field": "warning"}),
+            json!({"cause": "invalid", "rule": "0", "id": "ai.free_day.level", "field": "warning"}),
+        ),
+        (
+            Some(level("80").replace("ai.free_day.level", "Not A Rule")),
+            json!({"cause": "invalid", "rule": 0, "field": "id"}),
+            json!({"cause": "invalid", "rule": "0", "field": "id"}),
+        ),
+        (
+            Some(format!("{}{}", level("80"), level("80"))),
+            json!({"cause": "duplicate_id", "rule": 1, "id": "ai.free_day.level"}),
+            json!({"cause": "duplicate_id", "rule": "1", "id": "ai.free_day.level"}),
+        ),
+    ];
+
+    for (rules, told, tagged) in cases {
+        let collector = Collector::start();
+        let folder = std::env::temp_dir().join(unique("analytics_rules"));
+        std::fs::create_dir_all(folder.join("config")).unwrap();
+        if let Some(rules) = &rules {
+            std::fs::write(folder.join("config/rules.toml"), rules).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_analytics"))
+            .current_dir(&folder)
+            .env_clear()
+            .env(
+                "ANALYTICS_DATABASE_URL",
+                "postgresql://analytics:s3cret@db:5432/analytics",
+            )
+            .env("SENTRY_DSN", collector.dsn())
+            .env("SENTRY_ENVIRONMENT", "test")
+            .env("TMPDIR", &folder)
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&folder).unwrap();
+        until(
+            "the report reaches the collector",
+            Duration::from_secs(10),
+            || !collector.events().is_empty(),
+        )
+        .await;
+
+        let events = collector.events();
+        let event_id = events[0]["event_id"].as_str().unwrap().replace('-', "");
+        let mut line = json!({"level": "ERROR", "message": "config.load failed", "operation": "config.load",
+                              "product": "analytics", "sentry_event_id": event_id});
+        line.as_object_mut()
+            .unwrap()
+            .extend(told.as_object().unwrap().clone());
+        let mut tags = json!({"operation": "config.load"});
+        tags.as_object_mut()
+            .unwrap()
+            .extend(tagged.as_object().unwrap().clone());
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            (
+                output.status.code(),
+                String::from_utf8(output.stderr).unwrap(),
+                parse_lines(&stdout)
+                    .into_iter()
+                    .map(without_timestamp)
+                    .collect::<Vec<_>>()
+            ),
+            (Some(1), "analytics: config.load\n".to_owned(), vec![line])
+        );
+        assert_eq!(
+            events
+                .iter()
+                .map(|event| event["tags"].clone())
+                .collect::<Vec<_>>(),
+            [tags]
+        );
+        assert!(!stdout.contains("s3cret"), "{stdout}");
+        assert!(
+            !collector.text().contains("s3cret"),
+            "Sentry receives a value"
+        );
+    }
+}
+
+// The AI's budgets with the free day's pool at `used` percent of its $5 limit, all of it spent.
+fn ledger(used: u32) -> Value {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let hour = 3_600_000;
+    json!({
+        "budgets": [{"id": 1, "kind": "free_day", "period": {"start": now - hour, "end": now + 10 * hour},
+                     "limit": "5", "spent": format!("{}", f64::from(5 * used) / 100.0), "held": "0"}],
+        "fuses": [
+            {"provider": "anthropic", "spent": "0", "limit": "20", "paused": false},
+            {"provider": "openai", "spent": "0", "limit": "20", "paused": false},
+        ],
+        "backgroundHour": {"spent": "0", "held": "0", "limit": "1"},
+    })
+}
+
+#[tokio::test]
+async fn an_alert_whose_message_telegram_took_before_the_service_was_killed_is_sent_again_by_the_next_and_never_opened_twice()
+ {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96));
+    let fake = FakeBotApi::start();
+    let taken = r#"{"ok":true,"result":{"message_id":900,"date":1,"chat":{"id":-1001234,"type":"group"},"text":"x"}}"#;
+    fake.reply_after("sendMessage", 200, taken, Duration::from_secs(60));
+    let chat = FakeBotApi::CHAT.to_string();
+    let owner = FakeBotApi::OWNER.to_string();
+    let environment = [
+        ("ANALYTICS_DATABASE_URL", database.url.as_str()),
+        ("AI_INTERNAL_URL", door.url.as_str()),
+        ("AI_READER_SECRET", secret.as_str()),
+        ("ANALYTICS_TELEGRAM_TOKEN", FakeBotApi::TOKEN),
+        ("ANALYTICS_TELEGRAM_CHAT_ID", chat.as_str()),
+        ("ANALYTICS_TELEGRAM_OWNER_ID", owner.as_str()),
+        ("ANALYTICS_TELEGRAM_API_URL", fake.url.as_str()),
+    ];
+    let rules = "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\n\
+                 subject = \"free_day\"\nwarning = 80\ncritical = 95\n";
+    let sends = || {
+        fake.requests()
+            .into_iter()
+            .filter(|(method, _)| method == "sendMessage")
+            .map(|(_, body)| {
+                let head = body["text"]
+                    .as_str()
+                    .unwrap()
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .to_owned();
+                (
+                    head,
+                    body["reply_markup"]["inline_keyboard"][0][0]["callback_data"].clone(),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    let killed = Service::with_rules(&environment, rules);
+    until(
+        "Telegram is given the message",
+        Duration::from_secs(30),
+        || !sends().is_empty(),
+    )
+    .await;
+    let killed_text = killed.lines.text();
+    drop(killed);
+    let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    let unrecorded: Vec<(i64, Option<String>, Option<i64>)> =
+        sqlx::query_as("SELECT id, sent_state, message_id FROM alerts")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let next = Service::with_rules(&environment, rules);
+    next.logged("sink.send", 1).await;
+    // A send's line is written before its record.
+    let started = Instant::now();
+    let recorded = loop {
+        let recorded: Vec<(i64, Option<String>, Option<i64>)> =
+            sqlx::query_as("SELECT id, sent_state, message_id FROM alerts")
+                .fetch_all(&mut admin)
+                .await
+                .unwrap();
+        if recorded.iter().all(|(_, state, _)| state.is_some())
+            || started.elapsed() > Duration::from_secs(10)
+        {
+            break recorded;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    let next = next.stop();
+    admin.close().await.unwrap();
+
+    let critical = (
+        "<b>Critical</b> · <code>ai.free_day.level</code>".to_owned(),
+        json!("1"),
+    );
+    assert_eq!(sends(), [critical.clone(), critical]);
+    assert_eq!(unrecorded, [(1, None, None)]);
+    assert_eq!(recorded, [(1, Some("open".to_owned()), Some(501))]);
+    assert_eq!((next.code, next.stderr.as_str()), (Some(0), ""));
+    let operations: Vec<&str> = next
+        .lines
+        .iter()
+        .map(|line| line["operation"].as_str().unwrap())
+        .filter(|operation| operation.starts_with("alert.") || operation.starts_with("sink."))
+        .collect();
+    assert_eq!(operations, ["sink.send"]);
+    let text = format!(
+        "{killed_text}{}",
+        serde_json::to_string(&next.lines).unwrap()
+    );
+    for private in [FakeBotApi::TOKEN, &chat[1..], &owner, &secret, "Used:"] {
+        assert!(!text.contains(private), "the lines hold {private}");
+    }
+    database.finish().await;
+}
+
+// Rows earlier builds left: an open alert, already sent, on an event since dropped from the allowlist, which this build
+// loads as a subject no rule watches; and one whose rule id this build refuses, which it cannot read at all. Neither
+// stops the rule beside them: its critical opens and is sent, the first is retired and its resolution sent, and the
+// second is left out and reported.
+#[tokio::test]
+async fn alerts_this_build_cannot_judge_or_read_never_stop_the_alerts_of_every_other_rule() {
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96));
+    let fake = FakeBotApi::start();
+    let chat = FakeBotApi::CHAT.to_string();
+    let owner = FakeBotApi::OWNER.to_string();
+    let environment = [
+        ("ANALYTICS_DATABASE_URL", database.url.as_str()),
+        ("AI_INTERNAL_URL", door.url.as_str()),
+        ("AI_READER_SECRET", secret.as_str()),
+        ("ANALYTICS_TELEGRAM_TOKEN", FakeBotApi::TOKEN),
+        ("ANALYTICS_TELEGRAM_CHAT_ID", chat.as_str()),
+        ("ANALYTICS_TELEGRAM_OWNER_ID", owner.as_str()),
+        ("ANALYTICS_TELEGRAM_API_URL", fake.url.as_str()),
+    ];
+    let rules = "[[rules]]\nid = \"ai.free_day.level\"\nkind = \"level\"\nmetric = \"ai.pool.spent\"\n\
+                 subject = \"free_day\"\nwarning = 80\ncritical = 95\n";
+    let migrating = Service::with_rules(&environment, "");
+    migrating.logged("lock.held", 1).await;
+    migrating.stop();
+    let mut admin = PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "INSERT INTO alerts (rule, metric, subject, opened_at_ms, changed_at_ms, severity, read_at_ms, lower_readings, \
+         clear_readings, facts, counted, peak, sent_state, sent_severity, sent_highest, message_id) VALUES \
+         ('events.spike', 'events.counted', 'gym_dropped_event', 1, 1, 'warning', 1, 0, 0, 'count', 9, 'warning', \
+          'open', 'warning', 'warning', 77), \
+         ('Not A Rule', 'one.paying', NULL, 2, 2, 'warning', 2, 0, 0, 'count', 1, 'warning', NULL, NULL, NULL, NULL)"
+            .to_owned(),
+    )
+    .await;
+    let service = Service::with_rules(&environment, rules);
+    let messages = || {
+        fake.requests()
+            .into_iter()
+            .filter(|(method, _)| method == "sendMessage" || method == "editMessageText")
+            .count()
+    };
+    until("three messages are given", Duration::from_secs(30), || {
+        messages() == 3
+    })
+    .await;
+    let recorded = async |admin: &mut PgConnection| -> Vec<(i64, String, bool, Option<String>)> {
+        sqlx::query_as(
+            "SELECT id, rule, resolved_at_ms IS NOT NULL, sent_state FROM alerts ORDER BY id",
+        )
+        .fetch_all(admin)
+        .await
+        .unwrap()
+    };
+    let expected = vec![
+        (
+            1,
+            "events.spike".to_owned(),
+            true,
+            Some("resolved".to_owned()),
+        ),
+        (2, "Not A Rule".to_owned(), false, None),
+        (
+            3,
+            "ai.free_day.level".to_owned(),
+            false,
+            Some("open".to_owned()),
+        ),
+    ];
+    let started = Instant::now();
+    let mut rows = recorded(&mut admin).await;
+    while rows != expected && started.elapsed() < Duration::from_secs(10) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        rows = recorded(&mut admin).await;
+    }
+    admin.close().await.unwrap();
+    let stopped = service.stop();
+    let mut given: Vec<(String, Option<i64>, String)> = fake
+        .requests()
+        .into_iter()
+        .map(|(method, body)| {
+            let text = body["text"].as_str().unwrap_or_default();
+            let head: Vec<&str> = text.lines().take(2).collect();
+            (method, body["message_id"].as_i64(), head.join("\n"))
+        })
+        .filter(|(method, _, _)| method == "sendMessage" || method == "editMessageText")
+        .collect();
+    given.sort();
+    let partial: Vec<Value> = stopped
+        .lines
+        .iter()
+        .filter(|line| line["operation"] == "store.read")
+        .map(|line| {
+            json!([
+                line["what"],
+                line["outcome"],
+                line["cause"],
+                line["undecodable"]
+            ])
+        })
+        .collect();
+
+    assert_eq!(rows, expected);
+    assert_eq!(
+        given,
+        [
+            (
+                "editMessageText".to_owned(),
+                Some(77),
+                "<b>Resolved</b> · <code>events.spike</code>\nunknown".to_owned()
+            ),
+            (
+                "sendMessage".to_owned(),
+                None,
+                "<b>Critical</b> · <code>ai.free_day.level</code>\nai.pool.spent · free_day"
+                    .to_owned()
+            ),
+            (
+                "sendMessage".to_owned(),
+                None,
+                "<b>Resolved</b> · <code>events.spike</code>\nunknown".to_owned()
+            ),
+        ]
+    );
+    assert!(!partial.is_empty());
+    assert!(
+        partial
+            .iter()
+            .all(|line| *line == json!(["alerts", "partial", "decode", 1])),
+        "{partial:?}"
+    );
+    database.finish().await;
 }

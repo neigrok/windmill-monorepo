@@ -1,8 +1,16 @@
-use crate::{Firing, Metric, RuleId, Severity, UnixMillis, Verdict};
+use crate::{
+    Firing, History, Metric, ReadState, RuleId, Rules, Sample, Severity, UnixMillis, Verdict,
+};
 use std::time::Duration;
 
 // How often a critical alert that is not acknowledged is sent again (spec §13, R-5).
 pub const REPEAT_EVERY: Duration = Duration::from_secs(30 * 60);
+// How long a change may wait unsent before the service says so (spec §13).
+pub const UNSENT_AFTER: Duration = Duration::from_secs(15 * 60);
+
+// An alert's id in the service's own database, which its messages' Acknowledge button carries (spec §8).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AlertId(pub u64);
 
 // Where an alert is in its life (spec §6.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,6 +27,12 @@ impl State {
             Self::Acknowledged => "acknowledged",
             Self::Resolved => "resolved",
         }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::Open, Self::Acknowledged, Self::Resolved]
+            .into_iter()
+            .find(|state| state.as_str() == name)
     }
 }
 
@@ -69,13 +83,39 @@ pub struct Sent {
     pub repeat_at: Option<UnixMillis>,
 }
 
-// The one message an alert is owed. A new one bears the alert as it is, with sound for a critical.
+// The one message an alert is owed. A new one, an escalation and a repeat bear the alert as it is, with sound for a
+// critical; an edit changes the message last sent; a resolution edits it and says so once, quietly; a collapse is the
+// one quiet message of an alert that opened and resolved before anything could be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message {
     New { sound: bool },
+    Escalation,
+    Repeat,
     Edit,
     Resolution,
     Collapsed,
+}
+
+impl Message {
+    // Only a critical rings: an escalation and a repeat are always of one.
+    pub fn sound(self) -> bool {
+        match self {
+            Self::New { sound } => sound,
+            Self::Escalation | Self::Repeat => true,
+            Self::Edit | Self::Resolution | Self::Collapsed => false,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::New { .. } => "new",
+            Self::Escalation => "escalation",
+            Self::Repeat => "repeat",
+            Self::Edit => "edit",
+            Self::Resolution => "resolution",
+            Self::Collapsed => "collapsed",
+        }
+    }
 }
 
 // At most one message, the record to keep once the sink takes it, and since when the sink could have taken it.
@@ -150,9 +190,19 @@ impl Alert {
         }
     }
 
-    // Covers the severity the owner's message shows, its own before one is sent; false, changing nothing, if covered.
-    pub fn acknowledge(&mut self, now: UnixMillis) -> bool {
-        let shown = self.sent.map_or(self.severity(), |sent| sent.severity);
+    // The severity a press on one of the alert's messages covers: what the store recorded that message showing, but for
+    // the message an edit changes, which an edit the sink took but the store never recorded may have lowered, the lower
+    // of that and the alert's severity now, so a doubt errs toward more alerts (spec §6.1).
+    pub fn pressed(&self, recorded: Severity, current: bool) -> Severity {
+        match current {
+            true => recorded.min(self.severity()),
+            false => recorded,
+        }
+    }
+
+    // The owner pressed Acknowledge on a message that showed `shown`, which covers it and every lower severity; false,
+    // changing nothing, once resolved or when an acknowledgement covers it already.
+    pub fn acknowledge(&mut self, shown: Severity, now: UnixMillis) -> bool {
         let covered = self
             .acknowledged
             .is_some_and(|acknowledgement| acknowledgement.severity >= shown);
@@ -172,6 +222,15 @@ impl Alert {
         self.sent = Some(record);
     }
 
+    // When the clock alone next owes the alert a message: its repeat, while it is open at critical and the sink is set.
+    pub fn next_due(&self, sink: Sink) -> Option<UnixMillis> {
+        let repeats = self.state() == State::Open && self.severity() == Severity::Critical;
+        match sink {
+            Sink::Configured { .. } if repeats => self.sent?.repeat_at,
+            Sink::Configured { .. } | Sink::Unconfigured => None,
+        }
+    }
+
     // The difference between what the alert is and what was last sent for it; a resolution recorded is the last.
     pub fn owed(&self, sink: Sink, now: UnixMillis) -> Option<Owed> {
         if self.sent.is_some_and(|sent| sent.state == State::Resolved) {
@@ -185,9 +244,6 @@ impl Alert {
         let repeats = state == State::Open && severity == Severity::Critical;
         let every = i64::try_from(REPEAT_EVERY.as_millis()).unwrap_or(i64::MAX);
         let next_repeat = || repeats.then(|| UnixMillis(now.0.saturating_add(every)));
-        let new = Message::New {
-            sound: severity == Severity::Critical,
-        };
         let record = |highest, repeat_at| Sent {
             state,
             severity,
@@ -220,16 +276,24 @@ impl Alert {
                 };
                 return owe(Message::Collapsed, collapsed, self.changed_at);
             }
+            let new = Message::New {
+                sound: severity == Severity::Critical,
+            };
             return owe(new, record(severity, next_repeat()), self.changed_at);
         };
         if state == State::Resolved {
             return owe(Message::Resolution, record(reached, None), self.changed_at);
         }
+        // Only a critical lies above a warning, so an escalation is always to critical.
         if severity > sent.highest {
-            return owe(new, record(severity, next_repeat()), self.changed_at);
+            return owe(
+                Message::Escalation,
+                record(severity, next_repeat()),
+                self.changed_at,
+            );
         }
         if let Some(due) = sent.repeat_at.filter(|due| repeats && now >= *due) {
-            return owe(new, record(sent.highest, next_repeat()), due);
+            return owe(Message::Repeat, record(sent.highest, next_repeat()), due);
         }
         if (state, severity) == (sent.state, sent.severity) {
             return None;
@@ -243,16 +307,145 @@ impl Alert {
     }
 }
 
+// How long a sender waits after refusals in a row (spec §6.2): `first` after the first, doubling, at most `most`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Backoff {
+    pub first: Duration,
+    pub most: Duration,
+}
+
+impl Backoff {
+    // DELIVERY_BACKOFF (spec §13).
+    pub const DELIVERY: Self = Self {
+        first: Duration::from_secs(5),
+        most: Duration::from_secs(5 * 60),
+    };
+
+    pub fn after(self, refusals: u32) -> Duration {
+        let Some(doublings) = refusals.checked_sub(1) else {
+            return Duration::ZERO;
+        };
+        self.first
+            .saturating_mul(2u32.saturating_pow(doublings))
+            .min(self.most)
+    }
+}
+
+// The changes the sink has not taken, once the oldest has waited past its bound (spec §6.2): how many, and how long the
+// oldest has waited since the sink could first have taken it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Unsent {
+    pub count: usize,
+    pub waited: Duration,
+}
+
+impl Unsent {
+    // Only what is owed a message counts: a record kept with nothing sent is never waiting on the sink.
+    pub fn of(owed: &[Owed], now: UnixMillis, bound: Duration) -> Option<Self> {
+        let waiting: Vec<UnixMillis> = owed
+            .iter()
+            .filter(|owed| owed.message.is_some())
+            .map(|owed| owed.since)
+            .collect();
+        let oldest = waiting.iter().min()?;
+        let waited = Duration::from_millis(u64::try_from(now.0.saturating_sub(oldest.0)).ok()?);
+        (waited > bound).then_some(Self {
+            count: waiting.len(),
+            waited,
+        })
+    }
+}
+
+// What judging a source's rules after one of its readings did to their alerts (spec §10.1): the alerts opened, each open
+// alert's change, and how many subjects were judged and how many of them answered unknown. An open alert of the source
+// that no rule watches any more is resolved as retired.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Judgement {
+    pub opened: Vec<Alert>,
+    pub changed: Vec<(AlertId, Alert, Change)>,
+    pub retired: Vec<(AlertId, Alert)>,
+    pub judged: usize,
+    pub unknown: usize,
+}
+
+impl Judgement {
+    // `samples` are the source's history from `Rules::reads`; `open` every alert not resolved, of any source.
+    pub fn new(
+        rules: &Rules,
+        read: ReadState,
+        samples: &[(UnixMillis, Sample)],
+        open: &[(AlertId, Alert)],
+        now: UnixMillis,
+    ) -> Self {
+        let source = read.source;
+        let mine: Vec<(AlertId, Alert)> = open
+            .iter()
+            .filter(|(_, alert)| alert.subject.source() == Some(source))
+            .cloned()
+            .collect();
+        let mut judgement = Self {
+            retired: rules.retire(&mine, now),
+            ..Self::default()
+        };
+        for rule in rules.of(source) {
+            for &subject in rule.subjects() {
+                let reads = rule.reads(subject, now);
+                let history = History::new(
+                    read,
+                    samples.iter().copied().filter(|(at, sample)| {
+                        *at >= reads.since && reads.metrics.contains(&sample.metric)
+                    }),
+                );
+                let current = mine
+                    .iter()
+                    .find(|(_, alert)| alert.subject == subject && rule.watches(alert));
+                let verdict = rule.evaluate(
+                    subject,
+                    &history,
+                    now,
+                    current.map(|(_, alert)| &alert.firing),
+                );
+                judgement.judged += 1;
+                if verdict == Verdict::Unknown {
+                    judgement.unknown += 1;
+                }
+                match (current, verdict) {
+                    (None, Verdict::Firing(firing)) => {
+                        let alert = Alert::open(rule.id().clone(), subject, firing, now);
+                        judgement.opened.push(alert);
+                    }
+                    (None, Verdict::Clear | Verdict::Unknown) => {}
+                    (Some((id, alert)), verdict) => {
+                        let mut alert = alert.clone();
+                        let change = alert.update(verdict, now);
+                        if change != Change::Unchanged {
+                            judgement.changed.push((*id, alert, change));
+                        }
+                    }
+                }
+            }
+        }
+        judgement
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Acknowledgement, Alert, Change, Message, Owed, REPEAT_EVERY, Sent, Sink, State};
-    use crate::{Facts, Firing, Metric, Pool, RuleId, Severity, UnixMillis, Verdict};
+    use super::{
+        Acknowledgement, Alert, AlertId, Backoff, Change, Judgement, Message, Owed, REPEAT_EVERY,
+        Sent, Sink, State, UNSENT_AFTER, Unsent,
+    };
+    use crate::{
+        Facts, Firing, Kind, Metric, Pool, Provider, ReadState, Rule, RuleId, Rules, Sample,
+        Severity, Shares, Source, UnixMillis, Verdict,
+    };
+    use std::time::Duration;
 
-    // A step in an alert's life: an evaluation's verdict, or the owner pressing Acknowledge.
+    // A step in an alert's life: an evaluation's verdict, or the owner pressing Acknowledge on a message showing a severity.
     #[derive(Clone, Copy)]
     enum Event {
         Judged(Verdict),
-        Pressed,
+        Pressed(Severity),
     }
 
     // What a step did.
@@ -321,8 +514,8 @@ mod tests {
                 (Some(mut alert), Event::Judged(verdict)) => {
                     (Did::Changed(alert.update(verdict, now)), alert)
                 }
-                (Some(mut alert), Event::Pressed) => {
-                    (Did::Acknowledged(alert.acknowledge(now)), alert)
+                (Some(mut alert), Event::Pressed(shown)) => {
+                    (Did::Acknowledged(alert.acknowledge(shown, now)), alert)
                 }
                 (None, _) => panic!("no alert is open at step {step}"),
             };
@@ -382,7 +575,11 @@ mod tests {
             ),
             (
                 "an acknowledgement repeated changes nothing",
-                life(&[critical, Event::Pressed, Event::Pressed]),
+                life(&[
+                    critical,
+                    Event::Pressed(Severity::Critical),
+                    Event::Pressed(Severity::Critical),
+                ]),
                 vec![
                     Step(Did::Opened, open, high, high),
                     Step(Did::Acknowledged(true), acknowledged, high, high),
@@ -391,7 +588,12 @@ mod tests {
             ),
             (
                 "a rise above the severity acknowledged leaves it open again",
-                life(&[warning, Event::Pressed, critical, Event::Pressed]),
+                life(&[
+                    warning,
+                    Event::Pressed(Severity::Warning),
+                    critical,
+                    Event::Pressed(Severity::Critical),
+                ]),
                 vec![
                     Step(Did::Opened, open, low, low),
                     Step(Did::Acknowledged(true), acknowledged, low, low),
@@ -401,11 +603,30 @@ mod tests {
             ),
             (
                 "an acknowledgement at critical covers the fall to warning",
-                life(&[critical, Event::Pressed, warning]),
+                life(&[critical, Event::Pressed(Severity::Critical), warning]),
                 vec![
                     Step(Did::Opened, open, high, high),
                     Step(Did::Acknowledged(true), acknowledged, high, high),
                     Step(Did::Changed(Change::Fell), acknowledged, low, high),
+                ],
+            ),
+            (
+                "a press on a message that showed warning leaves a critical open, and one that showed critical covers it",
+                life(&[
+                    warning,
+                    critical,
+                    Event::Pressed(Severity::Warning),
+                    Event::Pressed(Severity::Warning),
+                    Event::Pressed(Severity::Critical),
+                    Event::Pressed(Severity::Warning),
+                ]),
+                vec![
+                    Step(Did::Opened, open, low, low),
+                    Step(Did::Changed(Change::Rose), open, high, high),
+                    Step(Did::Acknowledged(true), open, high, high),
+                    Step(Did::Acknowledged(false), open, high, high),
+                    Step(Did::Acknowledged(true), acknowledged, high, high),
+                    Step(Did::Acknowledged(false), acknowledged, high, high),
                 ],
             ),
         ];
@@ -439,7 +660,7 @@ mod tests {
             ],
             [Change::Unchanged; 2]
         );
-        assert!(!alert.acknowledge(minute(9)));
+        assert!(!alert.acknowledge(Severity::Critical, minute(9)));
         assert_eq!(
             alert,
             Alert {
@@ -517,7 +738,7 @@ mod tests {
                 configured,
                 30,
                 owed(
-                    Some(Message::New { sound: true }),
+                    Some(Message::Repeat),
                     record(open, high, high, Some(60)),
                     30,
                 ),
@@ -545,7 +766,7 @@ mod tests {
                         Severity::Critical,
                         Some(30),
                     ));
-                    alert.acknowledge(minute(10));
+                    alert.acknowledge(Severity::Critical, minute(10));
                 }),
                 configured,
                 40,
@@ -558,7 +779,7 @@ mod tests {
             (
                 "an acknowledgement already shown is owed nothing, however late",
                 alert(Severity::Critical, |alert| {
-                    alert.acknowledge(minute(10));
+                    alert.acknowledge(Severity::Critical, minute(10));
                     alert.delivered(record(
                         State::Acknowledged,
                         Severity::Critical,
@@ -571,9 +792,9 @@ mod tests {
                 None,
             ),
             (
-                "a rise above the highest severity sent is a new message, though acknowledged below it",
+                "a rise above the highest severity sent is an escalation, though acknowledged below it",
                 alert(Severity::Warning, |alert| {
-                    alert.acknowledge(minute(5));
+                    alert.acknowledge(Severity::Warning, minute(5));
                     alert.delivered(record(
                         State::Acknowledged,
                         Severity::Warning,
@@ -585,7 +806,7 @@ mod tests {
                 configured,
                 21,
                 owed(
-                    Some(Message::New { sound: true }),
+                    Some(Message::Escalation),
                     record(open, high, high, Some(51)),
                     20,
                 ),
@@ -748,7 +969,7 @@ mod tests {
                 Sink::Configured { since: minute(100) },
                 120,
                 owed(
-                    Some(Message::New { sound: true }),
+                    Some(Message::Repeat),
                     record(open, high, high, Some(150)),
                     100,
                 ),
@@ -796,16 +1017,20 @@ mod tests {
         let mut alert = opened(Severity::Warning);
         alert.delivered(alert.owed(configured, minute(0)).unwrap().record);
         alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(5));
-        let pressed = [alert.acknowledge(minute(5)), alert.acknowledge(minute(6))];
+        // The rise is not delivered yet, so the message pressed still shows the warning.
+        let pressed = [
+            alert.acknowledge(Severity::Warning, minute(5)),
+            alert.acknowledge(Severity::Warning, minute(6)),
+        ];
         let after_pressing = (alert.state(), alert.acknowledged);
         let rise = alert.owed(configured, minute(6));
         alert.delivered(rise.unwrap().record);
         let repeat = alert.owed(configured, minute(36));
         alert.delivered(repeat.unwrap().record);
-        let pressed_on_the_critical = alert.acknowledge(minute(37));
-        let critical = |repeat_at, since| {
+        let pressed_on_the_critical = alert.acknowledge(Severity::Critical, minute(37));
+        let critical = |message, repeat_at, since| {
             Some(Owed {
-                message: Some(Message::New { sound: true }),
+                message: Some(message),
                 record: record(
                     State::Open,
                     Severity::Critical,
@@ -827,10 +1052,418 @@ mod tests {
                 })
             )
         );
-        assert_eq!([rise, repeat], [critical(36, 5), critical(66, 36)]);
+        assert_eq!(
+            [rise, repeat],
+            [
+                critical(Message::Escalation, 36, 5),
+                critical(Message::Repeat, 66, 36)
+            ]
+        );
         assert_eq!(
             (pressed_on_the_critical, alert.state()),
             (true, State::Acknowledged)
         );
+    }
+
+    #[test]
+    fn a_press_on_the_message_an_edit_changes_covers_the_lower_of_what_it_was_recorded_showing_and_the_alert_now()
+     {
+        let mut alert = opened(Severity::Critical);
+        alert.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(5));
+        let fallen = [
+            alert.pressed(Severity::Critical, true),
+            alert.pressed(Severity::Critical, false),
+            alert.pressed(Severity::Warning, true),
+        ];
+        alert.update(Verdict::Firing(firing(Severity::Critical, 960)), minute(9));
+        let risen = [
+            alert.pressed(Severity::Warning, true),
+            alert.pressed(Severity::Critical, true),
+        ];
+
+        assert_eq!(
+            fallen,
+            [Severity::Warning, Severity::Critical, Severity::Warning]
+        );
+        assert_eq!(risen, [Severity::Warning, Severity::Critical]);
+    }
+
+    #[test]
+    fn the_clock_owes_an_alert_its_next_message_only_while_it_repeats_and_the_sink_is_set() {
+        let configured = Sink::Configured { since: minute(0) };
+        let mut critical = opened(Severity::Critical);
+        let unsent = critical.next_due(configured);
+        critical.delivered(critical.owed(configured, minute(0)).unwrap().record);
+        let open = [
+            critical.next_due(configured),
+            critical.next_due(Sink::Unconfigured),
+        ];
+        let mut acknowledged = critical.clone();
+        acknowledged.acknowledge(Severity::Critical, minute(3));
+        let mut fallen = critical.clone();
+        fallen.update(Verdict::Firing(firing(Severity::Warning, 850)), minute(4));
+        let mut resolved = critical.clone();
+        resolved.update(Verdict::Clear, minute(5));
+
+        assert_eq!(unsent, None);
+        assert_eq!(open, [Some(minute(30)), None]);
+        assert_eq!(
+            [&acknowledged, &fallen, &resolved].map(|alert| alert.next_due(configured)),
+            [None, None, None]
+        );
+    }
+
+    #[test]
+    fn each_message_rings_only_for_a_critical_and_names_its_kind() {
+        let messages = [
+            Message::New { sound: false },
+            Message::New { sound: true },
+            Message::Escalation,
+            Message::Repeat,
+            Message::Edit,
+            Message::Resolution,
+            Message::Collapsed,
+        ];
+
+        assert_eq!(
+            messages.map(|message| (message.as_str(), message.sound())),
+            [
+                ("new", false),
+                ("new", true),
+                ("escalation", true),
+                ("repeat", true),
+                ("edit", false),
+                ("resolution", false),
+                ("collapsed", false),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_failed_send_backs_off_from_five_seconds_doubling_to_five_minutes() {
+        let waits = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, u32::MAX]
+            .map(|refusals| Backoff::DELIVERY.after(refusals).as_secs());
+
+        assert_eq!(waits, [0, 5, 10, 20, 40, 80, 160, 300, 300, 300, 300]);
+    }
+
+    #[test]
+    fn the_oldest_change_not_sent_is_unsent_only_past_unsent_after_counted_from_when_the_sink_was_configured()
+     {
+        let configured = Sink::Configured { since: minute(10) };
+        let older = opened(Severity::Warning);
+        let newer = Alert::open(
+            RuleId::new("ai.free_month.level").unwrap(),
+            Metric::PoolSpent(Pool::FreeMonth),
+            firing(Severity::Critical, 960),
+            minute(20),
+        );
+        let owed = [
+            older.owed(configured, minute(20)).unwrap(),
+            newer.owed(configured, minute(20)).unwrap(),
+            Owed {
+                message: None,
+                record: Sent {
+                    state: State::Resolved,
+                    severity: Severity::Warning,
+                    highest: Severity::Warning,
+                    repeat_at: None,
+                },
+                since: minute(0),
+            },
+        ];
+
+        assert_eq!(
+            [
+                Unsent::of(&owed, minute(25), UNSENT_AFTER),
+                Unsent::of(&owed, minute(26), UNSENT_AFTER),
+                Unsent::of(&owed[2..], minute(600), UNSENT_AFTER),
+            ],
+            [
+                None,
+                Some(Unsent {
+                    count: 2,
+                    waited: Duration::from_secs(16 * 60),
+                }),
+                None,
+            ]
+        );
+        assert_eq!(UNSENT_AFTER, Duration::from_secs(15 * 60));
+    }
+
+    fn rules() -> Rules {
+        let rule =
+            |id: &str, kind, subjects| Rule::new(RuleId::new(id).unwrap(), kind, subjects).unwrap();
+        Rules::new(vec![
+            rule(
+                "ai.free_day.level",
+                Kind::Level {
+                    shares: Shares::new(Some(80), Some(95)).unwrap(),
+                },
+                vec![Metric::PoolSpent(Pool::FreeDay)],
+            ),
+            rule(
+                "ai.fuse.open",
+                Kind::Flag {
+                    duration: Duration::from_secs(60),
+                    severity: Severity::Critical,
+                },
+                vec![
+                    Metric::FusePaused(Provider::Anthropic),
+                    Metric::FusePaused(Provider::OpenAi),
+                ],
+            ),
+            rule(
+                "one.refund",
+                Kind::Count {
+                    window: Duration::from_secs(86_400),
+                    reaches: 1,
+                    severity: Severity::Warning,
+                },
+                vec![Metric::OnePeriodsRefunded],
+            ),
+        ])
+        .unwrap()
+    }
+
+    fn alert_of(rule: &str, subject: Metric, firing: Firing) -> Alert {
+        Alert::open(RuleId::new(rule).unwrap(), subject, firing, minute(-30))
+    }
+
+    #[test]
+    fn judging_a_source_opens_one_alert_per_firing_subject_with_none_open_and_updates_each_open_one()
+     {
+        let rules = rules();
+        let now = minute(0);
+        let fired = |severity| Firing::new(severity, Facts::Flag, minute(-30));
+        let anthropic = Metric::FusePaused(Provider::Anthropic);
+        let openai = Metric::FusePaused(Provider::OpenAi);
+        let free_day = Metric::PoolSpent(Pool::FreeDay);
+        let reading = |spent: i64, anthropic_paused: i64| {
+            let sample = |metric, value| (now, Sample { metric, value });
+            vec![
+                sample(free_day, spent),
+                sample(Metric::PoolHeld(Pool::FreeDay), 0),
+                sample(Metric::PoolLimit(Pool::FreeDay), 1000),
+                sample(Metric::PoolResetsAt(Pool::FreeDay), minute(1440).0),
+                sample(anthropic, anthropic_paused),
+                (
+                    minute(-2),
+                    Sample {
+                        metric: openai,
+                        value: 1,
+                    },
+                ),
+                sample(openai, 1),
+            ]
+        };
+        let read = |last_ok: i64| ReadState {
+            source: Source::Ai,
+            last_ok: Some(minute(last_ok)),
+        };
+        let level_open = (
+            AlertId(5),
+            alert_of(
+                "ai.free_day.level",
+                free_day,
+                Firing::new(
+                    Severity::Warning,
+                    Facts::Level {
+                        spent: 850,
+                        held: 0,
+                        limit: 1000,
+                        resets_at: minute(1440),
+                    },
+                    minute(-30),
+                ),
+            ),
+        );
+        let others = vec![
+            (
+                AlertId(1),
+                alert_of("ai.fuse.open", anthropic, fired(Severity::Critical)),
+            ),
+            (
+                AlertId(2),
+                alert_of(
+                    "one.refund",
+                    Metric::OnePeriodsRefunded,
+                    Firing::new(Severity::Warning, Facts::Count { counted: 1 }, minute(-30)),
+                ),
+            ),
+            (
+                AlertId(3),
+                alert_of(
+                    "ai.free_month.level",
+                    Metric::PoolSpent(Pool::FreeMonth),
+                    fired(Severity::Warning),
+                ),
+            ),
+        ];
+        let with_level = [others.clone(), vec![level_open]].concat();
+        // What a judgement did: each alert opened by rule, subject and severity, each change by id, each retired id.
+        type Done = (
+            Vec<(String, Metric, Severity)>,
+            Vec<(u64, Change)>,
+            Vec<u64>,
+            usize,
+            usize,
+        );
+        let done = |judgement: Judgement| -> Done {
+            (
+                judgement
+                    .opened
+                    .iter()
+                    .map(|alert| {
+                        (
+                            alert.rule.as_str().to_owned(),
+                            alert.subject,
+                            alert.severity(),
+                        )
+                    })
+                    .collect(),
+                judgement
+                    .changed
+                    .iter()
+                    .map(|(id, _, change)| (id.0, *change))
+                    .collect(),
+                judgement.retired.iter().map(|(id, _)| id.0).collect(),
+                judgement.judged,
+                judgement.unknown,
+            )
+        };
+        let level = "ai.free_day.level".to_owned();
+        let fuse = "ai.fuse.open".to_owned();
+        let vectors: Vec<(&str, Judgement, Done)> = vec![
+            (
+                "a firing subject with none open opens one, a clear one resolves its own, another source's is untouched",
+                Judgement::new(&rules, read(0), &reading(960, 0), &others, now),
+                (
+                    vec![
+                        (level.clone(), free_day, Severity::Critical),
+                        (fuse.clone(), openai, Severity::Critical),
+                    ],
+                    vec![(1, Change::Resolved)],
+                    vec![3],
+                    3,
+                    0,
+                ),
+            ),
+            (
+                "a subject with an alert open updates it and opens no second one (INV-7)",
+                Judgement::new(&rules, read(0), &reading(960, 1), &with_level, now),
+                (
+                    vec![(fuse.clone(), openai, Severity::Critical)],
+                    vec![(5, Change::Rose), (1, Change::Held)],
+                    vec![3],
+                    3,
+                    0,
+                ),
+            ),
+            (
+                "a stale source answers unknown for each subject and changes nothing but what is retired",
+                Judgement::new(&rules, read(-11), &reading(960, 0), &with_level, now),
+                (vec![], vec![], vec![3], 3, 3),
+            ),
+        ];
+
+        let found: Vec<(&str, Done)> = vectors
+            .iter()
+            .map(|(name, judgement, _)| (*name, done(judgement.clone())))
+            .collect();
+        let expected: Vec<(&str, Done)> = vectors
+            .iter()
+            .map(|(name, _, done)| (*name, done.clone()))
+            .collect();
+        assert_eq!(found, expected);
+        let first = &vectors[0].1;
+        assert_eq!(
+            first.opened[1],
+            Alert::open(
+                RuleId::new("ai.fuse.open").unwrap(),
+                openai,
+                Firing::new(Severity::Critical, Facts::Flag, now),
+                now,
+            )
+        );
+        assert_eq!(
+            (
+                first.changed[0].1.resolved_at,
+                first.retired[0].1.resolved_at
+            ),
+            (Some(now), Some(now))
+        );
+    }
+
+    #[test]
+    fn an_alert_whose_rule_is_gone_or_no_longer_watches_its_subject_or_kind_is_resolved() {
+        let rules = rules();
+        let now = minute(0);
+        let flag = Firing::new(Severity::Critical, Facts::Flag, minute(-30));
+        let level = Firing::new(
+            Severity::Warning,
+            Facts::Level {
+                spent: 850,
+                held: 0,
+                limit: 1000,
+                resets_at: minute(1440),
+            },
+            minute(-30),
+        );
+        let count = Firing::new(Severity::Warning, Facts::Count { counted: 1 }, minute(-30));
+        let open = vec![
+            (
+                AlertId(1),
+                alert_of("ai.free_day.level", Metric::PoolSpent(Pool::FreeDay), level),
+            ),
+            (
+                AlertId(2),
+                alert_of("ai.gone", Metric::PoolSpent(Pool::FreeDay), level),
+            ),
+            (
+                AlertId(3),
+                alert_of("ai.fuse.open", Metric::FusePaused(Provider::OpenAi), flag),
+            ),
+            (
+                AlertId(4),
+                alert_of("ai.free_day.level", Metric::PoolSpent(Pool::FreeDay), count),
+            ),
+            (
+                AlertId(5),
+                alert_of("ai.fuse.open", Metric::PoolSpent(Pool::FreeDay), flag),
+            ),
+            (
+                AlertId(6),
+                alert_of("one.refund", Metric::OnePeriodsRefunded, count),
+            ),
+        ];
+        let narrowed = Rules::new(vec![
+            rules.all()[0].clone(),
+            Rule::new(
+                RuleId::new("ai.fuse.open").unwrap(),
+                rules.all()[1].kind(),
+                vec![Metric::FusePaused(Provider::Anthropic)],
+            )
+            .unwrap(),
+            rules.all()[2].clone(),
+        ])
+        .unwrap();
+
+        let retired = narrowed.retire(&open, now);
+
+        assert_eq!(
+            retired.iter().map(|(id, _)| id.0).collect::<Vec<_>>(),
+            [2, 3, 4, 5]
+        );
+        assert!(retired.iter().all(|(id, alert)| {
+            let before = &open.iter().find(|(open, _)| open == id).unwrap().1;
+            *alert
+                == Alert {
+                    resolved_at: Some(now),
+                    changed_at: now,
+                    ..before.clone()
+                }
+        }));
+        assert_eq!(rules.retire(&open, now).len(), 3);
     }
 }

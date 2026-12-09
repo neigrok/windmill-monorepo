@@ -8,7 +8,9 @@ nodes can cite them.
 
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
 password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
-password and the owner's time zone are set, the backend's database (§3.2); it sends nothing yet. The build order and its
+password and the owner's time zone are set, the backend's database (§3.2). It judges the rules of `config/rules.toml`,
+which ships with none, and sends their alerts to the owner while its three Telegram values are set; it sends no report
+yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -277,8 +279,13 @@ The first metrics, each read from one source:
 | `one.paying` | none | count | `backend` |
 | `one.periods_started`, `one.periods_refunded` | none | count a day | `backend` |
 
-Raw samples are kept for `SAMPLE_RETENTION`. Each day's last value of every metric is kept as a daily
-row for as long as the service runs, so a report can compare against last month.
+Raw samples are kept for `SAMPLE_RETENTION`, counted in whole UTC days. Once a UTC day has ended `DAILY_SETTLE`
+ago, its samples become one daily row for each metric and subject: the sum of the day's `events.counted` steps, and the
+last value of every other metric. Daily rows, and each closed day's count, are kept for as long as the service runs, so
+a report can compare against last month. Retention runs as the lock is taken and every `RETAIN_EVERY` after, in one
+transaction on a session of its own, kept only while the lock taken when it began is still held at its commit. A pass
+makes the daily rows of at most `SAMPLE_RETENTION`'s days, oldest first, then deletes the samples of the oldest UTC day
+that ended by the start of the UTC day `SAMPLE_RETENTION` ago, one day a pass, so a backlog drains a day an hour.
 
 ## §5 Rules
 
@@ -288,9 +295,10 @@ A rule kind is code in the domain, a pure function of the samples it reads and `
 table-driven vectors. A rule is one kind with its subject, numbers and severities, from
 `config/rules.toml`. The file is parsed strictly at start: an unknown field, kind, metric or subject, a
 field its kind does not take, a value a field cannot take, a kind on a metric it cannot watch, or an id
-an earlier rule holds stops the service, reported to Sentry as `config.load` with the rule's index and
-id, a field by the loader's own name for it and a key it does not know by its line, never a key or value
-written in the file.
+an earlier rule holds stops the service, reported to Sentry as `config.load` with the rule's index, its
+id once it parsed, a field by the loader's own name for it and a key it does not know by its line, each
+on the line and as a tag, never a key or value written in the file. A sample kept of a metric or subject
+this build no longer knows is in no rule's history.
 
 A rule names one metric and a subject of it, or `each`, which watches every subject of the metric
 through an alert of its own. A `level` or `runway` rule names its pool by `ai.pool.spent` and reads the
@@ -358,8 +366,8 @@ reports to Sentry (`subscription.grant.deliver`), so it is not in the catalog.
 
 - **INV-7.** At most one alert is open for a rule and a subject.
 - An alert opens when its rule fires, at the severity it fires with. It is `open`, then perhaps
-  `acknowledged`, then `resolved`. A resolved alert stays resolved; the rule firing again opens a new
-  one.
+  `acknowledged` while an acknowledgement covers its severity, then `resolved`. A resolved alert stays
+  resolved; the rule firing again opens a new one.
 - **Severity holds.** An alert's severity rises at once and falls only as a rule clears: after
   `LEVEL_MARGIN` and `CLEAR_AFTER` below the higher share. A value hovering at a share's edge keeps the
   higher severity.
@@ -370,9 +378,18 @@ reports to Sentry (`subscription.grant.deliver`), so it is not in the catalog.
 - **Repetition (R-5).** A `critical` alert that is not acknowledged is sent again every `REPEAT_EVERY`
   with the latest reading, until it is acknowledged or resolves. A `warning` is sent once.
 - **Acknowledgement.** The Acknowledge button on an alert's message (§8) marks it acknowledged at the
-  severity that message shows, which covers that severity and the ones below. A rise the owner was not
-  shown leaves the alert open: it is sent as new and repeats (R-5). An acknowledgement stops repetition
-  and changes nothing else; the alert still resolves on its own.
+  severity that message last showed, which the service keeps for every message it sent with the button;
+  on the alert's current message, at the lower of that and the alert's severity now, since an edit down
+  the service could not record may already show less. That covers the severity and the ones below. A rise the owner was not shown leaves the alert open: it is
+  sent as new and repeats (R-5), and a press on the older message acknowledges only what it showed. A press
+  on a message the service holds no severity for, for an alert it does not hold, on a resolved alert, or
+  covered by an earlier acknowledgement changes nothing. An acknowledgement stops repetition and changes
+  nothing else; the alert still resolves on its own.
+- **A retired rule.** An open alert whose rule the file no longer holds, or whose rule no longer watches its
+  kind, metric or subject, resolves as the lock is taken and at its source's next reading, and its
+  resolution is sent like any other. An alert of a metric or subject this build no longer knows is
+  watched by no rule and resolves as the lock is taken, its messages naming it `unknown`. A stored alert
+  the service cannot read at all is left out of every load, and a press on its message is `unknown_alert`.
 - **Resolution.** When its rule clears (§5.1), the alert resolves: its message is edited to say so, and
   one quiet message says it resolved and the highest severity it reached.
 - `unknown` holds the alert as it is.
@@ -387,12 +404,31 @@ that opened and resolved meanwhile is sent once, as resolved, saying the highest
 - **INV-5.** Every alert's latest state reaches the sink at least once. A change is committed before it
   is sent, and the sender retries until the sink takes it. A crash between the sink taking a message
   and the service recording it sends that message again: a message may arrive twice.
-- Retries back off from 5 s, doubling, to at most 5 min.
+- **One sender.** One loop sends, so no two sends race on an alert. A pass reads every alert not yet
+  sent as resolved, oldest change first, and gives the sink one message for each alert's difference: a new
+  message, an escalation, a repetition, an edit of the message last sent, or a resolution, which edits that
+  message and sends one quiet message. A pass begins when a reading changed an alert, when an
+  acknowledgement was taken, when a write of either was cut off and may have landed, at the earliest
+  repetition owed while the sink is configured or end of a backoff, and at least once a minute. An instant
+  already past is never waited for, and the backoff of an alert no longer owed anything is dropped. The
+  door on its lines is the one that woke it.
+- **What a refusal stops.** A refusal of one message, any refusal but those below (`too_long`, `parse` and
+  `chat_not_found` among them), backs off that alert alone, and the pass goes on to the next. A failure of
+  the sink itself (`timeout`, `connect`, `decode`, `blocked`, `status_401`, `status_403`, `status_429` or a
+  `5xx`) ends the pass and backs off every send. Either is reported as `sink.telegram` with its scope and cause. An edit
+  whose message is gone (`message_gone`) is sent as a new, quiet message; a resolution's edit whose message
+  is gone, or that is refused for that message alone, is skipped, its `sink.edit` line saying why, and its
+  quiet message is still sent.
+- Each backoff is `DELIVERY_BACKOFF`: 5 s after the first refusal in a row, doubling, at most 5 min. A
+  message the sink takes ends its alert's backoff and the sink's.
+- Rendering bounds a message well under Telegram's 4,096 characters: every value in it is a number, an
+  instant or a label from a closed set.
 - When the oldest change not yet sent is older than `UNSENT_AFTER`, counted from no earlier than the
-  instant the sender started with the sink configured, whatever the cause, the service reports
-  `sink.unsent` to Sentry, at most once an hour while it lasts.
+  instant the sender started with the sink configured, whatever the cause, each pass says so in a
+  `sink.unsent` line, and it is reported to Sentry at once, then at most once an hour while it lasts.
 - While the sink is not configured, alerts open and resolve and nothing is sent; a resolution in that
-  time is recorded as delivered, so once the sink is configured only what is open is sent.
+  time is recorded as delivered (`sink.send` says `spared`), so once the sink is configured only what is
+  open is sent.
 
 ## §7 Reports
 
@@ -425,24 +461,38 @@ is treated as a write credential to a third party.
 - **Sending.** `sendMessage` in HTML mode, every value escaped, at most one message a second to the
   chat, and a `retry_after` honoured: a wait of up to 5 s is waited out, and a longer one refuses every
   message at once as `status_429`, so the sender's backoff (§6.2) owns it. A message with no visible text
-  is refused as `empty` before any request. The chat is the owner's private chat with the bot. A `warning`, and a resolution, is sent without sound
-  (`disable_notification`); a `critical` with sound. An alert's message carries an Acknowledge button
-  whose callback data is the alert's numeric id in the service's own database.
+  is refused as `empty` before any request. The chat is the owner's private chat with the bot. A
+  `warning`, an edit sent anew and a resolution are sent without sound (`disable_notification`); a
+  `critical`, its escalation and its repetition with sound. An open alert's message carries an Acknowledge
+  button whose callback data is the alert's numeric id in the service's own database.
+- **What a message says.** Its first line is what happened (`Warning`, `Critical`, `Rose to critical`,
+  `Still critical`, `Resolved`) and the rule's id, its second the metric and subject, then the facts the
+  rule fired with, the reading it judged, when it opened and, as they happen, when it was acknowledged,
+  which a resolved alert's message keeps, and when it resolved with the highest severity it reached. Every instant is shown in UTC and ends in ` UTC`,
+  with its date when it is not today; one still to come also says how far off it is:
+  `in 3 h 20 min (14:05 UTC)`.
 - **Receiving.** Long polling: `getUpdates` with a 50 s timeout and the offset stored in the service's
   database. The service opens no port for Telegram, needs no webhook route and holds no webhook
   secret. It calls `deleteWebhook` before its first poll and again after a `409`, since a webhook set on
-  the bot stops polling. The next offset is one past the highest update id received, even when that is
+  the bot stops polling. A poll that fails for any cause is reported as `sink.telegram` with scope `poll`
+  and backs off by `DELIVERY_BACKOFF` until a poll succeeds. The next offset is one past the highest update id received, even when that is
   below the stored one: after a week without updates Telegram chooses the next id at random.
-- **Acknowledging.** A callback from the owner in the owner's chat acknowledges the alert, answers the
-  callback and edits the message to say when it was acknowledged. An edit whose message is gone
-  (`message_gone`, the owner deleted it) is sent as a new message instead. A repeated callback changes nothing.
-  Any other update is ignored and counted; its sender, username, chat and text are never logged.
+- **Acknowledging.** A callback from the owner in the owner's chat is answered within what is left of its
+  poll's deadline and acknowledges the alert (§6.1). A poll's acknowledgements commit with the offset past
+  them in one transaction on the lock's session, so a press is taken once; a poll whose commit fails is
+  polled again from the same offset. The sender then edits the message to say when it was acknowledged. A
+  repeated callback changes nothing. Any other update is ignored and counted by a closed reason
+  (`not_callback`, `other_chat`, `other_user`, `bad_data`); its sender, username, chat and text are never
+  logged.
 - **The token.** The Bot API carries the token in the request's URL, so no URL of a Telegram request is
   logged or reported: a failure maps to a cause from a closed set, and a test MUST show a failed send
   logs no token. The causes are `timeout`, `connect` (a body cut short included) and `decode` (Telegram's
   JSON or its shape); `message_gone`, `chat_not_found`, `too_long`, `parse`, `empty` and `blocked`,
   matched from Telegram's description and never echoing it; and `status_<code>` for any other refusal.
   The client fails to start as `api_url`, `token` or `tls`.
+- **Where it calls.** `https://api.telegram.org`. `ANALYTICS_TELEGRAM_API_URL` points the client at a fake
+  Bot API in tests; the deploy never sets it, and it is never logged. It must be `https://`, or `http://` to
+  a loopback or private address.
 - Telegram keeps an update for 24 hours, so an Acknowledge pressed while the service is down longer than
   that is lost, and the alert keeps repeating until it is pressed again.
 - **INV-3** holds for every message: a message is built from typed values and labels from closed sets.
@@ -463,7 +513,15 @@ is treated as a write credential to a third party.
 - **INV-7.** At most one alert is open for a rule and a subject (§6.1).
 - **INV-8.** One process acts at a time. It holds a PostgreSQL advisory lock on a dedicated session of
   its own database; a second process waits for it. When that session is lost, the process stops reading,
-  evaluating and sending until it holds the lock again.
+  evaluating and sending until it holds the lock again. Every write to an alert, the Telegram offset
+  included, commits on the lock's own session, one at a time and within 2 s, and only in the term of
+  holding it began in, so it commits only while this process holds the lock; this rests on that session
+  alone, never on how often the session is proven. Work on the session cut off by its deadline or by the
+  connection leaves the session's state unknown: the term ends with it, the session is closed and never
+  used again, and the lock is taken anew on a new session. Such a write may have landed, so its outcome
+  is `unknown`. Every session asks the
+  server for TCP keepalives and a 40 s user timeout, so the session of a process that vanished is ended,
+  and its lock freed, within about 40 s.
 
 ## §10 Structure
 
@@ -482,7 +540,7 @@ crate shared between them.
 
 `check-dependencies.sh` fails the build on any other dependency between them. One loop per source
 reads it on its interval; after each reading the rules that read the source are evaluated and the alert
-changes committed; the sender, the report clock and the Telegram poller run on loops of their own.
+changes committed; the sender, retention, the report clock and the Telegram poller run on loops of their own.
 
 ### §10.2 Deployment
 
@@ -501,11 +559,13 @@ changes committed; the sender, the report clock and the Telegram poller run on l
   compose network `default` (which reaches `db` and `ai:8085`), never on `internal-doors`. No host port,
   read-only root, a small `/tmp`, no Linux capabilities, no privilege escalation, core dumps off, a
   memory limit set from a measurement. A deploy treats it as a unit of its own, as it does the AI
-  service.
+  service. Its working directory is `/srv/analytics`, which holds the image's copy of `config/rules.toml`;
+  a file it cannot read or parse stops the start as `config.load`.
 - **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
-  given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. Empty Telegram values leave the
-  service running with nothing sent; an empty reader credential leaves that source unread, which counts
-  as stale.
+  given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. The Telegram values are all three
+  or none: none leaves the service running with nothing sent, and a partial or malformed set stops the
+  start, naming the first variable it cannot use. An empty reader credential leaves that source unread,
+  which counts as stale.
 
 ### §10.3 What keeps the coupling honest
 
@@ -526,26 +586,41 @@ changing its column or field passes. Such a change names its readers in its own 
 The service follows AGENTS.md, Observability.
 
 - One structured line for each write: `source.read` (source, outcome or cause, the samples it kept and,
-  from the backend, the closed days it kept, duration),
-  `alert.open`, `alert.escalate`, `alert.acknowledge`, `alert.resolve` (rule, subject, severity),
-  `sink.send` (what was sent, outcome or cause, duration), `report.make` and `telegram.update`
-  (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock` or `telegram`.
+  from the backend, the closed days it kept, duration); `rules.evaluate` (source, outcome, the subjects
+  judged and those that answered unknown, duration); `alert.open`, `alert.escalate`, `alert.fall`,
+  `alert.resolve` (alert id, rule, metric, subject and severity, a resolution's being the highest it
+  reached, with why it resolved: `clear` or `retired`); `alert.acknowledge` (the severity the pressed
+  message showed, and `acknowledged`, `covered`, `resolved`, `unknown_alert` or `unknown_message`);
+  `sink.send` and `sink.edit` (alert id, what kind of message at what severity, whether a send rang,
+  outcome or cause, duration; a resolution spared says `spared`, and a message the sink took whose record
+  was dropped with the lock says `dropped` with cause `lock_lost`); `samples.retain` (the days rolled, the daily rows made, the samples deleted);
+  `report.make`; `telegram.update` (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock`
+  or `telegram`. A reading, an evaluation or a retention pass begun under a lock since lost says
+  `dropped`.
 - A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the
-  backend answered. A reading its own database cannot load for, or cannot keep, writes that failure's line
-  in place of an `ok` one: `store.connect`, `store.read` (the backend's counts the service holds could not
-  be loaded, so nothing is read) or `store.record`, with its door, its source and its duration.
+  backend answered. A failure of the service's own database writes its line with its door and duration:
+  `store.connect`; `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset` or
+  `history`), or a load of alerts that left out rows it cannot read (`partial`, cause `decode`, how many);
+  `store.record`, a fenced write that failed, a read inside its transaction included, whose outcome is
+  `unknown` when it was cut off and may have landed; `store.migrate`, `store.lock` and `store.retain`,
+  whose door is `clock`. A reading's line, written in place of an `ok` one, carries its source.
+- `telegram.poll` says which call of a poll failed (`get_updates` or `delete_webhook`) and its cause.
 - Reported to Sentry under a static name, at once for a cause not reported before, then at most once an
-  hour for each name, source and cause while it lasts: a source
-  that cannot be read (`source.read`, with its cause, never the driver's message), its own database
-  (`store.*`), a sink refusing (`sink.telegram`), changes left unsent (`sink.unsent`, §6.2), a rules
-  file that does not load (`config.load`).
+  hour for each name, label and cause while it lasts, the label being a source, a door or a scope: a
+  source that cannot be read (`source.read`, with its cause, never the driver's message), its own
+  database (`store.*`, tagged with its door, and a load's `what`), a sink refusing (`sink.telegram`, whose
+  scope is `sink`, `message` or `poll`; a `message` line says the alert, kind and severity), changes left
+  unsent (`sink.unsent`, §6.2, keyed by its name alone, its cause a tag), a rules file that does not load
+  (`config.load`, tagged with its rule, id, field and line, §5.1).
 - The service checks in to the Sentry Cron Monitor `analytics-cycle` once a minute, and only when every
-  loop has made progress within its own bound. A source's loop is bound by its read interval, the
-  longest its reading may take, and one statement of its own database. A missed check-in is how a dead
+  loop has made progress within its own bound: the longest stretch it can go without progress, counting
+  `CONNECT_DEADLINE` wherever it connects. A source's loop is bound by its read interval, the longest its
+  reading may take and a session of its own database, or by a load and its fenced commit. A missed check-in is how a dead
   or stuck analytics service is noticed; routing it to the owner is infrastructure's, and is a gate on
   the first alert the service is trusted with (R-2).
 - It emits no product event.
-- Nothing it logs or reports carries what INV-3 forbids, a secret, a Telegram URL or a message's text.
+- Nothing it logs or reports carries what INV-3 forbids, a secret, a Telegram URL, a chat or user id, a
+  message's text or the owner's time zone.
 
 ## §12 When something is down
 
@@ -576,7 +651,11 @@ The service follows AGENTS.md, Observability.
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |
 | `UNSENT_AFTER` | 15 min |
+| `DELIVERY_BACKOFF` | 5 s after the first refusal in a row, doubling, at most 5 min |
+| `CONNECT_DEADLINE` | 10 s |
 | `SAMPLE_RETENTION` | 35 days |
+| `DAILY_SETTLE` | 1 h |
+| `RETAIN_EVERY` | 1 h |
 | `REPORT_AT` | 09:00 in `ANALYTICS_TIME_ZONE` (R-6) |
 
 ## §14 Rulings

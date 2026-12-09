@@ -15,6 +15,15 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    // Whether what the session did is unknown: the server never answered in time, or the connection broke. A refusal the
+    // server answered, or rows this build cannot read, leave the session as it was.
+    pub fn leaves_session_unknown(&self) -> bool {
+        matches!(
+            self,
+            Self::Connection | Self::Timeout | Self::Protocol | Self::Other
+        )
+    }
+
     pub fn cause(&self) -> &str {
         match self {
             Self::Configuration => "configuration",

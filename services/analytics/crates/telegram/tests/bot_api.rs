@@ -1,20 +1,17 @@
-use std::collections::{HashMap, VecDeque};
+#[path = "support/fake_bot_api.rs"]
+mod fake_bot_api;
+
 use std::fmt::{Debug, Display};
 use std::io::{self, Read, Write};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use analytics_telegram::{
-    Acknowledgement, AlertId, BotToken, ChatId, Failure, Ignored, Message, MessageId, Offset,
+    Acknowledgement, AlertId, BotToken, ChatId, Edit, Failure, Ignored, Message, MessageId, Offset,
     SetupFailure, Sound, Telegram, Updates, UserId,
 };
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
-use axum::routing::post;
-use axum::{Json, Router};
+use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
-use tokio::sync::watch;
 use tracing::subscriber::DefaultGuard;
 use tracing_subscriber::fmt::MakeWriter;
 
@@ -24,189 +21,6 @@ static_assertions::assert_not_impl_any!(ChatId: Debug, Display);
 static_assertions::assert_not_impl_any!(UserId: Debug, Display);
 static_assertions::assert_not_impl_any!(Message: Debug, Display);
 static_assertions::assert_impl_all!(Telegram: Send, Sync);
-
-// Every thread here holds a TRACE subscriber before its first event, so no callsite's interest is cached as never.
-struct FakeBotApi {
-    url: String,
-    bot: Arc<Bot>,
-    logs: Captured,
-    _subscriber: DefaultGuard,
-}
-
-struct Bot {
-    token: String,
-    state: Mutex<BotState>,
-    pushed: watch::Sender<u64>,
-}
-
-#[derive(Default)]
-struct BotState {
-    requests: Vec<(String, Value, Instant)>,
-    replies: HashMap<String, VecDeque<(u16, String, Duration)>>,
-    updates: Vec<Value>,
-    tail: i64,
-    sent: i64,
-}
-
-impl FakeBotApi {
-    fn start() -> Self {
-        let (logs, subscriber) = Captured::install();
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let bot = Arc::new(Bot {
-            token: "123456:fake-token_ABC".into(),
-            state: Mutex::default(),
-            pushed: watch::channel(0).0,
-        });
-        let app = Router::new()
-            .route("/{bot}/{method}", post(serve))
-            .with_state(Arc::clone(&bot));
-        std::thread::spawn(move || {
-            let discard = tracing_subscriber::fmt()
-                .with_max_level(tracing::Level::TRACE)
-                .with_writer(io::sink)
-                .finish();
-            let _subscriber = tracing::subscriber::set_default(discard);
-            let runtime = tokio::runtime::Builder::new_current_thread()
-                .enable_all()
-                .build()
-                .unwrap();
-            runtime.block_on(async move {
-                let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-                axum::serve(listener, app).await.unwrap();
-            });
-        });
-        Self {
-            url,
-            bot,
-            logs,
-            _subscriber: subscriber,
-        }
-    }
-
-    fn telegram(&self) -> Telegram {
-        Telegram::new(
-            &self.url,
-            BotToken::new(self.bot.token.clone()),
-            ChatId(-1001234),
-            UserId(424242424),
-        )
-        .unwrap()
-    }
-
-    fn reply(&self, method: &str, status: u16, body: &str) {
-        self.reply_after(method, status, body, Duration::ZERO);
-    }
-
-    fn reply_after(&self, method: &str, status: u16, body: &str, delay: Duration) {
-        let mut state = self.bot.state.lock().unwrap();
-        let replies = state.replies.entry(method.into()).or_default();
-        replies.push_back((status, body.into(), delay));
-    }
-
-    fn push(&self, update: Value) {
-        let mut state = self.bot.state.lock().unwrap();
-        state.tail = state.tail.max(update["update_id"].as_i64().unwrap() + 1);
-        state.updates.push(update);
-        drop(state);
-        self.bot.pushed.send_modify(|count| *count += 1);
-    }
-
-    fn requests(&self) -> Vec<(String, Value)> {
-        let state = self.bot.state.lock().unwrap();
-        let requests = state.requests.iter();
-        requests
-            .map(|(method, body, _)| (method.clone(), body.clone()))
-            .collect()
-    }
-
-    fn gaps(&self) -> Vec<Duration> {
-        let state = self.bot.state.lock().unwrap();
-        let arrivals: Vec<Instant> = state.requests.iter().map(|(_, _, at)| *at).collect();
-        arrivals.windows(2).map(|pair| pair[1] - pair[0]).collect()
-    }
-
-    async fn wait_for_requests(&self, count: usize) {
-        for _ in 0..500 {
-            if self.requests().len() >= count {
-                return;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        panic!(
-            "the fake Bot API saw {} requests within 5 s, not {count}",
-            self.requests().len()
-        );
-    }
-}
-
-impl Bot {
-    async fn updates(&self, body: &Value) -> Value {
-        let offset = body["offset"].as_i64().unwrap_or(0);
-        let wait = Duration::from_secs(body["timeout"].as_u64().unwrap_or(0));
-        let deadline = tokio::time::Instant::now() + wait;
-        let mut pushed = self.pushed.subscribe();
-        loop {
-            let pending = {
-                let mut state = self.state.lock().unwrap();
-                // Like telegram-bot-api: an offset more than ten past the queue's tail reads from its head.
-                let from = if offset > state.tail + 10 {
-                    i64::MIN
-                } else {
-                    offset
-                };
-                state
-                    .updates
-                    .retain(|update| update["update_id"].as_i64() >= Some(from));
-                state.updates.clone()
-            };
-            if !pending.is_empty()
-                || tokio::time::timeout_at(deadline, pushed.changed())
-                    .await
-                    .is_err()
-            {
-                return Value::Array(pending);
-            }
-        }
-    }
-}
-
-async fn serve(
-    State(bot): State<Arc<Bot>>,
-    Path((path, method)): Path<(String, String)>,
-    Json(body): Json<Value>,
-) -> Response {
-    if path != format!("bot{}", bot.token) {
-        let refusal = r#"{"ok":false,"error_code":404,"description":"Not Found"}"#;
-        return (StatusCode::NOT_FOUND, refusal).into_response();
-    }
-    let scripted = {
-        let mut state = bot.state.lock().unwrap();
-        state
-            .requests
-            .push((method.clone(), body.clone(), Instant::now()));
-        state.replies.get_mut(&method).and_then(VecDeque::pop_front)
-    };
-    if let Some((status, text, delay)) = scripted {
-        tokio::time::sleep(delay).await;
-        return (StatusCode::from_u16(status).unwrap(), text).into_response();
-    }
-    let result = match method.as_str() {
-        "sendMessage" => {
-            let mut state = bot.state.lock().unwrap();
-            state.sent += 1;
-            json!({"message_id": 500 + state.sent, "date": 1, "chat": {"id": body["chat_id"], "type": "group"}, "text": "as shown"})
-        }
-        "editMessageText" => {
-            json!({"message_id": body["message_id"], "date": 1, "chat": {"id": body["chat_id"], "type": "group"}, "text": "as shown"})
-        }
-        "getUpdates" => bot.updates(&body).await,
-        _ => json!(true),
-    };
-    let answer = json!({"ok": true, "result": result}).to_string();
-    (StatusCode::OK, answer).into_response()
-}
 
 fn callback(update_id: i64, query: &str, from: i64, chat: i64, data: &str) -> Value {
     json!({
@@ -311,6 +125,7 @@ impl Captured {
 
 #[tokio::test]
 async fn a_send_escapes_hostile_text_and_carries_the_acknowledge_button() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new()
@@ -338,18 +153,12 @@ async fn a_send_escapes_hostile_text_and_carries_the_acknowledge_button() {
             })
         )]
     );
-    assert_eq!(
-        fake.logs.lines(),
-        vec![logged(
-            "INFO",
-            "sent",
-            json!({"operation": "sink.send", "loud": false, "outcome": "sent"})
-        )]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn sound_rings_only_when_asked() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("free_day at 92%");
@@ -371,25 +180,13 @@ async fn sound_rings_only_when_asked() {
             ),
         ]
     );
-    assert_eq!(
-        fake.logs.lines(),
-        vec![
-            logged(
-                "INFO",
-                "sent",
-                json!({"operation": "sink.send", "loud": true, "outcome": "sent"})
-            ),
-            logged(
-                "INFO",
-                "sent",
-                json!({"operation": "sink.send", "loud": false, "outcome": "sent"})
-            ),
-        ]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
-async fn an_edit_keeps_or_removes_the_button_and_an_unchanged_message_is_success() {
+async fn an_edit_keeps_or_removes_the_button_and_an_unchanged_message_is_success_and_the_client_writes_no_line_of_it()
+ {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let open = Message::new().text("open").acknowledge(AlertId(7));
@@ -404,7 +201,10 @@ async fn an_edit_keeps_or_removes_the_button_and_an_unchanged_message_is_success
     );
     let unchanged = telegram.edit(MessageId(501), &resolved).await;
 
-    assert_eq!([kept, removed, unchanged], [Ok(()), Ok(()), Ok(())]);
+    assert_eq!(
+        [kept, removed, unchanged],
+        [Ok(Edit::Edited), Ok(Edit::Edited), Ok(Edit::Unchanged)]
+    );
     let button = json!({"inline_keyboard": [[{"text": "Acknowledge", "callback_data": "7"}]]});
     assert_eq!(
         fake.requests(),
@@ -423,21 +223,12 @@ async fn an_edit_keeps_or_removes_the_button_and_an_unchanged_message_is_success
             ),
         ]
     );
-    let edited = |outcome: &str| {
-        logged(
-            "INFO",
-            "edited",
-            json!({"operation": "sink.edit", "outcome": outcome}),
-        )
-    };
-    assert_eq!(
-        fake.logs.lines(),
-        vec![edited("edited"), edited("edited"), edited("unchanged")]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn a_message_without_visible_text_is_refused_as_empty_without_a_request() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
 
@@ -457,30 +248,12 @@ async fn a_message_without_visible_text_is_refused_as_empty_without_a_request() 
     assert_eq!(refused, [Err(Failure::Empty); 3]);
     assert_eq!(edited, Err(Failure::Empty));
     assert_eq!(fake.requests(), vec![]);
-    let failed = |loud: bool| {
-        logged(
-            "WARN",
-            "failed",
-            json!({"operation": "sink.send", "loud": loud, "outcome": "failed", "cause": "empty"}),
-        )
-    };
-    assert_eq!(
-        fake.logs.lines(),
-        vec![
-            failed(true),
-            failed(false),
-            failed(false),
-            logged(
-                "WARN",
-                "failed",
-                json!({"operation": "sink.edit", "outcome": "failed", "cause": "empty"})
-            ),
-        ]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn messages_to_the_chat_leave_one_second_apart_across_send_and_edit() {
+    let (_logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("paced");
@@ -493,7 +266,7 @@ async fn messages_to_the_chat_leave_one_second_apart_across_send_and_edit() {
 
     assert_eq!(
         (first.is_ok(), edited, second.is_ok()),
-        (true, Ok(()), true)
+        (true, Ok(Edit::Edited), true)
     );
     let mut methods: Vec<String> = fake
         .requests()
@@ -513,6 +286,7 @@ async fn messages_to_the_chat_leave_one_second_apart_across_send_and_edit() {
 
 #[tokio::test]
 async fn a_short_429_holds_every_message_until_its_retry_after() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("held");
@@ -525,32 +299,22 @@ async fn a_short_429_holds_every_message_until_its_retry_after() {
     let limited = telegram.send(&message, Sound::Off).await;
     let edited = telegram.edit(MessageId(501), &message).await;
 
-    assert_eq!((limited, edited), (Err(Failure::Status(429)), Ok(())));
+    assert_eq!(
+        (limited, edited),
+        (Err(Failure::Status(429)), Ok(Edit::Edited))
+    );
     let gaps = fake.gaps();
     assert_eq!(gaps.len(), 1);
     assert!(
         gaps[0] >= Duration::from_millis(1950) && gaps[0] < Duration::from_millis(2800),
         "{gaps:?}"
     );
-    assert_eq!(
-        fake.logs.lines(),
-        vec![
-            logged(
-                "WARN",
-                "failed",
-                json!({"operation": "sink.send", "loud": false, "outcome": "failed", "cause": "status_429", "retry_after_s": 2})
-            ),
-            logged(
-                "INFO",
-                "edited",
-                json!({"operation": "sink.edit", "outcome": "edited"})
-            ),
-        ]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn a_long_429_refuses_every_message_at_once_without_a_request() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("held");
@@ -574,30 +338,12 @@ async fn a_long_429_refuses_every_message_at_once_without_a_request() {
     );
     assert!(refused_in < Duration::from_millis(100), "{refused_in:?}");
     assert_eq!(fake.requests().len(), 1);
-    assert_eq!(
-        fake.logs.lines(),
-        vec![
-            logged(
-                "WARN",
-                "failed",
-                json!({"operation": "sink.send", "loud": true, "outcome": "failed", "cause": "status_429", "retry_after_s": 7200})
-            ),
-            logged(
-                "WARN",
-                "failed",
-                json!({"operation": "sink.send", "loud": true, "outcome": "failed", "cause": "status_429"})
-            ),
-            logged(
-                "WARN",
-                "failed",
-                json!({"operation": "sink.edit", "outcome": "failed", "cause": "status_429"})
-            ),
-        ]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn telegrams_named_refusals_map_to_their_own_causes() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("refused");
@@ -662,19 +408,8 @@ async fn telegrams_named_refusals_map_to_their_own_causes() {
     ];
     let shown: Vec<String> = failures.iter().map(ToString::to_string).collect();
     assert_eq!(shown, causes);
-    let mut expected: Vec<Value> = causes[..7]
-        .iter()
-        .map(|cause| logged("WARN", "failed", json!({"operation": "sink.send", "loud": false, "outcome": "failed", "cause": cause})))
-        .collect();
-    expected.extend(causes[7..].iter().map(|cause| {
-        logged(
-            "WARN",
-            "failed",
-            json!({"operation": "sink.edit", "outcome": "failed", "cause": cause}),
-        )
-    }));
-    assert_eq!(fake.logs.lines(), expected);
-    let logs = fake.logs.text();
+    assert_eq!(logs.lines(), Vec::<Value>::new());
+    let written = logs.text();
     for description in [
         "Bad Request",
         "Forbidden",
@@ -683,14 +418,15 @@ async fn telegrams_named_refusals_map_to_their_own_causes() {
         "byte offset",
     ] {
         assert!(
-            !logs.contains(description),
-            "the logs hold {description}:\n{logs}"
+            !written.contains(description),
+            "the logs hold {description}:\n{written}"
         );
     }
 }
 
 #[tokio::test]
 async fn a_revoked_token_a_server_error_and_a_malformed_body_map_to_their_causes() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let message = Message::new().text("refused");
@@ -723,22 +459,7 @@ async fn a_revoked_token_a_server_error_and_a_malformed_body_map_to_their_causes
     );
     let causes: Vec<String> = failures.iter().map(ToString::to_string).collect();
     assert_eq!(causes, ["status_401", "status_502", "decode", "decode"]);
-    let failed = |cause: &str| {
-        logged(
-            "WARN",
-            "failed",
-            json!({"operation": "sink.send", "loud": false, "outcome": "failed", "cause": cause}),
-        )
-    };
-    assert_eq!(
-        fake.logs.lines(),
-        vec![
-            failed("status_401"),
-            failed("status_502"),
-            failed("decode"),
-            failed("decode")
-        ]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
@@ -768,18 +489,12 @@ async fn a_connection_cut_mid_body_fails_as_connect() {
     let sent = telegram.send(&Message::new().text("cut"), Sound::Off).await;
 
     assert_eq!(sent, Err(Failure::Connect));
-    assert_eq!(
-        logs.lines(),
-        vec![logged(
-            "WARN",
-            "failed",
-            json!({"operation": "sink.send", "loud": false, "outcome": "failed", "cause": "connect"})
-        )]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn a_request_that_outlasts_its_timeout_fails_as_timeout() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     fake.reply_after(
@@ -800,18 +515,12 @@ async fn a_request_that_outlasts_its_timeout_fails_as_timeout() {
         elapsed >= Duration::from_secs(10) && elapsed < Duration::from_secs(12),
         "{elapsed:?}"
     );
-    assert_eq!(
-        fake.logs.lines(),
-        vec![logged(
-            "WARN",
-            "failed",
-            json!({"operation": "sink.send", "loud": false, "outcome": "failed", "cause": "timeout"})
-        )]
-    );
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
 async fn a_failed_request_shows_its_token_nowhere() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     let closed = std::net::TcpListener::bind("127.0.0.1:0")
@@ -861,11 +570,14 @@ async fn a_failed_request_shows_its_token_nowhere() {
             "timeout Timeout Err(Timeout)"
         ]
     );
-    let logs = fake.logs.text();
+    let written = logs.text();
     for secret in ["123456:fake-token_ABC", "fake-token_ABC", "/bot123456"] {
-        assert!(!logs.contains(secret), "the logs hold {secret}:\n{logs}");
+        assert!(
+            !written.contains(secret),
+            "the logs hold {secret}:\n{written}"
+        );
     }
-    assert_eq!(fake.logs.lines().len(), 4);
+    assert_eq!(logs.lines(), Vec::<Value>::new());
 }
 
 #[tokio::test]
@@ -911,6 +623,7 @@ async fn a_token_or_an_api_that_would_bend_the_url_is_refused_by_its_cause() {
 
 #[tokio::test]
 async fn the_first_poll_deletes_the_webhook_and_a_409_deletes_it_again() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     fake.reply("deleteWebhook", 502, "<html>Bad Gateway</html>");
@@ -965,7 +678,7 @@ async fn the_first_poll_deletes_the_webhook_and_a_409_deletes_it_again() {
         )
     };
     assert_eq!(
-        fake.logs.lines(),
+        logs.lines(),
         vec![
             failed("delete_webhook", "status_502"),
             logged(
@@ -980,6 +693,7 @@ async fn the_first_poll_deletes_the_webhook_and_a_409_deletes_it_again() {
 
 #[tokio::test]
 async fn a_poll_after_a_quiet_week_follows_update_ids_that_restart_lower() {
+    let (_logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     fake.push(callback(
@@ -1028,6 +742,7 @@ async fn a_poll_after_a_quiet_week_follows_update_ids_that_restart_lower() {
 
 #[tokio::test]
 async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     fake.push(callback(10, "q-owner", 424242424, -1001234, "7"));
@@ -1081,7 +796,7 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
         )
     };
     assert_eq!(
-        fake.logs.lines(),
+        logs.lines(),
         vec![
             logged(
                 "INFO",
@@ -1096,7 +811,7 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
             ignored("bad_data"),
         ]
     );
-    let logs = fake.logs.text();
+    let written = logs.text();
     for private in [
         "424242424",
         "1001234",
@@ -1116,12 +831,16 @@ async fn a_poll_surfaces_only_the_owners_callbacks_in_the_owners_chat() {
         "q-signed",
         "an alert",
     ] {
-        assert!(!logs.contains(private), "the logs hold {private}:\n{logs}");
+        assert!(
+            !written.contains(private),
+            "the logs hold {private}:\n{written}"
+        );
     }
 }
 
 #[tokio::test]
 async fn a_repeated_callback_is_surfaced_again_even_after_a_failed_answer() {
+    let (logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     let telegram = fake.telegram();
     fake.reply(
@@ -1156,7 +875,7 @@ async fn a_repeated_callback_is_surfaced_again_even_after_a_failed_answer() {
         ]
     );
     assert_eq!(
-        fake.logs.lines(),
+        logs.lines(),
         vec![
             logged(
                 "WARN",
@@ -1174,6 +893,7 @@ async fn a_repeated_callback_is_surfaced_again_even_after_a_failed_answer() {
 
 #[tokio::test]
 async fn a_restart_mid_poll_resumes_from_the_stored_offset_without_loss_or_replay() {
+    let (_logs, _subscriber) = Captured::install();
     let fake = FakeBotApi::start();
     fake.push(callback(10, "q10", 424242424, -1001234, "7"));
     fake.push(json!({"update_id": 11, "message": {"message_id": 3, "date": 1, "chat": {"id": -1001234, "type": "group"}, "text": "hello"}}));
@@ -1220,6 +940,40 @@ async fn a_restart_mid_poll_resumes_from_the_stored_offset_without_loss_or_repla
             get_updates(12),
             answer("q12"),
             answer("q13"),
+        ]
+    );
+}
+
+#[test]
+fn a_transport_failure_a_server_error_a_limit_or_a_refused_token_stops_every_send_and_any_other_refusal_only_its_message()
+ {
+    let failures = [
+        Failure::Timeout,
+        Failure::Connect,
+        Failure::Decode,
+        Failure::Blocked,
+        Failure::Status(401),
+        Failure::Status(403),
+        Failure::Status(429),
+        Failure::Status(500),
+        Failure::Status(502),
+        Failure::Status(599),
+        Failure::MessageGone,
+        Failure::ChatNotFound,
+        Failure::TooLong,
+        Failure::Parse,
+        Failure::Empty,
+        Failure::Status(400),
+        Failure::Status(404),
+        Failure::Status(409),
+        Failure::Status(600),
+    ];
+
+    assert_eq!(
+        failures.map(Failure::stops_sending),
+        [
+            true, true, true, true, true, true, true, true, true, true, false, false, false, false,
+            false, false, false, false, false
         ]
     );
 }

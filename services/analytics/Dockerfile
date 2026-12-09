@@ -16,6 +16,9 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10003 --no-create-home --shell /usr/sbin/nologin analytics
 COPY --from=build /usr/local/bin/analytics /usr/local/bin/analytics
+# The rules the service alerts on: it reads config/rules.toml from its working directory at start.
+WORKDIR /srv/analytics
+COPY config/rules.toml config/rules.toml
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE}
 USER analytics

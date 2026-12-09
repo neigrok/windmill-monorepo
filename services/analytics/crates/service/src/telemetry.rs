@@ -1,5 +1,6 @@
 use crate::{Config, Pace};
-use analytics_domain::Source;
+use analytics_domain::{Alert, AlertId, Change, Source};
+use analytics_storage::StoreError;
 use sentry::integrations::backtrace::current_stacktrace;
 use sentry::integrations::tracing::LogLayer;
 use sentry::protocol::{
@@ -42,31 +43,130 @@ const REPORT_EVERY: Duration = Duration::from_secs(60 * 60);
 const SENTRY_FLUSH: Duration = Duration::from_secs(1);
 const SENTRY_SEND: Duration = Duration::from_secs(2);
 
+// A failure Sentry hears of, with the label that tells its Issues apart besides the cause: the door a failure of the
+// service's own database answered to, the source a reading failed for, or what a Telegram refusal stopped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Failure {
-    StoreConnect,
+    ConfigLoad,
+    StoreConnect(Door),
     StoreMigrate,
     StoreLock,
-    StoreRead,
-    StoreRecord,
+    StoreRead(Door),
+    StoreRecord(Door),
+    StoreRetain,
     HealthWrite,
     ServiceStop,
     SourceRead(Source),
+    SinkTelegram(Scope),
+    SinkUnsent,
 }
 
 impl Failure {
     pub fn as_str(self) -> &'static str {
         match self {
-            Self::StoreConnect => "store.connect",
+            Self::ConfigLoad => "config.load",
+            Self::StoreConnect(_) => "store.connect",
             Self::StoreMigrate => "store.migrate",
             Self::StoreLock => "store.lock",
-            Self::StoreRead => "store.read",
-            Self::StoreRecord => "store.record",
+            Self::StoreRead(_) => "store.read",
+            Self::StoreRecord(_) => "store.record",
+            Self::StoreRetain => "store.retain",
             Self::HealthWrite => "health.write",
             Self::ServiceStop => "service.stop",
             Self::SourceRead(_) => "source.read",
+            Self::SinkTelegram(_) => "sink.telegram",
+            Self::SinkUnsent => "sink.unsent",
         }
     }
+
+    // The door a failure of the service's own database answered to: the migration, the lock and retention answer to
+    // the service's own clock.
+    pub fn door(self) -> Option<Door> {
+        match self {
+            Self::StoreConnect(door) | Self::StoreRead(door) | Self::StoreRecord(door) => {
+                Some(door)
+            }
+            Self::StoreMigrate | Self::StoreLock | Self::StoreRetain => Some(Door::Clock),
+            _ => None,
+        }
+    }
+
+    // The tag, by its name, that tells this failure's Issues apart besides its cause.
+    fn label(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::SourceRead(source) => Some(("source", source.as_str())),
+            Self::SinkTelegram(scope) => Some(("scope", scope.as_str())),
+            _ => self.door().map(|door| ("door", door.as_str())),
+        }
+    }
+}
+
+// What a Telegram refusal stopped (spec §6.2, §8): every send, one message, or the poll for presses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Scope {
+    Sink,
+    Message,
+    Poll,
+}
+
+impl Scope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Sink => "sink",
+            Self::Message => "message",
+            Self::Poll => "poll",
+        }
+    }
+}
+
+// What a write answers to (spec §11): a source's reading, the owner's press in Telegram, or the service's own clock. A
+// message names the door that woke the sender's pass: an evaluation's change, an acknowledgement, or its own clock (a
+// repeat due, a backoff ended, its cycle, a lock taken).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Door {
+    Poll,
+    Telegram,
+    Clock,
+}
+
+impl Door {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Poll => "poll",
+            Self::Telegram => "telegram",
+            Self::Clock => "clock",
+        }
+    }
+}
+
+// The line of an alert that opened (`None`) or changed: rose, fell, or resolved for `reason`. A change that held the
+// alert's severity has none.
+pub fn alert_line(
+    door: Door,
+    id: AlertId,
+    alert: &Alert,
+    change: Option<Change>,
+    reason: Option<&str>,
+) {
+    let (operation, severity) = match change {
+        None => ("alert.open", alert.severity()),
+        Some(Change::Rose) => ("alert.escalate", alert.severity()),
+        Some(Change::Fell) => ("alert.fall", alert.severity()),
+        Some(Change::Resolved) => ("alert.resolve", alert.peak),
+        Some(Change::Held | Change::Unchanged) => return,
+    };
+    tracing::info!(
+        operation,
+        product = "analytics",
+        door = door.as_str(),
+        alert = id.0,
+        rule = alert.rule.as_str(),
+        metric = alert.subject.key(),
+        subject = alert.subject.subject(),
+        severity = severity.as_str(),
+        reason,
+        "{operation}"
+    );
 }
 
 pub fn json_lines<S, W>(writer: W) -> impl Layer<S>
@@ -133,7 +233,8 @@ impl TransportFactory for BoundedSends {
     }
 }
 
-// When each failure was last reported to Sentry, by its operation, its source when it has one, and its cause.
+// When each failure was last reported to Sentry, by its operation, its label and its cause; a change waiting unsent by
+// its operation alone, since it is one condition whatever refused it.
 #[derive(Default)]
 pub struct Cadence {
     reported: HashMap<(Failure, String), Instant>,
@@ -143,6 +244,10 @@ impl Cadence {
     // Whether a report of `failure` with `cause` is due at `now`: one not reported in the last hour is, and then counts as
     // reported.
     pub fn due(&mut self, failure: Failure, cause: &str, now: Instant) -> bool {
+        let cause = match failure {
+            Failure::SinkUnsent => "",
+            _ => cause,
+        };
         let key = (failure, cause.to_owned());
         let due = self
             .reported
@@ -155,22 +260,77 @@ impl Cadence {
     }
 }
 
-// Writes the failure's line every time, and reports it to Sentry when its cadence says a report is due.
+// Writes the failure's line every time, with its door when it has one, and reports it to Sentry when its cadence says a
+// report is due.
 pub fn report_failure(failure: Failure, cause: &str) {
     let operation = failure.as_str();
-    let sentry_event_id = report(failure, cause);
+    let sentry_event_id = report(failure, cause, &[]);
     tracing::error!(
         operation,
         product = "analytics",
+        door = failure.door().map(Door::as_str),
         cause,
         sentry_event_id,
         "{operation} failed"
     );
 }
 
-// Reports the failure to Sentry at once, then at most once an hour for each operation, source and cause; the event's id
-// when this call sent one.
-pub fn report(failure: Failure, cause: &str) -> Option<String> {
+// A failure of the service's own database (spec §11), written and reported with the door it answered to: the source a
+// reading or an evaluation served, `what` a load loaded, and an outcome of `failed`, or `unknown` for a write cut off
+// that may have landed.
+pub fn store_failed(
+    failure: Failure,
+    error: StoreError,
+    outcome: &'static str,
+    what: Option<&'static str>,
+    source: Option<Source>,
+    started: Instant,
+) {
+    let operation = failure.as_str();
+    let cause = error.cause();
+    let source = source.map(Source::as_str);
+    let mut tags = Vec::new();
+    tags.extend(what.map(|what| ("what", what)));
+    tags.extend(source.map(|source| ("source", source)));
+    let sentry_event_id = report(failure, cause, &tags);
+    tracing::error!(
+        operation,
+        product = "analytics",
+        door = failure.door().map(Door::as_str),
+        source,
+        what,
+        outcome,
+        cause,
+        duration_ms = started.elapsed().as_millis() as u64,
+        sentry_event_id,
+        "{operation} {outcome}"
+    );
+}
+
+// Rows of alerts this build cannot read, which a load answering to `door` left out (spec §11): the line each time, the
+// report at once and then hourly.
+pub fn undecodable(door: Door, rows: usize) {
+    if rows == 0 {
+        return;
+    }
+    let failure = Failure::StoreRead(door);
+    let sentry_event_id = report(failure, "decode", &[("what", "alerts")]);
+    tracing::warn!(
+        operation = failure.as_str(),
+        product = "analytics",
+        door = door.as_str(),
+        what = "alerts",
+        outcome = "partial",
+        cause = "decode",
+        undecodable = rows,
+        sentry_event_id,
+        "store.read partial"
+    );
+}
+
+// Reports the failure to Sentry at once, then at most once an hour for each key `Cadence` keeps, tagged with its
+// operation, its label, its cause and `tags`; the event's id when this call sent one.
+pub fn report(failure: Failure, cause: &str, tags: &[(&str, &str)]) -> Option<String> {
     static CADENCE: LazyLock<Mutex<Cadence>> = LazyLock::new(Mutex::default);
     let due =
         CADENCE
@@ -178,21 +338,19 @@ pub fn report(failure: Failure, cause: &str) -> Option<String> {
             .unwrap_or_else(PoisonError::into_inner)
             .due(failure, cause, Instant::now());
     let operation = failure.as_str();
-    let source = match failure {
-        Failure::SourceRead(source) => Some(source.as_str()),
-        _ => None,
-    };
+    let label = failure.label();
     due.then(|| {
         sentry::with_scope(
             |scope| {
                 scope.set_tag("operation", operation);
                 scope.set_tag("cause", cause);
-                let fingerprint = match source {
-                    Some(source) => {
-                        scope.set_tag("source", source);
-                        vec![operation, source, cause]
-                    }
-                    None => vec![operation, cause],
+                for (name, value) in label.iter().chain(tags) {
+                    scope.set_tag(name, value);
+                }
+                let fingerprint = match (failure, label) {
+                    (Failure::SinkUnsent, _) => vec![operation],
+                    (_, Some((_, value))) => vec![operation, value, cause],
+                    (_, None) => vec![operation, cause],
                 };
                 scope.set_fingerprint(Some(&fingerprint));
             },
