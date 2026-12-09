@@ -1294,3 +1294,69 @@ async fn a_poll_telegram_refuses_is_said_with_its_cause_and_waits_out_a_backoff_
     assert_eq!(said[refused], backoff(500));
     database.finish().await;
 }
+
+// The lock's session ends while Telegram holds the first send: the sink took the message, its record is dropped with the
+// term, and the next term sends it again (INV-5).
+#[tokio::test]
+async fn a_message_the_sink_took_after_the_lock_was_lost_has_its_record_dropped_and_is_sent_again()
+{
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &ledger(96, 10));
+    let fake = FakeBotApi::start();
+    let taken = r#"{"ok":true,"result":{"message_id":900,"date":1,"chat":{"id":-1001234,"type":"group"},"text":"x"}}"#;
+    fake.reply_after("sendMessage", 200, taken, Duration::from_secs(2));
+    let running = Running::start(&database, &door, &secret, Some(fake.telegram()), pace());
+
+    running
+        .wait("the first send reaches Telegram", || {
+            fake.requests()
+                .iter()
+                .any(|(method, _)| method == "sendMessage")
+        })
+        .await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    support::execute(
+        &mut admin,
+        "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted \
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
+            .to_owned(),
+    )
+    .await;
+    admin.close().await.unwrap();
+    running.until("the lock is lost", "lock.lost", 1).await;
+    running.sent("the message is sent again", 2).await;
+    recorded(&database, "open").await;
+    let lines = running.stop().await;
+    let sends: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"] == "sink.send")
+        .map(|line| {
+            json!([
+                line["alert"],
+                line["kind"],
+                line["loud"],
+                line["outcome"],
+                line["cause"]
+            ])
+        })
+        .collect();
+
+    assert_eq!(
+        sends,
+        [
+            json!([1, "new", true, "sent", null]),
+            json!([1, "new", true, "dropped", "lock_lost"]),
+            json!([1, "new", true, "sent", null]),
+        ]
+    );
+    assert_eq!(
+        Given::all(&fake),
+        [
+            Given::send(head("Critical"), true, Some("1")),
+            Given::send(head("Critical"), true, Some("1")),
+        ]
+    );
+    database.finish().await;
+}
