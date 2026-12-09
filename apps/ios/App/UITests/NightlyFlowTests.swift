@@ -145,6 +145,131 @@ import XCTest
     }
   }
 
+  // MARK: The introduction and doors from outside
+
+  // Log set on a workout's Live Activity starts an ended Windmill in the background, where its scene connects with no
+  // door. The Live Activity's body, tapped once that set is logged, opens the workout with no introduction over it, and the
+  // next plain launch presents the introduction. The install's first launch is through the workout's link, so nothing
+  // has presented it; the launches SpringBoard makes carry no arguments and borrow the first launch's. The board keeps the
+  // phone's clock, which a Live Activity needs.
+  func testADoorAfterABackgroundWakeOpensWithNoIntroductionAndTheNextPlainLaunchPresentsIt() {
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-live-activity"]; app.launch()
+      XCTAssertTrue(app.staticTexts["onboarding-title"].waitForExistence(timeout: 20), "The seeding launch ends the workout and its Live Activity")
+      app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-live-activity", "-coach-fixture", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30)); app.tabBars.buttons["Routines"].tap()
+    let routine = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Push A")).firstMatch
+    XCTAssertTrue(routine.waitForExistence(timeout: 20)); routine.tap()
+    XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 15))
+    XCUIDevice.shared.press(.home)
+    springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.001)).press(forDuration: 0.05,
+      thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7)))
+    let activity = springboard.staticTexts["Push A"], log = springboard.buttons["Log set"]
+    XCTAssertTrue(activity.waitForExistence(timeout: 30), springboard.debugDescription)
+    let allow = springboard.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Always Allow"])).firstMatch
+    if allow.waitForExistence(timeout: 2) { allow.tap() }
+    XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 20))
+    app.terminate()
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    XCTAssertFalse(springboard.staticTexts["Since last set"].exists)
+
+    log.tap()
+    XCTAssertTrue(springboard.staticTexts["Since last set"].waitForExistence(timeout: 30), "Log set starts Windmill behind the Live Activity and logs the set")
+    XCTAssertNotEqual(app.state, .runningForeground)
+    activity.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 20))
+    XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 15))
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-live-activity", "-coach-fixture", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The door left the introduction to this plain launch")
+  }
+
+  // A quick action chosen over the introduction closes it and opens its place, and the next plain launch presents the
+  // introduction again. The Home Screen lists Windmill's quick actions once a first screen has set them, so the install's
+  // first launch is through a link, which presents no introduction.
+  func testAQuickActionOverTheIntroductionClosesItAndTheNextPlainLaunchPresentsItAgain() {
+    if springboard.responds(to: NSSelectorFromString("setIdleAnimationWaitEnabled:")) {
+      springboard.setValue(false, forKey: "idleAnimationWaitEnabled")
+    }
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]; app.launch(); app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 30))
+    XCTAssertFalse(introduction.exists)
+    app.terminate()
+    app.launchArguments.append("-restore-board"); app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20))
+
+    XCUIDevice.shared.press(.home)
+    let icon = springboard.icons["Windmill"]
+    XCTAssertTrue(icon.wait(for: \.isHittable, toEqual: true, timeout: 10)); icon.press(forDuration: 1.5)
+    let action = springboard.buttons["Write tonight"]
+    XCTAssertTrue(action.wait(for: \.isHittable, toEqual: true, timeout: 5)); action.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+    XCTAssertTrue(app.buttons["done-writing"].waitForExistence(timeout: 15), "Write tonight opens tonight's page with the keyboard up")
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The quick action left the introduction to this plain launch")
+  }
+
+  // Windmill ended and its introduction not yet presented, the Start workout shortcut and the Control Center control each
+  // start it in the Gym room with no introduction over it, and the next plain launch presents the introduction.
+  func testAnIntentThatStartsWindmillOpensWithNoIntroductionAndTheNextPlainLaunchPresentsIt() {
+    let app = XCUIApplication(), introduction = app.staticTexts["onboarding-title"], gym = app.tabBars.buttons["Routines"]
+    addTeardownBlock { @MainActor in
+      app.launchArguments = ["-model-server", "-board", "onboarding-fresh"]; app.launch(); app.terminate()
+    }
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-keep-for-relaunch"]
+    app.open(URL(string: "windmill://workout")!)
+    XCTAssertTrue(gym.waitForExistence(timeout: 30))
+    XCTAssertFalse(introduction.exists)
+    app.terminate()
+
+    let shortcuts = XCUIApplication(bundleIdentifier: "com.apple.shortcuts")
+    shortcuts.launch()
+    let whatsNew = shortcuts.buttons["Continue"], library = shortcuts.navigationBars.buttons["Library"]
+    let windmill = shortcuts.buttons["Windmill"]
+    let opened = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in whatsNew.exists || library.exists || windmill.exists }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 15), .completed, "Shortcuts opens")
+    if whatsNew.exists { whatsNew.tap() }
+    if !windmill.exists, library.waitForExistence(timeout: 10) { library.tap() }
+    XCTAssertTrue(windmill.waitForExistence(timeout: 10)); windmill.tap()
+    let tiles = shortcuts.cells.containing(.staticText, identifier: "Log set").firstMatch
+    XCTAssertTrue(tiles.waitForExistence(timeout: 10))
+    XCTAssertEqual(app.state, .notRunning)
+    tiles.buttons["dumbbell.fill"].tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+    XCTAssertTrue(gym.waitForExistence(timeout: 15), "Start workout opens the Gym room")
+    XCTAssertFalse(introduction.exists)
+    app.terminate(); shortcuts.terminate()
+
+    XCUIDevice.shared.press(.home)
+    let control = controlCenterControl()
+    XCTAssertTrue(control.wait(for: \.label, toEqual: "Start workout", timeout: 10), "\(control.debugDescription)")
+    app.terminate()
+    XCTAssertTrue(app.wait(for: .notRunning, timeout: 10))
+    control.tap()
+    XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30))
+    XCTAssertTrue(gym.waitForExistence(timeout: 15), "The control opens the Gym room")
+    XCTAssertFalse(introduction.exists)
+
+    app.terminate()
+    app.launchArguments = ["-model-server", "-board", "onboarding-fresh", "-restore-board"]; app.launch()
+    XCTAssertTrue(introduction.waitForExistence(timeout: 20), "The intents left the introduction to this plain launch")
+  }
+
   // MARK: Journal writing geometry
 
   func launchJournal(_ board: String, layout: Bool = false) -> XCUIApplication {

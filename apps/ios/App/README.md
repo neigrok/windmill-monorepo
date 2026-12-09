@@ -37,6 +37,11 @@ supports subject/email matches, spent/unknown tickets, code reuse and a concurre
 race in `AppleLinkingTests`. All writes and reads use the existing auth diagnostics with bounded
 labels; no fixture secret enters telemetry.
 `-board <PNG stem>` isolates a fixed-date fixture using the real journal actions and engine.
+A launch with a board or a scenario presents no introduction, except on a board named `onboarding-…`, whose launches, the
+one that seeds it and each `-restore-board` after it, decide it as a launch without a board does: `onboarding-fresh` is a
+phone holding nothing, `onboarding-holding` one that already holds a journal page, and `onboarding-live-activity` a phone
+holding nothing that keeps the phone's own clock, as every board with `live-activity` in its name does, for the Live Activity
+of a workout started on it.
 On the `workout-inflight` boards, `-log-set-on-signal` logs a Pull-up set each time a UI test posts the Darwin notification
 `works.windmill.fixture.log-set`, as a set logged outside the app lands under a sheet open over the workout.
 `-scenario <name>` isolates a launch's storage under that name.
@@ -1057,8 +1062,17 @@ is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
-exists, with the current room checked; the separate account button opens You. The last room persists across launches. A
-fresh phone gets a door for each of those rooms after the introduction on Where to start?. Its quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
+exists, with the current room checked; the separate account button opens You. The last room persists across launches. The
+introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
+marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch`). The `windmillIntroductionShown` an
+updated install can carry does not say the introduction was presented and is not read, so that install presents once. A door
+is a link, a user activity, one of Windmill's quick actions or an intent that brings Windmill forward: Start workout from
+Shortcuts or Siri, and the Control Center control or a Log set from outside when it opens the app. Each tells the launch as it
+arrives (`OnboardingLaunch.doorOpened`). A door known before the launch decides, from what UIKit hands the connecting scene
+(`QuickActionSceneDelegate`) or from a callback or an intent that ran first, opens with no introduction and leaves it to the
+next plain launch. A door that opens while the introduction is up closes it and clears the mark, so the next plain launch
+presents it again. The launch decides once for the process, and the replay from About Windmill never touches the mark. After
+the introduction a phone holding nothing gets a door for each of those rooms on Where to start?, and a phone holding work opens its room. Where to start?'s quiet Sign in opens the account sheet as *Pick up where you left off* (02b). After that
 sign-in, *Bringing it back* (02c) counts each room's visible records as they land against the totals the account's
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds
@@ -1341,9 +1355,11 @@ continue while Safari is backgrounded. The test finishes the workout and verifie
 disappears after logging from the Island.
 
 `NightlyFlowTests` holds the slow end-to-end checks a daily run is enough for: the workout control in Control
-Center, the Home Screen's quick actions from the background and from a cold start, the journal's Write and Done
-geometry (Reduce Motion and the largest text included), echoes at accessible text, and the introduction at the
-accessibility sizes. `GymNightlyFlowTests` holds the gym's layout checks at the screen's edges: the log's end clear
+Center, the Home Screen's quick actions from the background and from a cold start, the doors from outside that the
+introduction gives way to (a Live Activity's body after its Log set woke the app, a quick action over the introduction, the
+Start workout shortcut and the control), the journal's Write and Done geometry (Reduce Motion and the largest text
+included), echoes at accessible text, and the introduction at the accessibility sizes. `GymNightlyFlowTests` holds the
+gym's layout checks at the screen's edges: the log's end clear
 of the tab bar and the accessory, and the conversation's end clear of the composer, after a pushed screen pops or a bounce brings the bar back. XCTest
 skips both classes unless the test runner sees `WM_NIGHTLY_UI=1` (`TEST_RUNNER_WM_NIGHTLY_UI=1` when invoking
 xcodebuild); [iOS nightly](../../../.github/workflows/ios-nightly.yml) runs them once a day.

@@ -760,13 +760,10 @@ words centred beneath in balanced lines.
   leading from font scale 1.5; a scrolled page fades its top edge too, the kicker's dot grows with
   the text, and the mark stands alone where the top bar cannot hold the word beside Skip
   (`OnboardingPager.kt`).
-- **9i · The two phones' pictures and words.** Android's Journal body is one sentence, *End the
-  day with a line or a page, in your own words.* (`gym/src/main/res/values/onboarding.xml`); the
-  iPhone's adds *Nothing is graded or shared.* (`Onboarding.swift`). In Indonesian both phones'
-  Roadmap title reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan
-  apa yang sedang kamu pelajari*. For the designer: the Design System library's iOS
-  `Onboarding / Glimpse` components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen
-  left to draw.
+- **9i · The Roadmap title in Indonesian, and the glimpse components.** Both phones' Roadmap title
+  reads *Petakan apa yang kamu pelajari.*; the web's Roadmap tagline reads *Petakan apa yang sedang
+  kamu pelajari*. For the designer: the Design System library's iOS `Onboarding / Glimpse`
+  components (`210:73`, `210:2`, `210:28`, `210:56`) have no phone screen left to draw.
 
 ## Roadmap
 

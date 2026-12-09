@@ -137,9 +137,13 @@ import SyncStore
     #expect(outsideEvents(recorder) == ["gym_activity_offer_refused outcome=failed surface=shortcut", "gym_activity_offer_refused outcome=failed surface=activity"])
   }
 
-  // A Log set a rule of the log refuses, other than the rack having moved on, logs nothing and is recorded as refused.
+  // A Log set a rule of the log refuses, other than the rack having moved on, logs nothing and is recorded as refused. It
+  // opens the workout, a door that closes a launch's introduction and clears its mark.
   @Test func anOutsideLogSetARuleRefusesIsRecordedRefused() async throws {
     let recorder = TelemetryRecorder(), app = try app(recorder), gym = app.gym
+    let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
+    OnboardingLaunch.current = launch; defer { OnboardingLaunch.current = appLaunch }
+    launch.decide(preferences: app.preferences)
     let earlier = try gym.runner.moment().now.ms - 7_200_000, kept = gym.runner.mint(TrainingSet.self)
     #expect(gym.run(ImportSession(id: gym.runner.mint(Session.self), startedAt: Instant(ms: earlier), finishedAt: Instant(ms: earlier + 600_000),
       sets: [ImportedSet(id: kept, exerciseId: fixtures.first, weightKg: 60, reps: 5, completedAt: Instant(ms: earlier + 60_000))]))?.refusal == nil)
@@ -150,19 +154,27 @@ import SyncStore
     record.offer = taken
     #expect(workout.keepActivity(record) && workout.activityOffer() == taken)
     recorder.entries.withLock { $0.removeAll() }
+    #expect(launch.presenting)
     #expect(await handling(app) { await WorkoutActivityIntentHandler.logSet(offer: taken, surface: .activity) } == .opened)
+    #expect(!launch.presenting && app.preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
     #expect(gym.refusal == .taken(kept.ref, .predicted) && workout.sets.isEmpty)
     #expect(outsideEvents(recorder) == ["gym_activity_offer_refused outcome=refused surface=activity"])
   }
 
-  @Test func aDoorAskedForBeforeTheFirstScreenWaitsForIt() async throws {
+  // A door an intent asks for before the app draws its first screen waits for it, and the launch, which decides in between,
+  // presents no introduction and leaves the mark unset.
+  @Test func aDoorAskedForBeforeTheFirstScreenWaitsForItAndTheLaunchPresentsNoIntroduction() async throws {
     let recorder = TelemetryRecorder(), app = try app(recorder), welcome = app.welcome
+    let launch = OnboardingLaunch(), appLaunch = OnboardingLaunch.current
+    OnboardingLaunch.current = launch; defer { OnboardingLaunch.current = appLaunch }
     await handling(nil, presented: false) {
       WorkoutActivityIntentHandler.open(.routines, surface: .shortcut)
       #expect(app.welcome == welcome && !app.routinesRequested && outsideEvents(recorder).isEmpty)
+      launch.decide(preferences: app.preferences)
       WorkoutActivityIntentHandler.present(app)
       #expect(WorkoutActivityIntentHandler.waiting == nil)
     }
+    #expect(!launch.presenting && app.preferences.object(forKey: OnboardingLaunch.presentedKey) == nil)
     #expect(app.selectedRoom == .gym && !app.welcome && app.routinesRequested)
     #expect(outsideEvents(recorder) == ["gym_intent_opened intent=start_workout surface=shortcut"])
   }

@@ -325,14 +325,6 @@ public struct StoreTransaction {
       """), arguments: [handle.value]) ?? 0
   }
 
-  // Whether any view of the replica holds a row, confirmed or staged, without reading one.
-  public func holdsRows(_ id: String) throws -> Bool {
-    guard let handle = try handle(of: id) else { throw StoreError.noReplica(id) }
-    return try Bool.fetchOne(db, sql: """
-      SELECT EXISTS (SELECT 1 FROM row_set JOIN set_row ON set_row.row_set = row_set.id WHERE row_set.replica = ? AND row_set.role IS NOT NULL)
-      """, arguments: [handle.value]) == true
-  }
-
   // The replica of `id`: its handle, which every other table names it by, and its meta.
   func record(of id: String) throws -> (handle: ReplicaHandle, meta: ReplicaMeta, journaled: Bool)? {
     guard let record = try GRDB.Row.fetchOne(db.cachedStatement(sql: "SELECT * FROM replica WHERE id = ?"), arguments: [id]) else { return nil }

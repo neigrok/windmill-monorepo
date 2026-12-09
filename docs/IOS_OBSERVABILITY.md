@@ -148,6 +148,7 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Sign-in | `auth_sign_in_started`, `auth_signed_in` | method: email, apple; outcome: ok, linked, failed, cancelled (on `auth_signed_in` only, linked following a code link or signed-in attach) |
 | Sign-out | `auth_signed_out` | outcome: ok, refused (a sign-out that could not begin, or an answer it could not carry out; the account stays signed in and the reason is the Sign out footer) |
 | Introduction | `onboarding_screen_viewed`, `onboarding_skipped`, `onboarding_finished` | page: windmill, roadmap, journal, gym; presentation: first_launch, replay |
+| Introduction closed by a door | `onboarding_interrupted` | page: windmill, roadmap, journal, gym (the page it was on); presentation: first_launch |
 | Introduction replay | `onboarding_replayed` | presentation: replay |
 | First-run screens | `first_run_screen_viewed` | screen: welcome, journal, ink_notes, gym, routines, log, coach, workout, keep, address, code, you, adoption, discard_adoption, 23a, 23b, 23c, 24c, 24d, apple_no_account, apple_expired, auth_pending, room_sign_in (the sign-in door a room's own verb opens, Talk's signed-out press among them) |
 | Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap door, in a build that carries the room), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
@@ -571,14 +572,23 @@ Paused Apple linking validates the verified account id before bearer attachment.
 HTTP 404 as already removed, alongside 204.
 
 The four-page introduction records each viewed page, Skip and completion; opening About Windmill
-records replay before the sheet's page views. Its labels contain no picture text or user content.
+records replay before the sheet's page views. `first_launch` is every presentation at a launch: the first
+plain launch on which the install has not presented the introduction, whatever the phone already holds. A
+reinstall is counted again, and an install that updated is counted once on its next plain launch, since the
+`windmillIntroductionShown` it can carry does not say the introduction was presented and is not read. A
+launch through a door (a link, a user activity, a quick action, an intent that brings Windmill forward)
+records none of them and leaves the introduction to the next plain launch. A door that opens while a
+launch's introduction is up closes it, which records `onboarding_interrupted` with the page it was on in
+place of Skip or completion; that install presents the introduction again on its next plain launch and
+records `first_launch` again, so one install can count more than one `first_launch` presentation.
+Its labels contain no picture text or user content.
 It crosses no boundary and reports no failure. Its pictures and rim are bundled assets, which
 `OnboardingLaunchTests` asks of the app's catalog; a page draws nothing until every page's words
 are measured, and the onboarding UI tests wait on its title.
 Account recovery runs independently of introduction gating and scene changes. Interrupted recovery
 stays retryable and emits no outcome; a failed initial restore emits `auth_restore: failed`, and a later
 successful retry emits its restored outcome. Retries are single-flight with a jittered 1–30 second
-exponential cooldown. Install history is captured before engine credential cleanup and is never telemetry.
+exponential cooldown.
 No page counts, record IDs, dates, text, scale values or account identity are included in properties.
 The wire schema is `{sessionKey, platform: "ios", events: [{id, name, clientMs, props}]}`.
 UUID event IDs and the session key persist across relaunch and retries.
