@@ -23,9 +23,9 @@ TEST(access_log_levels_split_our_failures_from_refusals_from_traffic) {
   CHECK(severityForStatus(503) == Severity::error);
 }
 
-// An expected 5xx refusal is a refusal on the access log too, on a write route or a read route WriteRoutes declared; a
-// request whose write observation failed or reported is an error whatever it answered, as are a server failure and a
-// 503 nobody declared.
+// An expected 5xx refusal is a refusal on the access log too, read under the route WriteRoutes declared, a read route's
+// included; a request whose write observation failed or reported is an error whatever it answered, as are a server
+// failure and a 503 nobody declared, such as the installation read answering what only the issue door refuses with.
 TEST(access_log_reads_an_expected_5xx_refusal_as_a_warning_and_keeps_failures_errors) {
   const auto answer = [](drogon::HttpStatusCode status, const char* code) { return error(status, "PRIVATE BODY", code); };
   const auto request = [](drogon::HttpMethod method, const std::string& path) {
@@ -44,7 +44,8 @@ TEST(access_log_reads_an_expected_5xx_refusal_as_a_warning_and_keeps_failures_er
   const auto unrouted = request(drogon::Get, "/v1/test/unrouted");
 
   CHECK(accessSeverity(written("ai.installation.issue"), answer(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable")) == Severity::warn);
-  CHECK(accessSeverity(read, answer(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable")) == Severity::warn);
+  CHECK(accessSeverity(read, answer(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable")) == Severity::error);
+  CHECK(accessSeverity(read, answer(drogon::k503ServiceUnavailable, "temporarily_unavailable")) == Severity::warn);
   CHECK(accessSeverity(unrouted, answer(drogon::k503ServiceUnavailable, "unavailable")) == Severity::warn);
   CHECK(accessSeverity(unrouted, answer(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable")) == Severity::error);
   CHECK(accessSeverity(written("ai.installation.issue"), answer(drogon::k503ServiceUnavailable, "ai_accounting_unavailable")) == Severity::error);

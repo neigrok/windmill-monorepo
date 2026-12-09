@@ -60,8 +60,9 @@ public key under the same kid in the service's `AI_PASS_KEYS`. The published tes
 vectors is accepted only in development under a `test-` kid. A production backend rejects that
 public key under every kid, and rejects every `test-` kid.
 
-The pass lasts 600,000 ms. Account claims come from `Entitlements::aiPrincipalFor` without grant
-funding. An account pass names a presented installation only when it is bound to that account.
+The pass lasts 600,000 ms. An account pass carries what `Entitlements::accessOf` holds for the account: `plan`
+`one` while it holds Windmill One and `none` otherwise, and `ownerGrant` for an owner or a sandbox subscription
+(`Standing::fundedAsOwner`). It names a presented installation only when it is bound to that account.
 
 With the seed set, `AI_SERVICE_URL` (the service's public listener, `http://127.0.0.1:8084` locally) arms journal
 echoes: their two model calls go to the service as the writer's background work, under a server pass the backend
@@ -218,15 +219,12 @@ A phone claims through the backend, never the internal port: the backend forward
 under the account its session names and answers from its copy once the follower has brought it there
 ([subscriptions.md](../docs/foundation/subscriptions.md) §5.3). With the service running with its key and
 Apple as above and the purchase posted without its hint, start the backend beside it in place of the
-internal claim. The follower needs the AI ledger, whose alerts need an owner and a mail key, and the test
-signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
+internal claim. The test signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
 `db/schema.sql` built (§2):
 
 ```sh
 SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" \
-  AI_ALLOWANCES_ENABLED=true WINDMILL_OWNER_EMAILS=owner@example.com AI_ALLOWANCE_ALERT_EMAIL=owner@example.com \
-  RESEND_API_KEY=local RESEND_BASE_URL=http://127.0.0.1:8100 WINDMILL_SANDBOX_EMAILS=ios-dev@example.com \
-  WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
+  WINDMILL_SANDBOX_EMAILS=ios-dev@example.com WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
 ```
 
 Sign `ios-dev@example.com` in with a code as [the engine server](#engine-server-for-the-ios-simulator) does,
@@ -276,7 +274,7 @@ WM_ENGINE_PORT=8088
 createdb -h /tmp "$WM_ENGINE_DB"
 export DATABASE_URL="postgresql:///$WM_ENGINE_DB?host=/tmp"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
-RESEND_API_KEY= ANTHROPIC_API_KEY= JOURNAL_EMBEDDER_URL= \
+RESEND_API_KEY= JOURNAL_EMBEDDER_URL= \
   WINDMILL_HOST=127.0.0.1 WINDMILL_APP_URL="http://127.0.0.1:$WM_ENGINE_PORT" \
   PORT="$WM_ENGINE_PORT" ./build/windmill_server
 ```
@@ -413,11 +411,12 @@ checks committed rotation, concurrent retries, rollback and lock timeouts using 
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
 `DATABASE_URL` and tells it to stop — with a write of roadmap's door still running, with a second request read
 behind one being served and with a sync pull a worker answers late — and checks its exit code, the deadline it exits by, what landed
-after the signal and its log. `roadmap_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
+after the signal and its log. `retired_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
 `DATABASE_URL` and asks every route of roadmap's own sync, `/v1/socket`'s upgrade and a plain GET of it, and the
 routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
-line that names no tree, session or body, and none of the kept routes answers 410. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
+line that names no tree, session or body, and none of the kept routes answers 410. It asks the backend's AI allowance
+read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
 counts the tool prints, that they name no roadmap or account, that the tool writes nothing, and that it fails saying so
 when stdout takes nothing. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`
@@ -445,10 +444,10 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes)$' -V
 ```
 
-`period_grants` follows feed pages into `period_grants` and the backend's AI ledger, drives the grant sweep through
+`period_grants` follows feed pages into `period_grants`, drives the grant sweep through
 outages, lost answers, restores and erasures in flight, and checks what `period_grants` and the AI service's ledger come
 to. Its sweep brings a model of the AI service's ledger along (`test/platform/subscriptions/PgPeriodGrantsTest.cpp`).
 Where `WM_AI_GRANTS_URL` names the internal listener of a running `windmill-ai`, it brings that service's own ledger
@@ -520,7 +519,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs
@@ -544,8 +543,8 @@ WM_PATTERN_CASES=/tmp/pattern-cases.json ctest --test-dir build -R domain -V
 
 ## Model calls in tests
 
-Tests and automation must not call a real LLM. The provider clients' tests (`test/platform/adapters/llm/`) use
-deterministic replies and SSE bytes, without provider credentials.
+Tests and automation must not call a real LLM. The backend calls no provider; its clients of the AI service are tested
+against a loopback service that answers scripted replies (`test/platform/ai_service/`), without credentials.
 
 ## API contracts
 

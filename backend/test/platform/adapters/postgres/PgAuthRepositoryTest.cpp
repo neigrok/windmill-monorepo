@@ -133,9 +133,7 @@ void eraseLeftovers(PgAuthRepository& repo) {
     for (const char* table : {"tree_nodes", "tree_edges", "tree_kinds", "tree_og_images", "tree_og_videos", "tree_ops",
                               "node_progress"})
       w.exec(std::string("DELETE FROM ") + table + " WHERE tree_id LIKE 't\\_erase\\_%'");
-    w.exec("DELETE FROM ai_usage WHERE operation = 'erase-pgtest'");
-    w.exec("DELETE FROM ai_budget_grants WHERE id = 'erase-pgtest-grant'");
-    w.exec("DELETE FROM ai_budget_device_accounts WHERE device_id = 'erase-pgtest-device'");
+    w.exec("DELETE FROM ai_installation_accounts WHERE device_id = 'erase-pgtest-device'");
     w.exec(withAccounts("DELETE FROM account_closures WHERE account_id IN ('SAM', 'EVE')"));
     w.exec(withAccounts("UPDATE users SET deleted_at = to_timestamp(0), closes_at = to_timestamp(0) WHERE id IN ('SAM', 'EVE')"));
     w.commit();
@@ -206,11 +204,10 @@ TEST(pg_auth_erasing_a_closed_account_leaves_no_row_any_product_keys_to_it) {
                         {roadmapAccountErasure(), subscriptions::unbindOnErasure([&] { ++unbindsOwed; })}};
   eraseLeftovers(repo);
   unbindsOwed = 0;
-  // Kept on purpose: the AI accounting relations keep an opaque account id with no address or content
-  // (AI_ALLOWANCES.md); sign-in credentials and closure receipts are collected at their own expiry; the unbind the
-  // erasure owes the subscription service keeps the id until the service takes it (subscriptions.md §6.4).
-  const std::set<std::string> kept = {"ai_usage", "ai_budget_grants", "ai_budget_device_accounts", "ai_budget_balances",
-                                      "ai_budget_reservations", "ai_budget_alerts", "magic_links", "apple_tickets", "account_closures",
+  // Kept on purpose: the AI relations keep an opaque account id with no address or content (AUTH.md); sign-in
+  // credentials and closure receipts are collected at their own expiry; the unbind the erasure owes the subscription
+  // service keeps the id until the service takes it (subscriptions.md §6.4).
+  const std::set<std::string> kept = {"ai_installation_accounts", "magic_links", "apple_tickets", "account_closures",
                                       "owed_subscription_unbinds"};
   {
     PgLease c{*pgTestPool()};
@@ -303,9 +300,7 @@ INSERT INTO gym_note_saves (id, user_id, note) VALUES ('erase-note-save', 'SAM',
 INSERT INTO gym_exercise_updates (user_id, request_id, arguments, exercise) VALUES ('SAM', 'erase-update', '{}', '{}');
 INSERT INTO gym_bodyweight (user_id, date_local, weight_kg, recorded_at) VALUES ('SAM', '2026-01-01', 80, 1);
 INSERT INTO feedback (user_id, message, email) VALUES ('EVE', 'erase eve typed sam', 'erase-sam-pgtest@example.com');
-INSERT INTO ai_usage (user_id, product, operation, model) VALUES ('SAM', 'gym', 'erase-pgtest', 'm');
-INSERT INTO ai_budget_grants (id, account_id, source, funding_reference, period_start_ms, period_end_ms, amount_nanos) VALUES ('erase-pgtest-grant', 'SAM', 'owner', 'erase-pgtest-reference', 0, 1, 1);
-INSERT INTO ai_budget_device_accounts (device_id, account_id, bound_at_ms) VALUES ('erase-pgtest-device', 'SAM', 1);
+INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES ('erase-pgtest-device', 'SAM', 1);
 )SQL"));
     // Stamped closed by hand: a close revokes the account's credentials first, and this inventory needs the erasure to
     // take every table itself.
@@ -360,10 +355,8 @@ INSERT INTO ai_budget_device_accounts (device_id, account_id, bound_at_ms) VALUE
   CHECK_EQ(count("roadmap_trees WHERE id = 't_erase_eve_engine'"), 1);
   CHECK_EQ(count("tree_ops WHERE tree_id = 't_erase_eve_engine'"), 1);
   CHECK_EQ(count("sync_results WHERE replica = 'erase-replica'"), 0);
-  // What the accounting keeps, and everything of another account's.
-  CHECK_EQ(count("ai_usage WHERE user_id = 'SAM' AND operation = 'erase-pgtest'"), 1);
-  CHECK_EQ(count("ai_budget_grants WHERE account_id = 'SAM' AND id = 'erase-pgtest-grant'"), 1);
-  CHECK_EQ(count("ai_budget_device_accounts WHERE account_id = 'SAM' AND device_id = 'erase-pgtest-device'"), 1);
+  // What the erasure keeps, and everything of another account's.
+  CHECK_EQ(count("ai_installation_accounts WHERE account_id = 'SAM' AND device_id = 'erase-pgtest-device'"), 1);
   CHECK_EQ(count("account_closures WHERE account_id = 'SAM'"), 1);
   CHECK_EQ(count("owed_subscription_unbinds WHERE account_id = 'SAM' AND attempts = 0 AND next_attempt_ms IS NULL"), 1);
   // The account's grant outlives it without its account, owed a close in the AI service (subscriptions.md §6.4).

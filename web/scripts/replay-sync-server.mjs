@@ -34,7 +34,7 @@ try {
   commands('psql', [url, '-v', 'ON_ERROR_STOP=1'], { input: `INSERT INTO users(id,email) VALUES ('${account}','web-b1-${process.pid}@example.com'); INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('${hash}','${account}',${Date.now() + 86400000});` });
   server = spawn(join(binDir, 'windmill_server'), [], { cwd: root, env: { ...process.env, DATABASE_URL: url, PORT: '8090',
     WINDMILL_HOST: '127.0.0.1', WINDMILL_APP_URL: base,
-    RESEND_API_KEY: '', ANTHROPIC_API_KEY: '', JOURNAL_EMBEDDER_URL: '' }, stdio: ['ignore', log, log] });
+    RESEND_API_KEY: '', JOURNAL_EMBEDDER_URL: '' }, stdio: ['ignore', log, log] });
   let startError; server.on('error', (error) => { startError = error; });
   for (let attempt = 0; ; attempt++) {
     if (startError) throw startError;

@@ -159,8 +159,6 @@ services:
       # which is an outage that passes every check the owner can run. Empty fails for everyone or not at
       # all; the deploy guard keeps it from ever rendering empty here.
       RESEND_FROM: ${RESEND_FROM:-}
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      AI_ALLOWANCES_ENABLED: ${AI_ALLOWANCES_ENABLED:-false}
       AI_PASS_PRIVATE_SEED: ${AI_PASS_PRIVATE_SEED:-}
       AI_PASS_KID: ${AI_PASS_KID:-}
       AI_PASS_MIN_VERSIONS: ${AI_PASS_MIN_VERSIONS:-}
@@ -179,12 +177,6 @@ services:
       AI_INSTALLATION_PROXY_MODE: cloudflare
       AI_INSTALLATION_ISSUES_PER_DAY: ${AI_INSTALLATION_ISSUES_PER_DAY:-10}
       AI_INSTALLATION_GENERATIONS_PER_HOUR: ${AI_INSTALLATION_GENERATIONS_PER_HOUR:-30}
-      AI_ANONYMOUS_LIFETIME_USD: ${AI_ANONYMOUS_LIFETIME_USD:-0.25}
-      AI_LOGGED_IN_MONTHLY_USD: ${AI_LOGGED_IN_MONTHLY_USD:-0.50}
-      AI_ONE_PERIOD_USD: ${AI_ONE_PERIOD_USD:-7}
-      AI_FREE_MONTHLY_USD: ${AI_FREE_MONTHLY_USD:-100}
-      AI_FREE_DAILY_USD: ${AI_FREE_DAILY_USD:-5}
-      AI_ALLOWANCE_ALERT_EMAIL: ${AI_ALLOWANCE_ALERT_EMAIL:-}
       # Journal echoes. BOTH boundaries must be wired or the nightly pass is a quiet no-op: the
       # embedder sidecar below, and the AI service above (AI_SERVICE_URL with the pass seed). Unset URL →
       # echoes stay dark, and nothing is written, so arming later costs a re-derivation and never a wrong row.

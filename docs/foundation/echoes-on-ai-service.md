@@ -20,7 +20,7 @@ signs for itself, the budgets that pay, what an answer does to the work, and wha
 longer does for Echoes.
 
 **Out of scope:** What Echoes shows a person. The embedder, which is Windmill's own sidecar and no
-hosted call. The backend's other model caller: gym's Coach until it moves. The rework of Echoes the owner plans (R-5).
+hosted call. The rework of Echoes the owner plans (R-5).
 
 **Depends on:** the AI service's text door, with the background work §3 asks of it; the backend's
 pass signer.
@@ -139,12 +139,11 @@ that version names the model and effort. The service answers with a class, not a
   the next month. Nothing says so. This holds for every plan: a subscriber's Echoes draw on the
   background budget, not on their $7.
 
-## §8 What the backend no longer does for Echoes
+## §8 What the backend does not do for Echoes
 
-- It holds no Anthropic adapter for Echoes and charges no ledger row, fuse or `ai_spend` event for
-  its calls; the AI service's call rows under the label `echoes` record them.
+- It holds no provider adapter or provider key and keeps no ledger: the AI service's call rows under the
+  label `echoes` record Echoes' calls.
 - It keeps no passive cap for Echoes.
-- The backend's provider key and ledger stay, for the callers §0 names.
 
 ## §9 Testing
 

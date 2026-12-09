@@ -52,18 +52,16 @@ struct HttpWriteFailure : std::runtime_error {
 const std::set<std::string> refusalCodes{
     "anonymous_ai_unavailable", "installation_already_present", "installation_bound", "installation_rate_limited",
     "not_found", "invalid_installation", "invalid_client_address",
-    "access_denied", "account-mismatch", "account-not-empty", "ai_allowance_disabled", "bad-id", "bad_request",
+    "access_denied", "account-mismatch", "account-not-empty", "bad-id", "bad_request",
     "client-update-required",
     "clock-ahead", "no-such-tree",
-    "concurrency_exhausted", "debt_outstanding",
-    "device_bound", "device_verification_required", "expired", "free_day_exhausted", "free_month_exhausted",
-    "funding_required", "gym-engine-busy", "gym-engine-unavailable", "id-taken",
+    "device_bound", "expired", "gym-engine-busy", "gym-engine-unavailable", "id-taken",
     "identity-taken", "invalid_client", "invalid_client_metadata", "invalid_email", "invalid_grant",
     "invalid_redirect_uri", "invalid_request", "login_required", "malformed", "not-a-root",
     "rate_limited", "untrusted-origin", "unsupported-media-type",
     "replica-foreign", "request-too-large", "session-deleted", "session-id-taken",
-    "session-overlap", "set-id-taken", "share-id-taken", "subject_exhausted", "subscriptions_unavailable", "temporarily_unavailable",
-    "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unreachable", "unsupported_ai_pricing",
+    "session-overlap", "set-id-taken", "share-id-taken", "subscriptions_unavailable", "temporarily_unavailable",
+    "unauthenticated", "unavailable", "unconfigured", "unknown-exercise", "unreachable",
     "unsupported_grant_type", "unsupported_response_type", "upgrade-required"
 };
 
@@ -211,13 +209,10 @@ std::string writeHttpOutcome(const drogon::HttpResponsePtr& response, const std:
   if (status < 500) return code.empty() ? "http_" + std::to_string(status) : code;
   if (status != 503) return "failed";
   if (std::find(policy.unavailableRefusals.begin(), policy.unavailableRefusals.end(), code) != policy.unavailableRefusals.end()) return code;
-  if ((operation == "ai.installation.issue" || operation == "ai.installation.bind" ||
-       operation == "platform.GET.v1.ai.installations.current") &&
-      code == "anonymous_ai_unavailable") return code;
+  if (operation == "ai.installation.issue" && code == "anonymous_ai_unavailable") return code;
   if (code == "unavailable" || code == "temporarily_unavailable" || code.rfind("gym-", 0) == 0 ||
       code.rfind("journal-", 0) == 0) return code;
   if (operation == "subscription.claim" && code == "subscriptions_unavailable") return code;
-  if (operation == "platform.GET.v1.ai.allowance" && code == "ai_allowance_disabled") return code;
   return "failed";
 }
 

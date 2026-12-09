@@ -512,13 +512,13 @@ TEST(gym_tools_list_carries_exactly_the_levels_a_grant_named) {
            everything);
 }
 
-// No surface draws a card for a connected agent's workout proposal, so MCP neither lists nor runs the phone Coach's one
-// door to the open workout, at any grant, and the call answers as a name no catalog declares.
-TEST(gym_mcp_neither_lists_nor_runs_the_phone_coach_workout_proposal) {
+// No surface draws a card for a connected agent's workout proposal, so MCP neither lists nor runs Coach's one door to
+// the open workout, at any grant, and the call answers as a name no catalog declares.
+TEST(gym_mcp_neither_lists_nor_runs_the_coach_workout_proposal) {
   MemoryHarness h;
   const Agent me{h.tools, uid()};
   for (const std::string& name : namesIn(h.tools.listTools(ToolCaller{uid(), ToolScope::everything()})))
-    CHECK_FALSE(phoneCoachOnly(name));
+    CHECK_FALSE(coachOnly(name));
   Json::Value args(Json::objectValue);
   args["id"] = "prop_mcpwork1";
   args["sessionId"] = "ses_mcpwork1";

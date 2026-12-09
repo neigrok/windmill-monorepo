@@ -33,17 +33,15 @@ struct Standing {
   bool fundedAsOwner() const;
 };
 
-// The paid line as configuration opens it (§5.3): the stores a person may buy through, every one closed by default, and
-// what a month of Windmill One funds.
+// The paid line as configuration opens it (§5.3): the stores a person may buy through, every one closed by default.
 struct PaidLine {
   // `purchasableStores` is SUBSCRIPTIONS_PURCHASABLE_STORES: `app_store` and `play_store`, comma-separated. Any other
   // name, `paddle` included, opens nothing, so a typo leaves that store closed and the server serving;
   // `namesUnknownStore` says one was given.
-  PaidLine(std::string_view purchasableStores, long long aiAllowanceNanos);
+  explicit PaidLine(std::string_view purchasableStores);
 
   std::vector<std::string> openStores;  // in D-1's order
   bool namesUnknownStore = false;
-  long long aiAllowanceNanos = 0;
 };
 
 // §5.3 SubscriptionResponse: whether the account holds Windmill One, as every gate reads it; the Entitlement shown and

@@ -35,8 +35,7 @@ struct Harness {
   FakeEmbedder embedder;
   FakeCurator curator;
   FakeEntitlementCopy subscriptions;
-  FakeAiUsageRepository usage;
-  Entitlements entitlements{subscriptions, *clock, usage};
+  Entitlements entitlements{subscriptions, *clock};
   FakeJournalRepository pages;
   std::shared_ptr<EchoSweep> sweep;
   std::shared_ptr<EchoExplainer> explainer;
@@ -246,7 +245,6 @@ TEST(a_free_reader_receives_the_whole_echo_without_spending_active_allowance) {
            kJanuary);
   CHECK_EQ(page["matches"][0]["withheldWords"].asInt(), 0);
   CHECK_EQ(page["matches"][0]["occurrenceHint"].asInt(), 0);
-  CHECK(h.usage.asked.empty());
 }
 
 TEST(a_subscriber_is_handed_the_whole_passage) {

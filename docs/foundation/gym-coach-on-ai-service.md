@@ -330,7 +330,7 @@ on the server, never some of each.
 
 1. The AI service serves the text door in production, and the backend's pass door is live.
 2. Each surface ships a build whose Coach runs on the device. A build before it goes on calling the
-   server's Coach, which goes on being metered by the backend's ledger.
+   server's Coach.
 3. On a day the owner sets, the server's Coach closes. Its routes stay as tombstones that answer
    410 `client-update-required`, as the backend's other retired routes do, which the released
    phones show as *Update*. A route that is simply gone answers 404, which every released build
@@ -342,13 +342,13 @@ The phones' turn wire: `POST /v1/gym/coach/turns` with its resume, results and s
 `POST /v1/gym/coach/onboarding` and its read. Each route answers 410
 `client-update-required`, and the code, the tables and the tests behind them are deleted.
 
-The AI service's ledger alone meters Coach: no backend route runs a Coach round, so the backend's ledger meters
-none. (R-5)
+The AI service's ledger alone meters Coach: no backend route runs a Coach round, and the backend keeps no ledger.
+(R-5)
 
 The devices' turns write the `thread` and `message` records; the server writes none.
 
-The backend's ledger and its provider clients outlive this move with no caller left: gym Coach's rounds, Talk's and
-Echoes' calls ([Echoes on the AI service](echoes-on-ai-service.md)) all go to the AI service. They retire on their own.
+Gym Coach's rounds, Talk's and Echoes' calls ([Echoes on the AI service](echoes-on-ai-service.md)) all go to the AI
+service; the backend holds no ledger and no provider client.
 
 ## §9 What retires
 

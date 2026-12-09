@@ -1,11 +1,13 @@
 #include "platform/ai_installations/AiInstallations.h"
 
+#include "platform/ai_service/AiTiers.h"
 #include "platform/application/WriteObservation.h"
 
 #include <openssl/hmac.h>
 #include <arpa/inet.h>
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <stdexcept>
 
 namespace wm {
@@ -52,18 +54,16 @@ bool AiInstallationPolicy::valid() const {
   return issuesPerDay > 0 && issuesPerDay <= 1'000 && generationsPerHour > 0 && generationsPerHour <= 10'000;
 }
 
-AiInstallations::AiInstallations(AiInstallationRepository& repository, std::shared_ptr<AiBudgetService> budgets,
-                                 TokenGenerator& tokens, Clock& clock, std::optional<std::string> networkKey,
-                                 AiInstallationPolicy policy)
-    : repository_(repository), budgets_(std::move(budgets)), tokens_(tokens), clock_(clock),
-      networkKey_(std::move(networkKey)), policy_(policy) {
-  if (!budgets_ || (networkKey_ && (networkKey_->size() < 32 || networkKey_->size() > 1024)) || !policy_.valid())
+AiInstallations::AiInstallations(AiInstallationRepository& repository, TokenGenerator& tokens, Clock& clock,
+                                 std::optional<std::string> networkKey, AiInstallationPolicy policy)
+    : repository_(repository), tokens_(tokens), clock_(clock), networkKey_(std::move(networkKey)), policy_(policy) {
+  if ((networkKey_ && (networkKey_->size() < 32 || networkKey_->size() > 1024)) || !policy_.valid())
     throw std::invalid_argument("invalid_ai_installation_configuration");
 }
 
 AiInstallationNetwork AiInstallations::network(const std::string& canonicalIp, long long atMs, bool issue) const {
   const auto address = aiInstallationNetworkAddress(canonicalIp);
-  if (!address || !AiBudgetPeriod::at(atMs))
+  if (!address || atMs < 0 || atMs > 253'402'300'799'999LL)
     throw std::invalid_argument("invalid_ai_installation_network");
   const long long window = issue ? 86'400'000 : 3'600'000;
   const long long start = atMs - atMs % window;
@@ -100,22 +100,30 @@ std::optional<AiInstallationPrincipal> AiInstallations::authenticate(const std::
   if (!validAiInstallationCredential(credential)) return std::nullopt;
   const auto row = repository_.find(tokens_.digestOf(credential));
   if (!row) return std::nullopt;
-  return AiInstallationPrincipal{row->id, budgets_->boundAccount(row->id)};
+  return AiInstallationPrincipal{row->id, repository_.boundAccount(row->id)};
 }
 
 AiInstallationCode AiInstallations::admitPass(const AiInstallationPrincipal& principal, const std::string& canonicalIp) {
   if (!anonymousEnabled()) return AiInstallationCode::Unavailable;
-  if (budgets_->boundAccount(principal.id())) return AiInstallationCode::DeviceBound;
   const long long atMs = clock_.nowMs();
-  return repository_.admit(principal.id(), tokens_.mint().digest, network(canonicalIp, atMs, false), atMs);
+  return repository_.admit(principal.id(), network(canonicalIp, atMs, false), atMs);
 }
 
-AiBudgetCode AiInstallations::bind(const AiInstallationPrincipal& principal, const UserId& account) {
-  return budgets_->bindDevice(principal.id(), account.str());
+AiInstallationCode AiInstallations::bind(const AiInstallationPrincipal& principal, const UserId& account) {
+  return repository_.bind(principal.id(), account.str(), clock_.nowMs());
 }
 
-AiBudgetView AiInstallations::allowance(const AiInstallationPrincipal& principal) const {
-  return budgets_->view({{AiBudgetSubjectKind::Device, principal.id()}, AiBudgetTier::Anonymous});
+AiInstallationAllowance AiInstallations::allowance(const AiInstallationPrincipal& principal) const {
+  return {principal.boundAccount() ? "device_bound" : "ok", "anonymous", "lifetime", kAnonymousAiAllowanceNanos};
+}
+
+AiInstallationAllowance AiInstallations::accountAllowance() const {
+  using namespace std::chrono;
+  const long long atMs = clock_.nowMs();
+  const year_month_day today{floor<days>(sys_time<milliseconds>{milliseconds{atMs}})};
+  const sys_days nextMonth{year_month_day{today.year(), today.month(), day{1}} + months{1}};
+  return {"ok", "logged_in", "calendar_month_utc", kFreeAiAllowanceNanos,
+          duration_cast<milliseconds>(nextMonth.time_since_epoch()).count()};
 }
 
 void AiInstallations::prune() {

@@ -1,22 +1,15 @@
 #pragma once
 
-#include "platform/domain/AiUsage.h"
-#include "platform/application/AiBudgetService.h"
 #include "platform/domain/Ids.h"
-#include "platform/ports/AiUsageRepository.h"
 #include "platform/ports/Clock.h"
 #include "platform/subscriptions/EntitlementCopy.h"
 #include "platform/subscriptions/WindmillOne.h"
 
-#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace wm {
-
-// The legacy allowance window used when durable USD allowances are disabled.
-constexpr long long kAiWindowMs = 30LL * 24 * 60 * 60 * 1000;
 
 // Addresses a person types into a deploy variable, comma-separated: matched lowercased, with blanks ignored. No address
 // contains a comma.
@@ -38,32 +31,25 @@ struct Allowlists {
   EmailList sandboxTesters;
 };
 
-// The one seam every product asks about Windmill One and about AI budget. Windmill One is read from the backend's own
-// copy of each account's entitlement (subscriptions.md §6.1), never from a store or the subscription service.
+// The one seam every product asks about Windmill One. It is read from the backend's own copy of each account's
+// entitlement (subscriptions.md §6.1), never from a store or the subscription service.
 class Entitlements {
 public:
-  Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, AiUsageRepository& usage, Allowlists lists = {},
-               std::shared_ptr<AiBudgetService> budgets = nullptr);
+  Entitlements(subscriptions::EntitlementReader& copy, Clock& clock, Allowlists lists = {});
 
-  bool aiAllowancesEnabled() const { return bool(budgets_); }
-  AiBudgetPrincipal aiPrincipalFor(const UserId& user, const std::string& email) const;
-  AiBudgetView aiAllowanceView(const UserId& user, const std::string& email) const;
-
-  // The account's hold on Windmill One now: what every gate below decides on, and what GET /v1/subscription shows.
+  // The account's hold on Windmill One now, as GET /v1/subscription shows it.
   subscriptions::Standing standingOf(const UserId& user, const std::string& email) const;
+  // The hold every gate decides on: an owner's is answered without the copy being read, so no failure to read it ever
+  // takes an owner's access.
+  subscriptions::Standing accessOf(const UserId& user, const std::string& email) const;
   bool hasWindmillOne(const UserId& user, const std::string& email) const;
 
   // Asked apart from the plan: a surface can need this without inheriting anything about payment.
   bool isOwner(const std::string& email) const;
 
-  // Every enabled-mode call debits the principal; legacy mode reads the account's usage over the trailing window.
-  AiAllowance aiAllowanceFor(const UserId& user, const std::string& email) const;
-
 private:
-  std::shared_ptr<AiBudgetService> budgets_;
   subscriptions::EntitlementReader& copy_;
   Clock& clock_;
-  AiUsageRepository& usage_;
   Allowlists lists_;
 };
 

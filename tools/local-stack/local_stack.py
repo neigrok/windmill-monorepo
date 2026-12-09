@@ -385,8 +385,7 @@ class LocalStack:
         backend = self.start_process([str(self.backend_binary)], {
             "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
             "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
-            "WINDMILL_OWNER_EMAILS": ",".join(owners), "AI_ALLOWANCES_ENABLED": "true", "AI_ALLOWANCE_ALERT_EMAIL": owners[0],
-            "RESEND_API_KEY": "local-fixture", "RESEND_FROM": "Windmill <local@example.com>", "AI_INSTALLATIONS_ENABLED": "true",
+            "WINDMILL_OWNER_EMAILS": ",".join(owners), "AI_INSTALLATIONS_ENABLED": "true",
             "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
             "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"], "AI_PASS_ENVIRONMENT": "development",
             "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false",

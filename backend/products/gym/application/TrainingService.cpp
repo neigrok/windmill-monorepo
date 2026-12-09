@@ -37,11 +37,6 @@ std::vector<LogRow> TrainingService::log(const UserId& user, const LogCursor& cu
   return rows;
 }
 
-std::optional<Session> TrainingService::openSession(const UserId& user) {
-  door_.closeStale(user);
-  return log_.open(user);
-}
-
 // Settles staleness; a phone's owed sets arriving after that close still land under lateSetLands.
 std::optional<SessionDetail> TrainingService::detail(const UserId& user, const SessionId& session) {
   door_.closeStale(user);

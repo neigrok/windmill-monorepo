@@ -29,7 +29,7 @@ starter. Lock the trial group at the first 20 who try it, including people who n
 staff, founder-run demos and trees built on someone's behalf. A participant may use an external assistant
 later. MCP tool access follows per-product, per-level grants for Roadmap and Gym. Normal external tool
 operations incur no Windmill-hosted model charge. [Product boundaries](../../../STRUCTURE.md) ·
-[AI usage](../../AI_USAGE_REVIEW.md)
+[AI usage](../../foundation/ai-service.md)
 
 **Decision.** Count activated participants whose account owns a copy of the starter with at least three
 present nodes and who make their first completion on that tree within 48 hours of tree creation. Count

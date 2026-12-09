@@ -1,6 +1,6 @@
 #include "platform/subscriptions/WindmillOne.h"
 
-#include "platform/domain/AiBudget.h"
+#include "platform/ai_service/AiTiers.h"
 
 #include <algorithm>
 #include <array>
@@ -87,8 +87,7 @@ bool Standing::fundedAsOwner() const {
   return owner || shown() == Environment::Sandbox;
 }
 
-PaidLine::PaidLine(std::string_view purchasableStores, long long aiAllowanceNanos)
-    : aiAllowanceNanos(aiAllowanceNanos) {
+PaidLine::PaidLine(std::string_view purchasableStores) {
   std::set<std::string> named;
   std::size_t at = 0;
   while (at <= purchasableStores.size()) {
@@ -125,7 +124,7 @@ SubscriptionResponse::SubscriptionResponse(const Standing& standing, const PaidL
     body["offer"] = Json::Value(Json::nullValue);
     return;
   }
-  body["offer"]["aiAllowance"]["amount"] = usd(line.aiAllowanceNanos);
+  body["offer"]["aiAllowance"]["amount"] = usd(kWindmillOneAiAllowanceNanos);
   body["offer"]["aiAllowance"]["currency"] = "USD";
 }
 

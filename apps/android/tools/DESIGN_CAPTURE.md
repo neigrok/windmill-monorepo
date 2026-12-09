@@ -40,9 +40,8 @@ Use `--fresh-mode-fixture` for independent Coach capture groups: Light gets a fr
 seeded account, so Dark conversations and the per-account question allowance do not carry into it.
 The default retains one fixture account across appearances.
 
-The backend inherits only runtime environment variables and explicit local configuration. Its
-Anthropic endpoint is the in-process deterministic model fixture; no hosted provider credential is
-inherited. Its Resend endpoint is the local mail fixture, with an explicit dummy key and sender.
+The backend inherits only runtime environment variables and explicit local configuration, and no
+hosted provider credential. Its Resend endpoint is the local mail fixture, with an explicit dummy key and sender.
 The fixture acknowledges only sign-in-code envelopes, keeps the current challenge only in memory
 and records only a call count in the manifest. No mail body is printed or saved. Android debug telemetry is enabled and uses the local backend event intake. Optional
 `--sentry-dsn http://android-capture@10.0.2.2:8100/1` targets a separately running local envelope

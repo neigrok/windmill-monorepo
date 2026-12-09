@@ -1,6 +1,6 @@
 # 12 · Give assistant users a useful first read
 
-Lead with this job for a builder who already works in an assistant: “Open my project plan and tell me which step I can do next.” Windmill can answer from the person's own Roadmap. A second visit can tell them what changed after they marked a step complete. A Gym user can separately authorize a read of their training log. The current MCP connection covers these two products. Ordinary external MCP calls use the client's inference and give no evidence that someone will purchase Windmill One. [Public setup](https://windmill.works/connect.html) · [Product architecture](../../../STRUCTURE.md) · [Hosted AI accounting](../../AI_USAGE_REVIEW.md)
+Lead with this job for a builder who already works in an assistant: “Open my project plan and tell me which step I can do next.” Windmill can answer from the person's own Roadmap. A second visit can tell them what changed after they marked a step complete. A Gym user can separately authorize a read of their training log. The current MCP connection covers these two products. Ordinary external MCP calls use the client's inference and give no evidence that someone will purchase Windmill One. [Public setup](https://windmill.works/connect.html) · [Product architecture](../../../STRUCTURE.md) · [Hosted AI accounting](../../foundation/ai-service.md)
 
 ## Start with the connection we have
 

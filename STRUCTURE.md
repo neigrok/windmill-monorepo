@@ -130,10 +130,9 @@ contents. Native acceptance and a same-key update check precede publication. See
   every gym Coach surface shares.
   [The subscription service](docs/foundation/subscriptions.md) for Windmill One is being built; what
   exists is in its [ARCHITECTURE.md](services/subscriptions/ARCHITECTURE.md).
-  [The AI service](docs/foundation/ai-service.md), which takes over the AI allowance ledger and every
-  provider call, is implemented under `services/ai`; its [architecture](services/ai/ARCHITECTURE.md) names the
-  running boundaries. No backend feature calls a provider: the backend's own ledger and provider clients have no
-  caller left.
+  [The AI service](docs/foundation/ai-service.md), the only AI allowance ledger and the only caller of a model
+  provider, is implemented under `services/ai`; its [architecture](services/ai/ARCHITECTURE.md) names the
+  running boundaries. The backend keeps no allowance and holds no provider key.
   [The analytics service](docs/foundation/analytics-service.md), which reads the other services and sends
   the owner business alerts and reports through Telegram, is being built; what exists is in its
   [ARCHITECTURE.md](services/analytics/ARCHITECTURE.md).

@@ -510,7 +510,6 @@ TEST(gym_training_a_settling_read_writes_only_a_real_stale_close) {
     lines.push_back(completion.operation + " " + completion.product + " " + completion.door + " " + completion.outcome);
   });
   const auto readEverything = [&] {
-    h.training.openSession(h.user);
     h.training.log(h.user, LogCursor{h.clock.now + 1, std::nullopt, 50});
     h.training.detail(h.user, SessionId{"session_quiet1"});
     h.training.sessions(h.user, {SessionId{"session_quiet1"}});
@@ -528,10 +527,9 @@ TEST(gym_training_a_settling_read_writes_only_a_real_stale_close) {
   lines.clear();
   readEverything();
   CHECK_EQ(lines, std::vector<std::string>{});
-  CHECK(h.training.openSession(h.user).has_value());
+  CHECK(h.repo.log.open(h.user).has_value());
 
   h.clock.now = at + 60'000 + kAutoCloseMs;
-  CHECK_EQ(h.training.openSession(h.user), std::optional<Session>());
   readEverything();
   installWriteSink({});
   CHECK_EQ(lines, (std::vector<std::string>{"sync.publish gym background ok",
@@ -550,7 +548,8 @@ TEST(gym_training_engine_stale_settle_is_a_command) {
   const auto at = h.clock.now;
   REQUIRE(h.door.start(h.user, startAt("session_stale1", at)).session);
   h.clock.now += kAutoCloseMs;
-  CHECK(!h.training.openSession(h.user));
+  h.training.statistics(h.user);
+  CHECK(!h.repo.log.open(h.user));
   CHECK_EQ(h.repo.log.session(h.user, SessionId{"session_stale1"}),
            std::optional<Session>(Session{SessionId{"session_stale1"}, h.user, at, at, std::nullopt, std::nullopt, ClosedBy::stale}));
   CHECK(h.failures.messages.empty());
