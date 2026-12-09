@@ -35,8 +35,8 @@ enum Did {
     Resolved(Severity),
 }
 
-// Judges the shipped rules after each reading of `source` in turn, as its loop does: on the history `Rules::reads` names
-// up to the reading, with every alert still open. Says what each reading did to the alerts of `rule`.
+// Judges the shipped rules after each answered reading of `source` in turn, as its loop does: on the history
+// `Rules::reads` names up to the reading, with every alert still open. Says what each did to the alerts of `rule`.
 fn play(
     source: Source,
     readings: &[(UnixMillis, Vec<(UnixMillis, Sample)>)],

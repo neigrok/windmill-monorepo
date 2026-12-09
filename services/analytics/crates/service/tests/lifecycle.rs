@@ -353,6 +353,10 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     let unreachable = json!({"level": "ERROR", "message": "failed", "operation": "source.read",
                              "product": "analytics", "door": "poll", "source": "backend",
                              "outcome": "failed", "cause": "connect", "stale": true});
+    // The shipped rules judge even a failed reading: the refund's rule, of a stale source, answers unknown.
+    let judged = json!({"level": "INFO", "message": "evaluated", "operation": "rules.evaluate",
+                        "product": "analytics", "door": "poll", "source": "backend", "outcome": "ok",
+                        "judged": 1, "unknown": 1});
     let cases = [
         (
             reader,
@@ -387,7 +391,7 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
         (
             reader,
             zone,
-            vec![started(true), migrated, held, unreachable, stopped],
+            vec![started(true), migrated, held, unreachable, judged, stopped],
         ),
     ];
 
@@ -400,6 +404,11 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
         service.logged("lock.held", 1).await;
         // A backend that is read is read as the lock is taken.
         tokio::time::sleep(Duration::from_secs(1)).await;
+        let evaluated = lines
+            .iter()
+            .filter(|line| line["operation"] == "rules.evaluate")
+            .count();
+        service.logged("rules.evaluate", evaluated).await;
         let text = service.lines.text();
         let mut stopped = service.stop();
         // Retention runs on a clock of its own, so its line falls anywhere after the lock's.
