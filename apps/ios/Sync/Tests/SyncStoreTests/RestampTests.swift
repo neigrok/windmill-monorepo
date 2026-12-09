@@ -214,30 +214,32 @@ struct RestampTests {
     print("restamp differential · \(way) · seed \(random.seed) · \(transactions) planned transactions · \(partly) oks restamping later entries")
   }
 
-  // A stored intent that is not JSON, or JSON that is no intent, is corrupt wherever the store meets it: reading a later
-  // entry at a receipt's records, and numbering. Each reports under the storage kind, never as SQLite's and never unread.
-  @Test func aCorruptEntryReportsAsStorageWhereARestampOrNumberingMeetsIt() throws {
+  // A stored intent that is not JSON, or JSON that is no intent, and a stored stamp that does not parse, are corrupt
+  // wherever the store meets them: a load of the replica's entries, reading a later entry at a receipt's records, and
+  // numbering. Each reports under the storage kind, never as SQLite's and never unread.
+  @Test func aCorruptEntryReportsAsStorageWhereALoadARestampOrNumberingMeetsIt() throws {
     let key = RecordKey("card", "c1")
     let stamp = try Stamp("1100:0:r_aaaaaaaaaaaa")
     var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
     meta.serverEpoch = "ep-1"
     let entry = OutboxEntry(localId: "m/0", gestureId: "m", lineage: "A", scope: Self.scope, state: .ready, commitOrder: 1, releaseAt: 0, stamp: stamp,
                             intent: Intent(scope: Self.scope, deltas: [Delta(key: key, lattice: Lattice(fields: ["title": Register("x", stamp)]))]))
-    let blobs = [("truncated", #"{"scope":"self/probe","d":[{"t":"card","id":"c1","#),
-                 ("undecodable", #"{"d":[{"t":"card","id":"c1","f":7}],"scope":"self/probe"}"#)]
-    for (shape, blob) in blobs {
+    let corruptions = [("a truncated intent", "UPDATE outbox SET intent = CAST(? AS BLOB)", #"{"scope":"self/probe","d":[{"t":"card","id":"c1","#),
+                       ("an undecodable intent", "UPDATE outbox SET intent = CAST(? AS BLOB)", #"{"d":[{"t":"card","id":"c1","f":7}],"scope":"self/probe"}"#),
+                       ("an undecodable stamp", "UPDATE outbox SET stamp = ?", "1100:0")]
+    for (shape, sql, stored) in corruptions {
       let store = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_1", replicas: [
         LoadedReplica(meta: meta, outbox: [IndexedEntry(entry)], wholeScopes: true),
       ]), registry: Self.probe, restampWrite: .inPlace)
-      try store.writer.write { try $0.execute(sql: "UPDATE outbox SET intent = CAST(? AS BLOB)", arguments: [blob]) }
+      try store.writer.write { try $0.execute(sql: sql, arguments: [stored]) }
       let kind = { (result: Result<Void, any Error>) -> String? in
         guard case .failure(let error) = result else { return "no error" }
         return Store.failureKind(error)
       }
+      let load = Result { _ = try store.read { try $0.replica("rp_1") } }
       let excerpt = Result { _ = try store.read { try $0.excerpt("m/0", at: [RecordAddress(scope: Self.scope, key: key)], guarded: false) } }
       let numbering = Result { _ = try store.number(at: 5000) }
-      #expect(kind(excerpt) == "storage", "\(shape), the excerpt")
-      #expect(kind(numbering) == "storage", "\(shape), numbering")
+      #expect([kind(load), kind(excerpt), kind(numbering)] == ["storage", "storage", "storage"], "\(shape): the load, the excerpt, numbering")
     }
   }
 

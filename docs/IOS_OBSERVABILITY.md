@@ -58,8 +58,8 @@ reports it: notices no view reads report nothing. The report stands as sent once
 capacity is not tried again until the count changes. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
 as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
 patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. A stored
-entry that a push result or numbering finds is not JSON, or does not decode, reports `storage_write` as storage, not
-sqlite. A planner that reads or writes a part of a replica its transaction's load left out (rows, spent ids, outbox entries,
+entry that is not JSON, or does not decode, is corrupt wherever the store reads it (a load of the replica's entries, a
+push result's restamp, numbering), so it reports as storage, never sqlite or unexpected. A planner that reads or writes a part of a replica its transaction's load left out (rows, spent ids, outbox entries,
 notices or the journal: a loader bug) fails that transaction, which writes nothing, and reports `storage_write` as
 unloaded, or `storage_read` from a read, neither naming the part; a pull's page chunk, a live frame or a settling slice
 reports as below. The app keeps running over the store as it was. Gym, Roadmap and Journal writes report a commit's failure only where the engine did not: a store

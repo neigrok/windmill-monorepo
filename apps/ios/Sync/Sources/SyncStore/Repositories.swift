@@ -550,14 +550,15 @@ public struct StoreTransaction {
 
   // The entries of `localIds`, in their order, as their rows store them, each decoded and indexed once a transaction: the
   // rows of those the transaction holds no copy of are read together, a few hundred a statement, through a cursor, whose
-  // row finds a column by its name in the statement's index rather than by comparing every column's name.
+  // row finds a column by its name in the statement's index rather than by comparing every column's name. A row that
+  // does not decode is corrupt.
   func entries(_ localIds: [String]) throws -> [IndexedEntry] {
     let unheld = localIds.filter { decodedEntries.held(Array($0.utf8)) == nil }.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
     for chunk in stride(from: 0, to: unheld.count, by: 500).map({ unheld[$0..<min($0 + 500, unheld.count)] }) {
       let marks = Array(repeating: "?", count: chunk.count).joined(separator: ", ")
       let records = try GRDB.Row.fetchCursor(db, sql: "SELECT * FROM outbox WHERE local_id IN (\(marks))", arguments: StatementArguments(Array(chunk)))
       while let record = try records.next() {
-        let entry = IndexedEntry(try decode(record))
+        guard let entry = try? IndexedEntry(decode(record)) else { throw StoreError.corrupt("outbox entry \(record["local_id"] as String)") }
         decodedEntries.hold(entry, as: Array(entry.entry.localId.utf8))
       }
     }
