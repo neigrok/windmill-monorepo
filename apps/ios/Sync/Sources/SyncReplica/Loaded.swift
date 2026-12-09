@@ -49,7 +49,7 @@ public struct LoadedReplica: Sendable {
 
   // Cursors, known scopes and staging digests are always loaded whole; rows, outbox entries, notices and the journal as a
   // planner needs, `notices` nil when they were not loaded. Device rows are keyed by product, then by their key's bytes.
-  // The rows report their reads to `unloadedReads` too.
+  // The rows report their reads to `unloadedReads` too. The entries sort by position, so the sort moves no entry.
   public init(meta: ReplicaMeta, outbox: [IndexedEntry] = [], excerpts: [EntryExcerpt] = [], entries: EntrySelection = .every,
               unreadCommitOrder: Int64 = 0, leftReadyUnread: Bool = false,
               projectionTargets: [ScopeRef] = [], confirmed: [ScopeRef: Rows] = [:], visibleBounds: [ScopeRef: [String: Int]] = [:],
@@ -58,7 +58,7 @@ public struct LoadedReplica: Sendable {
               journal: LoadedJournal = .whole(Journal()), wholeScopes: Bool, isActive: Bool = false,
               unloadedReads: UnloadedReads = .outsideATransaction) {
     self.meta = meta
-    loadedEntries = outbox.sorted { $0.entry.commitOrder < $1.entry.commitOrder }
+    loadedEntries = outbox.indices.sorted { outbox[$0].entry.commitOrder < outbox[$1].entry.commitOrder }.map { outbox[$0] }
     loadedExcerpts = excerpts.sorted { $0.commitOrder < $1.commitOrder }
     entrySelection = entries
     self.unreadCommitOrder = unreadCommitOrder
@@ -144,6 +144,20 @@ public struct LoadedReplica: Sendable {
     }
   }
 
+  // The acked entries, in commit order; reading them after a load that left some unread is a loader bug.
+  public var ackedEntries: [OutboxEntry] {
+    unloadedReads.require(entrySelection.all || entrySelection.acked, .entries, "the acked entries of \(meta.replica) were read but not loaded")
+    return loadedEntries.map(\.entry).filter { $0.state == .acked }
+  }
+
+  // The acked entries with effects in a scope, in commit order: a load of the scope's entries holds them, and so does a
+  // load of every acked entry.
+  public func ackedEntries(in scope: ScopeRef) -> [OutboxEntry] {
+    unloadedReads.require(entrySelection.all || entrySelection.acked || entrySelection.scopes.contains(scope), .entries,
+                          "the acked entries of \(scope) were read but not loaded")
+    return loadedEntries.map(\.entry).filter { $0.state == .acked && $0.scopes.contains(scope) }
+  }
+
   // Every entry of each gesture that holds a held entry, in commit order.
   public var heldGestures: [OutboxEntry] {
     unloadedReads.require(entrySelection.all || entrySelection.heldGestures, .entries, "the held gestures of \(meta.replica) were read but not loaded")
@@ -170,7 +184,8 @@ public struct LoadedReplica: Sendable {
   // The acked entries with an uncovered effect in `scope` its stored cursor now covers, in commit order; a partial load
   // reads its covered selection.
   public func covered(in scope: ScopeRef) -> [OutboxEntry] {
-    unloadedReads.require(entrySelection.all || entrySelection.covered?.scope == scope, .entries, "the covered entries of \(scope) were read but not loaded")
+    unloadedReads.require(entrySelection.all || entrySelection.covered.contains { $0.scope == scope }, .entries,
+                          "the covered entries of \(scope) were read but not loaded")
     return loadedEntries.map(\.entry).filter { entry in
       guard let predictions = entry.predictions else { return entry.scope == scope && covers(entry) }
       return predictions.contains { $0.scope == scope && !$0.covered && covers(entry, in: scope, at: $0.resultSeq) }
@@ -501,7 +516,7 @@ public struct LoadedReplica: Sendable {
   // A scope's end, or its leaving the subscription set (§7.5, §7.9): an acked legacy entry of it resolves, and an acked
   // opted entry's projection into it is covered, the entry resolving once every one is.
   public mutating func endProjections(in scope: ScopeRef) throws {
-    for entry in entries(in: scope) where entry.state == .acked {
+    for entry in ackedEntries(in: scope) {
       guard var predictions = entry.predictions else {
         if entry.scope == scope { try move(entry.localId, .resolve) }
         continue

@@ -84,8 +84,10 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   }
 
   @Test func aStuckPullKeepsItsStepAndMissingPartAndNothingElse() {
-    #expect(TelemetryPrivacy.properties(["pull_step": "page_chunk", "unloaded_part": "spent_ids", "scope": "private-marker"]) ==
-            ["pull_step": .label("page_chunk"), "unloaded_part": .label("spent_ids")])
+    for step in ["page_chunk", "page_pack", "frame", "settle"] {
+      #expect(TelemetryPrivacy.properties(["pull_step": step, "unloaded_part": "spent_ids", "scope": "private-marker"]) ==
+              ["pull_step": .label(step), "unloaded_part": .label("spent_ids")])
+    }
     #expect(TelemetryPrivacy.properties(["pull_step": "private-marker", "unloaded_part": "private-marker"]).isEmpty)
   }
 

@@ -504,6 +504,70 @@ struct TransactionsTests {
     return (reads, outcomes, left)
   }
 
+  // §2.5 a reconcile, a pull's plan, engine start and a sign-in's begin and cancel read of the outbox what they decide by,
+  // never every entry: the same statements beside 0 or 1,000 unsent entries.
+  @Test func theLifecycleAndAPullsPlanReadTheSameWhateverIsQueued() throws {
+    let runs = try [0, 1_000].map(Self.lifecycleBeside)
+    #expect(runs[0] == runs[1])
+    #expect(!runs[1].joined().contains { $0.contains("'u") })
+  }
+
+  // The statements that read of the outbox in a reconcile, a pull's plan of the set apart and engine start in a bound
+  // replica whose board b_00000001 waits for its create, and in a sign-in's begin and cancel in an anon one, each beside
+  // `unsent` ready laps.
+  static func lifecycleBeside(_ unsent: Int) throws -> [[String]] {
+    let product = ScopeRef.product("probe")
+    let stamp = try Stamp("1000:0:r_aaaaaaaaaaaa")
+    let life = Lattice(life: Life(.alive, stamp), born: stamp)
+    let entry = { (localId: String, order: Int64, key: RecordKey, n: Int64?) in
+      var entry = OutboxEntry(localId: localId, gestureId: String(localId.dropLast(2)), lineage: "A", scope: product, state: n == nil ? .ready : .acked,
+                              commitOrder: order, releaseAt: 0, stamp: stamp, intent: Intent(n: n, scope: product, deltas: [Delta(key: key, lattice: life)]))
+      entry.digest = n.map { _ in entry.intent.digest }
+      entry.resultSeq = n.map { _ in 6 }
+      entry.resultEpoch = n.map { _ in "ep-1" }
+      return entry
+    }
+    let laps = (0..<unsent).map { entry("u\($0)/0", Int64(3 + $0), RecordKey("lap", RecordID("lap\(1_000 + $0)")), nil) }
+    var meta = ReplicaMeta(replica: "rp_1", state: .bound, account: "A")
+    meta.serverEpoch = "ep-1"
+    let board = Row(key: RecordKey("board", "b_00000002"), lattice: life, seq: 1)
+    let booted = { (seq: Int64, rows: [Row]) in
+      CursorRecord(cursor: Cursor(epoch: "ep-1", mode: .live, seq: seq).text, digest: ScopeDigest(rows: rows.map(\.json)), booted: true)
+    }
+    let bound = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(forkGuard: "fg-1"), active: "rp_1", replicas: [
+      LoadedReplica(meta: meta, outbox: ([entry("a/0", 1, RecordKey("day", "2026-09-01"), 1), entry("b/0", 2, RecordKey("board", "b_00000001"), nil)]
+                                         + laps).map(IndexedEntry.init),
+                    confirmed: [product: Rows([board])], cursors: [product: booted(5, [board]), .tree("b_00000002"): booted(1, [])], wholeScopes: true),
+    ]), registry: Self.probe)
+    let anon = try Store.inMemory(holding: LoadedDevice(meta: DeviceMeta(), active: "rp_2", replicas: [
+      LoadedReplica(meta: ReplicaMeta(replica: "rp_2", state: .anon), outbox: laps.map(IndexedEntry.init), wholeScopes: true),
+    ]), registry: Self.probe)
+    let (fromBound, fromAnon) = (try Self.readsRecorded(by: bound), try Self.readsRecorded(by: anon))
+    let ofTheOutbox = { (taken: () -> [String]) in taken().filter { $0.contains("outbox") }.sorted() }
+    var reads: [[String]] = []
+
+    let set = try bound.reconcile(.own(Subscriptions(products: ["probe"], opened: []))).value
+    #expect(set == [product, .tree("b_00000001"), .overlay("b_00000001"), .tree("b_00000002"), .overlay("b_00000002")])
+    reads.append(ofTheOutbox(fromBound))
+    let plan = try #require(try bound.pullPlan(set, replica: "rp_1", joined: .apart(turn: false)))
+    #expect(plan.request?.scopes.map(\.scope) == [product, .tree("b_00000002"), .overlay("b_00000002")])
+    #expect(plan.later.isEmpty && plan.waiting == [.tree("b_00000001"), .overlay("b_00000001")] && !plan.joinedAlone)
+    reads.append(ofTheOutbox(fromBound))
+    var instance = Self.instance(5000)
+    let started = try bound.start(backup: .held("fg-1"), instance: &instance, identities: try QueuedIdentities(["actors": ["r_bbbbbbbbbbbb"]])).value
+    #expect(started.actor == (try Stamp.Actor("r_bbbbbbbbbbbb")) && !started.reidentified && started.forkGuard == "fg-1" && started.pendingSignIn == nil)
+    reads.append(ofTheOutbox(fromBound))
+    #expect(try bound.read { try $0.device(rows: true).activeReplica.outbox.count } == 2 + unsent)
+
+    _ = try anon.beginSignIn(account: "A")
+    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    reads.append(ofTheOutbox(fromAnon))
+    #expect(try anon.cancelSignIn(account: "A").value == "A")
+    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    reads.append(ofTheOutbox(fromAnon))
+    return reads
+  }
+
   // §7.5 step 2 under E-7: a settling slice finds an acked entry's uncovered projection through the projection index, past
   // any number of entries whose projection there is covered already, so a covered marker never starves one that is not.
   // Marking it covered is the slice's work though its entry still waits on its tree; the reads are the same beside 0 or 40

@@ -47,10 +47,11 @@ package struct PageReport: Sendable, Hashable {
   }
 }
 
-// The puller's transactions a failure names: a chunk of a pull's page, a live frame's own, and a settling slice after
-// either.
+// The puller's transactions a failure names: a chunk of a pull's page, whole pages that shared one and then each landed
+// alone, a live frame's own, and a settling slice after either.
 enum PullTransaction: String, Sendable, Hashable {
   case pageChunk = "page_chunk"
+  case pagePack = "page_pack"
   case frame
   case settle
 }
@@ -178,6 +179,8 @@ package actor Puller {
   var reportedDoubts: Set<ScopeRef> = []
   // Whether the last request was a batch, so a scope that holds joined predictions takes the next turn (§7.7).
   var batchPulledLast = false
+  // Whether a pack's own failure has been reported: once a process.
+  var packFailureReported = false
 
   init(core: EngineCore, transport: any SyncTransport) {
     self.core = core
@@ -255,6 +258,14 @@ package actor Puller {
     guard core.stuckPulls.withLock({ $0.isNew(failure) }) else { return failure }
     core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
     return failure
+  }
+
+  // Pages that failed a transaction together each landed alone: a failure of their pack's own, an engine bug, reported as
+  // `sync_pull` once a process.
+  func reportPackFailure(_ failure: PullFailure) {
+    guard !packFailureReported else { return }
+    packFailureReported = true
+    core.telemetry.failure("sync_pull", kind: failure.kind, properties: failure.properties)
   }
 
   // MARK: One request
@@ -341,36 +352,56 @@ package actor Puller {
     var replica = meta.replica
     var reports: [PageReport] = []
     var steps = pages.steps(for: answer, to: request, account: meta.account)
-    while let step = steps.next(sizes: core.slices.withLock { $0 }, settles: Self.settledWithCursor) {
-      if step == .pauseAuth {
+    // A pack that failed, while its pages go again apart: its failure and the pages still to land.
+    var failedPack: (failure: PullFailure, left: Int)?
+    while let transaction = steps.nextTransaction(sizes: core.slices.withLock { $0 }, settles: Self.settledWithCursor) {
+      if transaction == [.pauseAuth] {
         wants.add(scopes)
         return try unauthenticated(replica, under: token)
       }
       let asked = replica
-      let chunkOf: ScopeRef? = if case .page(let page, _, _) = step { page.scope } else { nil }
-      let written = try Result {
-        try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
-          try store.apply(step, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
+      let chunkOf: ScopeRef? = if case .page(let page, _, _) = transaction[0] { page.scope } else { nil }
+      let written: (value: (applied: [AppliedStep], replica: String)?, held: Duration)
+      do {
+        written = try core.timedWrite(reportsStorage: chunkOf == nil) { store, instance in
+          try store.apply(transaction, replica: asked, account: meta.account, subscribed: core.subscriptions(), instance: &instance,
                           timing: timing, identities: core.identities)
         }
-      }.mapError { error in chunkOf.map { reported(error, in: .pageChunk, of: $0) } ?? error }.get()
+      } catch {
+        guard let chunkOf else { throw error }
+        guard transaction.count > 1 else { throw reported(error, in: .pageChunk, of: chunkOf) }
+        // Pages that failed a transaction together go again apart, so those ahead of the failing one land and it fails
+        // and reports as a page alone does; where every one lands, the failure was the pack's own.
+        failedPack = (PullFailure(error, at: PullFailure.Site(scope: chunkOf, transaction: .pagePack)), transaction.count)
+        steps.retryApart(transaction)
+        continue
+      }
       let (applied, held) = written
       guard let applied else { return .again }
       replica = applied.replica
+      if let pack = failedPack {
+        failedPack = pack.left > 1 ? (pack.failure, pack.left - 1) : nil
+        if failedPack == nil { reportPackFailure(pack.failure) }
+      }
+      steps.putBack(transaction.dropFirst(applied.applied.count))
       // §7.5 step 1: an epoch the replica did not hold wakes the sender, for a slot that waited for one and for the
       // entries an epoch change returned to ready.
-      if case .epoch(let epoch) = step, meta.serverEpoch?.utf8.elementsEqual(epoch.utf8) != true { core.wakes.sender.kick() }
-      guard case .page(let page, _, let chunk) = step else { continue }
-      let took = applied.outcome == nil || applied.outcome == .applied ? chunk.rows.count : 0
-      core.slices.withLock { $0.record(.chunk(page.scope), took: took, held: held) }
-      wants.add(applied.next)
-      guard let outcome = applied.outcome else { continue }
-      core.stuckPulls.withLock { $0.landed(.pageChunk, of: page.scope) }
-      core.pullFaults.withLock { $0.ended(page.scope) }
-      if !chunk.isLast { steps.skipRest(of: page.scope) }
-      reports.append(PageReport(scope: page.scope, outcome: outcome))
-      doubt(page, outcome)
-      if applied.unsettled, try !settle(page.scope, in: replica) { return .again }
+      if case .epoch(let epoch) = transaction[0], meta.serverEpoch?.utf8.elementsEqual(epoch.utf8) != true { core.wakes.sender.kick() }
+      core.slices.withLock { $0.record(transaction, applied: applied.applied, held: held) }
+      let chunks = zip(transaction, applied.applied).compactMap { step, result -> (page: PullPage, chunk: PageChunk, result: AppliedStep)? in
+        guard case .page(let page, _, let chunk) = step else { return nil }
+        return (page, chunk, result)
+      }
+      for (page, chunk, result) in chunks {
+        wants.add(result.next)
+        guard let outcome = result.outcome else { continue }
+        core.stuckPulls.withLock { $0.landed(.pageChunk, of: page.scope) }
+        core.pullFaults.withLock { $0.ended(page.scope) }
+        if !chunk.isLast { steps.skipRest(of: page.scope) }
+        reports.append(PageReport(scope: page.scope, outcome: outcome))
+        doubt(page, outcome)
+        if result.unsettled, try !settle(page.scope, in: replica) { return .again }
+      }
     }
     switch answer {
     case .ok:

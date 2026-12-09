@@ -155,36 +155,34 @@ The harness's Chromium (HeadlessChrome 145) with `--storage disk`.
 
 A release build with Swift 6.4 on macOS 27.
 
-| Case | Phase | Budget | 8d4056408 |
+| Case | Phase | Budget | a63081595 |
 |---|---|---|---|
 | large | one gesture | 50 ms | 1.0 ms |
-| large | open and first read | 250 ms | 245 ms |
+| large | open and first read | 250 ms | 117 ms |
 | large | sign-in (returning) | 50 ms | 0.6 ms |
-| large | first pull | 2.5 s | 1.46 s |
-| many | one gesture | 25 ms | 3.4 ms |
-| many | open and first read | 50 ms | 9.6 ms |
-| many | sign-in (returning) | 50 ms | 6.2 ms |
-| many | first pull | 1 s | **7.54 s, over** |
-| pending | one gesture | 100 ms | 3.2 ms |
-| pending | open and first read | 250 ms | **689 ms, over** |
-| pending | sign-in (adoption of 10,002 entries) | 1 s | **1.05 s, over** |
-| pending | first pull | 250 ms | **936 ms, over** |
+| large | first pull | 2.5 s | 1.30 s |
+| many | one gesture | 25 ms | 1.8 ms |
+| many | open and first read | 50 ms | 5.1 ms |
+| many | sign-in (returning) | 50 ms | 2.8 ms |
+| many | first pull | 1 s | 351 ms |
+| pending | one gesture | 100 ms | 2.8 ms |
+| pending | open and first read | 250 ms | 232 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 585 ms |
+| pending | first pull | 250 ms | 6.0 ms |
 
-The pure adoption plan over the same queue (`pendingAdoptionPlan`) takes 269 ms.
+The pure adoption plan over the same queue (`pendingAdoptionPlan`) takes 194 ms.
 
 | Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
 |---|---|---|---|---|---|---|
-| large | first pull | 279 | 11.8 ms | 20.1 ms | 20.9 ms | 0 |
-| many | first pull | 3,222 | 7.1 ms | 9.6 ms | 21.0 ms | 0 |
-| pending | open | 6 | 0.0 ms | 233 ms | 233 ms | **3, each the store's start** |
-| pending | sign-in | 12 | 0.2 ms | 818 ms | 834 ms | 6: the adoptions, and **the sign-in's first transactions at 223–235 ms** |
-| pending | first pull | 21 | 1.9 ms | 241 ms | 241 ms | **6, each a round's subscription reconcile** |
+| large | first pull | 255 | 11.8 ms | 20.6 ms | 22.9 ms | 0 |
+| many | first pull | 270 | 0.9 ms | 11.4 ms | 11.4 ms | 0 |
+| pending | sign-in | 12 | 0.1 ms | 584 ms | 589 ms | 3, each the adoption |
 
-Where the time goes: each of the many case's 1,074 page transactions loads the product scope's 500
-boards and works out the subscription set again, so the first pull grows with the square of the
-boards. In the pending case the store decodes the whole outbox of 10,002 entries at its start, in each
-subscription reconcile and pull plan, and in the sign-in's first transaction, and the first read
-decodes it again.
+Where the time goes: the pending case's first read decodes the 10,000 queued entries that write its
+tree once and folds the 30,000 records they write into its tag and link views, and its sign-in is the
+adoption, one transaction over the whole queue. A first pull applies the whole pages of an answer that
+fit the writer slice together, in a transaction that reads the subscription set once, so the many
+case loads the product scope's 500 boards once for many pages rather than once a page.
 
 ### Android kernel
 

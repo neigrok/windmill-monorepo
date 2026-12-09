@@ -15,19 +15,22 @@ public struct Stamp: Sendable, Hashable, Comparable, CustomStringConvertible {
   }
 
   public init(_ text: String) throws(StampError) {
-    if text.utf8.elementsEqual(Stamp.unset.text.utf8) {
+    if text.utf8.elementsEqual("0:0:".utf8) {
       self = .unset
       return
     }
-    let parts = text.utf8.split(separator: UInt8(ascii: ":"), maxSplits: 2, omittingEmptySubsequences: false)
-    guard parts.count == 3 else { throw StampError(text: text, reason: "it lacks two colons") }
-    guard let ms = Stamp.decimal(parts[0]), ms < Stamp.msLimit else {
+    let utf8 = text.utf8
+    guard let first = utf8.firstIndex(of: UInt8(ascii: ":")),
+          let second = utf8[utf8.index(after: first)...].firstIndex(of: UInt8(ascii: ":")) else {
+      throw StampError(text: text, reason: "it lacks two colons")
+    }
+    guard let ms = Stamp.decimal(utf8[..<first]), ms < Stamp.msLimit else {
       throw StampError(text: text, reason: "ms is not plain decimal below 2^53")
     }
-    guard let counter = Stamp.decimal(parts[1]), counter <= Int64(UInt32.max) else {
+    guard let counter = Stamp.decimal(utf8[utf8.index(after: first)..<second]), counter <= Int64(UInt32.max) else {
       throw StampError(text: text, reason: "counter is not plain decimal below 2^32")
     }
-    let actor = String(decoding: parts[2], as: UTF8.self)
+    let actor = String(decoding: utf8[utf8.index(after: second)...], as: UTF8.self)
     guard Actor.isValid(actor) else { throw StampError(text: text, reason: "the actor is not 1-64 printable ASCII bytes") }
     self.init(ms: ms, counter: UInt32(counter), validActor: actor)
   }
@@ -53,14 +56,18 @@ public struct Stamp: Sendable, Hashable, Comparable, CustomStringConvertible {
   public func hash(into hasher: inout Hasher) {
     hasher.combine(ms)
     hasher.combine(counter)
-    hasher.combine(Array(actor.utf8))
+    hasher.combine(utf8: actor)
   }
 
   // Plain decimal: digits only, no sign, no leading zero except "0" itself.
   static func decimal(_ digits: Substring.UTF8View) -> Int64? {
-    guard let first = digits.first, digits.allSatisfy({ (UInt8(ascii: "0")...UInt8(ascii: "9")).contains($0) }),
-          first != UInt8(ascii: "0") || digits.count == 1, digits.count <= 16 else { return nil }
-    return Int64(String(decoding: digits, as: UTF8.self))
+    guard let first = digits.first, first != UInt8(ascii: "0") || digits.count == 1, digits.count <= 16 else { return nil }
+    var value: Int64 = 0
+    for digit in digits {
+      guard (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(digit) else { return nil }
+      value = value * 10 + Int64(digit - UInt8(ascii: "0"))
+    }
+    return value
   }
 }
 

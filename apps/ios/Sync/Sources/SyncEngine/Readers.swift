@@ -338,8 +338,8 @@ final class TransactionReader: CommitContext {
   // The folded records of `keys`, visible or not; a key no row, delta or prediction names is absent.
   func records(_ keys: Set<RecordKey>, _ mode: ViewMode) throws -> [RecordKey: Record] {
     let replica = try load(RowSelection(keys: keys))
-    let view = try ScopeView(replica, scope, mode, registry: registry)
-    let pending = pendingMetadata(in: replica, mode: mode)
+    let (view, deltas) = try ScopeView.reading(replica, scope, mode, registry: registry)
+    let pending = pendingMetadata(deltas, mode: view.mode)
     var records: [RecordKey: Record] = [:]
     for key in keys {
       if let record = view.record(key) {
@@ -356,8 +356,8 @@ final class TransactionReader: CommitContext {
     guard isOpen else { throw TransactionReader.ended }
     guard let narrowing = listing.narrowing else {
       let replica = try load(RowSelection(types: [listing.type]))
-      let view = try ScopeView(replica, scope, listing.mode, registry: registry)
-      let pending = pendingMetadata(in: replica, mode: listing.mode)
+      let (view, deltas) = try ScopeView.reading(replica, scope, listing.mode, registry: registry)
+      let pending = pendingMetadata(deltas, mode: view.mode)
       return view.records(ofType: listing.type).filter { listing.holds($0, in: view) }
         .map { shaped($0, in: view, confirmed: replica.rows(scope).row($0.key), pending: pending[$0.key, default: PendingMetadata()]) }
     }
@@ -365,8 +365,8 @@ final class TransactionReader: CommitContext {
     let pending = try tx.touched(meta.replica, in: scope, type: listing.type, withHeld: listing.mode == .drawn)
     let candidates = Set(indexed).union(pending)
     let replica = try load(RowSelection(keys: candidates))
-    let view = try ScopeView(replica, scope, listing.mode, registry: registry)
-    let metadata = pendingMetadata(in: replica, mode: listing.mode)
+    let (view, deltas) = try ScopeView.reading(replica, scope, listing.mode, registry: registry)
+    let metadata = pendingMetadata(deltas, mode: view.mode)
     return candidates.sorted().compactMap { view.record($0) }.filter { listing.holds($0, in: view) }
       .map { shaped($0, in: view, confirmed: replica.rows(scope).row($0.key), pending: metadata[$0.key, default: PendingMetadata()]) }
   }
@@ -375,8 +375,8 @@ final class TransactionReader: CommitContext {
   // not hold is absent.
   func records(_ keys: Set<RecordKey>, in listing: Listing) throws -> [RecordKey: Record] {
     let replica = try load(RowSelection(keys: keys))
-    let view = try ScopeView(replica, scope, listing.mode, registry: registry)
-    let pending = pendingMetadata(in: replica, mode: listing.mode)
+    let (view, deltas) = try ScopeView.reading(replica, scope, listing.mode, registry: registry)
+    let pending = pendingMetadata(deltas, mode: view.mode)
     var held: [RecordKey: Record] = [:]
     for key in keys {
       if let record = view.record(key), listing.holds(record, in: view) {
@@ -404,23 +404,23 @@ final class TransactionReader: CommitContext {
     var isPending = false
     var isHeld = false
     var texts: Set<String> = []
+
+    // A delta of a pending entry, `held` when the entry is held, that the view folded or, held in a stored view, did not.
+    mutating func add(_ delta: Delta, held: Bool, folded: Bool) {
+      isHeld = isHeld || held
+      guard folded else { return }
+      isPending = true
+      texts.formUnion(delta.texts.keys)
+    }
   }
 
   // Each read batch indexes its pending metadata once, of the records it read, including duplicate delta and prediction
   // touches, an opted entry's only while its projection into the scope is uncovered.
-  func pendingMetadata(in replica: LoadedReplica, mode: ViewMode) -> [RecordKey: PendingMetadata] {
+  func pendingMetadata(_ pending: [(entry: OutboxEntry, deltas: [Delta])], mode: ViewMode) -> [RecordKey: PendingMetadata] {
     var records: [RecordKey: PendingMetadata] = [:]
-    for (entry, deltas) in replica.pendingDeltas(in: scope) {
+    for (entry, deltas) in pending {
       let folded = entry.state != .held || mode == .drawn
-      for delta in deltas {
-        var pending = records[delta.key, default: PendingMetadata()]
-        pending.isHeld = pending.isHeld || entry.state == .held
-        if folded {
-          pending.isPending = true
-          pending.texts.formUnion(delta.texts.keys)
-        }
-        records[delta.key] = pending
-      }
+      for delta in deltas { records[delta.key, default: PendingMetadata()].add(delta, held: entry.state == .held, folded: folded) }
     }
     return records
   }

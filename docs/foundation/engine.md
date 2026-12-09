@@ -2344,7 +2344,10 @@ engine stops on any `426`.
    after another, with no other page or frame of the scope between them, and each first checks that
    the page is not stale, that its scope is in the subscription set and that its replica is still
    active (§7.12); a chunk that fails a check applies nothing, and neither does the rest of the page.
-   A page in one transaction is its own first and last chunk.
+   A page in one transaction is its own first and last chunk. Whole pages after a page's last chunk MAY
+   share its transaction within §2.5's writer rule; each makes these checks there, against the
+   subscription set as the transaction read it, and one whose writes may move that set, or that leaves
+   covered entries to settle, is the last its transaction applies.
    - **Stale page.** A page requested with a cursor other than the scope's stored cursor is dropped,
      and the scope is pulled again, so a cursor never moves backwards.
    - **Scope outside the set.** A page for a scope outside the subscription set (§7.9), whatever

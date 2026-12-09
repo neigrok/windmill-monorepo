@@ -1,5 +1,21 @@
 // §9.1 the wire's records, the same only byte for byte: ids and keys, scopes, rows, deltas, guards, commands and intents.
 
+// MARK: - Byte hashing
+
+// The hash of a value whose `==` compares bytes: the bytes, read where they stand, then their count.
+extension Hasher {
+  mutating func combine(utf8 text: String) {
+    var text = text
+    text.withUTF8 { combine(bytes: UnsafeRawBufferPointer($0)) }
+    combine(text.utf8.count)
+  }
+
+  mutating func combine(bytesOf bytes: [UInt8]) {
+    bytes.withUnsafeBytes { combine(bytes: $0) }
+    combine(bytes.count)
+  }
+}
+
 // MARK: - Record ids
 
 // A string id, or a tuple key's array of strings; identity and order are the UTF-8 bytes of its JCS (§9.1).
@@ -53,7 +69,7 @@ public struct RecordID: Sendable, Hashable, Comparable, CustomStringConvertible,
   public var description: String { string ?? text }
 
   public static func == (lhs: RecordID, rhs: RecordID) -> Bool { lhs.jcs == rhs.jcs }
-  public func hash(into hasher: inout Hasher) { hasher.combine(jcs) }
+  public func hash(into hasher: inout Hasher) { hasher.combine(bytesOf: jcs) }
   public static func < (lhs: RecordID, rhs: RecordID) -> Bool { lhs.jcs.lexicographicallyPrecedes(rhs.jcs) }
 }
 
@@ -74,7 +90,7 @@ public struct RecordKey: Sendable, Hashable, Comparable, CustomStringConvertible
   }
 
   public func hash(into hasher: inout Hasher) {
-    hasher.combine(Array(type.utf8))
+    hasher.combine(utf8: type)
     hasher.combine(id)
   }
 
@@ -119,9 +135,17 @@ public struct ScopeRef: Sendable, Hashable, Comparable, CustomStringConvertible 
   }
 
   public let kind: Kind
+  // The scope's text, as the wire carries it: its identity and its order.
+  public let text: String
 
   public init(_ kind: Kind) {
     self.kind = kind
+    text = switch kind {
+    case .product(let name): "self/\(name)"
+    case .tree(let tree): "tree/\(tree)"
+    case .overlay(let tree): "self/overlay/\(tree)"
+    case .device(let product): "device/\(product)"
+    }
   }
 
   public static func product(_ name: String) -> ScopeRef { ScopeRef(.product(name)) }
@@ -130,28 +154,20 @@ public struct ScopeRef: Sendable, Hashable, Comparable, CustomStringConvertible 
   public static func device(_ product: String) -> ScopeRef { ScopeRef(.device(product)) }
 
   public init(_ text: String) throws(JSONError) {
-    let parts = text.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
-    guard text.isPrintableASCII, parts.allSatisfy({ !$0.isEmpty }) else { throw JSONError.shape("\(text) is not a scope reference") }
-    switch (parts.first, parts.count) {
-    case ("self", 3) where parts[1] == "overlay": self.init(.overlay(parts[2]))
-    case ("self", 2): self.init(.product(parts[1]))
-    case ("tree", 2): self.init(.tree(parts[1]))
-    case ("device", 2): self.init(.device(parts[1]))
-    default: throw JSONError.shape("\(text) is not a scope reference")
+    let name = { (prefix: String) -> String? in
+      guard text.hasPrefix(prefix) else { return nil }
+      let name = text.dropFirst(prefix.count)
+      return name.isEmpty || name.contains("/") ? nil : String(name)
     }
+    guard text.isPrintableASCII,
+          let kind = name("self/overlay/").map(Kind.overlay) ?? name("self/").map(Kind.product) ?? name("tree/").map(Kind.tree)
+            ?? name("device/").map(Kind.device)
+    else { throw JSONError.shape("\(text) is not a scope reference") }
+    self.init(kind)
   }
 
   public init(json: JSON) throws(JSONError) {
     try self.init(json.asString())
-  }
-
-  public var text: String {
-    switch kind {
-    case .product(let name): "self/\(name)"
-    case .tree(let tree): "tree/\(tree)"
-    case .overlay(let tree): "self/overlay/\(tree)"
-    case .device(let product): "device/\(product)"
-    }
   }
 
   // The tree a tree or overlay scope belongs to.
@@ -177,7 +193,7 @@ public struct ScopeRef: Sendable, Hashable, Comparable, CustomStringConvertible 
   public var json: JSON { .string(text) }
 
   public static func == (lhs: ScopeRef, rhs: ScopeRef) -> Bool { lhs.text.utf8.elementsEqual(rhs.text.utf8) }
-  public func hash(into hasher: inout Hasher) { hasher.combine(Array(text.utf8)) }
+  public func hash(into hasher: inout Hasher) { hasher.combine(utf8: text) }
   public static func < (lhs: ScopeRef, rhs: ScopeRef) -> Bool { lhs.text.utf8.lexicographicallyPrecedes(rhs.text.utf8) }
 }
 
