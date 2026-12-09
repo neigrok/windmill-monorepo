@@ -121,6 +121,15 @@ analytics_left_out=
 if [[ -n "$analytics_password" && ! "$analytics_password" =~ ^[0-9a-f]{64}$ ]]; then
   analytics_left_out='ANALYTICS_DB_PASSWORD is not 64 lowercase hex characters'
 fi
+# The analytics service's reader of the backend's database, windmill_analytics_reader, is provisioned by analytics-db
+# while ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are set, and analytics-db says how that went. A password
+# that is not hex is not taken: the live .env keeps its line, so analytics-db provisions the reader with the password it
+# has, `reader_password_refused` says why, and the run turns red once every other unit has passed.
+reader_password=$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' rendered.env)
+reader_password_refused=
+if [[ -n "$reader_password" && ! "$reader_password" =~ ^[0-9a-f]{64}$ ]]; then
+  reader_password_refused='ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters'
+fi
 candidate_env=.env.next
 verification=$(mktemp -d)
 trap 'rm -f "$candidate_env"; rm -rf "$verification"' EXIT
@@ -132,17 +141,20 @@ write_candidate() {
   printf '%s=%s\n' "$1" "$2" >> "$verification/candidate.env"
   mv "$verification/candidate.env" "$candidate_env"
 }
-# A service left out keeps every line the live deployment holds for it, so nothing of it changes.
-keep_live_analytics() {
+# What is left out keeps every line the live deployment holds for it, so nothing of it changes: the analytics service
+# its own lines and its reader's, and the reader its password.
+keep_live() {
   local key
-  for key in ANALYTICS_DB_PASSWORD ANALYTICS_INPUTS ANALYTICS_IMAGE; do
+  for key in "$@"; do
     sed "/^$key=/d" "$candidate_env" > "$verification/candidate.env"
     [[ ! -f .env ]] || grep "^$key=" .env >> "$verification/candidate.env" || true
     mv "$verification/candidate.env" "$candidate_env"
   done
 }
+analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_INPUTS ANALYTICS_IMAGE)
 cp rendered.env "$candidate_env"
-[[ -z "$analytics_left_out" ]] || keep_live_analytics
+[[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
+[[ -z "$reader_password_refused" ]] || keep_live ANALYTICS_READER_DB_PASSWORD
 prior_pg=$(live POSTGRES_PASSWORD | head -1)
 [[ -z "$prior_pg" ]] || write_candidate POSTGRES_PASSWORD "$prior_pg"
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
@@ -278,7 +290,7 @@ fi
 if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
   analytics_left_out=$unpinned
-  [[ -z "$analytics_left_out" ]] || keep_live_analytics
+  [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
 
 # The inspected images and sync minimum are approved before any migration or container changes.
@@ -465,9 +477,10 @@ start_subscriptions() {
 # does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
 # ai-db after subscriptions-db, read above, and analytics-db after ai-db. None waits on another service. Compose leaves
 # a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
-# first, `replacing` says how long, with nothing printed meanwhile.
+# first, `replacing` says how long, with nothing printed meanwhile. A one-shot that exits 3 provisioned the database and
+# not its reader (provision.sh): the service starts all the same, and the step returns 3 once it has passed.
 start_beside() {
-  local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome running container health
+  local name=$1 service=$2 provisioning=$3 pinned=$4 replacing=$5 provision outcome provisioned running container health
   if ! docker compose up -d --no-deps --pull never "$provisioning"; then
     printf 'FAIL %s database provisioning did not start; the backend is deployed and serving\n' "$name" >&2
     return 1
@@ -483,10 +496,17 @@ start_beside() {
     sleep 1
   done
   docker compose logs --no-log-prefix --tail 1 "$provisioning"
-  if [[ "$outcome" != 'exited 0' ]]; then
-    printf 'FAIL %s database provisioning did not succeed; the backend is deployed and serving\n' "$name" >&2
-    return 1
-  fi
+  case $outcome in
+    'exited 0') provisioned=0 ;;
+    'exited 3')
+      printf "FAIL %s database's reader provisioning did not succeed; the backend is deployed and serving\n" "$name" >&2
+      provisioned=3
+      ;;
+    *)
+      printf 'FAIL %s database provisioning did not succeed; the backend is deployed and serving\n' "$name" >&2
+      return 1
+      ;;
+  esac
   running=$(docker compose ps -q "$service" 2> /dev/null || true)
   if [[ -n "$running" && "$(docker inspect --format '{{.Image}}' "$running")" != "$(sed -n "s/^$pinned=//p" .env)" ]]; then
     printf 'NOTE %s service: its running container runs another image, so compose replaces it, %s\n' "$name" "$replacing"
@@ -514,6 +534,7 @@ start_beside() {
   else
     printf 'PASS %s service: healthy on its pinned image\n' "$name"
   fi
+  return "$provisioned"
 }
 start_analytics() {
   if [[ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq ai-db)")" != 'exited 0' ]]; then
@@ -530,21 +551,32 @@ subscriptions_status=$?
 (set -e; start_beside AI ai ai-db AI_IMAGE 'waiting up to 720 s for it to drain')
 ai_status=$?
 analytics_status=0
+reader_status=0
 if [[ -n "$analytics_left_out" ]]; then
   printf 'FAIL analytics service: %s, so its database is not provisioned and the service is not started; the backend is deployed and serving\n' \
     "$analytics_left_out" >&2
   analytics_status=1
 elif [[ -n "$analytics_password" ]]; then
   (set -e; start_analytics)
-  analytics_status=$?
+  case $? in
+    0) ;;
+    3) reader_status=1 ;;
+    *) analytics_status=1 ;;
+  esac
 else
   printf 'NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not started\n'
+fi
+if [[ -n "$reader_password_refused" ]]; then
+  printf 'FAIL analytics reader: %s, so the reader keeps the password it has; the backend is deployed and serving\n' \
+    "$reader_password_refused" >&2
+  reader_status=1
 fi
 set -e
 failed=
 [[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
 [[ $ai_status -eq 0 ]] || failed="${failed:+$failed, }the AI service"
 [[ $analytics_status -eq 0 ]] || failed="${failed:+$failed, }the analytics service"
+[[ $reader_status -eq 0 ]] || failed="${failed:+$failed, }the analytics reader"
 if [[ -n "$failed" ]]; then
   [[ "$failed" != *', '* ]] || failed="${failed%, *} and ${failed##*, }"
   printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2

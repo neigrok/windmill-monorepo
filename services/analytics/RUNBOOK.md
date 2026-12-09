@@ -22,7 +22,9 @@ ANALYTICS_TEST_DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:<port>/po
 
 `python3 backend/test/deploy/analytics_db_test.py`, from the repository root, provisions
 `windmill_analytics` beside the subscription and AI ledgers on the production compose file's Postgres and
-needs Docker with compose.
+needs Docker with compose. `python3 backend/test/deploy/analytics_reader_test.py` builds the backend's database from
+`backend/db/schema.sql` there, provisions the reader on it and calls every function as the reader, as Analytics CI's
+`backend-reader` job does.
 
 ## What it logs
 
@@ -185,6 +187,22 @@ once would open two budgets of that kind in every period both draw on; this serv
 The same hand read is what the stored samples are checked against: each pool's `ai.pool.spent`, `ai.pool.held`,
 `ai.pool.limit` and `ai.pool.resets_at` are the current period's `spent`, `held`, `limit` and `period.end`, in
 nano-USD and milliseconds.
+
+## Its reader of the backend's database
+
+`windmill_analytics_reader` may call the count functions in the schema `analytics_reader` of the backend's database,
+`windmill`, and nothing else; they count by day in the owner's time zone, `ANALYTICS_TIME_ZONE`. No process signs in
+as it yet. `analytics-db` provisions it on every deploy while `ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE`
+are set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`, `FAIL windmill_analytics_reader
+role: <what failed>`, `NOTE windmill_analytics_reader role: …` while either secret is empty, or `FAIL analytics
+reader: …` while the password is not 64 lowercase hex characters
+([deployment runbook](../../backend/deploy/README.md#the-reader-of-the-backends-database)). To call a function as the
+reader, from `~/windmill`:
+
+```sh
+PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose exec -T -e PGPASSWORD db \
+  psql "host=db user=windmill_analytics_reader dbname=windmill" -XAtc 'select analytics_reader.one_paying()'
+```
 
 ## Memory limit
 

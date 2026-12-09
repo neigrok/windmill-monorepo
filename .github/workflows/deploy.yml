@@ -89,6 +89,12 @@ jobs:
           # The password of windmill_analytics, the analytics service's database role: the analytics-db one-shot sets it and
           # the service signs in with it. Empty ⇒ the deploy neither provisions nor starts the service (backend/deploy/README.md).
           ANALYTICS_DB_PASSWORD: ${{ secrets.ANALYTICS_DB_PASSWORD }}
+          # The password of windmill_analytics_reader, the analytics service's reader of the backend's database: the
+          # analytics-db one-shot sets it. Empty ⇒ the deploy provisions no reader (backend/deploy/README.md).
+          ANALYTICS_READER_DB_PASSWORD: ${{ secrets.ANALYTICS_READER_DB_PASSWORD }}
+          # The owner's time zone, a secret so it appears in no public log: the reader's functions count by day in it.
+          # Empty ⇒ the deploy provisions no reader (backend/deploy/README.md).
+          ANALYTICS_TIME_ZONE: ${{ secrets.ANALYTICS_TIME_ZONE }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ vars.ACME_EMAIL }}
@@ -211,10 +217,17 @@ jobs:
             echo "Refusing to render — SUBSCRIPTIONS_DB_PASSWORD must be 64 lowercase hex characters (openssl rand -hex 32)."
             exit 1
           fi
-          # A malformed analytics password leaves only the analytics service out of the deploy, which deploy-production.sh
-          # reports; the value itself goes no further than this check.
+          # A malformed analytics password leaves only the analytics service out of the deploy, and a malformed reader
+          # password or time zone only its reader, which deploy-production.sh and analytics-db report; the value itself
+          # goes no further than this check.
           if [[ -n "$ANALYTICS_DB_PASSWORD" && ! "$ANALYTICS_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
             ANALYTICS_DB_PASSWORD=malformed
+          fi
+          if [[ -n "${ANALYTICS_READER_DB_PASSWORD:-}" && ! "$ANALYTICS_READER_DB_PASSWORD" =~ ^[0-9a-f]{64}$ ]]; then
+            ANALYTICS_READER_DB_PASSWORD=malformed
+          fi
+          if [[ -n "${ANALYTICS_TIME_ZONE:-}" && ! "$ANALYTICS_TIME_ZONE" =~ ^[A-Za-z0-9/_+-]{1,64}$ ]]; then
+            ANALYTICS_TIME_ZONE=malformed
           fi
           # A bearer secret is written to .env as it is, so it holds nothing compose would read as markup.
           if [[ -n "$SUBSCRIPTIONS_INTERNAL_TOKEN" && ! "$SUBSCRIPTIONS_INTERNAL_TOKEN" =~ ^[0-9a-f]{64}$ ]]; then
@@ -280,7 +293,7 @@ jobs:
             # What each unit is built from at that commit; deploy-production.sh keeps a unit this leaves unchanged.
             python3 backend/deploy/image_inputs.py "$IMAGE_TAG"
             for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD ANALYTICS_DB_PASSWORD \
-                       AI_PASS_KEYS AI_CARRY_KEY \
+                       ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \

@@ -79,7 +79,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
 | The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script every ledger one-shot runs | `deploy/subscriptions-db/` |
 | The AI ledger's `pg_hba.conf` rules, provisioned by the `ai-db` one-shot after subscription provisioning; shipped as `ai-db.next` and promoted with the compose file | `deploy/ai-db/` |
-| The analytics database's `pg_hba.conf` rules, provisioned by the `analytics-db` one-shot after AI provisioning; shipped as `analytics-db.next` and promoted with the compose file | `deploy/analytics-db/` |
+| The analytics database's `pg_hba.conf` rules, and the rules and SQL of its reader of the backend's database (`reader.pg_hba.conf`, `reader.sql`), provisioned by the `analytics-db` one-shot after AI provisioning; shipped as `analytics-db.next` and promoted with the compose file | `deploy/analytics-db/` |
 | Env keys the deploy renders | `deploy/.env.example` |
 
 ## One-time VPS bootstrap
@@ -135,6 +135,8 @@ there before dispatching again.
 | `AI_FUNDING_SECRET`, `AI_OPERATOR_SECRET` | Distinct 32–256 character bearer secrets; ASCII letters, digits, `_`, `-`. The funding secret also reaches the server, whose grant sweep funds each paid period's grant on the AI service's internal listener ([The AI service](#the-ai-service)) |
 | `SUBSCRIPTIONS_DB_PASSWORD` | The subscription database role's password, 64 lowercase hex characters ([below](#the-subscription-database)) |
 | `ANALYTICS_DB_PASSWORD` | Optional: the analytics database role's password, 64 lowercase hex characters; empty leaves the analytics service undeployed ([below](#the-analytics-service)) |
+| `ANALYTICS_READER_DB_PASSWORD` | Optional: the password of `windmill_analytics_reader`, the analytics service's reader of the backend's database, 64 lowercase hex characters; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
+| `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`), in which the reader's functions count days; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 
 **Variables** — same page → Variables:
@@ -363,11 +365,12 @@ out of the deploy as above. Once the AI service has had its turn, and only when 
 in `deploy/analytics-db/pg_hba.conf`, through the steps [The subscription database](#the-subscription-database) lists:
 the backend's role and every other ledger's role are refused the database, and its role every other database, over the
 network and the socket. Its block stands between `windmill_ai`'s and `windmill_subscriptions`'. The one-shot ends in
-`PASS windmill_analytics database: …` or `FAIL windmill_analytics database: <what failed>`. Once it has run, a
-`provision.sh` whose ledger list lacks `windmill_analytics` fails `subscriptions-db` and `ai-db` on that block, so a
-revert keeps `windmill_analytics` in the list, or first removes the block, `# BEGIN windmill_analytics` to `# END
-windmill_analytics`, from `pg_hba.conf` by hand. Then the deploy starts `analytics` and waits up to 60 s for it to
-turn healthy on its pinned image: `PASS analytics service: healthy on its pinned image`, or `… its running container
+`PASS windmill_analytics database: …` or `FAIL windmill_analytics database: <what failed>`, and then provisions the
+reader of the backend's database while its two secrets are set ([below](#the-reader-of-the-backends-database)). Once
+it has run, a `provision.sh` whose ledger list lacks `windmill_analytics` fails `subscriptions-db` and `ai-db` on that
+block, so a revert keeps `windmill_analytics` in the list, or first removes the block, `# BEGIN windmill_analytics` to
+`# END windmill_analytics`, from `pg_hba.conf` by hand. Then the deploy starts `analytics` and waits up to 60 s for it
+to turn healthy on its pinned image: `PASS analytics service: healthy on its pinned image`, or `… its running container
 kept, not recreated, …` when compose left it in place. A running container on another image is replaced after `NOTE
 analytics service: its running container runs another image, so compose replaces it, waiting up to 10 s for it to
 stop`; on SIGTERM the service ends within 5 s, whatever it was doing, and its lock goes with its session. When `ai-db`
@@ -391,6 +394,86 @@ refuses, and the service reports `source.read` with cause `status_401`.
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
 - **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat and the samples the
   service read.
+
+### The reader of the backend's database
+
+`windmill_analytics_reader` is the role the analytics service is to read the backend's database, `windmill`, as
+([analytics-service.md §3.2](../../docs/foundation/analytics-service.md)): it may call the functions in the schema
+`analytics_reader`, which return counts and nothing else, and reaches no table, column or other database. No process
+signs in as it yet; the service is not given its password. `analytics-db` provisions it in the same run as its ledger
+while two GitHub secrets are set: `ANALYTICS_READER_DB_PASSWORD`, 64 lowercase hex characters from `openssl rand -hex
+32`, and `ANALYTICS_TIME_ZONE`, the owner's time zone as Postgres names it, a secret so the zone appears in no public
+log. Once the ledger has passed, `provision.sh` takes a fourth step:
+
+1. It checks that the time zone is one `pg_timezone_names` holds. It puts the rules in
+   `deploy/analytics-db/reader.pg_hba.conf` in a block of their own, `# BEGIN windmill_analytics_reader` to `# END
+   windmill_analytics_reader`, between `windmill_analytics`' and `windmill_subscriptions`', with the checks, the
+   rename, the reload and the putting back of [step 1](#the-subscription-database), and waits until the reader is
+   refused the database `postgres`. The reader reaches `windmill` with its password over the network, and no database
+   over the cluster's socket or any other database by any path.
+2. It sets the role's password, then applies `deploy/analytics-db/reader.sql` in one transaction as `windmill`, with the
+   time zone: the role `windmill_analytics_definer`, which cannot log in, holds `SELECT` on the columns the functions
+   read and on nothing else; the schema `analytics_reader`, owned by it, holds the PL/pgSQL `SECURITY DEFINER`
+   functions below and no other, each with a fixed `search_path` and the owner's time zone, executable by the reader
+   alone; the reader may connect to `windmill` and do nothing else there; and `PUBLIC` loses `TEMPORARY` on `windmill`
+   and, in `windmill`, every advisory-lock function and the large-object writers `lo_create`, `lo_creat`,
+   `lo_from_bytea`, `lo_put`, `lowrite`, `lo_import` and `lo_open`. The backend's role owns the database and keeps
+   all of them. Each grant and revoke is read from the catalog and made only where it changes something, so a run
+   with nothing to change rewrites no table's privileges; the functions are made anew on every run.
+3. Over the network, the reader signs in to `windmill` and is refused every ledger's database and `postgres`, and
+   `windmill` still reaches its own. Read from the catalog, so a lock a migration holds does not hold the step up, the
+   reader holds no privilege on a table, view, sequence or column of `windmill`, may make no temporary table there and
+   create nothing in any schema, and may call no advisory-lock function or large-object writer.
+
+Each function counts in the owner's time zone, where a day runs from one midnight to the next:
+
+| Function | What it counts |
+| --- | --- |
+| `accounts_created(day date)` | Accounts created on `day` |
+| `accounts_active(day date, event_names text[])` | Accounts that recorded an event named in `event_names` on `day`, each once |
+| `events_cursor(before_at timestamptz)` | The highest id of an event recorded before the minute `before_at` falls in, or 0 |
+| `events_counted(after_id bigint, through_id bigint, event_name text)` | Events named `event_name` with an id past `after_id` and up to `through_id` |
+| `one_paying()` | Accounts whose production access holds now |
+| `one_periods_started(day date)` | Paid production periods that started on `day` |
+| `one_periods_refunded(day date)` | Paid production periods refunded on `day` |
+
+The account and period counts cover whole days, so no difference of two calls narrows an account's moment below a day.
+The two event functions together tell, for each event id, its name and the minute it was recorded, and never its
+account; that much is accepted, and no small count is held back.
+
+The reader holds at most 2 sessions, and each function waits at most 1 s for a lock whatever its session set, so a call
+never waits long behind a migration's lock. Each session starts with `statement_timeout` 5 s, `lock_timeout` 1 s and
+`idle_in_transaction_session_timeout` 10 s, which the session may change for itself. A session can therefore still
+hold a transaction open after a call, keeping a share lock on each table the call read: a compromised analytics
+container could stall a migration that needs one of those tables, and every backend query queued behind it, for as
+long as it holds that transaction. That risk stands.
+
+The step ends in `PASS windmill_analytics_reader role: provisioned, admitted to the database windmill alone` with
+`rules installed` or `rules unchanged`, or in `FAIL windmill_analytics_reader role: <what failed>`, and `analytics-db`
+then exits 3: its ledger passed and its reader did not. The deploy prints the one-shot's last line, which is then the
+reader's. After an exit 3 it prints `FAIL analytics database's reader provisioning did not succeed; …`, starts
+`analytics` all the same, and ends red with `FAIL deploy: the analytics reader did not pass; …` once every other unit
+has had its turn. A plain `docker compose up` reads an exit 3 as a failure and does not start `analytics`.
+
+While either secret is empty, nothing of the reader is made, and `analytics-db` ends in `NOTE
+windmill_analytics_reader role: <secret> is not set, so windmill_analytics_reader is not provisioned`. Emptying either
+once the reader exists keeps its role and its rules, takes its login away and ends its sessions: `… so
+windmill_analytics_reader cannot sign in`. Setting both again gives the login back. A time zone `pg_timezone_names`
+does not hold fails the step before it changes anything: `FAIL windmill_analytics_reader role: ANALYTICS_TIME_ZONE
+names no time zone Postgres knows, so the reader is left as it was`. The render passes a zone of more than 64
+characters, or of any character but letters, digits, `/`, `_`, `+` and `-`, on as the word `malformed`, and no line
+prints the zone. A password that is not 64 lowercase hex characters, which the render also passes on as `malformed`,
+is not taken: the live `.env` keeps its `ANALYTICS_READER_DB_PASSWORD` line, so `analytics-db` provisions the reader
+with the password it has, the run prints `FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex
+characters, so the reader keeps the password it has; the backend is deployed and serving`, and it ends red with `FAIL
+deploy: the analytics reader did not pass; …`.
+
+No function depends on a column, so a backend migration that drops or renames a column one reads still applies. That
+function then fails, and so does the reader's step, at the definer's grant on the column that went. Analytics CI's
+`backend-reader` job builds a database from `backend/db/schema.sql` and calls every function as the reader, so the pull
+request that changes the column fails first; it changes `reader.sql` with it. Once the reader's block stands in
+`pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
+block, so a revert keeps it known, or first removes the block from `pg_hba.conf` by hand.
 
 ## What a deploy replaces
 
@@ -609,6 +692,13 @@ docker compose up -d server
 docker compose up -d caddy
 ```
 
+While `.env` sets `ANALYTICS_DB_PASSWORD`, run `docker compose run --rm --no-deps -T analytics-db` next, before
+anything signs in as [the analytics reader](#the-reader-of-the-backends-database) again, and read its last line. The
+restore makes `windmill` anew, so `PUBLIC` holds `TEMPORARY` and every advisory-lock and large-object function there
+again, and `--no-owner --no-acl` leaves the schema `analytics_reader` and its `SECURITY DEFINER` functions owned by
+`windmill`, so each runs as the backend's role and every role may call it, until `reader.sql` puts back what the
+reader may and may not do. A deploy would do the same, but only when it next runs.
+
 Keep the restore directory as the receipt. If rotation times out, is interrupted or its answer is
 lost, retry **only the tool command** with those same two saved epochs. It locks `sync_meta` and
 commits one update; concurrent/repeated calls with the same pair return `already-applied` without
@@ -701,16 +791,18 @@ cluster, owned by a role of the same name. The `subscriptions-db` one-shot provi
 every `docker compose up`, so on every deploy and against the existing volume, as `migrate` applies the
 schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
 role's password and its rules; `ai-db` runs the same script for `windmill_ai`, and `analytics-db` for
-`windmill_analytics`. The script lives in the folder every ledger one-shot mounts, among those the deploy ships
+`windmill_analytics`, with three more for its reader ([The reader of the backend's
+database](#the-reader-of-the-backends-database)). The script lives in the folder every ledger one-shot mounts, among those the deploy ships
 and promotes with the compose file, so no folder of its own has to travel with them. Its `psql` connects as the
 backend does, as `windmill` over the network to the backend's database.
 
 1. It puts the rules in `deploy/subscriptions-db/pg_hba.conf` between lines starting
    `# BEGIN windmill_subscriptions` and `# END windmill_subscriptions` that each run replaces. The
-   ledgers' blocks (this one, `ai-db`'s `windmill_ai` and `analytics-db`'s `windmill_analytics`) lead the
-   cluster's `pg_hba.conf` in the order of their names, so `windmill_ai` stands first and any of the
-   one-shots, run again with its rules as they are, writes the file it found. A live file holding a ledger
-   block with no end, or a block marked as any ledger but the three, stops the run with the file as it was. The rewrite is written beside the live
+   ledgers' blocks (this one, `ai-db`'s `windmill_ai` and `analytics-db`'s `windmill_analytics`, with its reader's
+   `windmill_analytics_reader`) lead the cluster's `pg_hba.conf` in the order of their names, so `windmill_ai`
+   stands first and any of the one-shots, run again with its rules as they are, writes the file it found. A marker
+   names its block whole, so `windmill_analytics` never names `windmill_analytics_reader`. A live file holding a
+   block with no end, or a block marked as any name but those four, stops the run with the file as it was. The rewrite is written beside the live
    file and read by a Postgres the one-shot starts in its own `/tmp`, never the cluster's, with the
    rewrite as its `hba_file`; that Postgres's `pg_hba_file_rules` is what the checks below read, so
    comments, continued lines and included files count as they do for a connection. Every rule ahead
@@ -834,7 +926,8 @@ docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
 ```
 
 Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions`,
-`windmill_ai` and `windmill_analytics`.
+`windmill_ai` and `windmill_analytics`, and `windmill_analytics_reader` signs in to every database it may connect to,
+`postgres` among them, with no more than its privileges.
 
 ### Run it locally
 

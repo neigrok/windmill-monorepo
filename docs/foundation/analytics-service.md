@@ -114,14 +114,37 @@ never return a row of a table:
 - **`windmill_analytics_definer`**, a role that cannot log in, holds `SELECT` on a listed set of
   columns and owns the functions.
 - **The functions** live in the schema `analytics_reader`. Each is written in PL/pgSQL, is
-  `SECURITY DEFINER` with a fixed `search_path`, takes only times and integers, and returns only
-  counts. `EXECUTE` is revoked from `PUBLIC`.
+  `SECURITY DEFINER` with a fixed `search_path`, waits at most `READER_LOCK_TIMEOUT` for a lock whatever
+  its caller set, runs in the owner's time zone (`ANALYTICS_TIME_ZONE`, fixed when the reader is
+  provisioned), and returns only a count. `EXECUTE` is revoked from `PUBLIC`.
 - **`windmill_analytics_reader`**, the role the service logs in as, may connect to `windmill`, use the
   schema and execute the functions, and nothing else. Its HBA block admits it to `windmill` alone.
   `TEMPORARY` on `windmill` is revoked from `PUBLIC`, so it cannot create even a temporary table; the
-  backend's own role owns the database and keeps it. It runs with a `statement_timeout` of
-  `READER_STATEMENT_TIMEOUT` and a connection limit of 2. Its being read-only rests on these privileges,
-  not on `default_transaction_read_only`, which a session can turn off.
+  backend's own role owns the database and keeps it. In `windmill`, `PUBLIC` also loses the advisory
+  lock functions, where the backend takes its own locks, and the functions that write a large object.
+  Its being read-only rests on these privileges, not on `default_transaction_read_only`, which a session
+  can turn off.
+- **Its limits.** A connection limit of 2, and sessions that start with a `statement_timeout` of
+  `READER_STATEMENT_TIMEOUT`, a `lock_timeout` of `READER_LOCK_TIMEOUT` and an
+  `idle_in_transaction_session_timeout` of `READER_IDLE_TIMEOUT`. A session may change its own
+  defaults, so a reader that holds a transaction open can still keep a backend migration waiting on its
+  table; only the functions' lock wait holds whatever the session sets.
+
+The functions, each returning a `bigint` count:
+
+| Function | Counts |
+|---|---|
+| `accounts_created(day date)` | accounts created on `day` |
+| `accounts_active(day date, event_names text[])` | accounts that recorded an event named in `event_names` on `day`, each once |
+| `events_cursor(before_at timestamptz)` | the highest event `id` recorded before the minute `before_at` falls in, or 0 |
+| `events_counted(after_id bigint, through_id bigint, event_name text)` | events named `event_name` with an `id` past `after_id` and up to `through_id` |
+| `one_paying()` | accounts whose production access holds now |
+| `one_periods_started(day date)`, `one_periods_refunded(day date)` | paid periods started, or refunded, on `day` |
+
+A `day` runs from one midnight to the next in the owner's time zone. The functions are cut no finer
+than they must be, so that no difference of two calls places an account's moment within less than a
+day: an account is counted only by the day, and an event's time is told only to the minute, with its
+name and never its account. Small counts are given exactly; the owner needs them.
 
 The first columns the definer may read:
 
@@ -149,7 +172,7 @@ Two reads come from `events`:
   (`WINDMILL_EVENTS_RETENTION_DAYS`) or an account's erasure. `ts` is set when the inserting
   transaction starts, so the cursor moves only past rows older than `CURSOR_LAG`, which assumes every
   transaction that inserts events commits within it; the event intake's inserts are single short
-  statements.
+  statements. The cursor moves by whole minutes.
 - **Active accounts** (`accounts.active`). Distinct accounts cannot be added up across cursor steps
   without keeping ids, so each closed day is counted once, by one function, the morning after.
 
@@ -377,7 +400,10 @@ changes committed; the sender, the report clock and the Telegram poller run on l
 - **Its reader.** The same one-shot creates `windmill_analytics_definer`, `windmill_analytics_reader`,
   the schema and its functions, applies the grants and revokes everything else, each time it runs
   (§3.2). The ledger script makes one role for one database, so the reader's HBA block, admitting it to
-  `windmill` alone, is a step of its own.
+  `windmill` alone, is a step of its own. It provisions the reader while `ANALYTICS_READER_DB_PASSWORD`
+  and `ANALYTICS_TIME_ZONE` are both set; with either emptied, the reader can no longer sign in. A
+  reader that cannot be provisioned fails the deploy on its own and never keeps the service from
+  starting (P-1).
 - **Its container.** `analytics`, on the image `analytics-<sha>` that Backend CI publishes, on the
   compose network `default` (which reaches `db` and `ai:8085`), never on `internal-doors`. No host port,
   read-only root, a small `/tmp`, no Linux capabilities, no privilege escalation, core dumps off, a
@@ -386,7 +412,7 @@ changes committed; the sender, the report clock and the Telegram poller run on l
 - **Its secrets.** `ANALYTICS_DB_PASSWORD`, `ANALYTICS_READER_DB_PASSWORD`, `AI_READER_SECRET` (also
   given to `ai`), the three Telegram values and `ANALYTICS_TIME_ZONE`. Empty Telegram values leave the
   service running with nothing sent; an empty reader credential leaves that source unread, which counts
-as stale.
+  as stale.
 
 ### §10.3 What keeps the coupling honest
 
@@ -441,6 +467,8 @@ The service follows AGENTS.md, Observability.
 | `BACKEND_READ_EVERY` | 15 min |
 | `STALE_AFTER` | `ai` 10 min, `backend` 60 min |
 | `READER_STATEMENT_TIMEOUT` | 5 s |
+| `READER_LOCK_TIMEOUT` | 1 s |
+| `READER_IDLE_TIMEOUT` | 10 s |
 | `CURSOR_LAG` | 1 min |
 | `CLEAR_AFTER` | 3 evaluations |
 | `LEVEL_MARGIN` | 5 percentage points |

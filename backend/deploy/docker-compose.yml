@@ -96,7 +96,10 @@ services:
 
   # The analytics service's database, windmill_analytics, and its role of the same name (README.md, "The analytics
   # service"), provisioned by the script subscriptions-db runs, with ANALYTICS_DB_PASSWORD and the rules in
-  # analytics-db/pg_hba.conf. HBA has one writer at a time; ai-db finishes before this one starts.
+  # analytics-db/pg_hba.conf. In the same run, while ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are set, the
+  # script provisions the reader of the backend's database, windmill_analytics_reader, with the rules in
+  # analytics-db/reader.pg_hba.conf and the functions in analytics-db/reader.sql, which count by day in that zone. It
+  # exits 3 when only the reader failed. HBA has one writer at a time; ai-db finishes before this one starts.
   analytics-db:
     image: postgres:16
     restart: "no"
@@ -114,12 +117,15 @@ services:
       PGDATABASE: windmill
       PGCONNECT_TIMEOUT: "10"
       ANALYTICS_DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:-}
+      ANALYTICS_READER_DB_PASSWORD: ${ANALYTICS_READER_DB_PASSWORD:-}
+      ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./subscriptions-db:/subscriptions-db:ro
       - ./analytics-db:/analytics-db:ro
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",
-              "/analytics-db/pg_hba.conf"]
+              "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",
+              "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]
 
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
