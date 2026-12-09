@@ -319,7 +319,7 @@ foot turns to Retry.
 | `tile` | `routines` | `ok`, `failed` | |
 | `workout` | `fix` | `ok`, `refused`, `failed` | |
 | `workout` | `hide` | `ok`, `refused` | |
-| `workout` | `log_set` | `refused` (the log's rules refused the set at Log set, as a load under its movement's floor: nothing was logged, and the rack offers the next set; a set logged is `gym_set_logged`) | |
+| `workout` | `log_set` | `refused` (the log's rules refused the set at Log set, as a load under its movement's floor: nothing was logged, and the rack offers the next set) | |
 | `workout` | `movement_switch` | `ok` | |
 | `workout` | `open_coach` | `ok` | |
 | `workout` | `open_workout` | `ok` | |
