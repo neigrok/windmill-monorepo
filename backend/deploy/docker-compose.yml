@@ -379,7 +379,7 @@ services:
   analytics:
     image: ${ANALYTICS_IMAGE:-ghcr.io/neigrok/windmill-monorepo:analytics-${IMAGE_TAG:-latest}}
     restart: unless-stopped
-    # 4.7 times the 13.7 MiB it peaked at (services/analytics/RUNBOOK.md, "Memory limit"). Reaching it kills the process;
+    # 4.7 times the 13.5 MiB it peaked at (services/analytics/RUNBOOK.md, "Memory limit"). Reaching it kills the process;
     # restart: unless-stopped starts it again.
     mem_limit: 64m
     read_only: true

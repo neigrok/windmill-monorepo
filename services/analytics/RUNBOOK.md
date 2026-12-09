@@ -189,10 +189,10 @@ nano-USD and milliseconds.
 ## Memory limit
 
 Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's
-`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,356,480
-bytes (13.7 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
-read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting six
-Sentry events, until the source went stale; it stood at 11.3 MiB then, 8.1 MiB of it the process's own. It was
+`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104
+bytes (13.5 MiB) for the image built from this tree, in a container that started, migrated, took the lock, checked in,
+read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting it to
+Sentry once, until the source went stale; 8.1 MiB of it was the process's own. It was
 measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most two database sessions,
 the lock's and a reading's, one answer of the AI door, which it refuses past 4 MiB, and Sentry's queue, which holds at
 most 30 envelopes and drops the next while each send gives up after 2 s. The limit leaves 4.7 times the peak for what
