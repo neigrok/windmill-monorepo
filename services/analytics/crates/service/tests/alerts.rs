@@ -2,17 +2,18 @@
 mod fake_bot_api;
 mod support;
 
-use analytics_domain::{Backoff, UNSENT_AFTER};
+use analytics_domain::{Backoff, CLEAR_AFTER, UNSENT_AFTER};
 use analytics_service::cycle::Health;
-use analytics_service::{Pace, Service, rules_file, telemetry};
+use analytics_service::{Pace, Service, rules_file, telemetry, unix_now};
 use analytics_sources::{AiSource, ReaderSecret};
 use analytics_storage::Store;
 use analytics_telegram::Telegram;
 use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
 use sqlx::Connection;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use support::{Database, FakeDoor, Lines, unique};
+use support::{Database, FakeDoor, Lines, unique, until};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::filter_fn;
@@ -97,25 +98,12 @@ impl Running {
         pace: Pace,
     ) -> Self {
         if let Some(telegram) = &sink {
-            let store = Store::new(&database.url).unwrap();
-            let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
-            session.migrate().await.unwrap();
-            session.close().await;
-            let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
-            sqlx::query(
-                "INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, 0) \
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(&telegram.chat_digest().0[..])
-            .execute(&mut admin)
-            .await
-            .unwrap();
-            admin.close().await.unwrap();
+            tell(database, telegram).await;
         }
         Self::untold(database, door, secret, sink, pace)
     }
 
-    // The service as it starts on a chat not yet told that it writes to it.
+    // The service as it starts on a chat not yet told that it writes to it, judging the free pools' levels.
     fn untold(
         database: &Database,
         door: &FakeDoor,
@@ -123,6 +111,19 @@ impl Running {
         sink: Option<Telegram>,
         pace: Pace,
     ) -> Self {
+        Self::serve(Service {
+            store: Store::new(&database.url).unwrap(),
+            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret.to_owned())).unwrap()),
+            backend: None,
+            rules: rules_file::parse(LEVELS).unwrap(),
+            sink,
+            report: None,
+            pace,
+            health: Health::at(std::env::temp_dir().join(unique("analytics_health"))),
+        })
+    }
+
+    fn serve(service: Service) -> Self {
         let lines = Lines::default();
         let writer = lines.clone();
         let logs = tracing::subscriber::set_default(
@@ -133,16 +134,6 @@ impl Running {
                 .with(telemetry::json_lines(move || writer.clone())),
         );
         let stop = CancellationToken::new();
-        let service = Service {
-            store: Store::new(&database.url).unwrap(),
-            ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret.to_owned())).unwrap()),
-            backend: None,
-            rules: rules_file::parse(LEVELS).unwrap(),
-            sink,
-            report: None,
-            pace,
-            health: Health::at(std::env::temp_dir().join(unique("analytics_health"))),
-        };
         Self {
             lines,
             service: tokio::spawn(service.run(stop.clone())),
@@ -248,22 +239,42 @@ impl Given {
     }
 }
 
-// Until the store records what was last sent for alert 1 as `state`: a send's line is written before its record.
+// Migrates the store and keeps the chat `telegram` writes to as told that the service writes to it.
+async fn tell(database: &Database, telegram: &Telegram) {
+    let store = Store::new(&database.url).unwrap();
+    let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
+    session.migrate().await.unwrap();
+    session.close().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query(
+        "INSERT INTO telegram_connected (chat_digest, told_at_ms) VALUES ($1, 0) \
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(&telegram.chat_digest().0[..])
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    admin.close().await.unwrap();
+}
+
+// Until the store records what was last sent for every alert as `state`: a send's line is written before its record.
 async fn recorded(database: &Database, state: &str) {
     let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
     let started = Instant::now();
     loop {
-        let sent: Option<String> = sqlx::query_scalar("SELECT sent_state FROM alerts WHERE id = 1")
-            .fetch_optional(&mut admin)
-            .await
-            .unwrap()
-            .flatten();
-        if sent.as_deref() == Some(state) {
+        let (alerts, others): (i64, i64) = sqlx::query_as(
+            "SELECT count(*), count(*) FILTER (WHERE sent_state IS DISTINCT FROM $1) FROM alerts",
+        )
+        .bind(state)
+        .fetch_one(&mut admin)
+        .await
+        .unwrap();
+        if alerts > 0 && others == 0 {
             break;
         }
         assert!(
             started.elapsed() < Duration::from_secs(20),
-            "alert 1 was not recorded {state} within 20 s"
+            "{others} of {alerts} alerts were not recorded {state} within 20 s"
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
@@ -454,6 +465,342 @@ async fn an_alert_opened_by_a_reading_is_sent_acknowledged_from_its_button_edite
         "Owner",
         &secret,
     ] {
+        assert!(!text.contains(private), "the lines hold {private}:\n{text}");
+    }
+    database.finish().await;
+}
+
+// The catalog as the image ships it, judged after each reading of the AI source alone, so `one.refund`, which reads the
+// backend, is never judged here. Every pool it watches goes over its share and both fuses pause; the owner presses each
+// critical; then the pools fall to a few percent and the fuses close.
+#[tokio::test]
+async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_acknowledged_and_resolves()
+ {
+    // A message shows an instant of its own UTC day by its time alone, so a run that would cross midnight starts after it.
+    let day = 86_400_000;
+    let to_midnight = day - unix_now().0.rem_euclid(day);
+    if to_midnight < 180_000 {
+        tokio::time::sleep(Duration::from_millis(to_midnight as u64 + 1_000)).await;
+    }
+    // Every period ends a day and half an hour on, so each message says its pool resets `in 1 d 0 h`.
+    let period_end = unix_now().0 + day + 1_800_000;
+    // The AI's budgets with each pool the catalog watches at `used` percent of its limit in services/ai/config/tiers.toml,
+    // and both providers' fuses past the $20 hourly cap there and paused, or closed.
+    let budgets = |used: u32, paused: bool| {
+        let budget = |id, kind, limit: u32| {
+            json!({"id": id, "kind": kind, "period": {"start": period_end - 2 * day, "end": period_end},
+                   "limit": limit.to_string(), "spent": format!("{}", f64::from(limit * used) / 100.0), "held": "0"})
+        };
+        let fuse = |provider| match paused {
+            true => {
+                json!({"provider": provider, "spent": "20.000000001", "limit": "20", "paused": true})
+            }
+            false => json!({"provider": provider, "spent": "0", "limit": "20", "paused": false}),
+        };
+        json!({
+            "budgets": [budget(1, "free_day", 5), budget(2, "free_month", 100), budget(3, "background_month", 30)],
+            "fuses": [fuse("anthropic"), fuse("openai")],
+            "backgroundHour": {"spent": "0", "held": "0", "limit": "1"},
+        })
+    };
+    let database = Database::new().await;
+    let secret = unique("reader_secret_0123456789abcdefghij");
+    let door = FakeDoor::start(&secret, &budgets(96, true));
+    let fake = FakeBotApi::start();
+    let telegram = fake.telegram();
+    tell(&database, &telegram).await;
+    let running = Running::serve(Service {
+        store: Store::new(&database.url).unwrap(),
+        ai: Some(AiSource::new(&door.url, ReaderSecret::new(secret.clone())).unwrap()),
+        backend: None,
+        rules: rules_file::load(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/rules.toml"),
+        )
+        .unwrap(),
+        sink: Some(telegram),
+        report: None,
+        pace: pace(),
+        health: Health::at(std::env::temp_dir().join(unique("analytics_health"))),
+    });
+
+    // A fuse's alert opens once the fuse has been paused for its rule's minute less FLAG_TOLERANCE: half a minute.
+    until("the five alerts open", Duration::from_secs(60), || {
+        running.operations("alert.open").len() >= 5
+    })
+    .await;
+    running.sent("the five are sent", 5).await;
+    recorded(&database, "open").await;
+    for (update, message, alert) in [(1, 501, "1"), (2, 502, "2"), (3, 504, "4"), (4, 505, "5")] {
+        fake.push(press(update, message, alert));
+    }
+    running
+        .until("each critical is acknowledged", "alert.acknowledge", 4)
+        .await;
+    running
+        .until("each acknowledgement is edited in", "sink.edit", 4)
+        .await;
+    door.answer(&budgets(4, false));
+    running.sent("each resolution is sent", 10).await;
+    recorded(&database, "resolved").await;
+    let lines = running.stop().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    // Each alert's instants: when it opened and resolved, then as its messages show them, with the last reading it judged.
+    let alerts: Vec<(i64, i64, String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT opened_at_ms, resolved_at_ms, \
+         to_char(to_timestamp(opened_at_ms / 1000.0) AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC', \
+         to_char(to_timestamp(acknowledged_at_ms / 1000.0) AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC', \
+         to_char(to_timestamp(resolved_at_ms / 1000.0) AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC', \
+         to_char(to_timestamp(read_at_ms / 1000.0) AT TIME ZONE 'UTC', 'HH24:MI') || ' UTC' \
+         FROM alerts ORDER BY id",
+    )
+    .fetch_all(&mut admin)
+    .await
+    .unwrap();
+    let readings: Vec<i64> =
+        sqlx::query_scalar("SELECT DISTINCT read_at_ms FROM samples ORDER BY 1")
+            .fetch_all(&mut admin)
+            .await
+            .unwrap();
+    let (paused_first, paused_last): (i64, i64) = sqlx::query_as(
+        "SELECT min(read_at_ms), max(read_at_ms) FROM samples WHERE metric = 'ai.fuse.paused' AND value = 1",
+    )
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    let resets: String = sqlx::query_scalar(
+        "SELECT to_char(to_timestamp($1::bigint / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') || ' UTC'",
+    )
+    .bind(period_end)
+    .fetch_one(&mut admin)
+    .await
+    .unwrap();
+    admin.close().await.unwrap();
+
+    // The pools' alerts open at the first reading, over their shares, and the fuses' at the first that finds them paused
+    // half a minute; each resolves at the CLEAR_AFTER-th reading after the last that fired it.
+    let fuses_open = readings
+        .iter()
+        .copied()
+        .find(|at| at - paused_first >= 30_000)
+        .unwrap();
+    let cleared = readings
+        .iter()
+        .copied()
+        .filter(|at| *at > paused_last)
+        .nth(usize::from(CLEAR_AFTER) - 1)
+        .unwrap();
+    let lived: Vec<(i64, i64)> = alerts
+        .iter()
+        .map(|(opened, resolved, ..)| (*opened, *resolved))
+        .collect();
+    assert_eq!(
+        lived,
+        [
+            (paused_first, cleared),
+            (paused_first, cleared),
+            (paused_first, cleared),
+            (fuses_open, cleared),
+            (fuses_open, cleared)
+        ]
+    );
+    // Each alert by its id: its rule, the metric and subject it watches, its severity, and for a pool what the reading
+    // that fired it showed and what the last before its resolution did.
+    let pool = |spent: &str, limit: &str, share: u32| {
+        format!(
+            "Used: {spent} of {limit} ({share}%)\nSpent: {spent}, held: $0.00\nResets: in 1 d 0 h ({resets})\n"
+        )
+    };
+    let watched = [
+        (
+            "ai.free_day.level",
+            "ai.pool.spent",
+            "free_day",
+            "Critical",
+            pool("$4.80", "$5.00", 96),
+            pool("$0.20", "$5.00", 4),
+        ),
+        (
+            "ai.free_month.level",
+            "ai.pool.spent",
+            "free_month",
+            "Critical",
+            pool("$96.00", "$100.00", 96),
+            pool("$4.00", "$100.00", 4),
+        ),
+        (
+            "ai.background_month.level",
+            "ai.pool.spent",
+            "background_month",
+            "Warning",
+            pool("$28.80", "$30.00", 96),
+            pool("$1.20", "$30.00", 4),
+        ),
+        (
+            "ai.fuse.open",
+            "ai.fuse.paused",
+            "anthropic",
+            "Critical",
+            String::new(),
+            String::new(),
+        ),
+        (
+            "ai.fuse.open",
+            "ai.fuse.paused",
+            "openai",
+            "Critical",
+            String::new(),
+            String::new(),
+        ),
+    ];
+    #[derive(Clone, Copy)]
+    enum Shown {
+        Opened,
+        Acknowledged,
+        Resolved,
+        ResolvedQuietly,
+    }
+    // A message the bot was given for an alert, as its request carries it. The fake numbers the messages it is sent from
+    // 501, so an alert's first is 500 and its id.
+    let message = |alert: usize, shown: Shown, read: &str| {
+        let (rule, metric, subject, severity, fired, last) = &watched[alert - 1];
+        let (_, _, opened, acknowledged, resolved, judged) = &alerts[alert - 1];
+        let head =
+            |head: &str| format!("<b>{head}</b> · <code>{rule}</code>\n{metric} · {subject}\n");
+        let reached = severity.to_lowercase();
+        let acknowledged = acknowledged
+            .as_ref()
+            .map_or(String::new(), |at| format!("\nAcknowledged: {at}"));
+        let text = match shown {
+            Shown::Opened => format!("{}{fired}Read: {read}\nOpened: {opened}", head(severity)),
+            Shown::Acknowledged => format!(
+                "{}{fired}Read: {read}\nOpened: {opened}{acknowledged}",
+                head(severity)
+            ),
+            Shown::Resolved => format!(
+                "{}{last}Read: {judged}\nOpened: {opened}{acknowledged}\nResolved: {resolved}, reached {reached}",
+                head("Resolved")
+            ),
+            Shown::ResolvedQuietly => format!(
+                "{}Reached: {reached}\nOpened: {opened}\nResolved: {resolved}",
+                head("Resolved")
+            ),
+        };
+        let button = json!({"inline_keyboard": [[{"text": "Acknowledge", "callback_data": alert.to_string()}]]});
+        let (method, body) = match shown {
+            Shown::Opened => (
+                "sendMessage",
+                json!({"chat_id": FakeBotApi::CHAT, "text": text, "parse_mode": "HTML",
+                       "disable_notification": *severity == "Warning", "reply_markup": button}),
+            ),
+            Shown::Acknowledged | Shown::Resolved => (
+                "editMessageText",
+                json!({"chat_id": FakeBotApi::CHAT, "text": text, "parse_mode": "HTML", "message_id": 500 + alert}),
+            ),
+            Shown::ResolvedQuietly => (
+                "sendMessage",
+                json!({"chat_id": FakeBotApi::CHAT, "text": text, "parse_mode": "HTML", "disable_notification": true}),
+            ),
+        };
+        (method.to_owned(), body)
+    };
+    // The five open and are sent, the pools' first; each critical's press is edited in; then each resolution edits its
+    // alert's message and says so in a quiet one of its own.
+    let story = [
+        (1, Shown::Opened),
+        (2, Shown::Opened),
+        (3, Shown::Opened),
+        (4, Shown::Opened),
+        (5, Shown::Opened),
+        (1, Shown::Acknowledged),
+        (2, Shown::Acknowledged),
+        (4, Shown::Acknowledged),
+        (5, Shown::Acknowledged),
+        (1, Shown::Resolved),
+        (1, Shown::ResolvedQuietly),
+        (2, Shown::Resolved),
+        (2, Shown::ResolvedQuietly),
+        (3, Shown::Resolved),
+        (3, Shown::ResolvedQuietly),
+        (4, Shown::Resolved),
+        (4, Shown::ResolvedQuietly),
+        (5, Shown::Resolved),
+        (5, Shown::ResolvedQuietly),
+    ];
+    let given: Vec<(String, Value)> = fake
+        .requests()
+        .into_iter()
+        .filter(|(method, _)| method == "sendMessage" || method == "editMessageText")
+        .collect();
+    // The reading an alert's message shows before it resolves is the latest it judged when the sender made the message,
+    // which a reading each 100 ms moves on: one from the alert's opening to the last reading it judged.
+    let read = |index: usize, alert: usize| {
+        let (_, _, opened, _, _, judged) = &alerts[alert - 1];
+        given
+            .get(index)
+            .and_then(|(_, body)| body["text"].as_str())
+            .and_then(|text| text.lines().find_map(|line| line.strip_prefix("Read: ")))
+            .filter(|read| (opened.as_str()..=judged.as_str()).contains(read))
+            .unwrap_or("a reading the alert did not judge")
+            .to_owned()
+    };
+    let expected: Vec<(String, Value)> = story
+        .iter()
+        .enumerate()
+        .map(|(index, &(alert, shown))| message(alert, shown, &read(index, alert)))
+        .collect();
+    assert_eq!(given, expected);
+    let answers: Vec<Value> = fake
+        .requests()
+        .into_iter()
+        .filter(|(method, _)| method == "answerCallbackQuery")
+        .map(|(_, body)| body)
+        .collect();
+    assert_eq!(
+        answers,
+        ["q1", "q2", "q3", "q4"].map(|query| json!({"callback_query_id": query}))
+    );
+    let line = |operation: &str, door: &str, alert: usize, ended: Value| {
+        let (rule, metric, subject, severity, ..) = &watched[alert - 1];
+        let mut line = json!({"operation": operation, "product": "analytics", "door": door, "alert": alert,
+                              "rule": rule, "metric": metric, "subject": subject, "severity": severity.to_lowercase()});
+        line.as_object_mut()
+            .unwrap()
+            .extend(ended.as_object().unwrap().clone());
+        line
+    };
+    let lifecycle: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| line["operation"].as_str().unwrap().starts_with("alert."))
+        .map(|mut line| {
+            for noise in ["timestamp", "level", "message", "duration_ms"] {
+                line.as_object_mut().unwrap().remove(noise);
+            }
+            line
+        })
+        .collect();
+    let opened = [1, 2, 3, 4, 5].map(|alert| line("alert.open", "poll", alert, json!({})));
+    let acknowledged = [1, 2, 4, 5].map(|alert| {
+        line(
+            "alert.acknowledge",
+            "telegram",
+            alert,
+            json!({"outcome": "acknowledged"}),
+        )
+    });
+    let resolved = [1, 2, 3, 4, 5]
+        .map(|alert| line("alert.resolve", "poll", alert, json!({"reason": "clear"})));
+    assert_eq!(lifecycle, [&opened[..], &acknowledged, &resolved].concat());
+    let text = lines.text();
+    let chat = FakeBotApi::CHAT.to_string();
+    let owner = FakeBotApi::OWNER.to_string();
+    let texts = given
+        .iter()
+        .flat_map(|(_, body)| body["text"].as_str().unwrap().lines());
+    for private in [FakeBotApi::TOKEN, &chat[1..], &owner, &secret]
+        .into_iter()
+        .chain(texts)
+    {
         assert!(!text.contains(private), "the lines hold {private}:\n{text}");
     }
     database.finish().await;
