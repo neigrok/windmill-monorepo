@@ -151,19 +151,15 @@ test('every English count beside a word is a plural, so each language can agree 
     [['count'], ['shown'], [], []]);
 });
 
-// The arguments the settings page fills with a short day and month (`shortDayMonth`, shell/settings/format.js).
-const SHORT_DATES = ['date', 'since', 'created'];
-
-function periodsAfterDate(nodes) {
-  return nodes.flatMap((node, index) => {
+test('no settings message sets a period straight after a short date in a language whose short dates end in one, which would read as two', () => {
+  // The arguments the settings page fills with a short day and month (`shortDayMonth`, shell/settings/format.js).
+  const shortDates = ['date', 'since', 'created'];
+  const periodsAfterDate = (nodes) => nodes.flatMap((node, index) => {
     if (typeof node === 'string') return [];
     if (node.options) return Object.values(node.options).flatMap(periodsAfterDate);
     const next = nodes[index + 1];
-    return SHORT_DATES.includes(node.name) && typeof next === 'string' && next.startsWith('.') ? [node.name] : [];
+    return shortDates.includes(node.name) && typeof next === 'string' && next.startsWith('.') ? [node.name] : [];
   });
-}
-
-test('no settings message sets a period straight after a short date in a language whose short dates end in one, which would read as two', () => {
   const endsInPeriod = AVAILABLE_LOCALES.filter((locale) => {
     const format = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
     return Array.from({ length: 12 }, (_, month) => format.format(Date.UTC(2026, month, 14, 12))).some((date) => date.endsWith('.'));

@@ -98,9 +98,11 @@ export function closeAccountNotice(subscriptionStatus, subscription) {
   if (stores.length === 2) return { ...silent, kind: 'twice', stores, links };
   if (stores.length === 1) {
     const [entry] = named;
-    const alone = named.length === 1;
-    if (entry.state !== 'active') return { ...silent, kind: 'retrying', stores, date: alone ? entry.paymentFailedAt ?? null : null, links };
-    return { kind: 'renewing', stores, charge: alone ? entry.nextCharge ?? null : null, date: alone ? entry.nextChargeAt ?? null : null, links };
+    const facts = named.length === 1 ? entry : {};
+    if (entry.state === 'active') {
+      return { kind: 'renewing', stores, charge: facts.nextCharge ?? null, date: facts.nextChargeAt ?? null, links };
+    }
+    return { kind: 'retrying', stores, charge: null, date: facts.paymentFailedAt ?? null, links };
   }
   if (charging.length === 0 && governing.state === 'active' && governing.autoRenew === false && governing.store) {
     return { ...silent, kind: 'renewalOff', stores: [governing.store] };
