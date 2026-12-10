@@ -86,7 +86,8 @@ nothing. A failed frame is not tried again; its scope is pulled instead, so a pa
 frame's run as well as a later frame landing does. A settling slice's run ends when the scope's settling finishes. A
 change of the active replica (a sign-in, a sign-out, a re-identify) ends every run. A `sync_pull` the bounded queue drops
 at capacity is not sent again while its run lasts. The pull's `sync_pull_outcome` carries failure_kind http (with
-status) for a failed answer; offline, timeout, tls, transport or decode for a request that got none; the
+status) for a failed answer; decode for a 200 the engine cannot read; offline, timeout, tls or transport for a request that
+got none; the
 `sync_pull` kind (sqlite, storage, unloaded, unexpected) where a page chunk or a settling slice of the answer failed;
 and, for any other step of the round that fails, sqlite, storage or unloaded in storage and unexpected_admission
 otherwise. The status reads apart whether a replica a sign-out kept still holds work (`keptWork`): where a kept
