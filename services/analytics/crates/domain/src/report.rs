@@ -89,8 +89,9 @@ pub struct PoolUse {
 }
 
 // AI money by the AI service's periods (spec §7, R-6), over `day`, the last UTC day complete at the build, by its first
-// instant: each day pool at the day's last reading, each month pool at the latest reading by the build, how long each
-// fuse was paused in the day, and the day's highest background hour.
+// instant: each pool, of the day and of the month, at the day's last reading; how long each fuse was paused in the day
+// and the day's highest background hour, both counted from the day's readings alone, so `unread`, how long in the day
+// the AI source was stale, is time either may have missed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AiMoney {
     pub day: UnixMillis,
@@ -98,9 +99,11 @@ pub struct AiMoney {
     pub month_pools: [(Pool, Read<PoolUse>); 2],
     pub fuses: [(Provider, Read<Duration>); 2],
     pub background_hour: Read<i64>,
+    pub unread: Duration,
 }
 
-// The accounts of the report's date: created on it and over the seven days through it, and active on it by product.
+// The accounts of the report's date: created on it and over the seven days through it, and active on it by product; not
+// read while the backend source is not configured or has never been read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Accounts {
     pub created: Count,
@@ -108,7 +111,8 @@ pub struct Accounts {
     pub active: [(Product, Count); 3],
 }
 
-// Windmill One: the accounts paying in production by the build, and the paid periods started and refunded on the date.
+// Windmill One: the accounts paying in production by the build, and the paid periods started and refunded on the date;
+// not read while the backend source is not configured or has never been read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WindmillOne {
     pub paying: Read<i64>,
@@ -151,8 +155,9 @@ pub struct Alerting {
 
 // What a daily report built at an instant reads from the store (spec §7): the AI metrics of the UTC day it reports, from
 // the day's start through STALE_AFTER past its end so the day's last fuse reading has its next; each metric whose latest
-// sample by the build it shows; each source's reading instants from the last before the date began through the build;
-// the closed days from six before the date through it; and every alert not resolved before the date began.
+// sample by the build it shows; each source's reading instants from the last before the date or the UTC day began,
+// whichever is earlier, through the build; the closed days from six before the date through it; and every alert not
+// resolved before the date began.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportReads {
     pub day: Vec<Metric>,
@@ -170,22 +175,18 @@ impl ReportReads {
         let utc_day = utc_day(at);
         let mut day: Vec<Metric> = DAY_POOLS
             .iter()
+            .chain(&MONTH_POOLS)
             .flat_map(|&pool| [Metric::PoolSpent(pool), Metric::PoolLimit(pool)])
             .collect();
         day.extend(Provider::ALL.map(Metric::FusePaused));
         day.push(Metric::BackgroundHourUsed);
-        let mut latest: Vec<Metric> = MONTH_POOLS
-            .iter()
-            .flat_map(|&pool| [Metric::PoolSpent(pool), Metric::PoolLimit(pool)])
-            .collect();
-        latest.push(Metric::OnePaying);
         Self {
             day,
             day_since: utc_day,
             day_until: UnixMillis(utc_day.0 + UTC_DAY_MS + millis(Source::Ai.stale_after())),
-            latest,
+            latest: vec![Metric::OnePaying],
             at,
-            readings_since: covers.start,
+            readings_since: covers.start.min(utc_day),
             days: (Day(covers.day.0 - 6), covers.day),
             alerts_since: covers.start,
         }
@@ -221,14 +222,20 @@ const MONTH_POOLS: [Pool; 2] = [Pool::FreeMonth, Pool::BackgroundMonth];
 
 impl DailyReport {
     // The report of `covers`, built at `at` from what the store held, where `configured` names the sources the service
-    // reads: a source not configured has every number not read.
+    // reads: a source not configured, or never read, has every number not read.
     pub fn new(
         covers: ReportDay,
         at: UnixMillis,
         configured: &[Source],
         observed: &Observed,
     ) -> Self {
-        let reads = |source: Source| configured.contains(&source);
+        let reads = |source: Source| {
+            configured.contains(&source)
+                && observed
+                    .readings
+                    .iter()
+                    .any(|(read, read_at)| *read == source && *read_at <= at)
+        };
         Self {
             period: covers.day,
             built_at: at,
@@ -241,12 +248,11 @@ impl DailyReport {
 }
 
 impl AiMoney {
-    fn new(at: UnixMillis, configured: bool, observed: &Observed) -> Self {
+    fn new(at: UnixMillis, read: bool, observed: &Observed) -> Self {
         let start = utc_day(at);
         let end = UnixMillis(start.0 + UTC_DAY_MS);
         let none = Vec::new();
-        let day = if configured { &observed.day } else { &none };
-        let latest = if configured { &observed.latest } else { &none };
+        let day = if read { &observed.day } else { &none };
         let series = |metric: Metric| -> Vec<(UnixMillis, i64)> {
             let mut points: Vec<(UnixMillis, i64)> = day
                 .iter()
@@ -272,24 +278,13 @@ impl AiMoney {
                 (read_at, PoolUse { spent, limit })
             })
         };
-        let day_pools = DAY_POOLS.map(|pool| {
+        let pool_at_end = |pool: Pool| {
             let spent = of_day(Metric::PoolSpent(pool)).last().copied();
             let limits = of_day(Metric::PoolLimit(pool));
             (pool, Read::new(Source::Ai, used(spent, &limits), end))
-        });
-        let latest_of = |metric: Metric| {
-            latest
-                .iter()
-                .filter(|(read_at, sample)| sample.metric == metric && *read_at <= at)
-                .map(|(read_at, sample)| (*read_at, sample.value))
-                .max_by_key(|(read_at, _)| *read_at)
         };
-        let month_pools = MONTH_POOLS.map(|pool| {
-            let spent = latest_of(Metric::PoolSpent(pool));
-            let limits: Vec<(UnixMillis, i64)> =
-                latest_of(Metric::PoolLimit(pool)).into_iter().collect();
-            (pool, Read::new(Source::Ai, used(spent, &limits), at))
-        });
+        let day_pools = DAY_POOLS.map(pool_at_end);
+        let month_pools = MONTH_POOLS.map(pool_at_end);
         // Each reading with the fuse up counts the time to the fuse's next reading, at most STALE_AFTER and never past
         // the day's end.
         let stale_after = millis(Source::Ai.stale_after());
@@ -318,6 +313,13 @@ impl AiMoney {
         let hours = of_day(Metric::BackgroundHourUsed);
         let peak = hours.iter().map(|(_, used)| *used).max();
         let background_hour = peak.zip(hours.last().map(|(read_at, _)| *read_at));
+        let unread = match read {
+            true => Stretch::of(Source::Ai, (start, end), at, &observed.readings)
+                .iter()
+                .map(|stretch| stretch.until.0 - stretch.from.0)
+                .sum(),
+            false => 0,
+        };
         Self {
             day: start,
             day_pools,
@@ -328,13 +330,14 @@ impl AiMoney {
                 background_hour.map(|(peak, read_at)| (read_at, peak)),
                 end,
             ),
+            unread: Duration::from_millis(u64::try_from(unread).unwrap_or(0)),
         }
     }
 }
 
 impl Accounts {
-    fn new(day: Day, configured: bool, counts: &[(Day, Sample)]) -> Self {
-        if !configured {
+    fn new(day: Day, read: bool, counts: &[(Day, Sample)]) -> Self {
+        if !read {
             return Self {
                 created: Count::NotRead,
                 week: Week::NotRead,
@@ -361,8 +364,8 @@ impl Accounts {
 }
 
 impl WindmillOne {
-    fn new(day: Day, at: UnixMillis, configured: bool, observed: &Observed) -> Self {
-        if !configured {
+    fn new(day: Day, at: UnixMillis, read: bool, observed: &Observed) -> Self {
+        if !read {
             return Self {
                 paying: Read::NotRead,
                 started: Count::NotRead,
@@ -423,7 +426,9 @@ impl Alerting {
         let mut stale: Vec<Stretch> = Source::ALL
             .into_iter()
             .filter(|source| configured.contains(source))
-            .flat_map(|source| Stretch::of(source, covers, at, &observed.readings))
+            .flat_map(|source| {
+                Stretch::of(source, (covers.start, covers.end), at, &observed.readings)
+            })
             .collect();
         stale.sort_by_key(|stretch| stretch.from);
         Self {
@@ -439,11 +444,11 @@ impl Alerting {
 }
 
 impl Stretch {
-    // The stretches of `covers` up to `at` in which `source` was stale, from the instants of its readings: a source with
-    // no reading before the date is stale from the date's start until its first.
+    // The stretches between `within`'s instants, up to `at`, in which `source` was stale, from the instants of its
+    // readings: a source with no reading before the first instant is stale from it until its first.
     fn of(
         source: Source,
-        covers: ReportDay,
+        (start, end): (UnixMillis, UnixMillis),
         at: UnixMillis,
         readings: &[(Source, UnixMillis)],
     ) -> Vec<Self> {
@@ -457,8 +462,8 @@ impl Stretch {
         instants.dedup();
         let mut stale: Vec<(i64, i64)> = Vec::new();
         match instants.first() {
-            Some(&first) if first > covers.start.0 => stale.push((covers.start.0, first)),
-            None => stale.push((covers.start.0, at.0)),
+            Some(&first) if first > start.0 => stale.push((start.0, first)),
+            None => stale.push((start.0, at.0)),
             Some(_) => {}
         }
         for pair in instants.windows(2) {
@@ -467,7 +472,7 @@ impl Stretch {
         if let Some(&last) = instants.last() {
             stale.push((last.saturating_add(stale_after), at.0));
         }
-        let (start, end) = (covers.start.0, covers.end.0.min(at.0));
+        let (start, end) = (start.0, end.0.min(at.0));
         stale
             .into_iter()
             .map(|(from, until)| (from.max(start), until.min(end)))
@@ -595,22 +600,21 @@ mod tests {
                 read(1435, Metric::FusePaused(Provider::Anthropic), 0),
                 read(1435, Metric::FusePaused(Provider::OpenAi), 0),
                 read(1435, Metric::BackgroundHourUsed, 100_000_000),
-            ],
-            latest: vec![
-                read(1979, Metric::PoolSpent(Pool::FreeMonth), 30_000_000_000),
-                read(1979, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+                read(1435, Metric::PoolSpent(Pool::FreeMonth), 30_000_000_000),
+                read(1435, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
                 read(
-                    1979,
+                    1435,
                     Metric::PoolSpent(Pool::BackgroundMonth),
                     4_000_000_000,
                 ),
                 read(
-                    1979,
+                    1435,
                     Metric::PoolLimit(Pool::BackgroundMonth),
                     50_000_000_000,
                 ),
-                read(1975, Metric::OnePaying, 3),
+                read(1442, Metric::PoolSpent(Pool::FreeMonth), 31_000_000_000),
             ],
+            latest: vec![read(1975, Metric::OnePaying, 3)],
             readings: both,
             counts: [
                 counted(20_789, Metric::AccountsCreated, 100),
@@ -725,6 +729,7 @@ mod tests {
                         (Provider::OpenAi, Read::Current(Duration::ZERO)),
                     ],
                     background_hour: Read::Current(900_000_000),
+                    unread: Duration::ZERO,
                 },
                 accounts: Accounts {
                     created: Count::Counted(7),
@@ -776,7 +781,8 @@ mod tests {
     }
 
     #[test]
-    fn an_ai_source_stale_for_the_end_of_the_day_shows_each_day_number_with_its_last_reading() {
+    fn an_ai_source_stale_for_the_end_of_the_day_shows_each_number_of_the_day_with_its_last_reading_and_the_time_unread()
+     {
         let mut readings = readings(Source::Ai, -5, 1200, 5);
         readings.extend([(Source::Ai, minute(1975)), (Source::Ai, minute(1980))]);
         let observed = Observed {
@@ -787,10 +793,8 @@ mod tests {
                 read(1200, Metric::FusePaused(Provider::Anthropic), 0),
                 read(1200, Metric::FusePaused(Provider::OpenAi), 1),
                 read(1200, Metric::BackgroundHourUsed, 50_000_000),
-            ],
-            latest: vec![
-                read(1975, Metric::PoolSpent(Pool::FreeMonth), 20_000_000_000),
-                read(1975, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+                read(1200, Metric::PoolSpent(Pool::FreeMonth), 20_000_000_000),
+                read(1200, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
                 read(
                     1200,
                     Metric::PoolSpent(Pool::BackgroundMonth),
@@ -832,10 +836,13 @@ mod tests {
                 month_pools: [
                     (
                         Pool::FreeMonth,
-                        Read::Current(PoolUse {
-                            spent: 20_000_000_000,
-                            limit: Some(100_000_000_000)
-                        })
+                        Read::Stale {
+                            value: PoolUse {
+                                spent: 20_000_000_000,
+                                limit: Some(100_000_000_000)
+                            },
+                            read_at: minute(1200)
+                        }
                     ),
                     (
                         Pool::BackgroundMonth,
@@ -868,6 +875,7 @@ mod tests {
                     value: 50_000_000,
                     read_at: minute(1200)
                 },
+                unread: Duration::from_secs(230 * 60),
             }
         );
         assert_eq!(
@@ -950,6 +958,7 @@ mod tests {
                         (Provider::OpenAi, Read::NotRead)
                     ],
                     background_hour: Read::NotRead,
+                    unread: Duration::ZERO,
                 },
                 Accounts {
                     created: Count::NotRead,
@@ -1088,6 +1097,116 @@ mod tests {
                     },
                 ],
                 0
+            )
+        );
+    }
+
+    #[test]
+    fn the_paused_time_and_the_peak_carry_the_time_the_ai_was_unread_in_its_utc_day_though_the_owners_date_missed_it()
+     {
+        let mut day = Vec::new();
+        let mut readings = Vec::new();
+        for at in (-5..=38 * 60).filter(|at| !(30..270).contains(at)) {
+            readings.push((Source::Ai, minute(at)));
+            if (0..24 * 60).contains(&at) {
+                let paused = i64::from((20..300).contains(&at));
+                day.push(read(at, Metric::FusePaused(Provider::Anthropic), paused));
+                day.push(read(at, Metric::BackgroundHourUsed, 1_000_000_000));
+            }
+        }
+        let west = ReportDay {
+            day: Day(20_796),
+            start: minute(5 * 60),
+            end: minute(29 * 60),
+        };
+        let observed = Observed {
+            day,
+            readings,
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(west, minute(38 * 60), &[Source::Ai], &observed);
+
+        assert_eq!(
+            (
+                report.ai.fuses[0],
+                report.ai.background_hour,
+                report.ai.unread,
+                report.alerts.stale
+            ),
+            (
+                (
+                    Provider::Anthropic,
+                    Read::Current(Duration::from_secs((9 + 10 + 30) * 60))
+                ),
+                Read::Current(1_000_000_000),
+                Duration::from_secs((270 - 39) * 60),
+                Vec::new()
+            )
+        );
+    }
+
+    #[test]
+    fn a_month_pool_shows_its_last_reading_of_the_utc_day_and_never_one_of_the_next_month() {
+        let observed = Observed {
+            day: vec![
+                read(1439, Metric::PoolSpent(Pool::FreeMonth), 99_000_000_000),
+                read(1439, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+                read(1445, Metric::PoolSpent(Pool::FreeMonth), 500_000_000),
+                read(1445, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+            ],
+            readings: readings(Source::Ai, -5, 33 * 60, 1),
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[Source::Ai], &observed);
+
+        assert_eq!(
+            report.ai.month_pools,
+            [
+                (
+                    Pool::FreeMonth,
+                    Read::Current(PoolUse {
+                        spent: 99_000_000_000,
+                        limit: Some(100_000_000_000)
+                    })
+                ),
+                (Pool::BackgroundMonth, Read::NotRead),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_number_of_a_configured_source_never_read_is_not_read_and_it_is_stale_all_date() {
+        let observed = Observed {
+            counts: vec![counted(20_796, Metric::AccountsCreated, 5)],
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[Source::Backend], &observed);
+
+        assert_eq!(
+            (report.accounts, report.one, report.alerts.stale),
+            (
+                Accounts {
+                    created: Count::NotRead,
+                    week: Week::NotRead,
+                    active: [
+                        (Product::Roadmap, Count::NotRead),
+                        (Product::Journal, Count::NotRead),
+                        (Product::Gym, Count::NotRead),
+                    ],
+                },
+                WindmillOne {
+                    paying: Read::NotRead,
+                    started: Count::NotRead,
+                    refunded: Count::NotRead
+                },
+                vec![Stretch {
+                    source: Source::Backend,
+                    from: minute(0),
+                    until: minute(24 * 60)
+                }],
             )
         );
     }

@@ -42,12 +42,23 @@ pub enum ReportDelivery {
 impl Session {
     // The daily report's clock at `at` in `zone` (spec §7), as Postgres decides it, the zone a bound parameter alone: the
     // owner's REPORT_AT today once it has passed and yesterday's until then, the date before it and that date's
-    // midnights, and the next REPORT_AT.
+    // midnights, and the next REPORT_AT. None for a zone the service does not take: one Postgres does not name in
+    // `pg_timezone_names`, or one it also reads as an abbreviation of a fixed offset, UTC and GMT aside, which mean the same
+    // either way. The deploy's analytics-db step (backend/deploy/subscriptions-db/provision.sh) asks the same.
     pub async fn report_clock(
         &mut self,
         zone: &TimeZone,
         at: UnixMillis,
-    ) -> Result<ReportClock, StoreError> {
+    ) -> Result<Option<ReportClock>, StoreError> {
+        let known = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT FROM pg_timezone_names WHERE name = $1) \
+               AND ($1 IN ('UTC', 'GMT') OR NOT EXISTS (SELECT FROM pg_timezone_abbrevs WHERE abbrev = $1))",
+        )
+        .bind(zone.name())
+        .fetch_one(&mut self.connection);
+        if !bounded(self.deadline, known).await? {
+            return Ok(None);
+        }
         let load = sqlx::query_as::<_, (i32, i64, i64, i64, i64)>(
             "WITH local AS (SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date AS today), \
              due AS (SELECT CASE \
@@ -65,7 +76,7 @@ impl Session {
         .bind(REPORT_AT.as_secs_f64())
         .fetch_one(&mut self.connection);
         let (day, due, start, end, next) = bounded(self.deadline, load).await?;
-        Ok(ReportClock {
+        Ok(Some(ReportClock {
             due: UnixMillis(due),
             covers: ReportDay {
                 day: Day(day),
@@ -73,13 +84,14 @@ impl Session {
                 end: UnixMillis(end),
             },
             next: UnixMillis(next),
-        })
+        }))
     }
 
-    // Whether a report of `kind` for `period` is kept.
+    // Whether a report of `kind` for `period`, or for a later date, is kept: once one is, an earlier date is never
+    // reported, though a wall clock stepped back or a zone moved west owes it again.
     pub async fn reported(&mut self, kind: ReportKind, period: Day) -> Result<bool, StoreError> {
         let load = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM reports WHERE kind = $1 AND period = date '1970-01-01' + $2::int4)",
+            "SELECT EXISTS (SELECT FROM reports WHERE kind = $1 AND period >= date '1970-01-01' + $2::int4)",
         )
         .bind(kind.as_str())
         .bind(period.0)
@@ -225,8 +237,8 @@ impl Session {
 }
 
 impl Lock {
-    // Keeps a report on the lock's session, so only while the process holds the lock (INV-8), unless one of its kind and
-    // period is kept already, which stands: its id, or none when one stood.
+    // Keeps a report on the lock's session, so only while the process holds the lock (INV-8), unless one of its kind for
+    // its period or a later one is kept already, which stands: its id, or none when one stood.
     pub async fn keep_report(
         &mut self,
         kind: ReportKind,
@@ -236,7 +248,8 @@ impl Lock {
             serde_json::to_string(&Numbers::of(report)).map_err(|_| StoreError::Decode)?;
         let insert = sqlx::query_scalar::<_, i64>(
             "INSERT INTO reports (kind, period, built_at_ms, numbers) \
-             VALUES ($1, date '1970-01-01' + $2::int4, $3, $4::jsonb) \
+             SELECT $1, date '1970-01-01' + $2::int4, $3, $4::jsonb \
+             WHERE NOT EXISTS (SELECT FROM reports WHERE kind = $1 AND period >= date '1970-01-01' + $2::int4) \
              ON CONFLICT (kind, period) DO NOTHING RETURNING id",
         )
         .bind(kind.as_str())
@@ -311,6 +324,7 @@ struct AiNumbers {
     month_pools: Vec<(String, Figure<PoolNumbers>)>,
     fuses: Vec<(String, Figure<u64>)>,
     background_hour: Figure<i64>,
+    unread_ms: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -423,6 +437,7 @@ impl Numbers {
                     })
                     .collect(),
                 background_hour: Figure::of(ai.background_hour, |peak| peak),
+                unread_ms: u64::try_from(ai.unread.as_millis()).unwrap_or(u64::MAX),
             },
             accounts: AccountNumbers {
                 created: DayNumber::of(accounts.created),
@@ -524,6 +539,7 @@ impl Numbers {
                     read.read(Duration::from_millis)
                 })?,
                 background_hour: ai.background_hour.read(|peak| peak),
+                unread: Duration::from_millis(ai.unread_ms),
             },
             accounts: Accounts {
                 created: accounts.created.count(),

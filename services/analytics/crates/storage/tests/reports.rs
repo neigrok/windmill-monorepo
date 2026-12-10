@@ -124,6 +124,7 @@ fn a_report(period: Day) -> DailyReport {
                 ),
             ],
             background_hour: Read::Current(900_000_000),
+            unread: Duration::from_secs(230 * 60),
         },
         accounts: Accounts {
             created: Count::Counted(7),
@@ -328,13 +329,60 @@ async fn the_report_clock_is_the_owners_nine_oclock_and_the_date_before_it_in_ut
         read.push(session.report_clock(&zone, UnixMillis(*at)).await.unwrap());
     }
 
-    assert_eq!(read, cases.map(|(_, _, clock)| clock));
+    assert_eq!(read, cases.map(|(_, _, clock)| Some(clock)));
     session.close().await;
     database.finish().await;
 }
 
 #[tokio::test]
-async fn a_report_is_kept_once_for_its_date_and_loads_back_with_every_number_it_showed() {
+async fn a_zone_postgres_does_not_name_or_also_reads_as_a_fixed_abbreviation_has_no_clock_and_utc_and_gmt_do()
+ {
+    let database = Database::new().await;
+    let (store, lock) = database.locked().await;
+    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let zones = [
+        "UTC",
+        "GMT",
+        "Europe/Berlin",
+        "CET",
+        "EST",
+        "utc",
+        "Mars/Olympus_Mons",
+        "FAKE-08:59:57",
+        "",
+    ];
+
+    let mut answered = Vec::new();
+    for zone in zones {
+        let clock = session
+            .report_clock(&TimeZone::new(zone.to_owned()), minute(33 * 60))
+            .await
+            .unwrap();
+        answered.push((zone, clock.is_some()));
+    }
+
+    assert_eq!(
+        answered,
+        [
+            ("UTC", true),
+            ("GMT", true),
+            ("Europe/Berlin", true),
+            ("CET", false),
+            ("EST", false),
+            ("utc", false),
+            ("Mars/Olympus_Mons", false),
+            ("FAKE-08:59:57", false),
+            ("", false),
+        ]
+    );
+    drop(lock);
+    session.close().await;
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_report_is_kept_once_for_its_date_and_never_after_a_later_one_and_loads_back_with_every_number_it_showed()
+ {
     let database = Database::new().await;
     let (store, mut lock) = database.locked().await;
     let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
@@ -348,6 +396,10 @@ async fn a_report_is_kept_once_for_its_date_and_loads_back_with_every_number_it_
         ..a_report(Day(20_795))
     };
 
+    let earlier = lock
+        .keep_report(ReportKind::Daily, &not_read)
+        .await
+        .unwrap();
     let kept = lock.keep_report(ReportKind::Daily, &first).await.unwrap();
     let again = lock
         .keep_report(
@@ -359,27 +411,21 @@ async fn a_report_is_kept_once_for_its_date_and_loads_back_with_every_number_it_
         )
         .await
         .unwrap();
-    let earlier = lock
-        .keep_report(ReportKind::Daily, &not_read)
+    let older = lock
+        .keep_report(ReportKind::Daily, &a_report(Day(20_794)))
         .await
         .unwrap();
-    let reported = [
-        session
-            .reported(ReportKind::Daily, Day(20_796))
-            .await
-            .unwrap(),
-        session
-            .reported(ReportKind::Daily, Day(20_797))
-            .await
-            .unwrap(),
-    ];
+    let mut reported = Vec::new();
+    for day in [20_794, 20_796, 20_797] {
+        reported.push(session.reported(ReportKind::Daily, Day(day)).await.unwrap());
+    }
 
-    let (Some(kept), None, Some(earlier)) = (kept, again, earlier) else {
+    let (Some(earlier), Some(kept), None, None) = (earlier, kept, again, older) else {
         panic!(
-            "the first report of a date is kept and a second is not: {kept:?} {again:?} {earlier:?}"
+            "a date's first report is kept unless a later one is: {earlier:?} {kept:?} {again:?} {older:?}"
         );
     };
-    assert_eq!(reported, [true, false]);
+    assert_eq!(reported, [true, true, false]);
     assert_eq!(
         session.unfinished_reports().await.unwrap(),
         Reports {
@@ -553,7 +599,7 @@ async fn a_report_whose_numbers_this_build_cannot_read_is_listed_by_id_and_date_
 }
 
 #[tokio::test]
-async fn a_report_reads_its_utc_days_ai_samples_the_latest_by_the_build_each_sources_readings_its_week_and_the_alerts_it_may_list()
+async fn a_report_reads_its_utc_days_ai_samples_the_latest_paying_by_the_build_each_sources_readings_its_week_and_the_alerts_it_may_list()
  {
     let database = Database::new().await;
     let (store, mut lock) = database.locked().await;
@@ -566,7 +612,7 @@ async fn a_report_reads_its_utc_days_ai_samples_the_latest_by_the_build_each_sou
         (Metric::FusePaused(Provider::Anthropic), 1435, 1),
         (Metric::FusePaused(Provider::Anthropic), 1450, 0),
         (Metric::FusePaused(Provider::Anthropic), 1451, 0),
-        (Metric::PoolSpent(Pool::FreeMonth), 1900, 5),
+        (Metric::PoolSpent(Pool::FreeMonth), 1430, 5),
         (Metric::PoolSpent(Pool::FreeMonth), 1975, 6),
         (Metric::PoolLimit(Pool::FreeMonth), 1975, 7),
         (Metric::OnePaying, -120, 8),
@@ -644,15 +690,12 @@ async fn a_report_reads_its_utc_days_ai_samples_the_latest_by_the_build_each_sou
                 day: vec![
                     read(0, Metric::PoolLimit(Pool::FreeDay), 3),
                     read(0, Metric::PoolSpent(Pool::FreeDay), 2),
+                    read(1430, Metric::PoolSpent(Pool::FreeMonth), 5),
                     read(1435, Metric::FusePaused(Provider::Anthropic), 1),
                     read(1450, Metric::FusePaused(Provider::Anthropic), 0),
                 ],
-                latest: vec![
-                    read(1975, Metric::PoolSpent(Pool::FreeMonth), 6),
-                    read(1975, Metric::PoolLimit(Pool::FreeMonth), 7),
-                    read(1965, Metric::OnePaying, 10),
-                ],
-                readings: [-1, 0, 1435, 1450, 1451, 1900, 1975]
+                latest: vec![read(1965, Metric::OnePaying, 10)],
+                readings: [-1, 0, 1430, 1435, 1450, 1451, 1975]
                     .map(|at| (Source::Ai, minute(at)))
                     .into_iter()
                     .chain([-60, 1965].map(|at| (Source::Backend, minute(at))))

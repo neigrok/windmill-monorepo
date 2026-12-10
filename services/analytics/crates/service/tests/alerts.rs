@@ -1150,6 +1150,21 @@ async fn a_press_on_a_message_whose_edit_down_to_warning_was_never_recorded_ackn
             .fetch_one(&mut admin)
             .await
             .unwrap();
+    // The edit whose record failed backs off, then is given again and recorded once the store takes it.
+    let started = Instant::now();
+    while sqlx::query_scalar::<_, Option<String>>("SELECT sent_severity FROM alerts WHERE id = 1")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+        .as_deref()
+        != Some("warning")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the fall's edit was not recorded within 20 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     admin.close().await.unwrap();
     door.answer(&ledger(96, 10));
     running.until("it rises back", "alert.escalate", 1).await;

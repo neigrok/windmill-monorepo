@@ -3,10 +3,10 @@ use crate::database::{Fenced, Holding, Term};
 use crate::telemetry::{self, Door, Failure, Scope};
 use crate::{Pace, unix_now};
 use analytics_domain::{
-    Alert, AlertId, Change, Day, Message as Kind, Owed, Rules, Severity, Sink, State, UnixMillis,
-    Unsent,
+    Alert, AlertId, Backoff, Change, Day, Message as Kind, Owed, Rules, Severity, Sink, State,
+    UnixMillis, Unsent,
 };
-use analytics_storage::{Batch, ReportDelivery, ReportId, Shown, Store, Stored};
+use analytics_storage::{Batch, ReportDelivery, ReportId, Reports, Shown, Store, Stored};
 use analytics_telegram::{Edit, Failure as Refusal, Message, MessageId, Sound, Telegram};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -36,7 +36,27 @@ struct Refused {
     cause: String,
 }
 
-// What a message is for, so a refusal of that message alone backs off only what it is for.
+impl Refused {
+    fn none() -> Self {
+        Self {
+            refusals: 0,
+            until: Instant::now(),
+            cause: String::new(),
+        }
+    }
+
+    // One more refusal in a row, for `cause`: the next try waits by `backoff`'s schedule, which is returned.
+    fn again(&mut self, backoff: Backoff, cause: &str) -> Duration {
+        self.refusals = self.refusals.saturating_add(1);
+        let wait = backoff.after(self.refusals);
+        self.until = Instant::now() + wait;
+        cause.clone_into(&mut self.cause);
+        wait
+    }
+}
+
+// What a message is for, so a refusal of that message alone, or a record of it that did not land, backs off only what it
+// is for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum About {
     Chat,
@@ -61,8 +81,8 @@ enum Chat {
 // The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass tells a chat read as not yet
 // told that the service writes to it, ahead of any alert, then compares what each alert is with what was last sent for
 // it, oldest change first, and sends one message for the difference; then each report's parts the sink has not taken,
-// quietly and with no button. A refusal of one message backs off what it is for alone; a failure of the sink itself ends
-// the pass and backs off every send.
+// quietly and with no button. A refusal of one message, or a record of it that did not land, backs off what it is for
+// alone; a failure of the sink itself ends the pass and backs off every send.
 pub struct Sender {
     pub sink: Option<Arc<Telegram>>,
     pub rules: Arc<Rules>,
@@ -73,13 +93,13 @@ pub struct Sender {
 
 impl Sender {
     // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle; at a
-    // take of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's load on
-    // a session of its own, and its first message's two calls and its record.
+    // take of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's loads of
+    // alerts and of reports on a session of its own, and its first message's two calls and its record.
     pub fn bound(pace: Pace, fenced: Duration) -> Duration {
         pace.cycle
             + fenced * 3
             + Store::CONNECT_DEADLINE
-            + pace.statement
+            + pace.statement * 2
             + Telegram::LONGEST_CALL * 2
     }
 
@@ -264,33 +284,33 @@ impl Sender {
         {
             return refused.until;
         }
-        let loaded = async {
-            let mut session = self
-                .store
-                .connect(self.pace.statement)
-                .await
-                .map_err(|error| (Failure::StoreConnect(door), error, None))?;
-            let unfinished = async {
-                let alerts = session
-                    .unfinished()
-                    .await
-                    .map_err(|error| (error, "alerts"))?;
-                let reports = session
-                    .unfinished_reports()
-                    .await
-                    .map_err(|error| (error, "reports"))?;
-                Ok((alerts, reports))
-            }
-            .await;
-            session.close().await;
-            unfinished.map_err(|(error, what)| (Failure::StoreRead(door), error, Some(what)))
-        }
-        .await;
-        let (mut alerts, reports) = match loaded {
-            Ok(loaded) => loaded,
-            Err((failure, error, what)) => {
-                telemetry::store_failed(failure, error, "failed", what, None, started);
+        let mut session = match self.store.connect(self.pace.statement).await {
+            Ok(session) => session,
+            Err(error) => {
+                let failure = Failure::StoreConnect(door);
+                telemetry::store_failed(failure, error, "failed", None, None, started);
                 return retry;
+            }
+        };
+        let mut alerts = match session.unfinished().await {
+            Ok(alerts) => alerts,
+            Err(error) => {
+                session.close().await;
+                let failure = Failure::StoreRead(door);
+                telemetry::store_failed(failure, error, "failed", Some("alerts"), None, started);
+                return retry;
+            }
+        };
+        // Reports load after alerts and hold none back: a pass that cannot read them sends none, and tries them again a
+        // retry's wait later, their refusals kept.
+        let reports = session.unfinished_reports().await;
+        session.close().await;
+        let (reports, reports_read) = match reports {
+            Ok(reports) => (reports, true),
+            Err(error) => {
+                let failure = Failure::StoreRead(door);
+                telemetry::store_failed(failure, error, "failed", Some("reports"), None, started);
+                (Reports::default(), false)
             }
         };
         telemetry::undecodable(door, "alerts", alerts.undecodable);
@@ -421,23 +441,19 @@ impl Sender {
                 Ok(shown) => shown,
                 Err(refusal) => {
                     ended = refusal.stops_sending();
-                    let fresh = Refused {
-                        refusals: 0,
-                        until: started,
-                        cause: String::new(),
-                    };
                     let (scope, refused) = match ended {
-                        true => (Scope::Sink, refusals.sink.get_or_insert(fresh)),
+                        true => (Scope::Sink, refusals.sink.get_or_insert_with(Refused::none)),
                         false => (
                             Scope::Message,
-                            refusals.messages.entry(delivery.about()).or_insert(fresh),
+                            refusals
+                                .messages
+                                .entry(delivery.about())
+                                .or_insert_with(Refused::none),
                         ),
                     };
-                    refused.refusals = refused.refusals.saturating_add(1);
-                    let backoff = self.pace.backoff.after(refused.refusals);
-                    refused.until = Instant::now() + backoff;
-                    refused.cause = refusal.to_string();
-                    let cause = refused.cause.as_str();
+                    let cause = refusal.to_string();
+                    let backoff = refused.again(self.pace.backoff, &cause);
+                    let cause = cause.as_str();
                     let sentry_event_id =
                         telemetry::report(Failure::SinkTelegram(scope), cause, &[]);
                     let said = delivery.said();
@@ -487,17 +503,7 @@ impl Sender {
                 })
                 .await;
             progress.made();
-            let failed = |outcome, error| {
-                telemetry::store_failed(
-                    Failure::StoreRecord(door),
-                    error,
-                    outcome,
-                    None,
-                    None,
-                    recording,
-                );
-            };
-            match recorded {
+            let (outcome, error) = match recorded {
                 Fenced::Done(_) => {
                     match letter {
                         Letter::Connected { .. } => *chat = Some(Chat::Told),
@@ -506,23 +512,31 @@ impl Sender {
                     }
                     refusals.messages.remove(&delivery.about());
                     refusals.sink = None;
+                    continue;
                 }
                 Fenced::Dropped => {
                     delivery.dropped(recording);
                     return retry;
                 }
-                Fenced::Failed(error) => {
-                    failed("failed", error);
-                    return retry;
-                }
-                Fenced::Unknown(error) => {
-                    failed("unknown", error);
-                    return retry;
-                }
-            }
+                Fenced::Failed(error) => ("failed", error),
+                Fenced::Unknown(error) => ("unknown", error),
+            };
+            let failure = Failure::StoreRecord(door);
+            telemetry::store_failed(failure, error, outcome, None, None, recording);
+            // The sink took a message whose record did not land, so it is owed again: it backs off as a refusal of it
+            // alone does, and is not given again at every retry while the record keeps failing.
+            refusals
+                .messages
+                .entry(delivery.about())
+                .or_insert_with(Refused::none)
+                .again(self.pace.backoff, error.cause());
+            return retry;
         }
-        // A refusal of what is not owed anything any more, or no longer unfinished, holds nothing back.
-        refusals.messages.retain(|about, _| owed_to.contains(about));
+        // A refusal of what is not owed anything any more, or no longer unfinished, holds nothing back; one of a report
+        // holds while reports were not read.
+        refusals.messages.retain(|about, _| {
+            owed_to.contains(about) || (!reports_read && matches!(about, About::Report(_)))
+        });
         if let Some(unsent) = Unsent::of(&waiting, unix_now(), self.pace.unsent_after) {
             let cause = refusals
                 .sink
@@ -567,8 +581,10 @@ impl Sender {
             .iter()
             .filter_map(|stored| stored.alert.next_due(sink))
             .filter_map(ahead);
+        let reread = (!reports_read).then_some(instant + self.pace.retry);
         backoffs
             .chain(due)
+            .chain(reread)
             .fold(instant + self.pace.cycle, Instant::min)
     }
 }

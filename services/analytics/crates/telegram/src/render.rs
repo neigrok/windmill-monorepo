@@ -255,14 +255,30 @@ struct Stamp {
 impl fmt::Display for Stamp {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let day_ms = DAY_MS as i64;
-        let day = self.at.0.div_euclid(day_ms);
-        let minute_of_day = i128::from(self.at.0.rem_euclid(day_ms)) / MINUTE_MS;
-        if day != self.now.0.div_euclid(day_ms) {
-            write!(formatter, "{} ", CivilDate(day))?;
+        if self.at.0.div_euclid(day_ms) != self.now.0.div_euclid(day_ms) {
+            return write!(formatter, "{}", Dated(self.at));
         }
+        let minute_of_day = i128::from(self.at.0.rem_euclid(day_ms)) / MINUTE_MS;
         write!(
             formatter,
             "{:02}:{:02} UTC",
+            minute_of_day / 60,
+            minute_of_day % 60
+        )
+    }
+}
+
+// An instant in UTC to the minute, always with its date: `2026-12-10 01:00 UTC`.
+struct Dated(UnixMillis);
+
+impl fmt::Display for Dated {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let day_ms = DAY_MS as i64;
+        let minute_of_day = i128::from(self.0.0.rem_euclid(day_ms)) / MINUTE_MS;
+        write!(
+            formatter,
+            "{} {:02}:{:02} UTC",
+            CivilDate(self.0.0.div_euclid(day_ms)),
             minute_of_day / 60,
             minute_of_day % 60
         )
@@ -299,20 +315,23 @@ impl fmt::Display for Span {
 // what Telegram counts still fits.
 const REPORT_PART: usize = Message::LIMIT - 96;
 
-// A daily report renders from its stored numbers alone (INV-3), each instant against the instant it was built, so a
-// part sent again after a restart says what it said the first time. Every instant it shows has passed by then.
+// A daily report renders from its stored numbers alone (INV-3), so a part sent again after a restart says what it said
+// the first time. Every instant it shows carries its date, since its sections cover dates other than the build's.
 impl Message {
-    // The report's four sections in order (spec §7), joined into as few parts as hold them, a section never split across
-    // two. Every section's lists are bounded, so each fits in one part whatever its values.
+    // The report's opening line, saying when it was built, then its four sections in order (spec §7), joined into as few
+    // parts as hold them, a section never split across two. Every section's lists are bounded, so each fits in one part
+    // with the opening line whatever its values.
     pub fn report(report: &DailyReport) -> Vec<Self> {
-        let now = report.built_at;
+        let opening = Message::new()
+            .bold("Daily report")
+            .text(format!(" · as of {}", Dated(report.built_at)));
         let sections = [
-            Self::ai_money(&report.ai, now),
+            Self::ai_money(&report.ai),
             Self::accounts(report.period, &report.accounts),
-            Self::windmill_one(&report.one, now),
-            Self::alerting(report.period, &report.alerts, now),
+            Self::windmill_one(report.period, &report.one),
+            Self::alerting(report.period, &report.alerts),
         ];
-        let mut parts: Vec<Self> = Vec::new();
+        let mut parts = vec![opening];
         for section in sections {
             match parts.pop() {
                 Some(part) if part.length() + 2 + section.length() <= REPORT_PART => {
@@ -325,36 +344,46 @@ impl Message {
         parts
     }
 
-    fn ai_money(ai: &AiMoney, now: UnixMillis) -> Self {
+    fn ai_money(ai: &AiMoney) -> Self {
         let day = ai.day.0.div_euclid(DAY_MS as i64);
         let mut section = Message::new().bold(format!("AI money · {} UTC", CivilDate(day)));
         let pools = (ai.day_pools.iter().map(|pool| (pool, "")))
             .chain(ai.month_pools.iter().map(|pool| (pool, " this month")));
         for ((pool, read), period) in pools {
-            let used = Figure(read, now, |used: &PoolUse| match used.limit {
+            let used = Figure(read, |used: &PoolUse| match used.limit {
                 Some(limit) => format!(
                     "{} of {}{}{period}",
                     Usd(used.spent.into()),
                     Usd(limit.into()),
                     Share(used.spent.into(), limit)
                 ),
-                None => format!("{}{period}, no limit", Usd(used.spent.into())),
+                None => format!("{}{period}, no limit read", Usd(used.spent.into())),
             });
             section = section.line().text(format!("{}: {used}", pool.as_str()));
         }
+        // The paused time and the peak are counted from the day's readings, so time the AI went unread may hide more.
+        let unread = |read_at_all: bool| match read_at_all && !ai.unread.is_zero() {
+            true => format!(" (AI unread {})", Span(ai.unread.as_millis() as i128)),
+            false => String::new(),
+        };
         for (provider, read) in &ai.fuses {
-            let paused = Figure(read, now, |paused: &Duration| match paused.is_zero() {
+            let paused = Figure(read, |paused: &Duration| match paused.is_zero() {
                 true => "closed".to_owned(),
                 false => format!("paused {}", Span(paused.as_millis() as i128)),
             });
-            section = section
-                .line()
-                .text(format!("{} fuse: {paused}", provider.as_str()));
+            section = section.line().text(format!(
+                "{} fuse: {paused}{}",
+                provider.as_str(),
+                unread(!matches!(read, Read::NotRead))
+            ));
         }
-        let peak = Figure(&ai.background_hour, now, |peak: &i64| {
+        let peak = Figure(&ai.background_hour, |peak: &i64| {
             Usd((*peak).into()).to_string()
         });
-        section.line().text(format!("Background hour peak: {peak}"))
+        section.line().text(format!(
+            "Background hour peak: {peak}{}",
+            unread(!matches!(ai.background_hour, Read::NotRead))
+        ))
     }
 
     fn accounts(period: Day, accounts: &Accounts) -> Self {
@@ -380,10 +409,10 @@ impl Message {
             .text(format!("Active: {}", active.join(" · ")))
     }
 
-    fn windmill_one(one: &WindmillOne, now: UnixMillis) -> Self {
-        let paying = Figure(&one.paying, now, |paying: &i64| paying.to_string());
+    fn windmill_one(period: Day, one: &WindmillOne) -> Self {
+        let paying = Figure(&one.paying, |paying: &i64| paying.to_string());
         Message::new()
-            .bold("Windmill One")
+            .bold(format!("Windmill One · {period}"))
             .line()
             .text(format!("Paying now: {paying}"))
             .line()
@@ -394,7 +423,7 @@ impl Message {
             ))
     }
 
-    fn alerting(period: Day, alerts: &Alerting, now: UnixMillis) -> Self {
+    fn alerting(period: Day, alerts: &Alerting) -> Self {
         let mut section = Message::new()
             .bold(format!("Alerts · {period}"))
             .line()
@@ -411,16 +440,13 @@ impl Message {
                     .unwrap_or_default(),
             };
             let resolved = match line.resolved_at {
-                Some(at) => format!("resolved {}", Stamp { at, now }),
+                Some(at) => format!("resolved {}", Dated(at)),
                 None => "open".to_owned(),
             };
-            let opened = Stamp {
-                at: line.opened_at,
-                now,
-            };
             section = section.line().code(line.rule.as_str()).text(format!(
-                "{subject} · {} · opened {opened} · {resolved}",
-                line.peak.as_str()
+                "{subject} · {} · opened {} · {resolved}",
+                line.peak.as_str(),
+                Dated(line.opened_at)
             ));
         }
         if alerts.unlisted > 0 {
@@ -434,10 +460,7 @@ impl Message {
                 "Stale: {} {} from {}",
                 stretch.source.as_str(),
                 Span(i128::from(stretch.until.0) - i128::from(stretch.from.0)),
-                Stamp {
-                    at: stretch.from,
-                    now
-                }
+                Dated(stretch.from)
             ));
         }
         if alerts.unlisted_stale > 0 {
@@ -451,22 +474,21 @@ impl Message {
 
 // A number read from a source as INV-6 lets it be shown: its value, then when it was last read once that reading is
 // stale for the instant the number stands for; or `not read`.
-struct Figure<'a, T, F: Fn(&T) -> String>(&'a Read<T>, UnixMillis, F);
+struct Figure<'a, T, F: Fn(&T) -> String>(&'a Read<T>, F);
 
 impl<T, F: Fn(&T) -> String> fmt::Display for Figure<'_, T, F> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Figure(read, now, shown) = self;
+        let Figure(read, shown) = self;
         match read {
             Read::Current(value) => formatter.write_str(&shown(value)),
-            Read::Stale { value, read_at } => write!(
-                formatter,
-                "{} (last read {})",
-                shown(value),
-                Stamp {
-                    at: *read_at,
-                    now: *now
-                }
-            ),
+            Read::Stale { value, read_at } => {
+                write!(
+                    formatter,
+                    "{} (last read {})",
+                    shown(value),
+                    Dated(*read_at)
+                )
+            }
             Read::NotRead => formatter.write_str("not read"),
         }
     }
@@ -838,6 +860,7 @@ mod tests {
                     (Provider::OpenAi, Read::Current(Duration::ZERO)),
                 ],
                 background_hour: Read::Current(900_000_000),
+                unread: Duration::from_secs(230 * 60),
             },
             accounts: Accounts {
                 created: Count::Counted(7),
@@ -934,6 +957,7 @@ mod tests {
                     value: i64::MIN,
                     read_at: at,
                 },
+                unread: Duration::from_millis(u64::MAX),
             },
             accounts: Accounts {
                 created: count,
@@ -980,38 +1004,77 @@ mod tests {
     }
 
     #[test]
-    fn a_daily_report_renders_its_four_sections_in_one_part_with_each_number_as_inv_6_lets_it_show_and_no_button()
+    fn a_daily_report_opens_with_its_build_and_renders_its_four_sections_in_one_part_every_instant_dated_and_no_button()
      {
         let parts: Vec<Value> = Message::report(&a_report()).iter().map(body).collect();
 
         assert_eq!(
             parts,
             [json!({"chat_id": 7, "parse_mode": "HTML", "text": "\
+<b>Daily report</b> · as of 2026-12-10 09:00 UTC
+
 <b>AI money · 2026-12-09 UTC</b>
 free_day: $1.25 of $5.00 (25%)
-background_day: $2.00, no limit (last read 2026-12-09 20:00 UTC)
+background_day: $2.00, no limit read (last read 2026-12-09 20:00 UTC)
 free_month: $30.00 of $100.00 (30%) this month
 background_month: not read
-anthropic fuse: paused 22 min
-openai fuse: closed
-Background hour peak: $0.90
+anthropic fuse: paused 22 min (AI unread 3 h 50 min)
+openai fuse: closed (AI unread 3 h 50 min)
+Background hour peak: $0.90 (AI unread 3 h 50 min)
 
 <b>Accounts · 2026-12-09</b>
 Created: 7 (7 days: 17 from 5 days)
 Active: roadmap 4 · journal not counted · gym not read
 
-<b>Windmill One</b>
-Paying now: 3 (last read 07:00 UTC)
+<b>Windmill One · 2026-12-09</b>
+Paying now: 3 (last read 2026-12-10 07:00 UTC)
 Periods started: 1 · refunded: not counted
 
 <b>Alerts · 2026-12-09</b>
 Opened: 2 · resolved: 1 · open now: 2
 <code>ai.fuse</code> · anthropic · critical · opened 2026-12-08 22:20 UTC · open
 <code>ai.free_day.level</code> · free_day · warning · opened 2026-12-09 10:00 UTC · resolved 2026-12-09 11:40 UTC
-<code>backend.events.none</code> · unknown · warning · opened 01:00 UTC · open
+<code>backend.events.none</code> · unknown · warning · opened 2026-12-10 01:00 UTC · open
 and 3 more
 Stale: ai 3 h 50 min from 2026-12-09 20:10 UTC
 and 2 more stale"})]
+        );
+    }
+
+    #[test]
+    fn the_paused_time_and_the_peak_say_nothing_of_unread_time_when_the_ai_was_read_all_day_or_never()
+     {
+        let mut report = a_report();
+        report.ai.unread = Duration::ZERO;
+        let read_all_day = visible(&Message::report(&report)[0]);
+        report.ai.unread = Duration::from_secs(60);
+        report.ai.fuses = [
+            (Provider::Anthropic, Read::NotRead),
+            (Provider::OpenAi, Read::NotRead),
+        ];
+        report.ai.background_hour = Read::NotRead;
+        let never_read = visible(&Message::report(&report)[0]);
+
+        let shown = |text: &str| -> Vec<String> {
+            text.lines()
+                .filter(|line| line.contains(" fuse: ") || line.starts_with("Background"))
+                .map(str::to_owned)
+                .collect()
+        };
+        assert_eq!(
+            (shown(&read_all_day), shown(&never_read)),
+            (
+                vec![
+                    "anthropic fuse: paused 22 min".to_owned(),
+                    "openai fuse: closed".to_owned(),
+                    "Background hour peak: $0.90".to_owned()
+                ],
+                vec![
+                    "anthropic fuse: not read".to_owned(),
+                    "openai fuse: not read".to_owned(),
+                    "Background hour peak: not read".to_owned()
+                ]
+            )
         );
     }
 
@@ -1042,12 +1105,11 @@ and 2 more stale"})]
         for built_at in edges {
             for instant in edges {
                 let report = the_largest(built_at, instant);
-                let now = report.built_at;
                 let sections = [
-                    Message::ai_money(&report.ai, now),
+                    Message::ai_money(&report.ai),
                     Message::accounts(report.period, &report.accounts),
-                    Message::windmill_one(&report.one, now),
-                    Message::alerting(report.period, &report.alerts, now),
+                    Message::windmill_one(report.period, &report.one),
+                    Message::alerting(report.period, &report.alerts),
                 ];
                 let parts = Message::report(&report);
 
@@ -1061,12 +1123,13 @@ and 2 more stale"})]
                         .all(|section| section.length() <= REPORT_PART)
                 );
                 assert!(parts.iter().all(|part| part.length() <= REPORT_PART));
-                // No section holds a blank line, so parts that join into the sections' text split only between them.
+                // No section holds a blank line, so parts that join into the opening line and the sections' text split
+                // only between them.
                 let joined = sections.into_iter().reduce(Message::then).unwrap();
-                assert_eq!(
-                    parts.iter().map(visible).collect::<Vec<_>>().join("\n\n"),
-                    visible(&joined)
-                );
+                let text = parts.iter().map(visible).collect::<Vec<_>>().join("\n\n");
+                let (opening, rest) = text.split_once("\n\n").unwrap();
+                assert!(opening.starts_with("Daily report · as of "));
+                assert_eq!(rest, visible(&joined));
             }
         }
 
@@ -1077,6 +1140,10 @@ and 2 more stale"})]
     #[test]
     fn a_report_shows_numbers_instants_durations_dates_and_closed_labels_and_nothing_else() {
         let mut vocabulary: Vec<String> = [
+            "Daily",
+            "report",
+            "as",
+            "unread",
             "AI",
             "money",
             "UTC",

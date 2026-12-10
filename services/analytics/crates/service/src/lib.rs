@@ -162,7 +162,8 @@ pub struct Pace {
     // deleted (spec §4); then how long one such pass may take.
     pub retain_every: Duration,
     pub retain_within: Duration,
-    // How the sender backs off after refused sends, and how long a change may wait unsent before it says so (spec §6.2).
+    // How the sender backs off after refused sends and records that did not land, and the report's clock after makes
+    // that failed; then how long a change may wait unsent before it says so (spec §6.2).
     pub backoff: Backoff,
     pub unsent_after: Duration,
 }

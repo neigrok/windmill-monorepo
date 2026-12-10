@@ -59,6 +59,7 @@ pub enum Failure {
     SourceRead(Source),
     SinkTelegram(Scope),
     SinkUnsent,
+    ReportMake,
 }
 
 impl Failure {
@@ -76,17 +77,20 @@ impl Failure {
             Self::SourceRead(_) => "source.read",
             Self::SinkTelegram(_) => "sink.telegram",
             Self::SinkUnsent => "sink.unsent",
+            Self::ReportMake => "report.make",
         }
     }
 
     // The door a failure of the service's own database answered to: the migration, the lock and retention answer to
-    // the service's own clock.
+    // the service's own clock, as the report's clock does.
     pub fn door(self) -> Option<Door> {
         match self {
             Self::StoreConnect(door) | Self::StoreRead(door) | Self::StoreRecord(door) => {
                 Some(door)
             }
-            Self::StoreMigrate | Self::StoreLock | Self::StoreRetain => Some(Door::Clock),
+            Self::StoreMigrate | Self::StoreLock | Self::StoreRetain | Self::ReportMake => {
+                Some(Door::Clock)
+            }
             _ => None,
         }
     }

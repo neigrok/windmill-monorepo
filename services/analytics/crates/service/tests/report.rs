@@ -3,11 +3,12 @@ mod fake_bot_api;
 mod support;
 
 use analytics_domain::{
-    Accounts, AiMoney, AlertLine, Alerting, Backoff, Count, DailyReport, Day, Metric, Pool,
-    PoolUse, Product, Provider, REPORT_ALERTS_SHOWN, REPORT_STALE_SHOWN, Read, ReportKind, RuleId,
-    Rules, Severity, Source, Stretch, TimeZone, UNSENT_AFTER, UnixMillis, Week, WindmillOne,
+    Accounts, AiMoney, Alert, AlertLine, Alerting, Backoff, Count, DailyReport, Day, Facts, Firing,
+    Metric, Pool, PoolUse, Product, Provider, REPORT_ALERTS_SHOWN, REPORT_STALE_SHOWN, Read,
+    ReportKind, RuleId, Rules, Severity, Source, Stretch, TimeZone, UNSENT_AFTER, UnixMillis, Week,
+    WindmillOne,
 };
-use analytics_service::cycle::Health;
+use analytics_service::cycle::{Health, Liveness};
 use analytics_service::database::Lease;
 use analytics_service::report::{Clock, Outcome};
 use analytics_service::send::Wake;
@@ -19,6 +20,7 @@ use analytics_telegram::Telegram;
 use fake_bot_api::FakeBotApi;
 use serde_json::{Value, json};
 use sqlx::Connection;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use support::{Database, FakeDoor, Lines, unique, without_timestamp};
 use tokio::task::JoinHandle;
@@ -214,7 +216,7 @@ async fn a_service_down_at_nine_makes_the_latest_report_when_it_starts_and_never
 }
 
 #[tokio::test]
-async fn a_report_made_after_the_lock_was_lost_is_dropped_and_one_the_store_cannot_read_for_is_said_failed_and_kept_by_none()
+async fn a_report_made_after_the_lock_was_lost_is_dropped_and_one_the_store_cannot_read_for_is_said_failed_with_its_date_and_kept_by_none()
  {
     let database = Database::new().await;
     let (lines, _guard) = captured();
@@ -246,8 +248,8 @@ async fn a_report_made_after_the_lock_was_lost_is_dropped_and_one_the_store_cann
                        "product": "analytics", "door": "clock", "kind": "daily", "period": "2026-12-09",
                        "outcome": "dropped", "cause": "lock_lost"}),
                 json!({"level": "ERROR", "message": "failed", "operation": "report.make",
-                       "product": "analytics", "door": "clock", "kind": "daily", "outcome": "failed",
-                       "cause": "42P01"}),
+                       "product": "analytics", "door": "clock", "kind": "daily", "period": "2026-12-09",
+                       "outcome": "failed", "cause": "42P01"}),
             ],
             vec![
                 json!({"level": "ERROR", "message": "store.read failed", "operation": "store.read",
@@ -257,6 +259,118 @@ async fn a_report_made_after_the_lock_was_lost_is_dropped_and_one_the_store_cann
         ]
     );
     admin.close().await.unwrap();
+    lease.release().await;
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_wall_clock_stepped_back_across_nine_owes_no_report_for_the_older_date_once_a_newer_one_is_kept()
+ {
+    let database = Database::new().await;
+    let (lines, _guard) = captured();
+    let (clock, lease, _wakes) = clock(&database, "UTC").await;
+    let term = lease.holding().term().unwrap();
+    // 09:00:10 UTC on 2026-12-10, then 08:59:50 the same morning.
+    let after_nine = UnixMillis(1_796_893_210_000);
+    let stepped_back = UnixMillis(1_796_893_190_000);
+
+    let made = clock.make(term, after_nine, None).await.unwrap();
+    let after_step = clock
+        .make(term, stepped_back, Some(made.0.covers.day))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        [made, after_step].map(|(clock, made)| (clock.covers.day, made)),
+        [
+            (Day(20_796), Some(Outcome::Made { parts: 1 })),
+            (Day(20_795), Some(Outcome::Exists)),
+        ]
+    );
+    assert_eq!(kept(&database).await, [(20_796, after_nine.0, None)]);
+    assert_eq!(
+        of(&lines, "report.make")
+            .iter()
+            .map(|line| (line["period"].clone(), line["outcome"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("2026-12-09"), json!("made")),
+            (json!("2026-12-08"), json!("exists"))
+        ]
+    );
+    lease.release().await;
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_deleted_report_row_is_made_again_only_once_the_lock_is_taken_again() {
+    let database = Database::new().await;
+    let (clock, lease, mut wakes) = clock(&database, "UTC").await;
+    let woken = tokio::spawn(async move { while wakes.recv().await.is_some() {} });
+    let progress = Arc::new(Liveness::default()).register("report", Duration::from_secs(60));
+    let stop = CancellationToken::new();
+    let running = tokio::spawn(clock.run(progress, stop.clone()));
+    let made = async || {
+        let started = Instant::now();
+        while kept(&database).await.is_empty() {
+            assert!(
+                started.elapsed() < Duration::from_secs(20),
+                "no report was made within 20 s"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+
+    made().await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("DELETE FROM reports")
+        .execute(&mut admin)
+        .await
+        .unwrap();
+    // Four of the clock's cycles in the same term.
+    tokio::time::sleep(pace().cycle * 4).await;
+    let within_the_term = kept(&database).await;
+    lease.lose();
+    lease.hold();
+    made().await;
+    stop.cancel();
+    running.await.unwrap();
+    woken.abort();
+
+    assert_eq!(within_the_term, []);
+    assert_eq!(kept(&database).await.len(), 1);
+    admin.close().await.unwrap();
+    lease.release().await;
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_zone_the_service_does_not_take_fails_each_make_as_zone_unknown_backing_off_and_makes_no_report()
+ {
+    let database = Database::new().await;
+    let (lines, _guard) = captured();
+    let (mut clock, lease, _wakes) = clock(&database, "Mars/Olympus_Mons").await;
+    // Makes at 0, 0.4 s and 1.2 s, then 2 s: three within 1.6 s, where a retry's 100 ms would make sixteen.
+    clock.pace.backoff = Backoff {
+        first: Duration::from_millis(400),
+        most: Duration::from_millis(800),
+    };
+    let progress = Arc::new(Liveness::default()).register("report", Duration::from_secs(60));
+    let stop = CancellationToken::new();
+    let running = tokio::spawn(clock.run(progress, stop.clone()));
+
+    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    stop.cancel();
+    running.await.unwrap();
+
+    let failed = json!({"level": "ERROR", "message": "failed", "operation": "report.make", "product": "analytics",
+                        "door": "clock", "kind": "daily", "outcome": "failed", "cause": "zone_unknown"});
+    assert_eq!(
+        of(&lines, "report.make"),
+        [failed.clone(), failed.clone(), failed]
+    );
+    assert_eq!(kept(&database).await, []);
+    assert!(!lines.text().contains("Mars"));
     lease.release().await;
     database.finish().await;
 }
@@ -361,6 +475,7 @@ fn a_long_report() -> DailyReport {
             month_pools: [(Pool::FreeMonth, money), (Pool::BackgroundMonth, money)],
             fuses: Provider::ALL.map(|provider| (provider, stale(Duration::from_millis(u64::MAX)))),
             background_hour: stale(i64::MIN),
+            unread: Duration::from_millis(u64::MAX),
         },
         accounts: Accounts {
             created: Count::Counted(i64::MIN),
@@ -425,20 +540,16 @@ async fn keep(database: &Database, report: &DailyReport, sent: usize) -> ReportI
     id
 }
 
-// Each message the fake was given: its first line, whether it was quiet, and whether it carried a button.
+// Each message the fake was given: its first line, a report's opening without the instant it was built; whether it was
+// quiet; and whether it carried a button.
 fn given(fake: &FakeBotApi) -> Vec<(String, Option<bool>, bool)> {
     fake.requests()
         .into_iter()
         .filter(|(method, _)| method == "sendMessage")
         .map(|(_, body)| {
+            let first = body["text"].as_str().unwrap().lines().next().unwrap();
             (
-                body["text"]
-                    .as_str()
-                    .unwrap()
-                    .lines()
-                    .next()
-                    .unwrap()
-                    .to_owned(),
+                first.split(" · as of ").next().unwrap().to_owned(),
                 body["disable_notification"].as_bool(),
                 body.get("reply_markup").is_some(),
             )
@@ -482,9 +593,10 @@ async fn a_report_the_clock_makes_is_sent_once_quietly_with_no_button_and_a_rest
     let again = again.stop().await;
 
     let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
-    let (period, day): (String, String) = sqlx::query_as(
+    let (period, day, built): (String, String, String) = sqlx::query_as(
         "SELECT period::text, to_char(to_timestamp(built_at_ms / 1000.0) AT TIME ZONE 'UTC' - interval '1 day', \
-         'YYYY-MM-DD') FROM reports",
+         'YYYY-MM-DD'), to_char(to_timestamp(built_at_ms / 1000.0) AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') \
+         FROM reports",
     )
     .fetch_one(&mut admin)
     .await
@@ -501,6 +613,8 @@ async fn a_report_the_clock_makes_is_sent_once_quietly_with_no_button_and_a_rest
         [
             json!({"chat_id": FakeBotApi::CHAT, "parse_mode": "HTML", "disable_notification": true,
                 "text": format!("\
+<b>Daily report</b> · as of {built} UTC
+
 <b>AI money · {day} UTC</b>
 free_day: not read
 background_day: not read
@@ -514,7 +628,7 @@ Background hour peak: not read
 Created: not read (7 days: not read)
 Active: roadmap not read · journal not read · gym not read
 
-<b>Windmill One</b>
+<b>Windmill One · {period}</b>
 Paying now: not read
 Periods started: not read · refunded: not read
 
@@ -544,11 +658,7 @@ async fn a_report_longer_than_one_message_is_sent_in_parts_split_between_its_sec
     assert_eq!(
         given(&fake),
         [
-            (
-                "<b>AI money · 2026-12-09 UTC</b>".to_owned(),
-                Some(true),
-                false
-            ),
+            ("<b>Daily report</b>".to_owned(), Some(true), false),
             ("<b>Alerts · 2026-12-09</b>".to_owned(), Some(true), false),
         ]
     );
@@ -751,6 +861,227 @@ async fn a_report_waiting_on_the_sink_past_unsent_after_is_counted_unsent() {
                    "product": "analytics", "door": "clock", "unsent": 1, "cause": "status_502"}),
             true
         )
+    );
+    database.finish().await;
+}
+
+#[tokio::test]
+async fn a_reports_read_that_fails_holds_back_no_alert_and_the_report_follows_once_reports_read() {
+    let database = Database::new().await;
+    let fake = FakeBotApi::start();
+    let mut report = a_long_report();
+    report.alerts.listed.clear();
+    report.alerts.stale.clear();
+    keep(&database, &report, 0).await;
+    {
+        let store = Store::new(&database.url).unwrap();
+        let session = store.connect(Duration::from_secs(10)).await.unwrap();
+        let LockAttempt::Held(mut lock) = session.try_lock().await.unwrap() else {
+            panic!("the lock is free");
+        };
+        let mut batch = Batch::default();
+        let at = UnixMillis(unix_now().0 - 60_000);
+        batch.open(Alert::open(
+            RuleId::new("ai.fuse.open").unwrap(),
+            Metric::FusePaused(Provider::Anthropic),
+            Firing::new(Severity::Critical, Facts::Flag, at),
+            at,
+        ));
+        lock.commit(batch).await.unwrap();
+        lock.release().await;
+    }
+    // Something else holds the reports table, as a manual VACUUM FULL would; the alerts table is free. No rule watches
+    // the alert, so the take of the lock retires it and it is owed its quiet collapsed message.
+    let mut holder = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("LOCK TABLE reports IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut holder)
+        .await
+        .unwrap();
+
+    let running = Running::start(&database, service(&database, Some(fake.telegram()), None)).await;
+    running.until("store.read", Some("failed"), 1).await;
+    running.until("sink.send", Some("sent"), 1).await;
+    let given_while_locked = given(&fake).len();
+    sqlx::query("COMMIT").execute(&mut holder).await.unwrap();
+    finished(&database).await;
+    let lines = running.stop().await;
+    holder.close().await.unwrap();
+
+    let reads = of(&lines, "store.read");
+    assert_eq!(
+        reads[0],
+        json!({"level": "ERROR", "message": "store.read failed", "operation": "store.read", "product": "analytics",
+               "door": "clock", "what": "reports", "outcome": "failed", "cause": "timeout"})
+    );
+    assert!(reads.iter().all(|line| line["what"] == "reports"));
+    assert_eq!(given_while_locked, 1);
+    assert_eq!(
+        of(&lines, "sink.send")
+            .iter()
+            .map(|line| (line["kind"].clone(), line["outcome"].clone()))
+            .collect::<Vec<_>>(),
+        [
+            (json!("collapsed"), json!("sent")),
+            (json!("report"), json!("sent"))
+        ]
+    );
+    database.finish().await;
+}
+
+// A transaction left open on a message's row: reads go on, and its record waits past its 1 s deadline. With a backoff past
+// that deadline, as production's first 5 s is past its 2 s, the message is given at 0 s, its record is cut off at 1 s, it
+// is given again at 3 s, cut off at 4 s, and not given again until 8 s: twice while the row is held 6 s.
+fn held_record_backoff() -> Backoff {
+    Backoff {
+        first: Duration::from_secs(2),
+        most: Duration::from_secs(4),
+    }
+}
+
+#[tokio::test]
+async fn a_report_part_whose_record_keeps_failing_is_given_again_only_as_its_backoff_ends() {
+    let database = Database::new().await;
+    let fake = FakeBotApi::start();
+    let mut report = a_long_report();
+    report.alerts.listed.clear();
+    report.alerts.stale.clear();
+    keep(&database, &report, 0).await;
+    let mut holder = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT id FROM reports FOR UPDATE")
+        .execute(&mut holder)
+        .await
+        .unwrap();
+
+    let running = Running::start(
+        &database,
+        Service {
+            pace: Pace {
+                backoff: held_record_backoff(),
+                ..pace()
+            },
+            ..service(&database, Some(fake.telegram()), None)
+        },
+    )
+    .await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let given_while_held = given(&fake);
+    sqlx::query("ROLLBACK").execute(&mut holder).await.unwrap();
+    finished(&database).await;
+    let lines = running.stop().await;
+    holder.close().await.unwrap();
+
+    let part = ("<b>Daily report</b>".to_owned(), Some(true), false);
+    assert_eq!(
+        (given_while_held, given(&fake).len()),
+        (vec![part.clone(), part], 3)
+    );
+    assert_eq!(
+        of(&lines, "store.record")
+            .iter()
+            .map(|line| (
+                line["door"].clone(),
+                line["outcome"].clone(),
+                line["cause"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(json!("clock"), json!("unknown"), json!("timeout")); 2]
+    );
+    assert_eq!(
+        kept(&database).await,
+        [(20_796, report.built_at.0, Some("sent".to_owned()))]
+    );
+    database.finish().await;
+}
+
+// The record step the sender shares between a report's parts and alerts' messages backs an alert off alike.
+#[tokio::test]
+async fn an_alert_whose_record_keeps_failing_is_given_again_only_as_its_backoff_ends() {
+    let database = Database::new().await;
+    let fake = FakeBotApi::start();
+    {
+        let store = Store::new(&database.url).unwrap();
+        let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
+        session.migrate().await.unwrap();
+        let LockAttempt::Held(mut lock) = session.try_lock().await.unwrap() else {
+            panic!("the lock is free");
+        };
+        let mut batch = Batch::default();
+        let at = UnixMillis(unix_now().0 - 60_000);
+        batch.open(Alert::open(
+            RuleId::new("ai.fuse.open").unwrap(),
+            Metric::FusePaused(Provider::Anthropic),
+            Firing::new(Severity::Critical, Facts::Flag, at),
+            at,
+        ));
+        lock.commit(batch).await.unwrap();
+        lock.release().await;
+    }
+    let mut holder = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    sqlx::query("BEGIN").execute(&mut holder).await.unwrap();
+    sqlx::query("SELECT id FROM alerts FOR UPDATE")
+        .execute(&mut holder)
+        .await
+        .unwrap();
+
+    let running = Running::start(
+        &database,
+        Service {
+            rules: rules_file::parse(
+                "[[rules]]\nid = \"ai.fuse.open\"\nkind = \"flag\"\nmetric = \"ai.fuse.paused\"\n\
+                 subject = \"each\"\nduration = \"1min\"\nseverity = \"critical\"\n",
+            )
+            .unwrap(),
+            pace: Pace {
+                backoff: held_record_backoff(),
+                ..pace()
+            },
+            ..service(&database, Some(fake.telegram()), None)
+        },
+    )
+    .await;
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let given_while_held = given(&fake);
+    sqlx::query("ROLLBACK").execute(&mut holder).await.unwrap();
+    running.until("sink.send", Some("sent"), 3).await;
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    let started = Instant::now();
+    while sqlx::query_scalar::<_, Option<String>>("SELECT sent_state FROM alerts")
+        .fetch_one(&mut admin)
+        .await
+        .unwrap()
+        .is_none()
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the alert was not recorded within 20 s"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let lines = running.stop().await;
+    admin.close().await.unwrap();
+    holder.close().await.unwrap();
+
+    let message = (
+        "<b>Critical</b> · <code>ai.fuse.open</code>".to_owned(),
+        Some(false),
+        true,
+    );
+    assert_eq!(
+        (given_while_held, given(&fake).len()),
+        (vec![message.clone(), message], 3)
+    );
+    assert_eq!(
+        of(&lines, "store.record")
+            .iter()
+            .map(|line| (
+                line["door"].clone(),
+                line["outcome"].clone(),
+                line["cause"].clone()
+            ))
+            .collect::<Vec<_>>(),
+        vec![(json!("clock"), json!("unknown"), json!("timeout")); 2]
     );
     database.finish().await;
 }
