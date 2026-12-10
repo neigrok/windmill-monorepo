@@ -59,11 +59,12 @@ import WindmillPlatform
     // A photo the library, the file or the camera could not hand over.
     case photoUnloaded
 
-    // Engine §7's state of a refusal, from the code it came with.
-    init(code: String?, allowance: JSON?, signedIn: Bool) {
+    // Engine §7's state of a refusal, from the code it came with and the allowance beside it: the day a spent allowance
+    // renews, where it names one.
+    init(code: String?, allowance: AiAllowance?, signedIn: Bool) {
       switch Access.forFailure(AiFailure(source: .text, code: code)) {
       case .allowanceUsed:
-        let renews = allowance.flatMap { try? $0.member("resetsAt").asInteger() }.map(Instant.init(ms:))
+        let renews = code.flatMap { allowance?.liftsAtMs(refused: $0) }.map(Instant.init(ms:))
         self = .allowanceUsed(signedIn: signedIn, renews: renews)
       case .capacityUsed: self = .capacityUsed
       case .busy: self = .busy
@@ -136,10 +137,11 @@ import WindmillPlatform
     var undoing: [CoachWrite] = []
   }
 
-  // The engine and its ports, which the app builds once Coach is switched on.
+  // The engine and its ports, which the app builds once Coach is switched on: the AI client keeps the failure a turn's
+  // last request ended in, with the allowance that came beside it.
   struct Engine {
     let turn: Turn
-    let client: ServiceAiClient
+    let client: WitnessedAiClient
     let host: RoadmapTurnHost
   }
 
@@ -286,7 +288,7 @@ import WindmillPlatform
     guard let seat = try? seat(), notice == nil || notice == .offline else { return }
     guard let profile = try? profile.profile(seat: seat.kind, about: about?.treeId, writes: about?.writes == true) else { return }
     guard let allowance = try? await engine.client.allowance(profile: profile, seat: seat), let code = try? allowance.member("code").asString() else { return }
-    notice = code == "ok" ? nil : Notice(code: code, allowance: allowance, signedIn: seat.kind == .bound)
+    notice = code == "ok" ? nil : Notice(code: code, allowance: AiAllowance(service: allowance), signedIn: seat.kind == .bound)
   }
 
   // MARK: - Asking
@@ -350,6 +352,7 @@ import WindmillPlatform
     }
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
+    engine.client.failure = nil
     guard let end = await engine.turn.run(input: input, profile: profile) else {
       // Another execution took the engine after the records opened: they are withdrawn, and the question is back.
       engine.host.next = nil
@@ -362,8 +365,9 @@ import WindmillPlatform
   // Coach holds while a turn this replica marked is read back, or the seat changes.
   var holds: Bool { recovering || seatChanges > 0 }
 
-  // A turn ended: given back to the field where it never began, its refusal said where a cap or a door stopped it, its sheet
-  // left as it was, and its tool host kept while a receipt of it may still be undone.
+  // A turn ended: given back to the field where it never began, its refusal said where a cap or a door stopped it, with the
+  // allowance that refusal came with, its sheet left as it was, and its tool host kept while a receipt of it may still be
+  // undone.
   func finished(_ turn: RoadmapDomain.OpenTurn.Turn, end: TurnEnd?) {
     running = nil
     if live?.message == turn.coach { live = nil }
@@ -380,7 +384,8 @@ import WindmillPlatform
     }
     if let asker, asker === form, let end, !withdrawn { ended(turn, end, in: asker, question: asked?.question ?? "") }
     if let end, end.state == .failed || withdrawn {
-      let refused = Notice(code: end.code, allowance: engine.client.lastAllowance, signedIn: (try? seat())?.kind == .bound)
+      let failure = engine.client.failure.flatMap { $0.code == end.code ? $0 : nil }
+      let refused = Notice(code: end.code, allowance: AiAllowance(service: failure?.allowance), signedIn: (try? seat())?.kind == .bound)
       giveBack(to: asker) { $0.notice = refused }
       if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason, "door": asker == nil ? "room" : "form"]) }
     }
@@ -904,7 +909,7 @@ extension RoadmapCoach {
       guard let account = try runtime.account() else { return Agent.Seat(kind: .anon, key: "installation") }
       return Agent.Seat(kind: .bound, key: account)
     }
-    let host = RoadmapTurnHost(runner: runtime.roadmapRunner, profile: profile, seat: seat)
+    let host = RoadmapTurnHost(runner: runtime.roadmapRunner, profile: profile, telemetry: telemetry, seat: seat)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
     #if DEBUG && targetEnvironment(simulator)
@@ -919,8 +924,8 @@ extension RoadmapCoach {
       guard seat.kind == .bound else { return AiCredentials(installation: installation) }
       return AiCredentials(session: runtime.tokens.token(for: seat.key)?.value, installation: installation)
     }
-    let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials,
-                                 connection: { engine.status.online })
+    let client = WitnessedAiClient(ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials,
+                                                   connection: { engine.status.online }))
     let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: CoachBackgroundLease(), expired: {}))
     let coach = RoadmapCoach(runner: runtime.roadmapRunner, engine: Engine(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: { if played == nil { _ = try await runtime.installation.credential() } }, online: { engine.status.online },

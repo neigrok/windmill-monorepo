@@ -796,8 +796,11 @@ text's bound is held cut and `truncated`, and an answer's U+0000 removed, with n
 cannot read reports as the Share sheet reports it, `gym_rest` (kind decode) with its `api_request_failed` event. The App's Roadmap Coach
 routes them (`App/Sources/Roadmap/Coach/RoadmapTurnHost.swift`, `CoachTelemetry`): `hostFailure()` reports `agent-host`
 (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds, the ability and turn outcomes become
-`roadmap_coach_ability` and `roadmap_coach_turn` above, a failure of the App's own wiring around a turn (a seat it
-cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built) reports
+`roadmap_coach_ability` and `roadmap_coach_turn` above, a turn's record that refuses a write of the turn's own (a round,
+its text, its end or its withdrawal) reports `roadmap-coach-turn` (kind refusal; once a turn, however many of its writes
+are refused, with no `agent-host` beside it: the turn ends `failed` `host-fault`, its state alone, with its mark cleared,
+and where the record refuses that too the mark lets go of the turn), a failure of the App's own wiring around a turn (a
+seat it cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built) reports
 `roadmap-coach-turn` (kind storage or unexpected), and an Undo of a direct write that throws, or a settling Undo's read,
 once for each kind while the room lives, reports `roadmap_write` with write coachUndo, as the record of a fill's Undo that
 throws does, and as History's delete reports it with write coachDelete, and an Apply's Undo that throws reports it with write coachUndo too. A proposal's decisions report

@@ -23,6 +23,61 @@ import WindmillPlatform
     func release() {}
   }
 
+  // The played service, but for the allowance a test sets, which every read after answers.
+  @MainActor final class Answering: AiTransport {
+    let played: PlayedAiService
+    var allowance: JSON?
+    var reads = 0
+
+    init(_ played: PlayedAiService) { self.played = played }
+
+    func send(_ request: AiRequest) async throws -> AiResponse {
+      guard let allowance, request.method == "GET", request.path == "/v1/allowance" else { return try await played.send(request) }
+      reads += 1
+      return PlayedAiService.json(200, allowance)
+    }
+
+    func cancel() { played.cancel() }
+  }
+
+  // The AI client as the turn uses it, over the phone's: a round a test plays in the service's place, and what a test does
+  // once a round's refusal has come back and before the turn hears of it.
+  @MainActor final class Relay: Agent.AiClient {
+    let base: any Agent.AiClient
+    var round: [AiEvent]?
+    var afterRefusal: (@MainActor (Agent.Profile, Agent.Seat) async -> Void)?
+
+    init(_ base: any Agent.AiClient) { self.base = base }
+
+    var connected: Bool { base.connected }
+
+    func allowance(profile: Agent.Profile, seat: Agent.Seat) async throws -> JSON { try await base.allowance(profile: profile, seat: seat) }
+
+    func upload(_ pictures: [Agent.Picture], profile: Agent.Profile, seat: Agent.Seat) async throws {
+      try await base.upload(pictures, profile: profile, seat: seat)
+    }
+
+    func call(id: String, request: JSON, profile: Agent.Profile, seat: Agent.Seat, pictures: [Agent.Picture],
+              receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+      if let round {
+        for event in round { try await receive(event) }
+        return
+      }
+      do { try await base.call(id: id, request: request, profile: profile, seat: seat, pictures: pictures, receive: receive) } catch let refused as AiFailure {
+        await afterRefusal?(profile, seat)
+        throw refused
+      }
+    }
+
+    func recover(id: String, profile: Agent.Profile, seat: Agent.Seat, receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+      try await base.recover(id: id, profile: profile, seat: seat, receive: receive)
+    }
+
+    func invalidAnswer() { base.invalidAnswer() }
+    func stopAskingAgain() { base.stopAskingAgain() }
+    func seatWillChange() { base.seatWillChange() }
+  }
+
   struct Phone {
     let engine: SteppedEngine
     let runner: ActionRunner
@@ -30,12 +85,14 @@ import WindmillPlatform
     let coach: RoadmapCoach
     let telemetry: TelemetryRecorder
     let planted: CreateRoadmap.Result
+    let answering: Answering
+    let relay: Relay
   }
 
   // A signed-in phone on the model server with *Learn to sail* open, two of its steps done, and Coach on the played service;
-  // `seat` reads the seat a turn runs under, the account's by default.
+  // `seat` reads the seat a turn runs under, the account's by default, and `textEvery` how often an answer's words are written.
   func phone(allowance: PlayedAiService.Allowance = .ok, online: Bool = true, seat read: (@MainActor () throws -> Agent.Seat)? = nil,
-             installation: @escaping @MainActor () async throws -> Void = {}) async throws -> Phone {
+             installation: @escaping @MainActor () async throws -> Void = {}, textEvery: Duration = .zero) async throws -> Phone {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
@@ -46,13 +103,15 @@ import WindmillPlatform
     let profile = try CoachProfile()
     let bound = Agent.Seat(kind: .bound, key: "acct-1")
     let seat = read ?? { bound }
-    let host = RoadmapTurnHost(runner: runner, profile: profile, seat: seat, textEvery: .zero)
+    let host = RoadmapTurnHost(runner: runner, profile: profile, telemetry: telemetry, seat: seat, textEvery: textEvery)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
     let played = PlayedAiService(allowance: allowance, pace: .zero)
-    let client = ServiceAiClient(transport: played, clock: AiSystemClock(), diagnostics: ports,
-                                 credentials: { _ in AiCredentials(session: "session") }, connection: { online })
-    let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
+    let answering = Answering(played)
+    let client = WitnessedAiClient(ServiceAiClient(transport: answering, clock: AiSystemClock(), diagnostics: ports,
+                                                   credentials: { _ in AiCredentials(session: "session") }, connection: { online }))
+    let relay = Relay(client)
+    let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: installation, online: { online }, freshness: { SyncFreshness() })
     coach.played = played
@@ -64,7 +123,7 @@ import WindmillPlatform
       room.observe()
     }
     #expect(room.shown != nil)
-    return Phone(engine: engine, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted)
+    return Phone(engine: engine, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted, answering: answering, relay: relay)
   }
 
   func step(_ key: String, of phone: Phone) -> (id: String, label: String) {
@@ -305,6 +364,45 @@ import WindmillPlatform
     #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty, "a turn never admitted is withdrawn")
     #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+  }
+
+  // The day a refusal names is its own allowance's, though a request after it, before the turn hears of the refusal, reads
+  // another.
+  @Test func aRefusalIsSaidWithTheAllowanceItsOwnRequestCarriedThoughALaterRequestReadsAnother() async throws {
+    let phone = try await phone(allowance: .spent)
+    let later = try JSON(parsing: phone.answering.played.allowanceJSON.jcsText.replacingOccurrences(of: "1796083200000", with: "1798761600000"))
+    phone.relay.afterRefusal = { profile, seat in
+      phone.answering.allowance = later
+      _ = try? await phone.relay.base.allowance(profile: profile, seat: seat)
+    }
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Should I add a night sail?"
+    await phone.coach.send()
+    #expect(phone.answering.reads == 1, "the later request read the other allowance")
+    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+  }
+
+  // An answer that outgrows what its message holds: its words wait for the round's next second, so only the end carries
+  // them, and the record refuses it.
+  @Test func anEndTheRecordRefusesEndsTheTurnFailedItsStateAloneWithItsMarkClearedReportedOnce() async throws {
+    let phone = try await phone(textEvery: .seconds(3_600))
+    phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string(String(repeating: "x", count: 140_000))]),
+                         AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Tell me everything"
+    await phone.coach.send()
+    let answer = try #require(try coachMessages(phone).first)
+    #expect(answer.state == .failed && answer.text.isEmpty && answer.refusal == nil && answer.calls == nil && answer.receipts == nil)
+    #expect(try marks(phone) == 0, "the failure lets go of the mark")
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name, $0.properties["failure_kind"] ?? ""] } == [["roadmap-coach-turn", "refusal"]])
+    let turn = try #require(events(phone, "roadmap_coach_turn").first)
+    #expect([turn["state"], turn["code"], turn["answer_bytes"]] == ["failed", "host-fault", "0"])
+    #expect(phone.coach.running == nil)
+
+    phone.relay.round = nil
+    phone.coach.field = "And then?"
+    await phone.coach.send()
+    #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed], "the conversation takes the next question")
   }
 
   @Test func aTurnWhoseProcessEndedIsReadBackByItsRoundAndEnded() async throws {
