@@ -6,8 +6,8 @@ import XCTest
 // the file this launch names; the test drives the gestures, prints each measure as a `bench` line beside its budget
 // with the share of the budget it used, and fails when one passes it. The budgets are §5's own, a second and a frame
 // at 60 a second, held here on the Mac that runs the simulator: the share says how wide the margin is for a phone,
-// which is slower. Opt in with TEST_RUNNER_WM_GRAPH_BENCH=1 on a Release-configuration build that compiles the room
-// and its boards in, as `Tools/graph_bench.sh` does.
+// which is slower. Opt in with TEST_RUNNER_WM_GRAPH_BENCH=1 on a Release-configuration build that compiles the boards
+// in, as `Tools/graph_bench.sh` does.
 @MainActor final class RoadmapGraphBenchmarks: XCTestCase {
   override func setUpWithError() throws {
     try super.setUpWithError()

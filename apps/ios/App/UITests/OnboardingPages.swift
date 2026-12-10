@@ -43,7 +43,7 @@ import XCTest
     XCTAssertEqual(control.label, "Page \(page + 1) of 4", file: file, line: line)
     if page > 0 {
       XCTAssertTrue(app.staticTexts[["ROADMAP", "JOURNAL", "GYM"][page - 1]].exists, file: file, line: line)
-      XCTAssertTrue(app.staticTexts[["On the web", "In this app", "In this app"][page - 1]].exists, file: file, line: line)
+      XCTAssertTrue(app.staticTexts["In this app"].exists, file: file, line: line)
     }
     let exit = app.buttons["onboarding-exit"]
     if replay || page < 3 {

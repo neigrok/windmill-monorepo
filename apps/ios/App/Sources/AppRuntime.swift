@@ -79,7 +79,7 @@ struct AppSettings {
   let modelServer: Bool
   let appleFixture: String?
   let appleEnabled: Bool
-  // The Roadmap room, its menu row and its sync scopes exist where WM_ROADMAP_ROOM_ENABLED is YES: Debug, never Release.
+  // The Roadmap room, its menu row and its sync scopes exist where WM_ROADMAP_ROOM_ENABLED is YES, as every build sets it.
   let roadmapRoom: Bool
   // Roadmap Coach in the room exists where the room does, the build carries it (WM_ROADMAP_COACH_ENABLED, Debug alone) and a
   // simulator's launch says `-roadmap-coach on`: shown to no one until Roadmap Coach opens (roadmap-ios.md §8).

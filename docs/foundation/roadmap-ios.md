@@ -9,7 +9,7 @@ them.
 **Status:** Specified and in build; §13 lists what is not built yet, and the Roadmap on iOS
 roadmap tree records each landing. The owner approved it on 2026-11-17; what it says of
 plans, Export, Share, the gallery and Activity follows the boards and has not been before
-the owner. The iPhone app carries journal and gym. Roadmap's design for it is
+the owner. The iPhone app carries roadmap, journal and gym. Roadmap's design for it is
 [Roadmap · iOS](../design/ios/roadmap.md), with its boards in the Roadmap Figma file, every one
 ✅ Ready for dev by the owner's approvals of 2026-11-21 and 2026-11-23, but 01.7, set aside (R-13). The build order lives in the Roadmap on
 iOS roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-ios`.
@@ -365,8 +365,8 @@ makes it false.
 
 ## §13 Gaps this build closes
 
-- The app's third room exists only behind a build switch that is off in Release (`WM_ROADMAP_ROOM_ENABLED`), where it
-  shows a roadmap's Board, its Graph and a step's page from the phone's copy, writes five gestures on a step, Create
+- The app's third room, behind a build switch every build turns on (`WM_ROADMAP_ROOM_ENABLED`), shows a roadmap's
+  Board, its Graph and a step's page from the phone's copy, writes five gestures on a step, Create
   and Edit from the step form and Complete, Reset and Delete, each with its Undo, and makes, opens, renames and
   deletes a roadmap from the title menu, All Roadmaps and New Roadmap, which starts one blank, from a copied plan or from
   a `.md` or `.txt` file, each plan read back first (§7.1). The Board finds steps by the domain's read,
@@ -393,9 +393,8 @@ makes it false.
   land are listed in *Set Aside*, from the title menu's first row, with *Copy*, *Discard* and *Discard All*. The Graph draws the picture, pans and zooms it, selects a step and opens its page,
   lists the Up next steps under *Next*, brings the one chosen there or by *Open in Graph* into view, and shows the whole
   roadmap alone under
-  *Fit*; it has no Find. A proposal's review draws its changes over the same picture (§8); Coach is §8's. A roadmap's link opens the room in Debug builds alone,
-  whose entitlements claim the site's addresses: Release's entitlements and the App ID carry no associated domain. The
-  app's onboarding says roadmap is on the web.
+  *Fit*; it has no Find. A proposal's review draws its changes over the same picture (§8); Coach is §8's. A roadmap's link opens the
+  room: every build's entitlements claim the site's addresses. The app's onboarding says roadmap is in this app.
 - `RoadmapDomain` holds the pure reads, the entities, the rule book, the replica read and every action of the
   room, of a roadmap, its steps, kinds, progress and workspace and of what a device tells once, plays every Undo scene,
   and holds the plan grammar's read, its planting and grafting and its writer (`RoadmapDomain/Plan/`), held to every

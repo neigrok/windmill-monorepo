@@ -33,6 +33,7 @@ class BuildConfigurationTests(unittest.TestCase):
         }
 
     group = {"com.apple.security.application-groups": ["group.works.windmill.app"]}
+    links = {"com.apple.developer.associated-domains": ["applinks:windmill.works"]}
 
     def read(self, name="Windmill.Info.plist"):
         if name == "Windmill.entitlements":
@@ -45,7 +46,7 @@ class BuildConfigurationTests(unittest.TestCase):
 
     def test_default_has_no_apple_entitlement_and_debug_telemetry_is_off(self):
         prepare_build.prepare(self.settings)
-        self.assertEqual(self.group, self.read("Windmill.entitlements"))
+        self.assertEqual({**self.links, **self.group}, self.read("Windmill.entitlements"))
         self.assertEqual({**self.template, "WMSentryDSN": "", "WMSourceRevision": "abc123",
                           "WMTelemetryEnvironment": "development", "WMDebugTelemetry": "NO",
                           "WMAppleSignInEnabled": "NO"}, self.read())
@@ -53,21 +54,11 @@ class BuildConfigurationTests(unittest.TestCase):
     def test_apple_entitlement_requires_explicit_yes_and_can_be_disabled_again(self):
         self.settings["WM_APPLE_SIGN_IN_ENABLED"] = "YES"
         prepare_build.prepare(self.settings)
-        self.assertEqual({"com.apple.developer.applesignin": ["Default"], **self.group}, self.read("Windmill.entitlements"))
+        self.assertEqual({"com.apple.developer.applesignin": ["Default"], **self.links, **self.group},
+                         self.read("Windmill.entitlements"))
         self.settings["WM_APPLE_SIGN_IN_ENABLED"] = "NO"
         prepare_build.prepare(self.settings)
-        self.assertEqual(self.group, self.read("Windmill.entitlements"))
-
-    def test_debug_alone_claims_the_sites_roadmap_links(self):
-        tools = Path(__file__).parents[1]
-        for enabled in ("NO", "YES"):
-            with self.subTest(apple=enabled):
-                with (tools / f"Windmill-{enabled}.entitlements").open("rb") as handle:
-                    release = plistlib.load(handle)
-                with (tools / f"Windmill-Debug-{enabled}.entitlements").open("rb") as handle:
-                    debug = plistlib.load(handle)
-                self.assertNotIn("com.apple.developer.associated-domains", release)
-                self.assertEqual({**release, "com.apple.developer.associated-domains": ["applinks:windmill.works"]}, debug)
+        self.assertEqual({**self.links, **self.group}, self.read("Windmill.entitlements"))
 
     def test_the_widget_extension_shares_the_app_group(self):
         with (Path(__file__).parents[1] / "WorkoutActivity.entitlements").open("rb") as handle:
@@ -128,14 +119,17 @@ class BuildConfigurationTests(unittest.TestCase):
 
 
 class RoadmapRoomSwitchTests(unittest.TestCase):
-    # The Roadmap room ships dark: the app's setting is NO, Debug alone turns it on, and the Info.plist carries it.
-    def test_the_roadmap_room_is_on_in_debug_alone(self):
+    # The Roadmap room ships in every build: the app's setting is YES, no configuration changes it, and the Info.plist
+    # carries it. Every configuration signs with the one entitlements file of its Apple variant, which claims the site's
+    # roadmap addresses.
+    def test_every_build_carries_the_roadmap_room_and_claims_its_links(self):
         app = (Path(__file__).parents[2] / "project.yml").read_text().split("  WindmillWorkoutActivity:\n", 1)[0]
-        debug, release = app.split("        Debug:\n", 1)[1].split("    preBuildScripts:\n", 1)[0].split("        Release:\n", 1)
-        self.assertIn('        WM_ROADMAP_ROOM_ENABLED: "NO"\n', app)
-        self.assertIn('          WM_ROADMAP_ROOM_ENABLED: "YES"\n', debug)
-        self.assertNotIn("WM_ROADMAP_ROOM_ENABLED", release)
+        configs = app.split("      configs:\n", 1)[1].split("    preBuildScripts:\n", 1)[0]
+        self.assertIn('        WM_ROADMAP_ROOM_ENABLED: "YES"\n', app)
+        self.assertNotIn("WM_ROADMAP_ROOM_ENABLED", configs)
         self.assertIn("        WMRoadmapRoomEnabled: $(WM_ROADMAP_ROOM_ENABLED)\n", app)
+        self.assertIn("        CODE_SIGN_ENTITLEMENTS: Tools/Windmill-$(WM_APPLE_SIGN_IN_ENABLED).entitlements\n", app)
+        self.assertNotIn("CODE_SIGN_ENTITLEMENTS", configs)
 
     # Roadmap Coach ships dark inside the room: the app's setting is NO, Debug alone carries it, Release can never turn it on,
     # and the Info.plist carries it for the launch argument a simulator's Debug build reads.

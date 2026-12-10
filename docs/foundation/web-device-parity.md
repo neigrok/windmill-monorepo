@@ -231,7 +231,7 @@ Each is corrected in the change that makes it false:
 
 Three places a phone is behind the web, for the phones' own trees: the iPhone reads a workout's
 review and whether a routine exists from the backend, where the web computes both on its copy; and
-the iPhone offers no Undo for a delete, where Android and the web hold one.
+the iPhone's gym offers no Undo for a delete, where Android and the web hold one.
 
 ## §13 Rulings
 

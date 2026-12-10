@@ -1,8 +1,8 @@
 # Flow index
 
 Where each user flow is drawn. Each section reads left to right; every board's caption names the code
-that ships it. Status lives in the Figma layer names. Roadmap on web, Journal on iOS and the web, and Gym on the web,
-iOS and Android are indexed here, with the public pages.
+that ships it. Status lives in the Figma layer names. Roadmap and Journal on the web and iOS, and Gym on the web, iOS
+and Android are indexed here, with the public pages.
 
 ## Roadmap · Web
 
@@ -98,7 +98,7 @@ Outstanding design gaps are tracked in the [consistency ledger](design/consisten
 
 ## Roadmap · iOS
 
-Roadmap · iOS: [the room](design/ios/roadmap.md), ✅ Ready for dev, every board approved by the owner on 2026-11-21 — page [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) in the Roadmap file: Start here, 00 to 13 and the kit. Not built.
+Roadmap · iOS: [the room](design/ios/roadmap.md), ✅ Ready for dev, every board approved by the owner on 2026-11-21 — page [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) in the Roadmap file: Start here, 00 to 13 and the kit. Code: `apps/ios/App/Sources/Roadmap/`.
 Roadmap Coach: [rules ✅ ruled by the owner 2026-11-08](design/roadmap-coach.md). The web's boards are on the page [Roadmap Coach](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=668-5126) in the Roadmap file; the iPhone's are [section 11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) of Roadmap · iOS, ✅ Ready for dev. The chat that replaces tending (Ask AI) on iOS, web desktop and web phone.
 
 ## Journal · iOS

@@ -1,7 +1,7 @@
 # Roadmap — iOS
 
 Status: ✅ Ready for dev. The owner approved every board on 2026-11-21, and the boards redrawn to what the room reads on
-2026-11-23; 01.7, the quests, is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built, in Debug builds alone: the room's
+2026-11-23; 01.7, the quests, is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
 row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
 *Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
 its matches in their groups and *New Step “…”* where none matches, the Sort and filter menu with its order, its kind
