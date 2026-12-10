@@ -802,7 +802,8 @@ or the sync engine's code where roadmap has none, else `other`; once a turn, how
 `agent-host` beside it: the turn ends `failed`, told `host-fault` where a round, its text or its end was refused and as it
 was asked to end where its withdrawal was; an end or a withdrawal the record refused leaves its state alone, with its mark
 cleared, and where the record refuses that too the mark lets go of the turn), a failure of the App's own wiring around a
-turn (a seat it cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built) reports
+turn (a seat it cannot read, a question from a composer Coach never opened, which has nothing to ask about, its records
+written or withdrawn before the engine runs, or a profile that cannot be built) reports
 `roadmap-coach-turn` (kind storage or unexpected), and an Undo of a direct write that throws, or a settling Undo's read,
 once for each kind while the room lives, reports `roadmap_write` with write coachUndo, as the record of a fill's Undo that
 throws does, and as History's delete reports it with write coachDelete, and an Apply's Undo that throws reports it with write coachUndo too. A proposal's decisions report
