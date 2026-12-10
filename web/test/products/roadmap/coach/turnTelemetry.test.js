@@ -53,16 +53,16 @@ test('an installation given the adapter reports what failed: a refused issue, a 
   ]);
 });
 
-test('a turn\'s record that refused its own write reports agent-host with the refusal\'s code as a closed label, and no word of its message', () => {
+test('a turn\'s record that refused its own write reports roadmap-coach-turn refusal with the refusal\'s code as a closed label, and no word of its message', () => {
   const { telemetry, reports, sent } = adapter();
-  telemetry.failure('agent-host', new TurnRecordRefused('stale'));
-  telemetry.failure('agent-host', new TurnRecordRefused('tooLarge'));
-  telemetry.failure('agent-host', new TurnRecordRefused('where do I start?'));
+  telemetry.fault('refusal', new TurnRecordRefused('stale'));
+  telemetry.fault('refusal', new TurnRecordRefused('tooLarge'));
+  telemetry.fault('refusal', new TurnRecordRefused('where do I start?'));
   telemetry.failure('agent-host', new TypeError('undefined is not a function'));
   assert.deepEqual({ sent: sent(), said: reports.some(([, , stack]) => /refused|where do I start/.test(stack)) }, { said: false, sent: [
-    { kind: 'TurnRecordRefused', message: 'agent-host', route: '/app/roadmap', tags: { operation: 'agent-host', code: 'stale' } },
-    { kind: 'TurnRecordRefused', message: 'agent-host', route: '/app/roadmap', tags: { operation: 'agent-host', code: 'tooLarge' } },
-    { kind: 'TurnRecordRefused', message: 'agent-host', route: '/app/roadmap', tags: { operation: 'agent-host', code: 'other' } },
+    { kind: 'TurnRecordRefused', message: 'roadmap-coach-turn', route: '/app/roadmap', tags: { failure_kind: 'refusal', code: 'stale' } },
+    { kind: 'TurnRecordRefused', message: 'roadmap-coach-turn', route: '/app/roadmap', tags: { failure_kind: 'refusal', code: 'tooLarge' } },
+    { kind: 'TurnRecordRefused', message: 'roadmap-coach-turn', route: '/app/roadmap', tags: { failure_kind: 'refusal', code: 'other' } },
     { kind: 'TypeError', message: 'agent-host', route: '/app/roadmap', tags: { operation: 'agent-host' } },
   ] });
 });

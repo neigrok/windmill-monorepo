@@ -21,7 +21,7 @@ import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/ro
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
 import { AddAsRoadmap, AddBack, CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, DiscardKeptPart, KeptNotice, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
-import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
+import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, FailTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
 import { precondition } from '../../../../src/platform/domain-kit/values.js';
@@ -102,6 +102,7 @@ function actOf(input) {
       kept: given.kept ?? {} });
     case 'EndTurn': return new EndTurn(new Id(given.message, CoachMessage), { state: given.state, text: given.text ?? null, truncated: given.truncated ?? false,
       refusal: given.refusal ?? null });
+    case 'FailTurn': return new FailTurn(new Id(given.message, CoachMessage));
     case 'WithdrawTurn': return new WithdrawTurn({ thread: new Id(given.thread, CoachThread), person: new Id(given.person, CoachMessage),
       coach: new Id(given.coach, CoachMessage) });
     case 'SweepPictures': return new SweepPictures();

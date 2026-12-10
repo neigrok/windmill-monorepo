@@ -10,7 +10,7 @@ const ROUTE = '/app/roadmap';
 const ASK_REFUSALS = Object.freeze({ offline: 'offline', busy: 'busy', allowance: 'allowanceUsed', capacity: 'capacityUsed', 'sign-in': 'signIn',
   update: 'update', off: 'switchedOff', 'did-not-answer': 'didNotAnswer', 'too-long': 'tooLong', unsaved: 'unsaved',
   'account-changing': 'accountChanging', 'no-room': 'noRoom', gone: 'conversationGone' });
-const FAULTS = new Set(['storage', 'settle', 'sweep']);
+const FAULTS = new Set(['storage', 'settle', 'sweep', 'refusal']);
 // The failures the engine, the AI client and the installation report through here, and what the installation says failed.
 const OPERATIONS = new Set(['ai-call', 'ai-pass', 'ai-installation', 'agent-host']);
 const FAILURE_KINDS = new Set(['issue', 'bind', 'storage']);
@@ -46,19 +46,20 @@ export class RoadmapTurnTelemetry {
   }
 
   // `ai-call`, `ai-pass`, `ai-installation` and `agent-host`, each a static operation, with the error that raised it
-  // where there is one. `kind` is what the installation says failed, and a turn's record that refused its own write
-  // tells its `code`: each a closed label. A name that is none of the four is a fault of roadmap's own.
+  // where there is one. `kind` is what the installation says failed: a closed label. A name that is none of the four is a
+  // fault of roadmap's own.
   failure(operation, error, kind) {
     if (!OPERATIONS.has(operation)) return this.fault(OTHER, error);
     return this.capture(kindOf(error), operation, frames(error), ROUTE, { operation,
-      ...(kind === undefined ? {} : { failure_kind: FAILURE_KINDS.has(kind) ? kind : OTHER }),
-      ...(error?.name === 'TurnRecordRefused' ? { code: RECORD_REFUSALS.has(error.code) ? error.code : OTHER } : {}) });
+      ...(kind === undefined ? {} : { failure_kind: FAILURE_KINDS.has(kind) ? kind : OTHER }) });
   }
 
-  // A fault of roadmap's own around the turn: its store, a record that refused its own write, a settling that threw.
+  // A fault of roadmap's own around the turn: its store, a record that refused its own write, which tells its `code`, a
+  // closed label, or a settling that threw.
   fault(kind, error) {
     const label = FAULTS.has(kind) ? kind : OTHER;
-    this.capture(kindOf(error), 'roadmap-coach-turn', frames(error), ROUTE, { failure_kind: label });
+    this.capture(kindOf(error), 'roadmap-coach-turn', frames(error), ROUTE, { failure_kind: label,
+      ...(error?.name === 'TurnRecordRefused' ? { code: RECORD_REFUSALS.has(error.code) ? error.code : OTHER } : {}) });
   }
 
   // A question that could not be asked, with why.

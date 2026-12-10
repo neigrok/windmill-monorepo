@@ -12,6 +12,7 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import Synchronization
 import WindmillPlatform
 @testable import Windmill
 
@@ -23,22 +24,157 @@ import WindmillPlatform
     func release() {}
   }
 
+  // The played service, but for the allowance a test sets, which every read after answers, and the allowance a test has a
+  // round's `subject_exhausted` refusal carry.
+  @MainActor final class Answering: AiTransport {
+    let played: PlayedAiService
+    var allowance: JSON?
+    var refused: JSON?
+    var reads = 0
+
+    init(_ played: PlayedAiService) { self.played = played }
+
+    func send(_ request: AiRequest) async throws -> AiResponse {
+      if let refused, request.method == "PUT", request.path.hasPrefix("/v1/calls/") {
+        return PlayedAiService.json(429, ["code": "subject_exhausted", "allowance": refused])
+      }
+      guard let allowance, request.method == "GET", request.path == "/v1/allowance" else { return try await played.send(request) }
+      reads += 1
+      return PlayedAiService.json(200, allowance)
+    }
+
+    func cancel() { played.cancel() }
+  }
+
+  // The phone's replica, but for what a test has it do: refuse the writes `refuses` names, `stale`, as a sync engine refuses
+  // a write it cannot take; and fail the first read after a write `breaksReads` names has landed.
+  nonisolated final class FaultyReplica: Replica {
+    struct Broken: Error {}
+    let base: any Replica
+    let refuses = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
+    let breaksReads = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
+    let broken = Mutex(false)
+
+    init(_ base: any Replica) { self.base = base }
+
+    func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
+                      segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+      let (refuses, breaks) = (self.refuses.withLock { $0 }, breaksReads.withLock { $0 })
+      var prepared: T?
+      var breaking = false
+      do {
+        let committed = try base.commitAct(planned: planned, { context in
+          let made = try prepare(context)
+          prepared = made.1
+          return made
+        }, segment: { value, index, context in
+          let gesture = try segment(value, index, context)
+          if refuses(gesture) { throw Broken() }
+          breaking = breaking || breaks(gesture)
+          return gesture
+        })
+        if breaking { broken.withLock { $0 = true } }
+        return committed
+      } catch is Broken {
+        return (.refused(segment: 0, code: .stale, detail: nil), prepared!)
+      }
+    }
+
+    func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
+      if broken.withLock({ let was = $0; $0 = false; return was }) { throw Broken() }
+      return try base.read(scope, body)
+    }
+
+    func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+      try base.commit(scope, planned: planned, body)
+    }
+    func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
+    func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }
+    func readInverseResult(_ requestId: String) throws -> InverseResult { try base.readInverseResult(requestId) }
+    func releaseReversibleAct(_ actId: String) throws -> Bool { try base.releaseReversibleAct(actId) }
+    func mintID(_ type: String) throws -> RecordID { try base.mintID(type) }
+    func physNow() throws -> Int64 { try base.physNow() }
+    func dismissNotice(_ id: String) throws -> Bool { try base.dismissNotice(id) }
+  }
+
+  // A write of Coach's message that opens it, that ends it, its end or its failure, and that takes it back.
+  static let opens: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .create = change.operation else { return false }
+      return true
+    }
+  }
+  static let ends: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .update = change.operation, let state = change.values["state"] else { return false }
+      return state != .string("running")
+    }
+  }
+  static let takesBack: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .delete = change.operation else { return false }
+      return true
+    }
+  }
+
+  // The AI client as the turn uses it, over the phone's: a round a test plays in the service's place, and what a test does
+  // once a round's refusal has come back and before the turn hears of it.
+  @MainActor final class Relay: Agent.AiClient {
+    let base: any Agent.AiClient
+    var round: [AiEvent]?
+    var afterRefusal: (@MainActor (Agent.Profile, Agent.Seat) async -> Void)?
+
+    init(_ base: any Agent.AiClient) { self.base = base }
+
+    var connected: Bool { base.connected }
+
+    func allowance(profile: Agent.Profile, seat: Agent.Seat) async throws -> JSON { try await base.allowance(profile: profile, seat: seat) }
+
+    func upload(_ pictures: [Agent.Picture], profile: Agent.Profile, seat: Agent.Seat) async throws {
+      try await base.upload(pictures, profile: profile, seat: seat)
+    }
+
+    func call(id: String, request: JSON, profile: Agent.Profile, seat: Agent.Seat, pictures: [Agent.Picture],
+              receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+      if let round {
+        for event in round { try await receive(event) }
+        return
+      }
+      do { try await base.call(id: id, request: request, profile: profile, seat: seat, pictures: pictures, receive: receive) } catch let refused as AiFailure {
+        await afterRefusal?(profile, seat)
+        throw refused
+      }
+    }
+
+    func recover(id: String, profile: Agent.Profile, seat: Agent.Seat, receive: @escaping @MainActor (AiEvent) async throws -> Void) async throws {
+      try await base.recover(id: id, profile: profile, seat: seat, receive: receive)
+    }
+
+    func invalidAnswer() { base.invalidAnswer() }
+    func stopAskingAgain() { base.stopAskingAgain() }
+    func seatWillChange() { base.seatWillChange() }
+  }
+
   struct Phone {
     let engine: SteppedEngine
+    let replica: FaultyReplica
     let runner: ActionRunner
     let room: RoadmapModel
     let coach: RoadmapCoach
     let telemetry: TelemetryRecorder
     let planted: CreateRoadmap.Result
+    let answering: Answering
+    let relay: Relay
   }
 
   // A signed-in phone on the model server with *Learn to sail* open, two of its steps done, and Coach on the played service;
-  // `seat` reads the seat a turn runs under, the account's by default.
+  // `seat` reads the seat a turn runs under, the account's by default, and `textEvery` how often an answer's words are written.
   func phone(allowance: PlayedAiService.Allowance = .ok, online: Bool = true, seat read: (@MainActor () throws -> Agent.Seat)? = nil,
-             installation: @escaping @MainActor () async throws -> Void = {}) async throws -> Phone {
+             installation: @escaping @MainActor () async throws -> Void = {}, textEvery: Duration = .zero) async throws -> Phone {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    let replica = FaultyReplica(engine.replica)
+    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     let telemetry = TelemetryRecorder()
     let room = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
                             phone: UserDefaults(suiteName: "coach-\(UUID().uuidString)")!, telemetry: telemetry,
@@ -46,13 +182,15 @@ import WindmillPlatform
     let profile = try CoachProfile()
     let bound = Agent.Seat(kind: .bound, key: "acct-1")
     let seat = read ?? { bound }
-    let host = RoadmapTurnHost(runner: runner, profile: profile, seat: seat, textEvery: .zero)
+    let host = RoadmapTurnHost(runner: runner, profile: profile, telemetry: telemetry, seat: seat, textEvery: textEvery)
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
     let played = PlayedAiService(allowance: allowance, pace: .zero)
-    let client = ServiceAiClient(transport: played, clock: AiSystemClock(), diagnostics: ports,
-                                 credentials: { _ in AiCredentials(session: "session") }, connection: { online })
-    let turn = Turn(host: host, client: client, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
+    let answering = Answering(played)
+    let client = WitnessedAiClient(ServiceAiClient(transport: answering, clock: AiSystemClock(), diagnostics: ports,
+                                                   credentials: { _ in AiCredentials(session: "session") }, connection: { online }))
+    let relay = Relay(client)
+    let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: installation, online: { online }, freshness: { SyncFreshness() })
     coach.played = played
@@ -64,7 +202,7 @@ import WindmillPlatform
       room.observe()
     }
     #expect(room.shown != nil)
-    return Phone(engine: engine, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted)
+    return Phone(engine: engine, replica: replica, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted, answering: answering, relay: relay)
   }
 
   func step(_ key: String, of phone: Phone) -> (id: String, label: String) {
@@ -305,6 +443,136 @@ import WindmillPlatform
     #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty, "a turn never admitted is withdrawn")
     #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+  }
+
+  // The day a refusal names is its own allowance's, though a request after it, before the turn hears of the refusal, reads
+  // another.
+  @Test func aRefusalIsSaidWithTheAllowanceItsOwnRequestCarriedThoughALaterRequestReadsAnother() async throws {
+    let phone = try await phone(allowance: .spent)
+    let later = try JSON(parsing: phone.answering.played.allowanceJSON.jcsText.replacingOccurrences(of: "1796083200000", with: "1798761600000"))
+    phone.relay.afterRefusal = { profile, seat in
+      phone.answering.allowance = later
+      _ = try? await phone.relay.base.allowance(profile: profile, seat: seat)
+    }
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Should I add a night sail?"
+    await phone.coach.send()
+    #expect(phone.answering.reads == 1, "the later request read the other allowance")
+    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+  }
+
+  // An allowance earlier requests hold is not used up: the notice says what holds the request, in gym Coach's words since
+  // no board draws it, and signed out goes on to say how to continue.
+  @Test func anAllowanceEarlierRequestsHoldSaysWhatHoldsTheRequest() async throws {
+    let held = "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began."
+    for (seat, said) in [(Agent.Seat(kind: .bound, key: "acct-1"), held), (Agent.Seat(kind: .anon, key: "installation"), held + " Sign in to continue.")] {
+      let phone = try await phone(seat: { seat })
+      phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.3", "reserved": "0.2", "remaining": "0",
+                                 "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                                 "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.field = "Should I add a night sail?"
+      await phone.coach.send()
+      #expect(phone.coach.notice == .allowanceHeld(signedIn: seat.kind == .bound))
+      #expect(phone.coach.notice?.words == said)
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+    }
+  }
+
+  // A request that needs more than the allowance has left is not the allowance used up: the notice says so, in gym Coach's
+  // words since no board draws it, and signed out goes on to say how to continue.
+  @Test func aRequestLargerThanWhatIsLeftSaysItNeedsMoreThanIsLeft() async throws {
+    let short = "This request needs more AI capacity than your remaining allowance."
+    for (seat, said) in [(Agent.Seat(kind: .bound, key: "acct-1"), short), (Agent.Seat(kind: .anon, key: "installation"), short + " Sign in to continue.")] {
+      let phone = try await phone(seat: { seat })
+      phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.4", "reserved": "0", "remaining": "0.1",
+                                 "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                                 "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.field = "Should I add a night sail?"
+      await phone.coach.send()
+      #expect(phone.coach.notice == .allowanceShort(signedIn: seat.kind == .bound))
+      #expect(phone.coach.notice?.words == said)
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+    }
+  }
+
+  // An answer that outgrows what its message holds: its words wait for the round's next second, so only the end carries
+  // them, and the record refuses it.
+  @Test func anEndTheRecordRefusesEndsTheTurnFailedItsStateAloneWithItsMarkClearedReportedOnce() async throws {
+    let phone = try await phone(textEvery: .seconds(3_600))
+    phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string(String(repeating: "x", count: 140_000))]),
+                         AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Tell me everything"
+    await phone.coach.send()
+    let answer = try #require(try coachMessages(phone).first)
+    #expect(answer.state == .failed && answer.text.isEmpty && answer.refusal == nil && answer.calls == nil && answer.receipts == nil)
+    #expect(try marks(phone) == 0, "the failure lets go of the mark")
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name, $0.properties["failure_kind"], $0.properties["code"]] } == [["roadmap-coach-turn", "refusal", "invalid"]])
+    #expect(TelemetryPrivacy.properties(["failure_kind": "refusal", "code": "invalid"]) == ["failure_kind": .label("refusal"), "code": .label("invalid")])
+    let turn = try #require(events(phone, "roadmap_coach_turn").first)
+    #expect([turn["state"], turn["code"], turn["answer_bytes"]] == ["failed", "host-fault", "0"])
+    #expect(phone.coach.running == nil)
+
+    phone.relay.round = nil
+    phone.coach.field = "And then?"
+    await phone.coach.send()
+    #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed], "the conversation takes the next question")
+  }
+
+  // An end the record refuses, and its failure after it: the mark lets go of the turn for another device's sweep to end, and
+  // nothing is taken back: the question stays in the conversation and Coach's message as the record holds it, reported once.
+  @Test func aTurnLetGoOfKeepsItsQuestionAndCoachsMessageWithNoMarkReportedOnce() async throws {
+    let phone = try await phone()
+    phone.replica.refuses.withLock { $0 = Self.ends }
+    phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string("Tie a bowline.")]), AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Where do I start?"
+    await phone.coach.send()
+    let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
+    #expect(messages.filter { !$0.isCoach }.map(\.text) == ["Where do I start?"])
+    #expect(messages.filter(\.isCoach).map(\.state) == [.running])
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field.isEmpty && phone.coach.running == nil)
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "refusal", "code": "stale"]]])
+  }
+
+  // A turn refused before its answer began whose taking back the record refuses stands, failed, its state alone with its
+  // mark cleared: its question stays in the conversation, not the field, its refusal is said, and it is reported once.
+  @Test func aTurnWhoseTakingBackTheRecordRefusesStandsFailedWithItsRefusalSaid() async throws {
+    let phone = try await phone()
+    phone.replica.refuses.withLock { $0 = Self.takesBack }
+    phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.5", "reserved": "0", "remaining": "0",
+                               "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                               "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Should I add a night sail?"
+    await phone.coach.send()
+    let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
+    #expect(messages.filter { !$0.isCoach }.map(\.text) == ["Should I add a night sail?"])
+    #expect(messages.filter(\.isCoach).map { [$0.state.rawValue, $0.refusal ?? "none"] } == [["failed", "none"]])
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field.isEmpty)
+    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+    #expect(events(phone, "roadmap_coach_ask_refused").isEmpty)
+    #expect(events(phone, "roadmap_coach_turn").map { [$0["state"], $0["code"]] } == [["failed", "subject_exhausted"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "refusal", "code": "stale"]]])
+  }
+
+  // A turn whose open breaks after its records opened never reached the engine: they are the host's still, so they go, and
+  // the question is back in the field with Coach didn't answer.
+  @Test func aTurnWhoseOpenBreaksAfterItsRecordsOpenedIsTakenBackWithItsQuestionGivenBack() async throws {
+    let phone = try await phone()
+    phone.replica.breaksReads.withLock { $0 = Self.opens }
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Where do I start?"
+    await phone.coach.send()
+    #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty)
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field == "Where do I start?" && phone.coach.notice == .didNotAnswer)
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "didNotAnswer", "door": "room"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["agent-host": ["failure_kind": "host"]]])
   }
 
   @Test func aTurnWhoseProcessEndedIsReadBackByItsRoundAndEnded() async throws {

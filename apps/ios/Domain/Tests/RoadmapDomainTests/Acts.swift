@@ -47,6 +47,9 @@ struct RoadmapAct {
       self.init(EndTurn(try input.id("message"), state: state, text: try input.optionalString("text"), truncated: try input.optionalBool("truncated") ?? false,
                         refusal: try input.optionalString("refusal")), result: { .null })
       return
+    case "FailTurn":
+      self.init(FailTurn(try input.id("message")), result: { .null })
+      return
     case "WithdrawTurn":
       let turn = OpenTurn.Turn(thread: try input.id("thread"), person: try input.id("person"), coach: try input.id("coach"))
       self.init(WithdrawTurn(turn: turn), result: { .strings($0) })

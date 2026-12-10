@@ -1,8 +1,8 @@
 // @ts-check
 // Roadmap Coach's records (roadmap-coach.md §9), kept in the person's `self/roadmap`: a conversation, its messages, the
 // proposals and write fates they carry; the read of one conversation and of a roadmap's pending proposal; what a turn
-// writes as it opens, ends, or is withdrawn before it began (§8); and a proposal minted (§7). A removal of any of them is
-// held, as a roadmap's is, so one held delete can carry both.
+// writes as it opens, ends, fails where the record refused its end, or is withdrawn before it began (§8); and a proposal
+// minted (§7). A removal of any of them is held, as a roadmap's is, so one held delete can carry both.
 
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
@@ -511,6 +511,35 @@ export class EndTurn {
     const plan = new Plan();
     plan.update(new Valid(message.with({ state: this.state, text: this.text ?? message.text, truncated: this.truncated, refusal: this.refusal, ...kept }),
       moment, written), { fields: written });
+    if (marked) plan.device(TurnMark.key(this.message), null);
+    return writeIn(RoadmapScopes.account, plan, null);
+  }
+}
+
+// A turn whose own end the record refused ends `failed` all the same: its state alone, which no rule refuses, in the write
+// that lets go of the turn's mark, so no turn stays running because a write of its own was refused. A turn its writer
+// already ended is final.
+export class FailTurn {
+  /** @param {Id<CoachMessageValue>} message */
+  constructor(message) {
+    this.message = message;
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
+  load(read) {
+    return read.inScope(RoadmapScopes.account, (account) => ({
+      message: account.repository(CoachMessage).find(this.message, 'drawn'), marked: account.device(TurnMark.key(this.message)) !== null, moment: account.moment,
+    }));
+  }
+
+  /** @param {ReturnType<FailTurn['load']>} loaded */
+  decide({ message, marked, moment }) {
+    if (message === null || !message.isCoach) return gone(CoachMessage.type, this.message.record);
+    if (MessageStates.isWritersTerminal(message.state)) return ActDecision.unchanged(null);
+    const plan = new Plan();
+    plan.update(new Valid(message.with({ state: 'failed' }), moment, ['state']), { fields: ['state'] });
     if (marked) plan.device(TurnMark.key(this.message), null);
     return writeIn(RoadmapScopes.account, plan, null);
   }
