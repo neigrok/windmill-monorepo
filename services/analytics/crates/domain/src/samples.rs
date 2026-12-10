@@ -10,11 +10,17 @@ pub enum Source {
 }
 
 impl Source {
+    pub const ALL: [Self; 2] = [Self::Ai, Self::Backend];
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Ai => "ai",
             Self::Backend => "backend",
         }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|source| source.as_str() == name)
     }
 
     // STALE_AFTER (spec §13).
@@ -35,6 +41,32 @@ const UTC_DAY_MS: i64 = 24 * 60 * 60 * 1000;
 // An instant in milliseconds since the Unix epoch, as the sources write their periods.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct UnixMillis(pub i64);
+
+// A day counted from the Unix epoch, shown as its proleptic Gregorian date, `2026-12-09`: the UTC day of an instant, or a
+// day in the owner's time zone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CivilDate(pub i64);
+
+impl fmt::Display for CivilDate {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Days to a civil date, after Howard Hinnant's days_from_civil inverse: eras of 400 years from 0000-03-01.
+        let shifted = i128::from(self.0) + 719_468;
+        let era = shifted.div_euclid(146_097);
+        let day_of_era = shifted.rem_euclid(146_097);
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_from_march = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
+        let month = if month_from_march < 10 {
+            month_from_march + 3
+        } else {
+            month_from_march - 9
+        };
+        let year = era * 400 + year_of_era + i128::from(month <= 2);
+        write!(formatter, "{year:04}-{month:02}-{day:02}")
+    }
+}
 
 // What a metric's value counts (spec D-3); every value is a 64-bit integer (D-4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

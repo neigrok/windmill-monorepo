@@ -139,6 +139,7 @@ impl Running {
             backend: None,
             rules: rules_file::parse(LEVELS).unwrap(),
             sink,
+            report: None,
             pace,
             health: Health::at(std::env::temp_dir().join(unique("analytics_health"))),
         };

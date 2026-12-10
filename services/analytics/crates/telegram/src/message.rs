@@ -4,17 +4,35 @@ use serde_json::{Value, json};
 
 use crate::{AlertId, ChatId};
 
-// Text enters only through the methods below, each escaping it, so no caller can put raw HTML on the wire.
+// Text enters only through the methods below, each escaping it, so no caller can put raw HTML on the wire. `length` is
+// what Telegram measures against its limit: the text once its entities are parsed, in UTF-16 code units.
 #[derive(Clone, Default)]
 pub struct Message {
     html: String,
     visible: bool,
+    length: usize,
     acknowledge: Option<AlertId>,
 }
 
 impl Message {
+    // Telegram refuses a message whose text, once its entities are parsed, is longer than this.
+    pub const LIMIT: usize = 4_096;
+
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn length(&self) -> usize {
+        self.length
+    }
+
+    // This message, a blank line, then `next`'s text; the button stays this message's.
+    pub fn then(self, next: Message) -> Self {
+        let mut joined = self.line().line();
+        joined.html.push_str(&next.html);
+        joined.visible |= next.visible;
+        joined.length += next.length;
+        joined
     }
 
     pub fn text(self, value: impl Display) -> Self {
@@ -35,6 +53,7 @@ impl Message {
 
     pub fn line(mut self) -> Self {
         self.html.push('\n');
+        self.length += 1;
         self
     }
 
@@ -59,6 +78,7 @@ impl Message {
     fn push(mut self, open: &str, value: impl Display, close: &str) -> Self {
         let text = value.to_string();
         self.visible |= text.chars().any(|character| !character.is_whitespace());
+        self.length += text.encode_utf16().count();
         self.html.push_str(open);
         for character in text.chars() {
             match character {

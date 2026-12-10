@@ -1,23 +1,13 @@
 use crate::SetupFailure;
 use analytics_domain::{
     Answer, CURSOR_LAG, Cause, ClosedDay, Counted, CountedDay, CursorMove, DAYS_BACK, Day, Event,
-    EventId, EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
+    EventId, EventStep, Metric, Product, Sample, Sqlstate, TimeZone, UnixMillis,
 };
 use sqlx::postgres::PgConnectOptions;
 use sqlx::{ConnectOptions, Connection, PgConnection};
 use std::collections::HashMap;
 use std::str::FromStr;
 use std::time::Duration;
-
-// The owner's time zone as Postgres names it, which decides the day a reading closes (spec §7). Neither Debug nor
-// Display, so it can never be printed.
-pub struct TimeZone(String);
-
-impl TimeZone {
-    pub fn new(name: String) -> Self {
-        Self(name)
-    }
-}
 
 // The backend's database as `windmill_analytics_reader`, which may call the count functions in the schema
 // `analytics_reader` and nothing else (spec §3.2). Each reading holds one session of the reader's two, from its start to
@@ -56,7 +46,7 @@ impl BackendSource {
                  ORDER BY day",
             )
             .bind(at.0)
-            .bind(&self.zone.0)
+            .bind(self.zone.name())
             .bind(DAYS_BACK)
             .fetch_all(&mut session)
             .await?;

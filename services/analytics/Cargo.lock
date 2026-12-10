@@ -76,6 +76,8 @@ name = "analytics-storage"
 version = "0.0.0"
 dependencies = [
  "analytics-domain",
+ "serde",
+ "serde_json",
  "sqlx",
  "tokio",
 ]

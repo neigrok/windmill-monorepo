@@ -307,19 +307,19 @@ pub fn store_failed(
     );
 }
 
-// Rows of alerts this build cannot read, which a load answering to `door` left out (spec §11): the line each time, the
-// report at once and then hourly.
-pub fn undecodable(door: Door, rows: usize) {
+// Rows of `what`, alerts or reports, this build cannot read, which a load answering to `door` left out (spec §11): the
+// line each time, the report at once and then hourly.
+pub fn undecodable(door: Door, what: &'static str, rows: usize) {
     if rows == 0 {
         return;
     }
     let failure = Failure::StoreRead(door);
-    let sentry_event_id = report(failure, "decode", &[("what", "alerts")]);
+    let sentry_event_id = report(failure, "decode", &[("what", what)]);
     tracing::warn!(
         operation = failure.as_str(),
         product = "analytics",
         door = door.as_str(),
-        what = "alerts",
+        what,
         outcome = "partial",
         cause = "decode",
         undecodable = rows,

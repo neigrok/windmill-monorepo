@@ -1,6 +1,10 @@
 use std::fmt;
+use std::time::Duration;
 
-use analytics_domain::{Alert, AlertId, Facts, Message as Kind, Severity, State, UnixMillis};
+use analytics_domain::{
+    Accounts, AiMoney, Alert, AlertId, Alerting, CivilDate, Count, DailyReport, Day, Facts,
+    Message as Kind, Metric, PoolUse, Read, Severity, State, UnixMillis, Week, WindmillOne,
+};
 
 use crate::Message;
 
@@ -9,8 +13,8 @@ const HOUR_MS: i128 = 60 * MINUTE_MS;
 const DAY_MS: i128 = 24 * HOUR_MS;
 
 // Messages are built from the domain's typed values and closed labels alone (INV-3): a rule's id, a metric's key and
-// subject, amounts, counts and instants. Each line holds a bounded number of them, so every message stays far below
-// Telegram's 4096 characters whatever the values.
+// subject, amounts, counts and instants. Each line holds a bounded number of them, so every alert's message stays far
+// below Telegram's limit whatever the values.
 impl Message {
     // The alert as it is, headed by what this message says of it, with the Acknowledge button while it is open. Times to
     // come say how far off they are from `now`.
@@ -233,54 +237,246 @@ struct Utc {
 
 impl fmt::Display for Utc {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let at = i128::from(self.at.0);
-        let now = i128::from(self.now.0);
-        let day = at.div_euclid(DAY_MS);
-        let minute_of_day = at.rem_euclid(DAY_MS) / MINUTE_MS;
+        let day_ms = DAY_MS as i64;
+        let day = self.at.0.div_euclid(day_ms);
+        let minute_of_day = i128::from(self.at.0.rem_euclid(day_ms)) / MINUTE_MS;
         let clock = format!("{:02}:{:02} UTC", minute_of_day / 60, minute_of_day % 60);
-        let shown = match day == now.div_euclid(DAY_MS) {
+        let shown = match day == self.now.0.div_euclid(day_ms) {
             true => clock,
-            false => format!("{} {clock}", Date(day)),
+            false => format!("{} {clock}", CivilDate(day)),
         };
-        let ahead = at - now;
+        let ahead = i128::from(self.at.0) - i128::from(self.now.0);
         if ahead <= 0 {
             return formatter.write_str(&shown);
         }
-        let span = match ahead {
-            ahead if ahead >= DAY_MS => {
-                format!("{} d {} h", ahead / DAY_MS, ahead % DAY_MS / HOUR_MS)
-            }
-            ahead if ahead >= HOUR_MS => {
-                format!("{} h {} min", ahead / HOUR_MS, ahead % HOUR_MS / MINUTE_MS)
-            }
-            ahead if ahead >= MINUTE_MS => format!("{} min", ahead / MINUTE_MS),
-            _ => "under a minute".to_owned(),
-        };
-        write!(formatter, "in {span} ({shown})")
+        write!(formatter, "in {} ({shown})", Span(ahead))
     }
 }
 
-// A UTC day, counted from the Unix epoch, as its proleptic Gregorian date.
-struct Date(i128);
+// A stretch of time in milliseconds, to the minute: `2 d 4 h`, `3 h 20 min`, `45 min`, or `under a minute`.
+struct Span(i128);
 
-impl fmt::Display for Date {
+impl fmt::Display for Span {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Days to a civil date, after Howard Hinnant's days_from_civil inverse: eras of 400 years from 0000-03-01.
-        let shifted = self.0 + 719_468;
-        let era = shifted.div_euclid(146_097);
-        let day_of_era = shifted.rem_euclid(146_097);
-        let year_of_era =
-            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-        let month_from_march = (5 * day_of_year + 2) / 153;
-        let day = day_of_year - (153 * month_from_march + 2) / 5 + 1;
-        let month = if month_from_march < 10 {
-            month_from_march + 3
-        } else {
-            month_from_march - 9
+        match self.0 {
+            span if span >= DAY_MS => write!(
+                formatter,
+                "{} d {} h",
+                span / DAY_MS,
+                span % DAY_MS / HOUR_MS
+            ),
+            span if span >= HOUR_MS => {
+                write!(
+                    formatter,
+                    "{} h {} min",
+                    span / HOUR_MS,
+                    span % HOUR_MS / MINUTE_MS
+                )
+            }
+            span if span >= MINUTE_MS => write!(formatter, "{} min", span / MINUTE_MS),
+            _ => formatter.write_str("under a minute"),
+        }
+    }
+}
+
+// The most a part of a report holds: Telegram's limit less a margin, so a part the renderer measured a little short of
+// what Telegram counts still fits.
+const REPORT_PART: usize = Message::LIMIT - 96;
+
+// A daily report renders from its stored numbers alone (INV-3), each instant against the instant it was built, so a
+// part sent again after a restart says what it said the first time.
+impl Message {
+    // The report's four sections in order (spec §7), joined into as few parts as hold them, a section never split across
+    // two. Every section's lists are bounded, so each fits in one part whatever its values.
+    pub fn report(report: &DailyReport) -> Vec<Self> {
+        let now = report.built_at;
+        let sections = [
+            Self::ai_money(&report.ai, now),
+            Self::accounts(report.period, &report.accounts),
+            Self::windmill_one(&report.one, now),
+            Self::alerting(report.period, &report.alerts, now),
+        ];
+        let mut parts: Vec<Self> = Vec::new();
+        for section in sections {
+            match parts.pop() {
+                Some(part) if part.length() + 2 + section.length() <= REPORT_PART => {
+                    parts.push(part.then(section))
+                }
+                Some(part) => parts.extend([part, section]),
+                None => parts.push(section),
+            }
+        }
+        parts
+    }
+
+    fn ai_money(ai: &AiMoney, now: UnixMillis) -> Self {
+        let day = ai.day.0.div_euclid(DAY_MS as i64);
+        let mut section = Message::new().bold(format!("AI money · {} UTC", CivilDate(day)));
+        for (pool, read) in &ai.day_pools {
+            let used = Figure(read, now, |used: &PoolUse| match used.limit {
+                Some(limit) => format!(
+                    "{} of {}{}",
+                    Usd(used.spent.into()),
+                    Usd(limit.into()),
+                    Share(used.spent.into(), limit)
+                ),
+                None => format!("{}, no limit", Usd(used.spent.into())),
+            });
+            section = section.line().text(format!("{}: {used}", pool.as_str()));
+        }
+        for (pool, read) in &ai.month_pools {
+            let used = Figure(read, now, |used: &PoolUse| match used.limit {
+                Some(limit) => format!(
+                    "{} of {}{} this month",
+                    Usd(used.spent.into()),
+                    Usd(limit.into()),
+                    Share(used.spent.into(), limit)
+                ),
+                None => format!("{} this month, no limit", Usd(used.spent.into())),
+            });
+            section = section.line().text(format!("{}: {used}", pool.as_str()));
+        }
+        for (provider, read) in &ai.fuses {
+            let paused = Figure(read, now, |paused: &Duration| match paused.is_zero() {
+                true => "closed".to_owned(),
+                false => format!("paused {}", Span(paused.as_millis() as i128)),
+            });
+            section = section
+                .line()
+                .text(format!("{} fuse: {paused}", provider.as_str()));
+        }
+        let peak = Figure(&ai.background_hour, now, |peak: &i64| {
+            Usd((*peak).into()).to_string()
+        });
+        section.line().text(format!("Background hour peak: {peak}"))
+    }
+
+    fn accounts(period: Day, accounts: &Accounts) -> Self {
+        let week = match accounts.week {
+            Week::Counted { days: 0, .. } => "not counted".to_owned(),
+            Week::Counted { sum, days: 7 } => sum.to_string(),
+            Week::Counted { sum, days } => format!("{sum} from {days} days"),
+            Week::NotRead => "not read".to_owned(),
         };
-        let year = era * 400 + year_of_era + i128::from(month <= 2);
-        write!(formatter, "{year:04}-{month:02}-{day:02}")
+        let active: Vec<String> = accounts
+            .active
+            .iter()
+            .map(|(product, count)| format!("{} {}", product.as_str(), Counted(*count)))
+            .collect();
+        Message::new()
+            .bold(format!("Accounts · {period}"))
+            .line()
+            .text(format!(
+                "Created: {} (7 days: {week})",
+                Counted(accounts.created)
+            ))
+            .line()
+            .text(format!("Active: {}", active.join(" · ")))
+    }
+
+    fn windmill_one(one: &WindmillOne, now: UnixMillis) -> Self {
+        let paying = Figure(&one.paying, now, |paying: &i64| paying.to_string());
+        Message::new()
+            .bold("Windmill One")
+            .line()
+            .text(format!("Paying now: {paying}"))
+            .line()
+            .text(format!(
+                "Periods started: {} · refunded: {}",
+                Counted(one.started),
+                Counted(one.refunded)
+            ))
+    }
+
+    fn alerting(period: Day, alerts: &Alerting, now: UnixMillis) -> Self {
+        let mut section = Message::new()
+            .bold(format!("Alerts · {period}"))
+            .line()
+            .text(format!(
+                "Opened: {} · resolved: {} · open now: {}",
+                alerts.opened, alerts.resolved, alerts.open
+            ));
+        for line in &alerts.listed {
+            let subject = match line.subject {
+                Metric::Unknown => Some("unknown"),
+                metric => metric.subject(),
+            };
+            let resolved = match line.resolved_at {
+                Some(at) => format!("resolved {}", Utc { at, now }),
+                None => "open".to_owned(),
+            };
+            section = section.line().code(line.rule.as_str());
+            if let Some(subject) = subject {
+                section = section.text(format!(" · {subject}"));
+            }
+            section = section.text(format!(
+                " · {} · opened {} · {resolved}",
+                line.peak.as_str(),
+                Utc {
+                    at: line.opened_at,
+                    now
+                }
+            ));
+        }
+        if alerts.unlisted > 0 {
+            section = section.line().text(format!("and {} more", alerts.unlisted));
+        }
+        if alerts.stale.is_empty() {
+            return section.line().text("Stale: none");
+        }
+        for stretch in &alerts.stale {
+            section = section.line().text(format!(
+                "Stale: {} {} from {}",
+                stretch.source.as_str(),
+                Span(i128::from(stretch.until.0) - i128::from(stretch.from.0)),
+                Utc {
+                    at: stretch.from,
+                    now
+                }
+            ));
+        }
+        if alerts.unlisted_stale > 0 {
+            section = section
+                .line()
+                .text(format!("and {} more stale", alerts.unlisted_stale));
+        }
+        section
+    }
+}
+
+// A number read from a source as INV-6 lets it be shown: its value, then when it was last read once that reading is
+// stale for the instant the number stands for; or `not read`.
+struct Figure<'a, T, F: Fn(&T) -> String>(&'a Read<T>, UnixMillis, F);
+
+impl<T, F: Fn(&T) -> String> fmt::Display for Figure<'_, T, F> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Figure(read, now, shown) = self;
+        match read {
+            Read::Current(value) => formatter.write_str(&shown(value)),
+            Read::Stale { value, read_at } => write!(
+                formatter,
+                "{} (last read {})",
+                shown(value),
+                Utc {
+                    at: *read_at,
+                    now: *now
+                }
+            ),
+            Read::NotRead => formatter.write_str("not read"),
+        }
+    }
+}
+
+// A closed day's count, or why there is none.
+struct Counted(Count);
+
+impl fmt::Display for Counted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            Count::Counted(count) => write!(formatter, "{count}"),
+            Count::NotCounted => formatter.write_str("not counted"),
+            Count::NotRead => formatter.write_str("not read"),
+        }
     }
 }
 

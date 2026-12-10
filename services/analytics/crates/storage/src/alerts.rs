@@ -1,11 +1,12 @@
 use crate::StoreError;
+use crate::reports::{self, ReportDelivery, ReportId};
 use crate::store::{Lock, Session, bounded};
 use analytics_domain::{
     Acknowledgement, Alert, AlertId, ChatDigest, Facts, Firing, Metric, RuleId, Sent, Severity,
     State, UnixMillis,
 };
 use sqlx::postgres::PgArguments;
-use sqlx::{Connection, Postgres};
+use sqlx::{Connection, PgConnection, Postgres};
 
 // An alert as the store keeps it: its id, the alert, and the sink's id of the message an edit changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,14 +47,15 @@ pub struct Shown {
 }
 
 // The writes one transaction on the lock's session commits, so they commit only while the process holds the lock
-// (INV-8): alerts opened, alerts whose life or acknowledgement changed, what the sink was given for an alert, where the
-// Telegram poller resumes, and the chat the sink told that the service writes to it. Each writer touches only its own
-// columns: a change never what was sent, a delivery nothing else.
+// (INV-8): alerts opened, alerts whose life or acknowledgement changed, what the sink was given for an alert or a report,
+// where the Telegram poller resumes, and the chat the sink told that the service writes to it. Each writer touches only
+// its own columns: a change never what was sent, a delivery nothing else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Batch {
     opened: Vec<Alert>,
     changed: Vec<(AlertId, Alert)>,
     delivered: Vec<(AlertId, Sent, Option<Shown>)>,
+    reported: Vec<(ReportId, ReportDelivery, UnixMillis)>,
     offset: Option<i64>,
     connected: Option<(ChatDigest, UnixMillis)>,
 }
@@ -69,6 +71,10 @@ impl Batch {
 
     pub fn deliver(&mut self, id: AlertId, record: Sent, shown: Option<Shown>) {
         self.delivered.push((id, record, shown));
+    }
+
+    pub fn report(&mut self, id: ReportId, delivery: ReportDelivery, at: UnixMillis) {
+        self.reported.push((id, delivery, at));
     }
 
     pub fn offset(&mut self, next: i64) {
@@ -98,6 +104,25 @@ macro_rules! life {
          limit_nano_usd, resets_at_ms, reaches_at_ms, counted, peak, acknowledged_at_ms, acknowledged_severity, \
          resolved_at_ms"
     };
+}
+
+impl Alerts {
+    // Every alert not resolved before `since`, in the order they opened: those a report of a date that began at `since`
+    // may list.
+    pub(crate) async fn since(
+        connection: &mut PgConnection,
+        since: UnixMillis,
+    ) -> Result<Self, sqlx::Error> {
+        let rows = sqlx::query_as::<_, Row>(concat!(
+            "SELECT ",
+            columns!(),
+            " FROM alerts WHERE resolved_at_ms IS NULL OR resolved_at_ms >= $1 ORDER BY id"
+        ))
+        .bind(since.0)
+        .fetch_all(connection)
+        .await?;
+        Ok(Self::of(rows))
+    }
 }
 
 impl Session {
@@ -246,6 +271,9 @@ impl Lock {
                     .execute(&mut *transaction)
                     .await?;
                 }
+            }
+            for (id, delivery, at) in &batch.reported {
+                reports::deliver(&mut transaction, *id, *delivery, *at).await?;
             }
             if let Some(next) = batch.offset {
                 sqlx::query(
