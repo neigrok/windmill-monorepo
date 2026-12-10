@@ -34,7 +34,7 @@ impl Message {
             .text(" · ")
             .code(alert.rule.as_str())
             .line()
-            .text(Subject(alert))
+            .text(Subject(alert.subject))
             .line();
         message = match alert.firing.facts {
             Facts::Level {
@@ -147,7 +147,7 @@ impl Message {
             .text(" · ")
             .code(alert.rule.as_str())
             .line()
-            .text(Subject(alert))
+            .text(Subject(alert.subject))
             .line()
             .text(format!("Reached: {}", Named(alert.peak).lower()))
             .line()
@@ -186,12 +186,12 @@ impl fmt::Display for Named {
     }
 }
 
-// The metric the alert watches and its subject, by their keys.
-struct Subject<'a>(&'a Alert);
+// The metric an alert watches and its subject, by their keys.
+struct Subject(Metric);
 
-impl fmt::Display for Subject<'_> {
+impl fmt::Display for Subject {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let metric = self.0.subject;
+        let metric = self.0;
         match metric.subject() {
             Some(subject) => write!(formatter, "{} · {subject}", metric.key()),
             None => formatter.write_str(metric.key()),
@@ -229,7 +229,7 @@ impl fmt::Display for Share {
     }
 }
 
-// An instant in UTC, with its date when it is not on `now`'s UTC day; one still to come also says how far off it is.
+// An instant in UTC, as `Stamp` shows it; one still to come also says how far off it is.
 struct Utc {
     at: UnixMillis,
     now: UnixMillis,
@@ -237,19 +237,35 @@ struct Utc {
 
 impl fmt::Display for Utc {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Utc { at, now } = *self;
+        let ahead = i128::from(at.0) - i128::from(now.0);
+        if ahead <= 0 {
+            return write!(formatter, "{}", Stamp { at, now });
+        }
+        write!(formatter, "in {} ({})", Span(ahead), Stamp { at, now })
+    }
+}
+
+// An instant in UTC to the minute, with its date when it is not on `now`'s UTC day.
+struct Stamp {
+    at: UnixMillis,
+    now: UnixMillis,
+}
+
+impl fmt::Display for Stamp {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let day_ms = DAY_MS as i64;
         let day = self.at.0.div_euclid(day_ms);
         let minute_of_day = i128::from(self.at.0.rem_euclid(day_ms)) / MINUTE_MS;
-        let clock = format!("{:02}:{:02} UTC", minute_of_day / 60, minute_of_day % 60);
-        let shown = match day == self.now.0.div_euclid(day_ms) {
-            true => clock,
-            false => format!("{} {clock}", CivilDate(day)),
-        };
-        let ahead = i128::from(self.at.0) - i128::from(self.now.0);
-        if ahead <= 0 {
-            return formatter.write_str(&shown);
+        if day != self.now.0.div_euclid(day_ms) {
+            write!(formatter, "{} ", CivilDate(day))?;
         }
-        write!(formatter, "in {} ({shown})", Span(ahead))
+        write!(
+            formatter,
+            "{:02}:{:02} UTC",
+            minute_of_day / 60,
+            minute_of_day % 60
+        )
     }
 }
 
@@ -284,7 +300,7 @@ impl fmt::Display for Span {
 const REPORT_PART: usize = Message::LIMIT - 96;
 
 // A daily report renders from its stored numbers alone (INV-3), each instant against the instant it was built, so a
-// part sent again after a restart says what it said the first time.
+// part sent again after a restart says what it said the first time. Every instant it shows has passed by then.
 impl Message {
     // The report's four sections in order (spec §7), joined into as few parts as hold them, a section never split across
     // two. Every section's lists are bounded, so each fits in one part whatever its values.
@@ -312,27 +328,17 @@ impl Message {
     fn ai_money(ai: &AiMoney, now: UnixMillis) -> Self {
         let day = ai.day.0.div_euclid(DAY_MS as i64);
         let mut section = Message::new().bold(format!("AI money · {} UTC", CivilDate(day)));
-        for (pool, read) in &ai.day_pools {
+        let pools = (ai.day_pools.iter().map(|pool| (pool, "")))
+            .chain(ai.month_pools.iter().map(|pool| (pool, " this month")));
+        for ((pool, read), period) in pools {
             let used = Figure(read, now, |used: &PoolUse| match used.limit {
                 Some(limit) => format!(
-                    "{} of {}{}",
+                    "{} of {}{}{period}",
                     Usd(used.spent.into()),
                     Usd(limit.into()),
                     Share(used.spent.into(), limit)
                 ),
-                None => format!("{}, no limit", Usd(used.spent.into())),
-            });
-            section = section.line().text(format!("{}: {used}", pool.as_str()));
-        }
-        for (pool, read) in &ai.month_pools {
-            let used = Figure(read, now, |used: &PoolUse| match used.limit {
-                Some(limit) => format!(
-                    "{} of {}{} this month",
-                    Usd(used.spent.into()),
-                    Usd(limit.into()),
-                    Share(used.spent.into(), limit)
-                ),
-                None => format!("{} this month, no limit", Usd(used.spent.into())),
+                None => format!("{}{period}, no limit", Usd(used.spent.into())),
             });
             section = section.line().text(format!("{}: {used}", pool.as_str()));
         }
@@ -398,24 +404,23 @@ impl Message {
             ));
         for line in &alerts.listed {
             let subject = match line.subject {
-                Metric::Unknown => Some("unknown"),
-                metric => metric.subject(),
+                Metric::Unknown => " · unknown".to_owned(),
+                metric => metric
+                    .subject()
+                    .map(|subject| format!(" · {subject}"))
+                    .unwrap_or_default(),
             };
             let resolved = match line.resolved_at {
-                Some(at) => format!("resolved {}", Utc { at, now }),
+                Some(at) => format!("resolved {}", Stamp { at, now }),
                 None => "open".to_owned(),
             };
-            section = section.line().code(line.rule.as_str());
-            if let Some(subject) = subject {
-                section = section.text(format!(" · {subject}"));
-            }
-            section = section.text(format!(
-                " · {} · opened {} · {resolved}",
-                line.peak.as_str(),
-                Utc {
-                    at: line.opened_at,
-                    now
-                }
+            let opened = Stamp {
+                at: line.opened_at,
+                now,
+            };
+            section = section.line().code(line.rule.as_str()).text(format!(
+                "{subject} · {} · opened {opened} · {resolved}",
+                line.peak.as_str()
             ));
         }
         if alerts.unlisted > 0 {
@@ -429,7 +434,7 @@ impl Message {
                 "Stale: {} {} from {}",
                 stretch.source.as_str(),
                 Span(i128::from(stretch.until.0) - i128::from(stretch.from.0)),
-                Utc {
+                Stamp {
                     at: stretch.from,
                     now
                 }
@@ -457,7 +462,7 @@ impl<T, F: Fn(&T) -> String> fmt::Display for Figure<'_, T, F> {
                 formatter,
                 "{} (last read {})",
                 shown(value),
-                Utc {
+                Stamp {
                     at: *read_at,
                     now: *now
                 }
@@ -482,12 +487,17 @@ impl fmt::Display for Counted {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use analytics_domain::{
-        Alert, AlertId, Facts, Firing, Message as Kind, Metric, Pool, Provider, RuleId, Severity,
-        UnixMillis, Verdict,
+        Accounts, AiMoney, Alert, AlertId, AlertLine, Alerting, Count, DailyReport, Day, Facts,
+        Firing, Message as Kind, Metric, Pool, PoolUse, Product, Provider, REPORT_ALERTS_SHOWN,
+        REPORT_STALE_SHOWN, Read, RuleId, Severity, Source, Stretch, UnixMillis, Verdict, Week,
+        WindmillOne,
     };
     use serde_json::{Value, json};
 
+    use super::REPORT_PART;
     use crate::{ChatId, Message};
 
     // 2026-12-09 10:00 UTC, and minutes from it.
@@ -759,5 +769,404 @@ mod tests {
 
         // Telegram refuses a message past 4096 characters; the longest any alert can render is a quarter of that.
         assert!(longest < 1_024, "a message renders {longest} characters");
+    }
+
+    // Minutes from the first instant of 2026-12-09 UTC, the date the reports here cover.
+    fn since_midnight(minutes: i64) -> UnixMillis {
+        UnixMillis(1_796_774_400_000 + minutes * 60_000)
+    }
+
+    // The text Telegram shows of a message: its HTML with the tags it parses out and the entities it decodes.
+    fn visible(message: &Message) -> String {
+        let html = body(message)["text"].as_str().unwrap().to_owned();
+        ["<b>", "</b>", "<code>", "</code>"]
+            .iter()
+            .fold(html, |text, tag| text.replace(tag, ""))
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&amp;", "&")
+    }
+
+    fn a_report() -> DailyReport {
+        let line = |rule: &str, subject, peak, opened, resolved: Option<i64>| AlertLine {
+            rule: RuleId::new(rule).unwrap(),
+            subject,
+            peak,
+            opened_at: since_midnight(opened),
+            resolved_at: resolved.map(since_midnight),
+        };
+        DailyReport {
+            period: Day(20_796),
+            built_at: since_midnight(33 * 60),
+            ai: AiMoney {
+                day: since_midnight(0),
+                day_pools: [
+                    (
+                        Pool::FreeDay,
+                        Read::Current(PoolUse {
+                            spent: 1_250_000_000,
+                            limit: Some(5_000_000_000),
+                        }),
+                    ),
+                    (
+                        Pool::BackgroundDay,
+                        Read::Stale {
+                            value: PoolUse {
+                                spent: 2_000_000_000,
+                                limit: None,
+                            },
+                            read_at: since_midnight(1200),
+                        },
+                    ),
+                ],
+                month_pools: [
+                    (
+                        Pool::FreeMonth,
+                        Read::Current(PoolUse {
+                            spent: 30_000_000_000,
+                            limit: Some(100_000_000_000),
+                        }),
+                    ),
+                    (Pool::BackgroundMonth, Read::NotRead),
+                ],
+                fuses: [
+                    (
+                        Provider::Anthropic,
+                        Read::Current(Duration::from_secs(22 * 60)),
+                    ),
+                    (Provider::OpenAi, Read::Current(Duration::ZERO)),
+                ],
+                background_hour: Read::Current(900_000_000),
+            },
+            accounts: Accounts {
+                created: Count::Counted(7),
+                week: Week::Counted { sum: 17, days: 5 },
+                active: [
+                    (Product::Roadmap, Count::Counted(4)),
+                    (Product::Journal, Count::NotCounted),
+                    (Product::Gym, Count::NotRead),
+                ],
+            },
+            one: WindmillOne {
+                paying: Read::Stale {
+                    value: 3,
+                    read_at: since_midnight(1860),
+                },
+                started: Count::Counted(1),
+                refunded: Count::NotCounted,
+            },
+            alerts: Alerting {
+                opened: 2,
+                resolved: 1,
+                open: 2,
+                listed: vec![
+                    line(
+                        "ai.fuse",
+                        Metric::FusePaused(Provider::Anthropic),
+                        Severity::Critical,
+                        -100,
+                        None,
+                    ),
+                    line(
+                        "ai.free_day.level",
+                        Metric::PoolSpent(Pool::FreeDay),
+                        Severity::Warning,
+                        600,
+                        Some(700),
+                    ),
+                    line(
+                        "backend.events.none",
+                        Metric::Unknown,
+                        Severity::Warning,
+                        1500,
+                        None,
+                    ),
+                ],
+                unlisted: 3,
+                stale: vec![Stretch {
+                    source: Source::Ai,
+                    from: since_midnight(1210),
+                    until: since_midnight(1440),
+                }],
+                unlisted_stale: 2,
+            },
+        }
+    }
+
+    // A report holding the largest value each of its numbers can, every list full, its instants at `instant` and built
+    // at `built_at`.
+    fn the_largest(built_at: i64, instant: i64) -> DailyReport {
+        let at = UnixMillis(instant);
+        let money = Read::Stale {
+            value: PoolUse {
+                spent: i64::MIN,
+                limit: Some(1),
+            },
+            read_at: at,
+        };
+        let count = Count::Counted(i64::MIN);
+        let subject = Metric::every()
+            .into_iter()
+            .max_by_key(|metric| metric.subject().map_or(0, str::len))
+            .unwrap();
+        DailyReport {
+            period: Day(i32::MIN),
+            built_at: UnixMillis(built_at),
+            ai: AiMoney {
+                day: at,
+                day_pools: [(Pool::BackgroundDay, money), (Pool::BackgroundDay, money)],
+                month_pools: [
+                    (Pool::BackgroundMonth, money),
+                    (Pool::BackgroundMonth, money),
+                ],
+                fuses: [Provider::Anthropic, Provider::Anthropic].map(|provider| {
+                    let paused = Duration::from_millis(u64::MAX);
+                    (
+                        provider,
+                        Read::Stale {
+                            value: paused,
+                            read_at: at,
+                        },
+                    )
+                }),
+                background_hour: Read::Stale {
+                    value: i64::MIN,
+                    read_at: at,
+                },
+            },
+            accounts: Accounts {
+                created: count,
+                week: Week::Counted {
+                    sum: i64::MIN,
+                    days: 6,
+                },
+                active: Product::ALL.map(|product| (product, count)),
+            },
+            one: WindmillOne {
+                paying: Read::Stale {
+                    value: i64::MIN,
+                    read_at: at,
+                },
+                started: count,
+                refunded: count,
+            },
+            alerts: Alerting {
+                opened: u64::MAX,
+                resolved: u64::MAX,
+                open: u64::MAX,
+                listed: vec![
+                    AlertLine {
+                        rule: RuleId::new(&"a".repeat(64)).unwrap(),
+                        subject,
+                        peak: Severity::Critical,
+                        opened_at: at,
+                        resolved_at: Some(at),
+                    };
+                    REPORT_ALERTS_SHOWN
+                ],
+                unlisted: u64::MAX,
+                stale: vec![
+                    Stretch {
+                        source: Source::Backend,
+                        from: UnixMillis(i64::MIN),
+                        until: UnixMillis(i64::MAX),
+                    };
+                    REPORT_STALE_SHOWN
+                ],
+                unlisted_stale: u64::MAX,
+            },
+        }
+    }
+
+    #[test]
+    fn a_daily_report_renders_its_four_sections_in_one_part_with_each_number_as_inv_6_lets_it_show_and_no_button()
+     {
+        let parts: Vec<Value> = Message::report(&a_report()).iter().map(body).collect();
+
+        assert_eq!(
+            parts,
+            [json!({"chat_id": 7, "parse_mode": "HTML", "text": "\
+<b>AI money · 2026-12-09 UTC</b>
+free_day: $1.25 of $5.00 (25%)
+background_day: $2.00, no limit (last read 2026-12-09 20:00 UTC)
+free_month: $30.00 of $100.00 (30%) this month
+background_month: not read
+anthropic fuse: paused 22 min
+openai fuse: closed
+Background hour peak: $0.90
+
+<b>Accounts · 2026-12-09</b>
+Created: 7 (7 days: 17 from 5 days)
+Active: roadmap 4 · journal not counted · gym not read
+
+<b>Windmill One</b>
+Paying now: 3 (last read 07:00 UTC)
+Periods started: 1 · refunded: not counted
+
+<b>Alerts · 2026-12-09</b>
+Opened: 2 · resolved: 1 · open now: 2
+<code>ai.fuse</code> · anthropic · critical · opened 2026-12-08 22:20 UTC · open
+<code>ai.free_day.level</code> · free_day · warning · opened 2026-12-09 10:00 UTC · resolved 2026-12-09 11:40 UTC
+<code>backend.events.none</code> · unknown · warning · opened 01:00 UTC · open
+and 3 more
+Stale: ai 3 h 50 min from 2026-12-09 20:10 UTC
+and 2 more stale"})]
+        );
+    }
+
+    #[test]
+    fn a_week_with_no_day_counted_and_a_date_with_no_stale_stretch_say_so() {
+        let mut report = a_report();
+        report.accounts.week = Week::Counted { sum: 0, days: 0 };
+        report.alerts.stale = Vec::new();
+        report.alerts.unlisted_stale = 0;
+        report.alerts.listed = Vec::new();
+        report.alerts.unlisted = 0;
+
+        let text = visible(&Message::report(&report)[0]);
+
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("Created") || line.starts_with("Stale"))
+                .collect::<Vec<_>>(),
+            ["Created: 7 (7 days: not counted)", "Stale: none"]
+        );
+    }
+
+    #[test]
+    fn every_section_fits_one_part_at_its_largest_values_and_a_report_splits_only_between_sections()
+    {
+        let edges = [i64::MIN, -1, 0, 1_796_774_400_000, i64::MAX];
+        let mut longest = 0;
+        for built_at in edges {
+            for instant in edges {
+                let report = the_largest(built_at, instant);
+                let now = report.built_at;
+                let sections = [
+                    Message::ai_money(&report.ai, now),
+                    Message::accounts(report.period, &report.accounts),
+                    Message::windmill_one(&report.one, now),
+                    Message::alerting(report.period, &report.alerts, now),
+                ];
+                let parts = Message::report(&report);
+
+                for message in sections.iter().chain(&parts) {
+                    assert_eq!(message.length(), visible(message).encode_utf16().count());
+                    longest = longest.max(message.length());
+                }
+                assert!(
+                    sections
+                        .iter()
+                        .all(|section| section.length() <= REPORT_PART)
+                );
+                assert!(parts.iter().all(|part| part.length() <= REPORT_PART));
+                // No section holds a blank line, so parts that join into the sections' text split only between them.
+                let joined = sections.into_iter().reduce(Message::then).unwrap();
+                assert_eq!(
+                    parts.iter().map(visible).collect::<Vec<_>>().join("\n\n"),
+                    visible(&joined)
+                );
+            }
+        }
+
+        // The alerts section at these values is the longest any part renders, 3,885 units of the 4,000 a part holds.
+        assert_eq!(longest, 3_885);
+    }
+
+    #[test]
+    fn a_report_shows_numbers_instants_durations_dates_and_closed_labels_and_nothing_else() {
+        let mut vocabulary: Vec<String> = [
+            "AI",
+            "money",
+            "UTC",
+            "of",
+            "this",
+            "month",
+            "no",
+            "limit",
+            "last",
+            "read",
+            "not",
+            "fuse",
+            "paused",
+            "closed",
+            "Background",
+            "hour",
+            "peak",
+            "Accounts",
+            "Created",
+            "days",
+            "from",
+            "counted",
+            "Active",
+            "Windmill",
+            "One",
+            "Paying",
+            "now",
+            "Periods",
+            "started",
+            "refunded",
+            "Alerts",
+            "Opened",
+            "resolved",
+            "open",
+            "opened",
+            "and",
+            "more",
+            "Stale",
+            "stale",
+            "none",
+            "in",
+            "d",
+            "h",
+            "min",
+            "under",
+            "a",
+            "minute",
+            "warning",
+            "critical",
+        ]
+        .map(str::to_owned)
+        .into();
+        vocabulary.extend(Pool::ALL.map(|pool| pool.as_str().to_owned()));
+        vocabulary.extend(Provider::ALL.map(|provider| provider.as_str().to_owned()));
+        vocabulary.extend(Product::ALL.map(|product| product.as_str().to_owned()));
+        vocabulary.extend(Source::ALL.map(|source| source.as_str().to_owned()));
+        for metric in Metric::every().into_iter().chain([Metric::Unknown]) {
+            vocabulary.push(metric.key().to_owned());
+            vocabulary.extend(metric.subject().map(str::to_owned));
+        }
+        let reports = [
+            a_report(),
+            the_largest(i64::MIN, i64::MAX),
+            the_largest(i64::MAX, i64::MIN),
+        ];
+        let mut words = Vec::new();
+        for report in &reports {
+            vocabulary.extend(
+                report
+                    .alerts
+                    .listed
+                    .iter()
+                    .map(|line| line.rule.as_str().to_owned()),
+            );
+            for part in Message::report(report) {
+                let text = visible(&part);
+                words.extend(
+                    text.split(|character: char| {
+                        !(character.is_ascii_alphabetic() || "._".contains(character))
+                    })
+                    .map(|word| word.trim_matches('.').to_owned())
+                    .filter(|word| !word.is_empty()),
+                );
+            }
+        }
+
+        let unknown: Vec<&String> = words
+            .iter()
+            .filter(|word| !vocabulary.contains(word))
+            .collect();
+        assert_eq!(unknown, Vec::<&String>::new());
     }
 }

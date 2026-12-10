@@ -542,11 +542,36 @@ impl ReadState {
 #[cfg(test)]
 mod tests {
     use super::{
-        Cause, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider, ReadState, Retention,
-        SAMPLE_RETENTION, Source, Sqlstate, UnixMillis,
+        Cause, CivilDate, DAILY_SETTLE, Daily, Event, Metric, Pool, Product, Provider, ReadState,
+        Retention, SAMPLE_RETENTION, Source, Sqlstate, UnixMillis,
     };
     use crate::{ClosedDay, CountedDay, Day};
     use std::time::Duration;
+
+    #[test]
+    fn a_day_from_the_epoch_shows_as_its_gregorian_date_across_leap_days_and_before_the_epoch() {
+        let shown: Vec<String> = [0, 20_796, 19_782, 19_783, 11_016, -1, -719_468]
+            .map(|day| CivilDate(day).to_string())
+            .into();
+
+        assert_eq!(
+            (shown, Day(20_796).to_string()),
+            (
+                [
+                    "1970-01-01",
+                    "2026-12-09",
+                    "2024-02-29",
+                    "2024-03-01",
+                    "2000-02-29",
+                    "1969-12-31",
+                    "0000-03-01"
+                ]
+                .map(str::to_owned)
+                .into(),
+                "2026-12-09".to_owned()
+            )
+        );
+    }
 
     #[test]
     fn each_metric_names_its_key_subject_unit_and_source_as_the_spec_lists_them() {

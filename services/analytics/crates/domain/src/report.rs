@@ -8,7 +8,7 @@ pub const REPORT_AT: Duration = Duration::from_secs(9 * 60 * 60);
 // REPORT_ALERTS_SHOWN (spec §13): the most alerts a daily report lists; it counts the rest.
 pub const REPORT_ALERTS_SHOWN: usize = 20;
 // REPORT_STALE_SHOWN (spec §13): the most stale stretches a daily report lists; it counts the rest.
-pub const REPORT_STALE_SHOWN: usize = 5;
+pub const REPORT_STALE_SHOWN: usize = 3;
 const UTC_DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
 // The reports the service keeps (spec §7), a closed set.
@@ -137,7 +137,7 @@ pub struct Stretch {
 
 // The alerts of the report's date: how many opened and resolved in it and how many are open at the build; the alerts
 // that did either or are open, the earliest opened first, at most REPORT_ALERTS_SHOWN of them and the rest counted; and
-// each source's stale stretches in it, at most REPORT_STALE_SHOWN and the rest counted.
+// each configured source's stale stretches in it, the earliest first, at most REPORT_STALE_SHOWN and the rest counted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Alerting {
     pub opened: u64,
@@ -235,7 +235,7 @@ impl DailyReport {
             ai: AiMoney::new(at, reads(Source::Ai), observed),
             accounts: Accounts::new(covers.day, reads(Source::Backend), &observed.counts),
             one: WindmillOne::new(covers.day, at, reads(Source::Backend), observed),
-            alerts: Alerting::new(covers, at, observed),
+            alerts: Alerting::new(covers, at, configured, observed),
         }
     }
 }
@@ -384,22 +384,26 @@ impl WindmillOne {
 }
 
 impl Alerting {
-    fn new(covers: ReportDay, at: UnixMillis, observed: &Observed) -> Self {
+    fn new(covers: ReportDay, at: UnixMillis, configured: &[Source], observed: &Observed) -> Self {
         let within = |instant: UnixMillis| instant >= covers.start && instant < covers.end;
         let open = |alert: &Alert| alert.resolved_at.is_none_or(|resolved| resolved > at);
-        let opened = observed
+        // An alert that opened after the build, while the store was read, belongs to the next report.
+        let alerts: Vec<&Alert> = observed
             .alerts
+            .iter()
+            .filter(|alert| alert.opened_at <= at)
+            .collect();
+        let opened = alerts
             .iter()
             .filter(|alert| within(alert.opened_at))
             .count();
-        let resolved = observed
-            .alerts
+        let resolved = alerts
             .iter()
             .filter(|alert| alert.resolved_at.is_some_and(within))
             .count();
-        let mut seen: Vec<&Alert> = observed
-            .alerts
+        let mut seen: Vec<&Alert> = alerts
             .iter()
+            .copied()
             .filter(|alert| {
                 within(alert.opened_at) || alert.resolved_at.is_some_and(within) || open(alert)
             })
@@ -416,14 +420,16 @@ impl Alerting {
                 resolved_at: alert.resolved_at.filter(|resolved| *resolved <= at),
             })
             .collect();
-        let stale: Vec<Stretch> = Source::ALL
+        let mut stale: Vec<Stretch> = Source::ALL
             .into_iter()
+            .filter(|source| configured.contains(source))
             .flat_map(|source| Stretch::of(source, covers, at, &observed.readings))
             .collect();
+        stale.sort_by_key(|stretch| stretch.from);
         Self {
             opened: opened as u64,
             resolved: resolved as u64,
-            open: observed.alerts.iter().filter(|alert| open(alert)).count() as u64,
+            open: alerts.iter().filter(|alert| open(alert)).count() as u64,
             unlisted: (seen.len() - listed.len()) as u64,
             listed,
             unlisted_stale: stale.len().saturating_sub(REPORT_STALE_SHOWN) as u64,
@@ -491,4 +497,637 @@ fn utc_day(at: UnixMillis) -> UnixMillis {
 
 fn millis(duration: Duration) -> i64 {
     i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        Accounts, AiMoney, AlertLine, Alerting, Count, DailyReport, Observed, PoolUse,
+        REPORT_ALERTS_SHOWN, Read, ReportDay, Stretch, Week, WindmillOne,
+    };
+    use crate::{
+        Alert, Day, Facts, Firing, Metric, Pool, Product, Provider, RuleId, Sample, Severity,
+        Source, UnixMillis,
+    };
+    use std::time::Duration;
+
+    // Minutes from the first instant of 2026-12-09 UTC, the date each report here covers.
+    fn minute(minutes: i64) -> UnixMillis {
+        UnixMillis(1_796_774_400_000 + minutes * 60_000)
+    }
+
+    fn covers() -> ReportDay {
+        ReportDay {
+            day: Day(20_796),
+            start: minute(0),
+            end: minute(24 * 60),
+        }
+    }
+
+    fn read(minutes: i64, metric: Metric, value: i64) -> (UnixMillis, Sample) {
+        (minute(minutes), Sample { metric, value })
+    }
+
+    fn counted(day: i32, metric: Metric, value: i64) -> (Day, Sample) {
+        (Day(day), Sample { metric, value })
+    }
+
+    // A source's readings each `step` minutes from `from` through `until`.
+    fn readings(source: Source, from: i64, until: i64, step: usize) -> Vec<(Source, UnixMillis)> {
+        (from..=until)
+            .step_by(step)
+            .map(|minutes| (source, minute(minutes)))
+            .collect()
+    }
+
+    fn alert(
+        rule: &str,
+        subject: Metric,
+        peak: Severity,
+        opened: i64,
+        resolved: Option<i64>,
+    ) -> Alert {
+        Alert {
+            rule: RuleId::new(rule).unwrap(),
+            subject,
+            opened_at: minute(opened),
+            changed_at: minute(resolved.unwrap_or(opened)),
+            firing: Firing::new(peak, Facts::Flag, minute(opened)),
+            peak,
+            acknowledged: None,
+            resolved_at: resolved.map(minute),
+            sent: None,
+        }
+    }
+
+    fn line(
+        rule: &str,
+        subject: Metric,
+        peak: Severity,
+        opened: i64,
+        resolved: Option<i64>,
+    ) -> AlertLine {
+        AlertLine {
+            rule: RuleId::new(rule).unwrap(),
+            subject,
+            peak,
+            opened_at: minute(opened),
+            resolved_at: resolved.map(minute),
+        }
+    }
+
+    // A whole day of both sources, read without a gap through the build at 09:00 the next morning.
+    fn a_whole_day() -> Observed {
+        let mut both = readings(Source::Ai, -5, 33 * 60, 5);
+        both.extend(readings(Source::Backend, -15, 33 * 60, 15));
+        Observed {
+            day: vec![
+                read(600, Metric::PoolSpent(Pool::FreeDay), 500_000_000),
+                read(600, Metric::FusePaused(Provider::Anthropic), 1),
+                read(600, Metric::BackgroundHourUsed, 300_000_000),
+                read(605, Metric::FusePaused(Provider::Anthropic), 1),
+                read(610, Metric::FusePaused(Provider::Anthropic), 0),
+                read(700, Metric::BackgroundHourUsed, 900_000_000),
+                read(1435, Metric::PoolSpent(Pool::FreeDay), 1_250_000_000),
+                read(1435, Metric::PoolLimit(Pool::FreeDay), 5_000_000_000),
+                read(1435, Metric::PoolSpent(Pool::BackgroundDay), 2_000_000_000),
+                read(1430, Metric::PoolLimit(Pool::BackgroundDay), 3_000_000_000),
+                read(1435, Metric::FusePaused(Provider::Anthropic), 0),
+                read(1435, Metric::FusePaused(Provider::OpenAi), 0),
+                read(1435, Metric::BackgroundHourUsed, 100_000_000),
+            ],
+            latest: vec![
+                read(1979, Metric::PoolSpent(Pool::FreeMonth), 30_000_000_000),
+                read(1979, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+                read(
+                    1979,
+                    Metric::PoolSpent(Pool::BackgroundMonth),
+                    4_000_000_000,
+                ),
+                read(
+                    1979,
+                    Metric::PoolLimit(Pool::BackgroundMonth),
+                    50_000_000_000,
+                ),
+                read(1975, Metric::OnePaying, 3),
+            ],
+            readings: both,
+            counts: [
+                counted(20_789, Metric::AccountsCreated, 100),
+                counted(20_790, Metric::AccountsCreated, 1),
+                counted(20_791, Metric::AccountsCreated, 2),
+                counted(20_792, Metric::AccountsCreated, 3),
+                counted(20_793, Metric::AccountsCreated, 4),
+                counted(20_794, Metric::AccountsCreated, 5),
+                counted(20_795, Metric::AccountsCreated, 6),
+                counted(20_796, Metric::AccountsCreated, 7),
+                counted(20_796, Metric::AccountsActive(Product::Roadmap), 4),
+                counted(20_796, Metric::AccountsActive(Product::Journal), 2),
+                counted(20_796, Metric::AccountsActive(Product::Gym), 5),
+                counted(20_795, Metric::AccountsActive(Product::Gym), 9),
+                counted(20_796, Metric::OnePeriodsStarted, 1),
+                counted(20_796, Metric::OnePeriodsRefunded, 0),
+            ]
+            .into(),
+            alerts: vec![
+                alert(
+                    "ai.free_day.level",
+                    Metric::PoolSpent(Pool::FreeDay),
+                    Severity::Warning,
+                    600,
+                    Some(700),
+                ),
+                alert(
+                    "ai.fuse",
+                    Metric::FusePaused(Provider::Anthropic),
+                    Severity::Critical,
+                    -100,
+                    None,
+                ),
+                alert(
+                    "ai.fuse",
+                    Metric::FusePaused(Provider::OpenAi),
+                    Severity::Warning,
+                    -300,
+                    Some(-200),
+                ),
+                alert(
+                    "backend.events.none",
+                    Metric::Unknown,
+                    Severity::Warning,
+                    1500,
+                    None,
+                ),
+                alert(
+                    "ai.free_month.runway",
+                    Metric::PoolSpent(Pool::FreeMonth),
+                    Severity::Warning,
+                    1981,
+                    None,
+                ),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_whole_report_shows_each_number_of_its_date_and_lists_the_alerts_it_saw() {
+        let report = DailyReport::new(
+            covers(),
+            minute(33 * 60),
+            &[Source::Ai, Source::Backend],
+            &a_whole_day(),
+        );
+
+        assert_eq!(
+            report,
+            DailyReport {
+                period: Day(20_796),
+                built_at: minute(33 * 60),
+                ai: AiMoney {
+                    day: minute(0),
+                    day_pools: [
+                        (
+                            Pool::FreeDay,
+                            Read::Current(PoolUse {
+                                spent: 1_250_000_000,
+                                limit: Some(5_000_000_000)
+                            })
+                        ),
+                        (
+                            Pool::BackgroundDay,
+                            Read::Current(PoolUse {
+                                spent: 2_000_000_000,
+                                limit: None
+                            })
+                        ),
+                    ],
+                    month_pools: [
+                        (
+                            Pool::FreeMonth,
+                            Read::Current(PoolUse {
+                                spent: 30_000_000_000,
+                                limit: Some(100_000_000_000)
+                            })
+                        ),
+                        (
+                            Pool::BackgroundMonth,
+                            Read::Current(PoolUse {
+                                spent: 4_000_000_000,
+                                limit: Some(50_000_000_000)
+                            })
+                        ),
+                    ],
+                    fuses: [
+                        (
+                            Provider::Anthropic,
+                            Read::Current(Duration::from_secs(10 * 60))
+                        ),
+                        (Provider::OpenAi, Read::Current(Duration::ZERO)),
+                    ],
+                    background_hour: Read::Current(900_000_000),
+                },
+                accounts: Accounts {
+                    created: Count::Counted(7),
+                    week: Week::Counted { sum: 28, days: 7 },
+                    active: [
+                        (Product::Roadmap, Count::Counted(4)),
+                        (Product::Journal, Count::Counted(2)),
+                        (Product::Gym, Count::Counted(5)),
+                    ],
+                },
+                one: WindmillOne {
+                    paying: Read::Current(3),
+                    started: Count::Counted(1),
+                    refunded: Count::Counted(0),
+                },
+                alerts: Alerting {
+                    opened: 1,
+                    resolved: 1,
+                    open: 2,
+                    listed: vec![
+                        line(
+                            "ai.fuse",
+                            Metric::FusePaused(Provider::Anthropic),
+                            Severity::Critical,
+                            -100,
+                            None
+                        ),
+                        line(
+                            "ai.free_day.level",
+                            Metric::PoolSpent(Pool::FreeDay),
+                            Severity::Warning,
+                            600,
+                            Some(700)
+                        ),
+                        line(
+                            "backend.events.none",
+                            Metric::Unknown,
+                            Severity::Warning,
+                            1500,
+                            None
+                        ),
+                    ],
+                    unlisted: 0,
+                    stale: Vec::new(),
+                    unlisted_stale: 0,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn an_ai_source_stale_for_the_end_of_the_day_shows_each_day_number_with_its_last_reading() {
+        let mut readings = readings(Source::Ai, -5, 1200, 5);
+        readings.extend([(Source::Ai, minute(1975)), (Source::Ai, minute(1980))]);
+        let observed = Observed {
+            day: vec![
+                read(1200, Metric::PoolSpent(Pool::FreeDay), 1_000_000_000),
+                read(1200, Metric::PoolLimit(Pool::FreeDay), 5_000_000_000),
+                read(1200, Metric::PoolSpent(Pool::BackgroundDay), 0),
+                read(1200, Metric::FusePaused(Provider::Anthropic), 0),
+                read(1200, Metric::FusePaused(Provider::OpenAi), 1),
+                read(1200, Metric::BackgroundHourUsed, 50_000_000),
+            ],
+            latest: vec![
+                read(1975, Metric::PoolSpent(Pool::FreeMonth), 20_000_000_000),
+                read(1975, Metric::PoolLimit(Pool::FreeMonth), 100_000_000_000),
+                read(
+                    1200,
+                    Metric::PoolSpent(Pool::BackgroundMonth),
+                    7_000_000_000,
+                ),
+            ],
+            readings,
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[Source::Ai], &observed);
+
+        assert_eq!(
+            report.ai,
+            AiMoney {
+                day: minute(0),
+                day_pools: [
+                    (
+                        Pool::FreeDay,
+                        Read::Stale {
+                            value: PoolUse {
+                                spent: 1_000_000_000,
+                                limit: Some(5_000_000_000)
+                            },
+                            read_at: minute(1200)
+                        }
+                    ),
+                    (
+                        Pool::BackgroundDay,
+                        Read::Stale {
+                            value: PoolUse {
+                                spent: 0,
+                                limit: None
+                            },
+                            read_at: minute(1200)
+                        }
+                    ),
+                ],
+                month_pools: [
+                    (
+                        Pool::FreeMonth,
+                        Read::Current(PoolUse {
+                            spent: 20_000_000_000,
+                            limit: Some(100_000_000_000)
+                        })
+                    ),
+                    (
+                        Pool::BackgroundMonth,
+                        Read::Stale {
+                            value: PoolUse {
+                                spent: 7_000_000_000,
+                                limit: None
+                            },
+                            read_at: minute(1200)
+                        }
+                    ),
+                ],
+                fuses: [
+                    (
+                        Provider::Anthropic,
+                        Read::Stale {
+                            value: Duration::ZERO,
+                            read_at: minute(1200)
+                        }
+                    ),
+                    (
+                        Provider::OpenAi,
+                        Read::Stale {
+                            value: Duration::from_secs(10 * 60),
+                            read_at: minute(1200)
+                        }
+                    ),
+                ],
+                background_hour: Read::Stale {
+                    value: 50_000_000,
+                    read_at: minute(1200)
+                },
+            }
+        );
+        assert_eq!(
+            report.alerts.stale,
+            [Stretch {
+                source: Source::Ai,
+                from: minute(1210),
+                until: minute(24 * 60)
+            }]
+        );
+    }
+
+    #[test]
+    fn a_day_the_backend_has_not_counted_says_so_and_the_week_sums_the_days_it_has() {
+        let observed = Observed {
+            latest: vec![read(1860, Metric::OnePaying, 3)],
+            readings: readings(Source::Backend, -15, 1860, 15),
+            counts: vec![
+                counted(20_789, Metric::AccountsCreated, 100),
+                counted(20_790, Metric::AccountsCreated, 1),
+                counted(20_791, Metric::AccountsCreated, 2),
+                counted(20_792, Metric::AccountsCreated, 3),
+                counted(20_794, Metric::AccountsCreated, 5),
+                counted(20_795, Metric::AccountsCreated, 6),
+                counted(20_795, Metric::OnePeriodsStarted, 2),
+            ],
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[Source::Backend], &observed);
+
+        assert_eq!(
+            (report.accounts, report.one),
+            (
+                Accounts {
+                    created: Count::NotCounted,
+                    week: Week::Counted { sum: 17, days: 5 },
+                    active: [
+                        (Product::Roadmap, Count::NotCounted),
+                        (Product::Journal, Count::NotCounted),
+                        (Product::Gym, Count::NotCounted),
+                    ],
+                },
+                WindmillOne {
+                    paying: Read::Stale {
+                        value: 3,
+                        read_at: minute(1860)
+                    },
+                    started: Count::NotCounted,
+                    refunded: Count::NotCounted,
+                }
+            )
+        );
+    }
+
+    #[test]
+    fn every_number_of_a_source_not_configured_is_not_read_and_it_has_no_stale_stretch() {
+        let observed = Observed {
+            readings: Vec::new(),
+            ..a_whole_day()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[], &observed);
+
+        assert_eq!(
+            (report.ai, report.accounts, report.one, report.alerts.stale),
+            (
+                AiMoney {
+                    day: minute(0),
+                    day_pools: [
+                        (Pool::FreeDay, Read::NotRead),
+                        (Pool::BackgroundDay, Read::NotRead)
+                    ],
+                    month_pools: [
+                        (Pool::FreeMonth, Read::NotRead),
+                        (Pool::BackgroundMonth, Read::NotRead)
+                    ],
+                    fuses: [
+                        (Provider::Anthropic, Read::NotRead),
+                        (Provider::OpenAi, Read::NotRead)
+                    ],
+                    background_hour: Read::NotRead,
+                },
+                Accounts {
+                    created: Count::NotRead,
+                    week: Week::NotRead,
+                    active: [
+                        (Product::Roadmap, Count::NotRead),
+                        (Product::Journal, Count::NotRead),
+                        (Product::Gym, Count::NotRead),
+                    ],
+                },
+                WindmillOne {
+                    paying: Read::NotRead,
+                    started: Count::NotRead,
+                    refunded: Count::NotRead
+                },
+                Vec::new(),
+            )
+        );
+    }
+
+    #[test]
+    fn a_fuse_is_paused_for_the_time_to_each_next_reading_while_up_at_most_stale_after_and_never_past_the_day()
+     {
+        let observed = Observed {
+            day: vec![
+                read(0, Metric::FusePaused(Provider::Anthropic), 1),
+                read(5, Metric::FusePaused(Provider::Anthropic), 1),
+                read(60, Metric::FusePaused(Provider::Anthropic), 0),
+                read(600, Metric::FusePaused(Provider::Anthropic), 1),
+                read(602, Metric::FusePaused(Provider::Anthropic), 0),
+                read(1435, Metric::FusePaused(Provider::Anthropic), 1),
+                read(1442, Metric::FusePaused(Provider::Anthropic), 1),
+            ],
+            readings: readings(Source::Ai, -5, 33 * 60, 5),
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[Source::Ai], &observed);
+
+        assert_eq!(
+            report.ai.fuses,
+            [
+                (
+                    Provider::Anthropic,
+                    Read::Current(Duration::from_secs((5 + 10 + 2 + 5) * 60))
+                ),
+                (Provider::OpenAi, Read::NotRead),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_alert_list_shows_the_earliest_opened_up_to_its_bound_and_counts_the_rest() {
+        let alerts = (0..25)
+            .rev()
+            .map(|index| {
+                alert(
+                    "ai.fuse",
+                    Metric::FusePaused(Provider::OpenAi),
+                    Severity::Warning,
+                    index,
+                    Some(100 + index),
+                )
+            })
+            .collect();
+        let observed = Observed {
+            alerts,
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(covers(), minute(33 * 60), &[], &observed);
+
+        assert_eq!(
+            report.alerts,
+            Alerting {
+                opened: 25,
+                resolved: 25,
+                open: 0,
+                listed: (0..REPORT_ALERTS_SHOWN as i64)
+                    .map(|index| {
+                        line(
+                            "ai.fuse",
+                            Metric::FusePaused(Provider::OpenAi),
+                            Severity::Warning,
+                            index,
+                            Some(100 + index),
+                        )
+                    })
+                    .collect(),
+                unlisted: 5,
+                stale: Vec::new(),
+                unlisted_stale: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn a_source_is_stale_from_a_readings_stale_after_until_its_next_reading_or_the_build_within_the_date()
+     {
+        let observed = Observed {
+            readings: vec![
+                (Source::Ai, minute(-60)),
+                (Source::Ai, minute(360)),
+                (Source::Ai, minute(365)),
+                (Source::Backend, minute(-30)),
+                (Source::Backend, minute(1980)),
+            ],
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(
+            covers(),
+            minute(33 * 60),
+            &[Source::Ai, Source::Backend],
+            &observed,
+        );
+
+        assert_eq!(
+            (report.alerts.stale, report.alerts.unlisted_stale),
+            (
+                vec![
+                    Stretch {
+                        source: Source::Ai,
+                        from: minute(0),
+                        until: minute(360)
+                    },
+                    Stretch {
+                        source: Source::Backend,
+                        from: minute(30),
+                        until: minute(24 * 60)
+                    },
+                    Stretch {
+                        source: Source::Ai,
+                        from: minute(375),
+                        until: minute(24 * 60)
+                    },
+                ],
+                0
+            )
+        );
+    }
+
+    #[test]
+    fn a_source_never_read_is_stale_all_date_and_the_stale_list_shows_up_to_its_bound() {
+        let observed = Observed {
+            readings: (0..8).map(|hour| (Source::Ai, minute(hour * 60))).collect(),
+            ..Observed::default()
+        };
+
+        let report = DailyReport::new(
+            covers(),
+            minute(33 * 60),
+            &[Source::Ai, Source::Backend],
+            &observed,
+        );
+
+        assert_eq!(
+            (report.alerts.stale, report.alerts.unlisted_stale),
+            (
+                vec![
+                    Stretch {
+                        source: Source::Backend,
+                        from: minute(0),
+                        until: minute(24 * 60)
+                    },
+                    Stretch {
+                        source: Source::Ai,
+                        from: minute(10),
+                        until: minute(60)
+                    },
+                    Stretch {
+                        source: Source::Ai,
+                        from: minute(70),
+                        until: minute(120)
+                    },
+                ],
+                6
+            )
+        );
+    }
 }
