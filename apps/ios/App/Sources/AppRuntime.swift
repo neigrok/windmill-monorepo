@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import DomainKit
 import JournalDomain
 import GymDomain
@@ -194,6 +195,12 @@ final class AppRuntime {
     let storageDirectory = directory ?? URL.applicationSupportDirectory.appending(path: settings.board.map { "JournalBoards/\($0)" } ?? settings.scenario.map { "JournalVerification/\($0)" } ?? "WindmillSync")
     if directory == nil && ((settings.board != nil || settings.scenario != nil) && !settings.restoreBoard) { try? FileManager.default.removeItem(at: storageDirectory) }
     let keychainService = service ?? settings.board.map { "works.windmill.boards.\($0)" } ?? settings.scenario.map { "works.windmill.scenarios.\($0)" } ?? "works.windmill.app"
+    // A scenario launched afresh finds none of an earlier launch's sessions or AI installation, as it finds none of its storage.
+    if service == nil && settings.board == nil && settings.scenario != nil && !settings.restoreBoard {
+      for kept in [keychainService, keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: kept] as CFDictionary)
+      }
+    }
     tokens = KeychainTokenStore(service: keychainService, telemetry: telemetry)
     revocations = KeychainTokenStore(service: keychainService + ".signed-out-sessions", telemetry: telemetry)
     var installationSession: URLSession?

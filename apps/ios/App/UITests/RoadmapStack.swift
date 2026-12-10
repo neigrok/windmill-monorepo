@@ -3,9 +3,10 @@ import XCTest
 // The drive's local stack (tools/roadmap-e2e/drive_stack.py) as a roadmap case reaches it: the phone's origin and the Sentry
 // DSN on it, which the app is told, and the control listener, which it is not. A case begins there with accounts of its
 // own, has a browser of an account plant, change and read it, opens a page of the web app in a real browser, takes the
-// phone's connection away and gives it back, fails a route once, reads the sign-in code mailed to an account, and ends
-// with what the stack saw of it: the events the phone sent, the server's write lines and the phone's Sentry reports, and
-// how many of the case's words and ids any of them carried. A case without the stack skips.
+// phone's connection away and gives it back, fails a route once, has an account's sign-in code made the fixture code once
+// the backend has mailed it, and ends with what the stack saw of it: the events the phone sent, the server's write lines
+// and the phone's Sentry reports, and how many of the case's words, ids, emails and the stack's hosts any of them
+// carried. A case without the stack skips.
 @MainActor struct RoadmapStack {
   struct Account: Decodable {
     let email: String
@@ -43,7 +44,8 @@ import XCTest
   }
 
   // What the stack saw of a case: the names of the events the phone sent, the server's write lines by operation and
-  // outcome, the phone's Sentry reports, and how many of the case's words and ids its events and reports carried.
+  // outcome, the phone's Sentry reports, and how many of the words, ids, emails and hosts the stack searched for its
+  // events and its reports carried.
   struct Ended: Decodable {
     struct Report: Decodable, Equatable {
       let operation: String
@@ -66,9 +68,11 @@ import XCTest
     let failed: Bool
   }
 
+  // A call the stack did not answer, or answered with the cause it could not carry the call out.
   struct Unanswered: Error {
     let path: String
     let status: Int
+    let cause: String
   }
 
   // A browser that closed with writes the server never took: what the case set up did not happen.
@@ -88,9 +92,6 @@ import XCTest
   let control: URL
   let name: String
   let accounts: [Account]
-  // The phone's storage and keychain for this run of the case, its own on every run: an AI installation a run binds at
-  // sign-in stays bound, and a later run signed out would be refused as a device bound to an account.
-  let storage = UUID().uuidString
 
   // The case begun with `count` accounts, named by the test's method.
   init(_ test: XCTestCase, accounts count: Int = 1) throws {
@@ -105,12 +106,13 @@ import XCTest
     accounts = try JSONDecoder().decode(Begun.self, from: Self.call(control, "POST", "case/\(name)/begin", ["accounts": count])).accounts
   }
 
-  // The phone on the stack, in the Roadmap room: signed in to an account of the case, or never signed in, its storage the
-  // run's own; every band stands ten minutes, so a slow runner cannot outlast an Undo the case takes. Text `copying`
-  // names, the app copies itself at launch, as Paste Steps reads it without the system's question.
+  // The phone on the stack, in the Roadmap room: signed in to an account of the case, or never signed in, its storage and
+  // keychain empty, as a scenario's launch begins; every band stands ten minutes, so a slow runner cannot outlast an Undo
+  // the case takes. Text `copying` names, the app copies itself at launch, as Paste Steps reads it without the system's
+  // question.
   func launch(signedIn account: Int? = 0, coach: Bool = false, copying copied: String? = nil, more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-scenario", (account == nil ? "gym-e2e-anonymous-roadmap-" : "gym-e2e-roadmap-") + storage, "-server", server,
+    app.launchArguments = ["-scenario", account == nil ? "gym-e2e-anonymous-roadmap" : "gym-e2e-roadmap", "-server", server,
                            "-telemetry", "-sentry-dsn", sentry, "-band-stands", "600"]
       + (account.map { ["-code-file", accounts[$0].session] } ?? []) + (coach ? ["-roadmap-coach", "on"] : []) + more
     app.launchEnvironment["WM_COPIED_STEPS"] = copied
@@ -138,7 +140,7 @@ import XCTest
     XCTAssertTrue(app.roadmapStepPage(step), file: file, line: line)
   }
 
-  // Sign In from the room's You, by the account's address and the code the backend mailed it.
+  // Sign In from the room's You, by the account's address and the code the stack made its own once the backend mailed it.
   func signIn(_ app: XCUIApplication, account: Int = 0, file: StaticString = #filePath, line: UInt = #line) throws {
     let address = accounts[account].email
     XCTAssertTrue(app.buttons["you"].waitForHittable(timeout: 10), file: file, line: line)
@@ -211,19 +213,20 @@ import XCTest
   // The next `times` requests to the route answered 500.
   func fail(_ route: String, times: Int = 1) throws { _ = try Self.call(control, "POST", "fault/fail", ["route": route, "times": times]) }
 
-  // The sign-in code the backend mailed the account, once it has.
+  // The fixture code, made the account's sign-in code once the backend has mailed it one of its own, which no test reads.
   func code(account: Int = 0) throws -> String {
-    struct Mailed: Decodable { let code: String }
-    return try JSONDecoder().decode(Mailed.self, from: Self.call(control, "GET", "case/\(name)/code/\(account)")).code
+    struct Given: Decodable { let code: String }
+    return try JSONDecoder().decode(Given.self, from: Self.call(control, "POST", "case/\(name)/code", ["account": account])).code
   }
 
   // The case ended at the stack, which writes its evidence once the phone's events and reports have stopped arriving, and
-  // the `events` and the `reports` asked for have come: no event or report carries the names the case wrote, `words`, or an id its
-  // browsers planted, and every event named in `events` arrived.
+  // the `events` and the `reports` asked for have come: no event or report carries the names the case wrote, `words`, an id
+  // its browsers planted, an account's email or the stack's host, and every event named in `events` arrived.
   @discardableResult func end(words: [String], events expected: [String], reports: Int = 0, file: StaticString = #filePath,
                               line: UInt = #line) throws -> Ended {
     let ended = try JSONDecoder().decode(Ended.self, from: Self.call(control, "POST", "case/\(name)/end", ["words": words, "events": expected, "reports": reports]))
-    XCTAssertEqual(ended.leaks, Ended.Leaks(events: 0, reports: 0), "no event or report carries a word or an id of the case", file: file, line: line)
+    XCTAssertEqual(ended.leaks, Ended.Leaks(events: 0, reports: 0), "no event or report carries a word, an id, an email or an address",
+                   file: file, line: line)
     XCTAssertEqual(expected.filter { !ended.events.contains($0) }, [], "every event the case's steps emit arrived", file: file, line: line)
     return ended
   }
@@ -237,7 +240,7 @@ import XCTest
     return answer
   }
 
-  // One call, answered within the bound of the slowest, a browser's run or a page's.
+  // One call, answered within the bound of the slowest, a script the stack runs for 150 s at most.
   static func call(_ control: URL, _ method: String, _ path: String, _ body: [String: Any]? = nil) throws -> Data {
     var request = URLRequest(url: control.appending(path: path), timeoutInterval: 170)
     request.httpMethod = method
@@ -252,7 +255,8 @@ import XCTest
       done.signal()
     }.resume()
     guard done.wait(timeout: .now() + 180) == .success, answer.status == 200, let data = answer.data else {
-      throw Unanswered(path: path, status: answer.status)
+      struct Refusal: Decodable { let error: String }
+      throw Unanswered(path: path, status: answer.status, cause: answer.data.flatMap { try? JSONDecoder().decode(Refusal.self, from: $0).error } ?? "")
     }
     return data
   }

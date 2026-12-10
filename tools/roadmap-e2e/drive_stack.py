@@ -3,13 +3,15 @@
 # the backend serving roadmap through the sync engine and signing passes, the AI service with the provider the room stack
 # plays, *Learn to sail* and its two conversations seeded for the Coach suite, and the phone's one origin, which here can
 # also go away and come back as a phone's connection does and fail a route it is told to. Beside them: the web app on vite,
-# a mail sink keeping the sign-in code the backend mails each address, and a control listener through which a suite begins
-# each case with accounts of its own, has a browser of an account read or change it (browser.mjs), seeds Coach's
-# conversations for it (room_seed.mjs), opens a page of the web app in a real browser (page.mjs), and ends the case, which
-# writes what the stack saw of it beside the run: the phone's events, the server's write lines, the origin's requests and
-# the Sentry reports, each searched for the words and ids the case wrote.
+# a mail sink noting which address the backend mailed a sign-in code, and a control listener through which a suite begins
+# each case with accounts of its own, signs one in by the fixture code, has a browser of an account read or change it
+# (browser.mjs), seeds Coach's conversations for it (room_seed.mjs), opens a page of the web app in a real browser
+# (page.mjs), and ends the case, which writes what the stack saw of it beside the run: the phone's events, the server's
+# write lines, the origin's requests and the Sentry reports, each searched for the words, ids, emails and addresses no
+# event or report may carry.
 import argparse
 from collections import Counter
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,12 +27,17 @@ import http.server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "coach-e2e"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from local_stack import ROOT, Account, LocalStack, Origin, status  # noqa: E402
+from local_stack import ROOT, Account, LocalStack, Origin, private_json, status  # noqa: E402
 from room_stack import Provider, RoomStack  # noqa: E402
 
-# Every account a case begins with holds Windmill One, as the Coach suite's does, so the room's Coach answers each alike.
+# Every account a case begins with holds Windmill One, as the Coach suite's does, so the room's Coach answers each alike:
+# the backend's owner list names them all when it starts, so a stack has this many and no more. A full drive takes 13.
 POOL = 80
 SIGN_IN_WAIT = 30
+# The code every UI test types, which the stack makes an account's once the backend has mailed it its own (DriveStack.code).
+FIXTURE_CODE = "482913"
+# The longest a control call's script runs; browser.mjs, room_seed.mjs and page.mjs each end themselves within it.
+SCRIPT_SECONDS = 150
 EVENTS_QUIET = 4
 # The phone sends its events again 30 seconds after a send that failed, and every 30 seconds besides.
 EVENTS_WAIT = 75
@@ -67,6 +74,11 @@ class DriveOrigin(Origin):
         super().carry()
 
 
+# A control call the stack could not carry out, its cause in words the suite's test fails with.
+class CallFailed(Exception):
+    pass
+
+
 # One case of a suite: the accounts it began with, where the stack's evidence stood when it began, and the ids its browsers
 # planted, which no event or report may carry.
 class Case:
@@ -83,27 +95,21 @@ class Control(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def do_GET(self):
-        parts = self.path.strip("/").split("/")
-        try:
-            if len(parts) == 4 and parts[0] == "case" and parts[2] == "code":
-                return self.answer(200, self.server.stack.code(parts[1], int(parts[3])))
-        except (KeyError, ValueError, IndexError) as error:
-            return self.answer(400, {"error": type(error).__name__})
-        self.answer(404, {"error": "unknown"})
-
     def do_POST(self):
         stack = self.server.stack
         parts = self.path.strip("/").split("/")
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
         try:
             if parts == ["emails"]:
-                return self.answer(200, stack.mailed(body))
+                return self.answer(200, stack.mail(body))
             if len(parts) == 2 and parts[0] == "fault":
                 return self.answer(200, stack.fault(parts[1], body))
             if len(parts) == 3 and parts[0] == "case":
-                act = {"begin": stack.begin, "browser": stack.browser, "coach": stack.coach, "page": stack.page, "end": stack.end}[parts[2]]
+                act = {"begin": stack.begin, "code": stack.code, "browser": stack.browser, "coach": stack.coach, "page": stack.page,
+                       "end": stack.end}[parts[2]]
                 return self.answer(200, act(parts[1], body))
+        except CallFailed as failure:
+            return self.answer(500, {"error": str(failure)})
         except (KeyError, ValueError, TypeError, IndexError) as error:
             return self.answer(400, {"error": type(error).__name__})
         self.answer(404, {"error": "unknown"})
@@ -133,10 +139,12 @@ class DriveStack(RoomStack):
         self.cases_folder = self.scratch / "cases"
         self.away = False
         self.failures = {}
-        self.codes = {}
+        # The addresses the backend has mailed a sign-in code and the stack has not yet signed in; never the code itself.
+        self.mailed = set()
         self.cases = {}
         self.envelopes = []
         self.guard = threading.Condition()
+        self.closing = False
 
     def start(self):
         self.sessions.mkdir(mode=0o700, exist_ok=True)
@@ -154,9 +162,9 @@ class DriveStack(RoomStack):
                       "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)})
         self.account.write(self.session_file)
         with (self.scratch / "seed.log").open("w") as log:
-            seeded = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs")], env={**os.environ, "PORT": str(self.backend_port),
-                                    "WM_COACH_E2E_SESSION": str(self.session_file)}, stdout=log, stderr=subprocess.STDOUT, timeout=150)
-        if seeded.returncode != 0:
+            seeded, said = self.script("tools/coach-e2e/room_seed.mjs", [], {"WM_COACH_E2E_SESSION": str(self.session_file)}, log)
+            log.write(said)
+        if seeded != 0:
             raise SystemExit("the browser could not seed the Coach account; see " + str(self.scratch / "seed.log"))
         web = self.start_process(["node", "node_modules/vite/bin/vite.js", "--port", str(self.web_port), "--strictPort", "--host", "127.0.0.1"],
                                  {"PATH": os.environ["PATH"], "TZ": "UTC", "VITE_API_BASE_URL": "http://localhost:" + str(self.backend_port)},
@@ -169,6 +177,8 @@ class DriveStack(RoomStack):
 
     # A pool account signed in by rows in the backend's database, its session written where the suite reads it.
     def signed(self, name):
+        if not self.pool:
+            raise CallFailed("the stack's " + str(POOL) + " accounts are spent; a fresh stack has them all")
         account = self.pool.pop()
         self.sign_in(account)
         session = self.sessions / (name + ".json")
@@ -183,13 +193,30 @@ class DriveStack(RoomStack):
                 "WM_ROADMAP_E2E_READER": str(self.reader[1]), "WM_ROADMAP_E2E_ROADMAP": "E2E Plan",
                 "WM_COACH_E2E_SERVER": self.origin, "WM_COACH_E2E_SESSION": str(self.session_file), "WM_COACH_E2E_EMAIL": self.account.email}
 
+    # A node script of the repository run to its end against the backend, its errors to `log`: its exit code and what it
+    # printed. It runs in a process group of its own, which a closing stack stops with its other processes and which is
+    # stopped the same way once it runs past SCRIPT_SECONDS, failing the call; none starts once the stack is closing.
+    def script(self, path, arguments, env, log):
+        with self.guard:
+            if self.closing:
+                raise CallFailed("the stack is closing")
+            process = subprocess.Popen(["node", str(ROOT / path), *arguments], cwd=ROOT, env={**os.environ, "PORT": str(self.backend_port), **env},
+                                       stdout=subprocess.PIPE, stderr=log, text=True, start_new_session=True)
+            self.processes.append(process)
+        try:
+            said, _ = process.communicate(timeout=SCRIPT_SECONDS)
+        except subprocess.TimeoutExpired:
+            self.halt([process])
+            process.communicate()
+            raise CallFailed(path + " ran past " + str(SCRIPT_SECONDS) + " s; its log is " + log.name)
+        return process.returncode, said
+
     def run_browser(self, session, command, arguments, log):
         with log.open("a") as written:
-            run = subprocess.run(["node", str(ROOT / "tools/roadmap-e2e/browser.mjs"), command, json.dumps(arguments)], cwd=ROOT,
-                                 env={**os.environ, "PORT": str(self.backend_port), "WM_ROADMAP_E2E_SESSION": str(session)},
-                                 stdout=subprocess.PIPE, stderr=written, text=True, timeout=150)
-        lines = [line for line in run.stdout.splitlines() if line.startswith("{")]
-        return json.loads(lines[-1]) if lines else {"error": "no answer", "exit": run.returncode}
+            code, said = self.script("tools/roadmap-e2e/browser.mjs", [command, json.dumps(arguments)], {"WM_ROADMAP_E2E_SESSION": str(session)},
+                                     written)
+        lines = [line for line in said.splitlines() if line.startswith("{")]
+        return json.loads(lines[-1]) if lines else {"error": "no answer", "exit": code}
 
     def ios_events(self, after):
         rows = self.sql(self.rest, "SELECT coalesce(json_agg(json_build_object('name', name, 'props', props) ORDER BY id), '[]') FROM events "
@@ -224,35 +251,44 @@ class DriveStack(RoomStack):
         case = self.cases[name]
         arguments = ["read-back"] if body.get("readBack") else []
         with (case.folder / "seed.log").open("a") as log:
-            run = subprocess.run(["node", str(ROOT / "tools/coach-e2e/room_seed.mjs"), *arguments],
-                                 env={**os.environ, "PORT": str(self.backend_port), "WM_COACH_E2E_SESSION": str(case.accounts[int(body.get("account", 0))][1])},
-                                 stdout=log, stderr=subprocess.STDOUT, timeout=150)
-        return {"ok": run.returncode == 0}
+            code, said = self.script("tools/coach-e2e/room_seed.mjs", arguments,
+                                     {"WM_COACH_E2E_SESSION": str(case.accounts[int(body.get("account", 0))][1])}, log)
+            log.write(said)
+        return {"ok": code == 0}
 
     def page(self, name, body):
         case = self.cases[name]
-        run = subprocess.run(["node", str(ROOT / "tools/roadmap-e2e/page.mjs"), self.web_origin + body["path"], str(case.folder / "page.png"),
-                              json.dumps(body.get("words", []))], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=150)
-        (case.folder / "page.log").write_text(run.stdout)
-        lines = [line for line in run.stdout.splitlines() if line.startswith("{")]
+        with (case.folder / "page.log").open("a") as log:
+            _, said = self.script("tools/roadmap-e2e/page.mjs", [self.web_origin + body["path"], str(case.folder / "page.png"),
+                                                                 json.dumps(body.get("words", []))], {}, log)
+            log.write(said)
+        lines = [line for line in said.splitlines() if line.startswith("{")]
         return json.loads(lines[-1]) if lines else {"found": [], "failed": True}
 
-    def mailed(self, body):
-        code = ((body.get("template") or {}).get("variables") or {}).get("sign_in_code")
+    # A mail the backend sends through Resend: which address it gave a sign-in code, and nothing of the code.
+    def mail(self, body):
+        coded = ((body.get("template") or {}).get("variables") or {}).get("sign_in_code")
         address = body.get("to")
         with self.guard:
-            if code and isinstance(address, str):
-                self.codes[address.lower()] = code
+            if coded and isinstance(address, str):
+                self.mailed.add(address.lower())
                 self.guard.notify_all()
-        self.log("stack", "mail", "code" if code else "link")
+        self.log("stack", "mail", "code" if coded else "link")
         return {"id": "local-" + secrets.token_hex(4)}
 
-    # The newest code mailed to the case's account, once the backend has sent it.
-    def code(self, name, index):
-        address = self.cases[name].accounts[index][0].email
+    # The case's account given the fixture code, once the backend has mailed it a code of its own: the stack sends the code
+    # again as the backend's resend does, a newer row the backend checks the code against, so the test types the code every
+    # UI test types and the code the backend minted reaches no test and no log.
+    def code(self, name, body):
+        address = self.cases[name].accounts[int(body.get("account", 0))][0].email
         with self.guard:
-            self.guard.wait_for(lambda: address in self.codes, SIGN_IN_WAIT)
-            return {"code": self.codes.pop(address, "")}
+            if not self.guard.wait_for(lambda: address in self.mailed, SIGN_IN_WAIT):
+                raise CallFailed("the backend mailed the case's account no sign-in code within " + str(SIGN_IN_WAIT) + " s")
+            self.mailed.discard(address)
+        self.sql(self.rest, "INSERT INTO magic_links (token_hash, code_hash, email, created_ms, expires_ms) SELECT '" + secrets.token_hex(32)
+                 + "', '" + hashlib.sha256(FIXTURE_CODE.encode()).hexdigest() + "', email, created_ms + 1, expires_ms FROM magic_links "
+                 "WHERE email = '" + address + "' AND code_hash IS NOT NULL AND consumed_ms IS NULL ORDER BY created_ms DESC LIMIT 1")
+        return {"code": FIXTURE_CODE}
 
     def fault(self, kind, body):
         if kind == "away":
@@ -281,8 +317,8 @@ class DriveStack(RoomStack):
 
     # The case's evidence, once the phone's events and reports have stopped arriving and the events and reports the case
     # asks for have come: its events, the server's write lines, the origin's requests and each Sentry event the phone sent,
-    # written to the case's folder; and how many of the words the case wrote, with every id its browsers planted, an event
-    # or a report carries.
+    # written to the case's folder; and how many of the words the case wrote, the ids its browsers planted, the emails of
+    # the accounts the stack signed in and the stack's hosts the phone's events carry, and how many its envelopes carry.
     def end(self, name, body):
         case = self.cases.pop(name)
         count, quiet, deadline = None, time.monotonic(), time.monotonic() + EVENTS_WAIT
@@ -299,15 +335,18 @@ class DriveStack(RoomStack):
         with (self.scratch / "backend.log").open("rb") as log:
             log.seek(case.marks["backend"])
             writes = [line for line in log.read().decode(errors="replace").splitlines() if "write {" in line]
-        reports = [item for envelope in self.envelopes[case.marks["envelopes"]:] for item in sentry_events(envelope)]
+        envelopes = self.envelopes[case.marks["envelopes"]:]
+        reports = [item for envelope in envelopes for item in sentry_events(envelope)]
         (case.folder / "events.json").write_text(json.dumps(events, indent=1))
         (case.folder / "writes.log").write_text("\n".join(writes) + "\n")
         (case.folder / "requests.log").write_text("\n".join(self.requests[case.marks["requests"]:]) + "\n")
         (case.folder / "sentry.json").write_text(json.dumps(reports, indent=1))
         words = [word for word in set(body.get("words", [])) | case.ids if len(word) >= 3]
+        # Every address of the stack names one of its two hosts, a port after it.
+        searched = words + [account.email for account in self.signed_in] + ["127.0.0.1", "localhost"]
         told = json.dumps([event["props"] for event in events], ensure_ascii=False)
-        sent = "".join(envelope.decode(errors="replace") for envelope in self.envelopes[case.marks["envelopes"]:])
-        leaks = {"events": sum(1 for word in words if word in told), "reports": sum(1 for word in words if word in sent)}
+        sent = "".join(without_dsn(envelope) for envelope in envelopes)
+        leaks = {"events": sum(1 for word in searched if word in told), "reports": sum(1 for word in searched if word in sent)}
         (case.folder / "leaks.json").write_text(json.dumps(leaks))
         for _, session in case.accounts:
             session.unlink(missing_ok=True)
@@ -318,19 +357,30 @@ class DriveStack(RoomStack):
                             for report in reports], "leaks": leaks}
 
     def hold(self):
-        (self.scratch / "suite.json").write_text(json.dumps(self.values(), indent=1))
-        os.chmod(self.scratch / "suite.json", 0o600)
+        private_json(self.scratch / "suite.json", self.values())
         print("serving", json.dumps({"suite": str(self.scratch / "suite.json")}), flush=True)
         try:
             time.sleep(self.args.suite_seconds)
         except SystemExit:
             pass
 
+    # No script starts once the stack is closing, so every one running is among the processes its close stops.
     def close(self):
+        with self.guard:
+            self.closing = True
         for session in self.sessions.glob("*.json"):
             session.unlink(missing_ok=True)
         (self.scratch / "suite.json").unlink(missing_ok=True)
         super().close()
+
+
+# An envelope as the case's scan reads it: whole, but for the DSN its header may name, the stack's address the phone was
+# given rather than anything it reported.
+def without_dsn(envelope):
+    header, _, items = envelope.partition(b"\n")
+    named = json.loads(header)
+    named.pop("dsn", None)
+    return json.dumps(named) + "\n" + items.decode(errors="replace")
 
 
 # The event items of one Sentry envelope the stack has read already (LocalStack.reported), item by item as the envelope
