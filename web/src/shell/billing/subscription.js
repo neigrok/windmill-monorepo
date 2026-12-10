@@ -78,7 +78,7 @@ function willKeepCharging(entry) {
 }
 
 // A paused subscription has its store's link and no sentence, and so do three stores at once.
-export function closeAccountNotice(subscriptionStatus, subscription) {
+export function closeAccountNotice(subscriptionStatus, subscription, now = Date.now()) {
   const silent = { kind: 'none', stores: [], charge: null, date: null, links: [] };
   if (subscriptionStatus === 'loading') return silent;
   if (subscriptionStatus === 'error' || !subscription) {
@@ -100,7 +100,8 @@ export function closeAccountNotice(subscriptionStatus, subscription) {
     const [entry] = named;
     const facts = named.length === 1 ? entry : {};
     if (entry.state === 'active') {
-      return { kind: 'renewing', stores, charge: facts.nextCharge ?? null, date: facts.nextChargeAt ?? null, links };
+      const ahead = Number.isFinite(facts.nextChargeAt) && facts.nextChargeAt > now;
+      return { kind: 'renewing', stores, charge: ahead ? facts.nextCharge ?? null : null, date: ahead ? facts.nextChargeAt : null, links };
     }
     return { kind: 'retrying', stores, charge: null, date: facts.paymentFailedAt ?? null, links };
   }
@@ -118,7 +119,7 @@ export function planTelemetry(subscriptionStatus, subscription, now = Date.now()
   const governing = subscription.governing;
   const twice = Array.isArray(subscription.others) && subscription.others.length > 0;
   if (!governing) {
-    return { state: 'free', store: 'none', environment, twice: false };
+    return { state: subscription.windmillOne ? 'owner' : 'free', store: 'none', environment, twice: false };
   }
   const store = telemetryStore(governing.store);
   if (governing.state === 'active') {

@@ -194,8 +194,9 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   each tier's `t` shows every English message of the tiers it reads and its `translation(locale)` loads all of them in
   every other locale, no key sits in two catalogs, keys carry the namespace, and a file reads its catalog through one
   static, relative `import { t }`. A string that lacks a translation fails it, so a new string ships in all eight
-  languages. In a language whose short dates end in a period (`14. Dez.`, `14 déc.`), no message of the shell's settings
-  catalog sets a period straight after an argument that holds one, which would read as two. The same file proves the rules
+  languages. In a language whose short dates end in a period in any region `Intl` spells it for (`14. Dez.`, `14 déc.`,
+  es-PE's `14 ene.`), no message of the shell's settings catalog sets a period straight after an argument that holds one,
+  which would read as two. The same file proves the rules
   on fixtures and on a translation it makes of every English message in each language's plural shape.
   `test/platform/i18n/hardcodedCopy.test.mjs` fails anywhere under `src/` but the showcase on JSX text with
   letters, on literal copy props (`COPY_PROPS` in `copyAudit.mjs`, also inside object and array literals

@@ -820,7 +820,7 @@ id enters any event or report.
 
 | Step | Event | Allowlisted props |
 |---|---|---|
-| Plan section settles on a load or changes state, once per distinct settled tuple | `plan_viewed` | `state: error/free/active/renewal_slack/renewal_off/grace/on_hold/paused/expired/revoked/other`, `store: app_store/play_store/paddle/none/other`, `environment: production/sandbox/none`, `twice: true/false` |
+| Plan section settles on a load or changes state, once per distinct settled tuple | `plan_viewed` | `state: error/free/owner/active/renewal_slack/renewal_off/grace/on_hold/paused/expired/revoked/other`, `store: app_store/play_store/paddle/none/other`, `environment: production/sandbox/none`, `twice: true/false` |
 | External store manage or update-payment link clicked from Plan or Close account's dialog | `subscription_manage_opened` | `store: app_store/play_store/paddle/none/other`, `from: plan/close_account`, `reason: manage/update_payment` |
 | Apple Refunds external link clicked in Plan | `subscription_refund_help_opened` | `store: app_store` |
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |

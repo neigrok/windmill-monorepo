@@ -91,6 +91,7 @@ function openClose(t, DangerSection, entitlementContext) {
 
 test('Close account\'s dialog says first what the store goes on charging and where to cancel, before what happens on the server', async (t) => {
   const telemetry = installTelemetryHost(t);
+  t.mock.timers.enable({ apis: ['Date'], now: EXAMPLES.active.governing.nextChargeAt - 10_000 });
   const { DangerSection } = await loadScreen('shell/settings/DangerSection.jsx');
   const OPENED = { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } };
   const APPLE = ['a', 'Cancel with Apple', 'https://apps.apple.com/account/subscriptions'];
@@ -135,6 +136,11 @@ test('Close account\'s dialog says first what the store goes on charging and whe
     assert.deepEqual(ui.first, first, label);
     assert.deepEqual(telemetry.drain(), [OPENED, ...stores.map((store) => ({ name: 'account_close_store_link_shown', props: { store } }))], label);
   }
+
+  t.mock.timers.setTime(EXAMPLES.active.governing.nextChargeAt + 3 * 86_400_000);
+  const late = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: EXAMPLES.active });
+  assert.deepEqual(late.first, [['p', renewing], APPLE], 'three days past the charge date, no charge is named on it');
+  assert.deepEqual(telemetry.drain(), [OPENED, { name: 'account_close_store_link_shown', props: { store: 'app_store' } }]);
 });
 
 test('Close account\'s dialog names no store still charging where none is: renewal off says so, an unread plan says where to look, and the rest say nothing', async (t) => {

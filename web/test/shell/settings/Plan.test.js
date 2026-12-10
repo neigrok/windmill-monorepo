@@ -153,7 +153,7 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     assert.deepEqual({ links: ui.links, buttons: ui.buttons, tags: ui.tags }, { links: [], buttons: [], tags: [] });
     assertNoBuyControl(ui);
     assert.deepEqual(telemetry.drain(), [
-      { name: 'plan_viewed', props: { state: 'free', store: 'none', environment: 'production', twice: false } },
+      { name: 'plan_viewed', props: { state: 'owner', store: 'none', environment: 'production', twice: false } },
     ]);
   }
 
@@ -319,21 +319,81 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     telemetry.drain();
   }
 
-  // 12. Paying twice (P8) — said in words for two subscriptions, each listed with its store's manage URL + Refunds
+  // 11b. Windmill One held by itself beside a subscription that grants nothing: the row says what the account holds
   {
-    const sub = {
-      ...EXAMPLES.charged_twice,
-      others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store', state: 'grace', nextCharge: null, nextChargeAt: null }],
-    };
-    const { governing } = sub;
+    const owner = ['Plan', 'This account has Windmill One without a subscription. Nothing is charged.', 'Windmill One'];
+    const onHold = drawn({ ...EXAMPLES.on_hold, windmillOne: true });
+    const expired = drawn({ ...EXAMPLES.expired_line_open, windmillOne: true });
+    const refunded = drawn({ ...EXAMPLES.revoked_line_open, windmillOne: true });
+    assert.deepEqual({
+      onHold: [onHold.rows, onHold.tags.map((tag) => tag.label)],
+      expired: [expired.rows, expired.tags.map((tag) => tag.label)],
+      refunded: [refunded.rows, refunded.tags.map((tag) => tag.label)],
+    }, {
+      onHold: [[['Plan', 'Payment retrying', 'Windmill One'], ['Billed by Apple', `Since ${shortDayMonth(EXAMPLES.on_hold.governing.startedAt)}`, null]], ['ON HOLD']],
+      expired: [[owner, ['Windmill One', shortDayMonth(EXAMPLES.expired_line_open.governing.endedAt), null]], ['ENDED']],
+      refunded: [[owner, ['Windmill One', shortDayMonth(EXAMPLES.revoked_line_open.governing.endedAt), null]], ['REFUNDED']],
+    });
+    assert.deepEqual(telemetry.drain().map((event) => event.props.state), ['on_hold', 'expired', 'revoked']);
+  }
+
+  // 12. Paying twice (P8) — said in words for two subscriptions that both renew, each listed with its store's manage URL + Refunds
+  {
+    const sub = { ...EXAMPLES.charged_twice, others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }] };
+    const { governing, others: [second] } = sub;
+    const amount = formatMoney(governing.nextCharge.amount, governing.nextCharge.currency);
     const ui = drawn(sub);
     assert.deepEqual(ui.rows, [
       ['Plan', 'You’re paying twice. Keep one and cancel the other where it’s billed.', 'Windmill One'],
-      ['Billed by Apple', `Since ${shortDayMonth(governing.startedAt)} · ${formatMoney(governing.nextCharge.amount, governing.nextCharge.currency)} on ${shortDayMonth(governing.nextChargeAt)}`, null],
-      ['Billed by Google Play', `Since ${shortDayMonth(sub.others[0].startedAt)}`, null],
+      ['Billed by Apple', `Since ${shortDayMonth(governing.startedAt)} · ${amount} on ${shortDayMonth(governing.nextChargeAt)}`, null],
+      ['Billed by Google Play', `Since ${shortDayMonth(second.startedAt)} · ${amount} on ${shortDayMonth(second.nextChargeAt)}`, null],
       refundsRow,
     ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
+    assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
+      ['Manage', 'https://apps.apple.com/account/subscriptions'],
+      ['Manage', 'https://play.google.com/store/account/subscriptions'],
+      ['Refunds', 'https://reportaproblem.apple.com'],
+    ]);
+    assert.deepEqual(telemetry.drain(), [
+      { name: 'plan_viewed', props: { state: 'active', store: 'app_store', environment: 'production', twice: true } },
+    ]);
+
+    const three = drawn({ ...sub, others: [second, { ...second, subscriptionId: 'third', store: 'paddle' }] });
+    assert.deepEqual(three.rows.map(([label, description]) => (label === 'Plan' ? description : label)),
+      ['3 subscriptions', 'Billed by Apple', 'Billed by Google Play', 'Billed by Paddle', 'Refunds']);
+    telemetry.drain();
+  }
+
+  // 12b. Two subscriptions that are not both renewing — counted, never called paying twice
+  {
+    const sub = { ...EXAMPLES.charged_twice, others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }] };
+    const [second] = sub.others;
+    const retrying = { ...second, state: 'grace', nextCharge: null, nextChargeAt: null };
+    const pairs = {
+      activeAndGrace: { ...sub, others: [retrying] },
+      activeAndOnHold: { ...sub, others: [{ ...retrying, state: 'on_hold' }] },
+      activeAndPaused: { ...sub, others: [{ ...retrying, state: 'paused' }] },
+      endedAndActive: governingAs(sub, { state: 'expired' }),
+      bothRenewalOff: governingAs({ ...sub, others: [{ ...second, autoRenew: false }] }, { autoRenew: false }),
+      oneRenewalOff: governingAs(sub, { autoRenew: false }),
+    };
+    const planRows = {};
+    for (const [name, pair] of Object.entries(pairs)) {
+      planRows[name] = drawn(pair).rows[0];
+      telemetry.drain();
+    }
+    const counted = ['Plan', '2 subscriptions', 'Windmill One'];
+    assert.deepEqual(planRows, {
+      activeAndGrace: counted,
+      activeAndOnHold: counted,
+      activeAndPaused: counted,
+      endedAndActive: counted,
+      bothRenewalOff: counted,
+      oneRenewalOff: counted,
+    });
+
+    const ui = drawn(pairs.activeAndGrace);
     assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
       ['Manage', 'https://apps.apple.com/account/subscriptions'],
       ['Update payment', 'https://play.google.com/store/account/subscriptions'],
@@ -344,11 +404,6 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       { name: 'plan_viewed', props: { state: 'active', store: 'app_store', environment: 'production', twice: true } },
       { name: 'subscription_manage_opened', props: { store: 'play_store', from: 'plan', reason: 'update_payment' } },
     ]);
-
-    const three = drawn({ ...sub, others: [...sub.others, { ...sub.others[0], subscriptionId: 'third', store: 'paddle' }] });
-    assert.deepEqual(three.rows.map(([label, description]) => (label === 'Plan' ? description : label)),
-      ['3 subscriptions', 'Billed by Apple', 'Billed by Google Play', 'Billed by Paddle', 'Refunds']);
-    telemetry.drain();
   }
 
   // 13. Sandbox (allowlisted) — SANDBOX neutral tag instead of ACTIVE, a test purchase said so, NO Refunds link

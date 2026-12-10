@@ -548,8 +548,9 @@ test('Close account asks in a dialog that names what happens and arms only on th
 
 for (const width of [1440, 390]) {
   test(`${width}px: Close account says first what the store goes on charging and where to cancel, then what happens on the server`, async (t) => {
-    const subscription = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8'))
+    const active = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8'))
       .examples.find((example) => example.name === 'active').body;
+    const subscription = { ...active, governing: { ...active.governing, nextChargeAt: Date.now() + 30 * 86_400_000 } };
     const page = await settings(t, account({ subscription }), { width, height: 900 });
     await page.getByRole('button', { name: 'Close account' }).click();
     const dialog = confirmOf(page, 'Close your account?');

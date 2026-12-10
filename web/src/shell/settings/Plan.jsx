@@ -26,7 +26,7 @@ function statusTag(environment, state, windmillOne) {
   return null;
 }
 
-function singleStatusMeta(governing, now) {
+function singleStatusMeta(governing, windmillOne, now) {
   const store = storeDisplayName(governing.store);
   if (governing.state === 'active') {
     if (governing.autoRenew === false) {
@@ -43,7 +43,7 @@ function singleStatusMeta(governing, now) {
     if (date) return t('shell.plan.renewalDue', { date });
     return null;
   }
-  if (governing.state === 'grace') return t('shell.plan.paymentRetrying');
+  if (governing.state === 'grace' || (governing.state === 'on_hold' && windmillOne)) return t('shell.plan.paymentRetrying');
   if (governing.state === 'on_hold') {
     const failed = governing.paymentFailedAt ? shortDayMonth(governing.paymentFailedAt) : '';
     return failed ? t('shell.plan.onHoldOn', { date: failed, store }) : t('shell.plan.onHold', { store });
@@ -94,6 +94,13 @@ function RefundsRow() {
   );
 }
 
+// What the account holds where no subscription grants it: Windmill One by itself, or Free.
+function HeldRow({ windmillOne }) {
+  const plan = t('shell.plan.title');
+  if (!windmillOne) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
+  return <Row label={plan} description={t('shell.plan.owner')} control={<Value>{t('shell.plan.windmillOne')}</Value>} />;
+}
+
 export function PlanRows() {
   const { subscription = null, subscriptionStatus = 'loading', refresh } = useEntitlements();
   const reportedRef = useRef(null);
@@ -122,16 +129,14 @@ export function PlanRows() {
   }
 
   const { governing, others = [], environment } = subscription;
-  if (!governing && subscription.windmillOne) {
-    return <Row label={plan} description={t('shell.plan.owner')} control={<Value>{t('shell.plan.windmillOne')}</Value>} />;
-  }
-  if (!governing) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
+  if (!governing) return <HeldRow windmillOne={subscription.windmillOne} />;
 
   const showRefunds = hasProductionAppStoreRefundLink(subscription);
 
   if (others.length > 0) {
     const entries = [governing, ...others];
-    const paysTwice = environment === 'production' && entries.length === 2;
+    const paysTwice = environment === 'production' && entries.length === 2
+      && entries.every((entry) => entry.state === 'active' && entry.autoRenew !== false);
     return <>
       <Row label={plan} description={paysTwice ? t('shell.plan.twice') : t('shell.plan.multipleSubscriptions', { count: entries.length })}
         control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
@@ -147,14 +152,14 @@ export function PlanRows() {
     const endedAt = governing.endedAt ? shortDayMonth(governing.endedAt) : null;
     const refundedLine = endedAt ? t('shell.plan.refundedOn', { date: endedAt }) : t('shell.plan.refunded');
     return <>
-      <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />
-      <Row label={t('shell.plan.windmillOne')} description={refunded ? refundedLine : endedAt}
+      <HeldRow windmillOne={subscription.windmillOne} />
+      <Row label={t('shell.plan.windmillOne')} description={refunded && !subscription.windmillOne ? refundedLine : endedAt}
         control={<Tag>{refunded ? t('shell.plan.tagRefunded') : t('shell.plan.tagEnded')}</Tag>} />
     </>;
   }
 
   return <>
-    <Row label={plan} description={singleStatusMeta(governing, now)}
+    <Row label={plan} description={singleStatusMeta(governing, subscription.windmillOne, now)}
       control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
     <BilledByRow subscription={subscription} entry={governing} includeCharge={false} />
     {showRefunds && <RefundsRow />}

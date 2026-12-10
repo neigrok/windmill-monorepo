@@ -179,25 +179,35 @@ test('the allowance resets to checking and refetches when the signed-in account 
   view.unmount();
 });
 
-test('while the store retries a payment the meter\'s note says the allowance is the free one and Talk waits, and no other state\'s note changes', async (t) => {
-  installHost(t, async () => ({ status: 200, body: allowance('free', { used: '0.18', reserved: '0', remaining: '0.32', resetsAt: 1793491200000 }) }));
+test('while the store retries a payment and the allowance shown is the free one, the meter\'s note says so and that Talk waits, and no other note changes', async (t) => {
+  const served = { body: allowance('free', { used: '0.18', reserved: '0', remaining: '0.32', resetsAt: 1793491200000 }) };
+  installHost(t, async () => ({ status: 200, body: served.body }));
   const subscriptions = Object.fromEntries(JSON.parse(readFileSync(
     new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8')).examples
     .map(({ name, body }) => [name, body]));
   const resets = `Resets ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`;
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
 
-  const notes = {};
-  for (const name of ['grace', 'on_hold', 'active', 'never_subscribed_line_closed']) {
+  const noteFor = async (name) => {
     const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' }, subscriptionStatus: 'ready', subscription: subscriptions[name] } });
     await settle();
-    notes[name] = textOf(elementsOf(expand(view.tree)).find((el) => el.props?.className === 'wm-settings-meter-note'));
+    const note = textOf(elementsOf(expand(view.tree)).find((el) => el.props?.className === 'wm-settings-meter-note'));
     view.unmount();
-  }
+    return note;
+  };
+
+  const notes = {};
+  for (const name of ['grace', 'on_hold', 'active', 'never_subscribed_line_closed']) notes[name] = await noteFor(name);
+  served.body = allowance('one_subscription', { resetsAt: 1793491200000 });
+  notes.graceOnWindmillOneAllowance = await noteFor('grace');
+  served.body = allowance('one_owner', { resetsAt: 1793491200000 });
+  notes.graceOnHeldAllowance = await noteFor('grace');
   assert.deepEqual(notes, {
     grace: 'Free allowance until Apple takes the payment. Talk waits too.',
     on_hold: resets,
     active: resets,
     never_subscribed_line_closed: resets,
+    graceOnWindmillOneAllowance: `Until ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`,
+    graceOnHeldAllowance: resets,
   });
 });

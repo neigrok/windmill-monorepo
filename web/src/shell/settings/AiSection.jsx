@@ -77,7 +77,7 @@ function AllowanceMeter({ allowance: { status, allowance, retry }, retryingStore
   const percent = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
   const value = t('shell.allowance.leftOf', { remaining: formatMoney(remaining, 'USD'), limit: formatMoney(limit, 'USD') });
   const date = Number.isSafeInteger(allowance.resetsAt) ? shortDayMonth(allowance.resetsAt) : '';
-  const note = retryingStore ? t('shell.allowance.grace', { store: storeDisplayName(retryingStore) })
+  const note = retryingStore && allowance.tier === 'free' ? t('shell.allowance.grace', { store: storeDisplayName(retryingStore) })
     : !date ? t('shell.allowance.neverSpent')
     : allowance.period === 'billing_period' ? t('shell.allowance.until', { date }) : t('shell.allowance.resets', { date });
 
