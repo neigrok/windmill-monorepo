@@ -3,9 +3,10 @@ use crate::database::{Fenced, Holding, Term};
 use crate::telemetry::{self, Door, Failure, Scope};
 use crate::{Pace, unix_now};
 use analytics_domain::{
-    Alert, AlertId, Change, Message as Kind, Owed, Rules, Severity, Sink, State, UnixMillis, Unsent,
+    Alert, AlertId, Backoff, Change, Day, Message as Kind, Owed, Rules, Severity, Sink, State,
+    UnixMillis, Unsent,
 };
-use analytics_storage::{Batch, Shown, Store, Stored};
+use analytics_storage::{Batch, ReportDelivery, ReportId, Reports, Shown, Store, Stored};
 use analytics_telegram::{Edit, Failure as Refusal, Message, MessageId, Sound, Telegram};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -35,11 +36,32 @@ struct Refused {
     cause: String,
 }
 
-// What a message is for, so a refusal of that message alone backs off only what it is for.
+impl Refused {
+    fn none() -> Self {
+        Self {
+            refusals: 0,
+            until: Instant::now(),
+            cause: String::new(),
+        }
+    }
+
+    // One more refusal in a row, for `cause`: the next try waits by `backoff`'s schedule, which is returned.
+    fn again(&mut self, backoff: Backoff, cause: &str) -> Duration {
+        self.refusals = self.refusals.saturating_add(1);
+        let wait = backoff.after(self.refusals);
+        self.until = Instant::now() + wait;
+        cause.clone_into(&mut self.cause);
+        wait
+    }
+}
+
+// What a message is for, so a refusal of that message alone, or a record of it that did not land, backs off only what it
+// is for.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum About {
     Chat,
     Alert(AlertId),
+    Report(ReportId),
 }
 
 // The refusals still backing off a send: the sink's, which hold back every message, and each message's own.
@@ -58,7 +80,8 @@ enum Chat {
 
 // The one loop that sends (spec §6.2), so no two passes ever race on an alert. Each pass tells a chat read as not yet
 // told that the service writes to it, ahead of any alert, then compares what each alert is with what was last sent for
-// it, oldest change first, and sends one message for the difference. A refusal of one message backs off what it is for
+// it, oldest change first, and sends one message for the difference; then each report's parts the sink has not taken,
+// quietly and with no button. A refusal of one message, or a record of it that did not land, backs off what it is for
 // alone; a failure of the sink itself ends the pass and backs off every send.
 pub struct Sender {
     pub sink: Option<Arc<Telegram>>,
@@ -70,13 +93,13 @@ pub struct Sender {
 
 impl Sender {
     // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle; at a
-    // take of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's load on
-    // a session of its own, and its first message's two calls and its record.
+    // take of the lock, retiring alerts no rule watches, then reading whether the chat was told; then a pass's loads of
+    // alerts and of reports on a session of its own, and its first message's two calls and its record.
     pub fn bound(pace: Pace, fenced: Duration) -> Duration {
         pace.cycle
             + fenced * 3
             + Store::CONNECT_DEADLINE
-            + pace.statement
+            + pace.statement * 2
             + Telegram::LONGEST_CALL * 2
     }
 
@@ -188,7 +211,7 @@ impl Sender {
         };
         match retired {
             Fenced::Done((retired, undecodable)) => {
-                telemetry::undecodable(Door::Clock, undecodable);
+                telemetry::undecodable(Door::Clock, "alerts", undecodable);
                 for (id, alert) in &retired {
                     telemetry::alert_line(
                         Door::Clock,
@@ -261,25 +284,37 @@ impl Sender {
         {
             return refused.until;
         }
-        let loaded = async {
-            let mut session = self
-                .store
-                .connect(self.pace.statement)
-                .await
-                .map_err(|error| (Failure::StoreConnect(door), error))?;
-            let unfinished = session.unfinished().await;
-            session.close().await;
-            unfinished.map_err(|error| (Failure::StoreRead(door), error))
-        }
-        .await;
-        let mut alerts = match loaded {
+        let mut session = match self.store.connect(self.pace.statement).await {
+            Ok(session) => session,
+            Err(error) => {
+                let failure = Failure::StoreConnect(door);
+                telemetry::store_failed(failure, error, "failed", None, None, started);
+                return retry;
+            }
+        };
+        let mut alerts = match session.unfinished().await {
             Ok(alerts) => alerts,
-            Err((failure, error)) => {
+            Err(error) => {
+                session.close().await;
+                let failure = Failure::StoreRead(door);
                 telemetry::store_failed(failure, error, "failed", Some("alerts"), None, started);
                 return retry;
             }
         };
-        telemetry::undecodable(door, alerts.undecodable);
+        // Reports load after alerts and hold none back: a pass that cannot read them sends none, and tries them again a
+        // retry's wait later, their refusals kept.
+        let reports = session.unfinished_reports().await;
+        session.close().await;
+        let (reports, reports_read) = match reports {
+            Ok(reports) => (reports, true),
+            Err(error) => {
+                let failure = Failure::StoreRead(door);
+                telemetry::store_failed(failure, error, "failed", Some("reports"), None, started);
+                (Reports::default(), false)
+            }
+        };
+        telemetry::undecodable(door, "alerts", alerts.undecodable);
+        telemetry::undecodable(door, "reports", reports.undecodable.len());
         let now = unix_now();
         let mut waiting: Vec<UnixMillis> = Vec::new();
         let mut owed_to: HashSet<About> = HashSet::new();
@@ -296,16 +331,56 @@ impl Sender {
             let owed = stored.alert.owed(sink, now)?;
             Some(Letter::Alert { stored, owed })
         });
-        for letter in connected.into_iter().chain(alerts_owed) {
+        // A report is owed each part the sink has not taken, in order, after every alert; a crash between a part and its
+        // record sends that part again, and one whose parts a later build renders fewer of sends its last again. While the
+        // sink is not configured it is spared, and one this build cannot read is never sent.
+        let mut reports_owed: Vec<Letter> = reports
+            .undecodable
+            .iter()
+            .map(|&(id, period)| Letter::Report {
+                id,
+                period,
+                part: Part::Undecodable,
+            })
+            .collect();
+        for stored in &reports.stored {
+            let (id, period) = (stored.id, stored.report.period);
+            let (Some(telegram), Sink::Configured { since }) = (&self.sink, sink) else {
+                reports_owed.push(Letter::Report {
+                    id,
+                    period,
+                    part: Part::Spared,
+                });
+                continue;
+            };
+            let parts = Message::report(&stored.report);
+            let of = parts.len();
+            let since = since.max(stored.report.built_at);
+            let unsent = parts
+                .into_iter()
+                .enumerate()
+                .skip(stored.parts_sent.min(of.saturating_sub(1)));
+            reports_owed.extend(unsent.map(|(index, message)| Letter::Report {
+                id,
+                period,
+                part: Part::Send {
+                    telegram,
+                    index,
+                    of,
+                    message,
+                    since,
+                },
+            }));
+        }
+        for letter in connected.into_iter().chain(alerts_owed).chain(reports_owed) {
             let delivery = Delivery {
                 door,
-                about: letter.about(),
-                kind: letter.kind(),
+                named: letter.named(),
             };
-            owed_to.insert(delivery.about);
+            owed_to.insert(delivery.about());
             let backing_off = refusals
                 .messages
-                .get(&delivery.about)
+                .get(&delivery.about())
                 .is_some_and(|refused| refused.until > Instant::now());
             if ended || backing_off {
                 waiting.extend(letter.waits());
@@ -328,43 +403,70 @@ impl Sender {
                     Some(telegram),
                 ) => delivery.deliver(telegram, stored, *kind, now).await,
                 // Spared rather than sent: a resolution that came while nothing could be sent (spec §6.2).
-                (Letter::Alert { .. }, _) => {
+                (Letter::Alert { .. }, _)
+                | (
+                    Letter::Report {
+                        part: Part::Spared, ..
+                    },
+                    _,
+                ) => {
                     delivery.line("sink.send", false, Ok("spared"), Instant::now());
                     Ok(None)
                 }
+                (
+                    Letter::Report {
+                        part: Part::Undecodable,
+                        ..
+                    },
+                    _,
+                ) => {
+                    delivery.line("sink.send", false, Ok("undecodable"), Instant::now());
+                    Ok(None)
+                }
+                (
+                    Letter::Report {
+                        part:
+                            Part::Send {
+                                telegram, message, ..
+                            },
+                        ..
+                    },
+                    _,
+                ) => delivery
+                    .send(telegram, message, Sound::Off)
+                    .await
+                    .map(|_| None),
             };
             let shown = match delivered {
                 Ok(shown) => shown,
                 Err(refusal) => {
                     ended = refusal.stops_sending();
-                    let fresh = Refused {
-                        refusals: 0,
-                        until: started,
-                        cause: String::new(),
-                    };
                     let (scope, refused) = match ended {
-                        true => (Scope::Sink, refusals.sink.get_or_insert(fresh)),
+                        true => (Scope::Sink, refusals.sink.get_or_insert_with(Refused::none)),
                         false => (
                             Scope::Message,
-                            refusals.messages.entry(delivery.about).or_insert(fresh),
+                            refusals
+                                .messages
+                                .entry(delivery.about())
+                                .or_insert_with(Refused::none),
                         ),
                     };
-                    refused.refusals = refused.refusals.saturating_add(1);
-                    let backoff = self.pace.backoff.after(refused.refusals);
-                    refused.until = Instant::now() + backoff;
-                    refused.cause = refusal.to_string();
-                    let cause = refused.cause.as_str();
+                    let cause = refusal.to_string();
+                    let backoff = refused.again(self.pace.backoff, &cause);
+                    let cause = cause.as_str();
                     let sentry_event_id =
                         telemetry::report(Failure::SinkTelegram(scope), cause, &[]);
-                    let (alert, kind, severity) = delivery.named();
+                    let said = delivery.said();
                     tracing::error!(
                         operation = "sink.telegram",
                         product = "analytics",
                         door = door.as_str(),
                         scope = scope.as_str(),
-                        alert,
-                        kind,
-                        severity,
+                        alert = said.alert,
+                        kind = said.kind,
+                        severity = said.severity,
+                        period = said.period.as_deref(),
+                        part = said.part,
                         cause,
                         backoff_ms = backoff.as_millis() as u64,
                         sentry_event_id,
@@ -382,6 +484,17 @@ impl Sender {
                     batch.connected(telegram.chat_digest(), unix_now())
                 }
                 Letter::Alert { stored, owed } => batch.deliver(stored.id, owed.record, shown),
+                Letter::Report { id, part, .. } => {
+                    let delivery = match part {
+                        Part::Send { index, of, .. } => ReportDelivery::Part {
+                            sent: index + 1,
+                            whole: index + 1 == *of,
+                        },
+                        Part::Spared => ReportDelivery::Spared,
+                        Part::Undecodable => ReportDelivery::Undecodable,
+                    };
+                    batch.report(*id, delivery, unix_now())
+                }
             }
             let recorded = self
                 .holding
@@ -390,41 +503,40 @@ impl Sender {
                 })
                 .await;
             progress.made();
-            let failed = |outcome, error| {
-                telemetry::store_failed(
-                    Failure::StoreRecord(door),
-                    error,
-                    outcome,
-                    None,
-                    None,
-                    recording,
-                );
-            };
-            match recorded {
+            let (outcome, error) = match recorded {
                 Fenced::Done(_) => {
                     match letter {
                         Letter::Connected { .. } => *chat = Some(Chat::Told),
                         Letter::Alert { stored, owed } => stored.alert.delivered(owed.record),
+                        Letter::Report { .. } => {}
                     }
-                    refusals.messages.remove(&delivery.about);
+                    refusals.messages.remove(&delivery.about());
                     refusals.sink = None;
+                    continue;
                 }
                 Fenced::Dropped => {
                     delivery.dropped(recording);
                     return retry;
                 }
-                Fenced::Failed(error) => {
-                    failed("failed", error);
-                    return retry;
-                }
-                Fenced::Unknown(error) => {
-                    failed("unknown", error);
-                    return retry;
-                }
-            }
+                Fenced::Failed(error) => ("failed", error),
+                Fenced::Unknown(error) => ("unknown", error),
+            };
+            let failure = Failure::StoreRecord(door);
+            telemetry::store_failed(failure, error, outcome, None, None, recording);
+            // The sink took a message whose record did not land, so it is owed again: it backs off as a refusal of it
+            // alone does, and is not given again at every retry while the record keeps failing.
+            refusals
+                .messages
+                .entry(delivery.about())
+                .or_insert_with(Refused::none)
+                .again(self.pace.backoff, error.cause());
+            return retry;
         }
-        // A refusal of what is not owed anything any more, or no longer unfinished, holds nothing back.
-        refusals.messages.retain(|about, _| owed_to.contains(about));
+        // A refusal of what is not owed anything any more, or no longer unfinished, holds nothing back; one of a report
+        // holds while reports were not read.
+        refusals.messages.retain(|about, _| {
+            owed_to.contains(about) || (!reports_read && matches!(about, About::Report(_)))
+        });
         if let Some(unsent) = Unsent::of(&waiting, unix_now(), self.pace.unsent_after) {
             let cause = refusals
                 .sink
@@ -469,14 +581,16 @@ impl Sender {
             .iter()
             .filter_map(|stored| stored.alert.next_due(sink))
             .filter_map(ahead);
+        let reread = (!reports_read).then_some(instant + self.pace.retry);
         backoffs
             .chain(due)
+            .chain(reread)
             .fold(instant + self.pace.cycle, Instant::min)
     }
 }
 
-// One message a pass owes the sink: the one that tells a chat not yet told that the service writes to it, or the one an
-// alert is owed, with the record to keep once the sink takes it.
+// One message a pass owes the sink: the one that tells a chat not yet told that the service writes to it, the one an
+// alert is owed with the record to keep once the sink takes it, or a report's.
 enum Letter<'a> {
     Connected {
         telegram: &'a Telegram,
@@ -486,41 +600,93 @@ enum Letter<'a> {
         stored: &'a mut Stored,
         owed: Owed,
     },
+    Report {
+        id: ReportId,
+        period: Day,
+        part: Part<'a>,
+    },
+}
+
+// What a report is owed: one of its parts, the `index`th of `of`, for the sink that is configured, waiting since the
+// report was built or the sink was configured; nothing, spared while the sink is not configured; or nothing ever,
+// undecodable.
+enum Part<'a> {
+    Send {
+        telegram: &'a Telegram,
+        index: usize,
+        of: usize,
+        message: Message,
+        since: UnixMillis,
+    },
+    Spared,
+    Undecodable,
 }
 
 impl Letter<'_> {
-    fn about(&self) -> About {
+    fn named(&self) -> Named {
         match self {
-            Letter::Connected { .. } => About::Chat,
-            Letter::Alert { stored, .. } => About::Alert(stored.id),
+            Letter::Connected { .. } => Named::Connected,
+            Letter::Alert { stored, owed } => Named::Alert {
+                id: stored.id,
+                kind: owed.message.unwrap_or(Kind::Resolution),
+                severity: owed.record.severity,
+            },
+            Letter::Report { id, period, part } => Named::Report {
+                id: *id,
+                period: *period,
+                part: match part {
+                    Part::Send { index, .. } => Some(*index),
+                    Part::Spared | Part::Undecodable => None,
+                },
+            },
         }
     }
 
-    fn kind(&self) -> Option<(Kind, Severity)> {
-        match self {
-            Letter::Connected { .. } => None,
-            Letter::Alert { owed, .. } => Some((
-                owed.message.unwrap_or(Kind::Resolution),
-                owed.record.severity,
-            )),
-        }
-    }
-
-    // Since when its message waits on the sink, the chat's since the sink was configured.
+    // Since when its message waits on the sink, the chat's since the sink was configured; one with no message waits on
+    // nothing.
     fn waits(&self) -> Option<UnixMillis> {
         match self {
             Letter::Connected { since, .. } => Some(*since),
             Letter::Alert { owed, .. } => owed.waits(),
+            Letter::Report {
+                part: Part::Send { since, .. },
+                ..
+            } => Some(*since),
+            Letter::Report { .. } => None,
         }
     }
 }
 
-// One message the sender gives the sink, which each line of its calls names (spec §11): what it is for, and for an
-// alert the kind of message it is owed and the severity its record keeps; the connected message's kind is `connected`.
+// What a message the sender gives the sink is, as each line of its calls names it (spec §11): the connected message; an
+// alert's, with the kind of message it is owed and the severity its record keeps; or a report's part, by its period.
+#[derive(Clone, Copy)]
+enum Named {
+    Connected,
+    Alert {
+        id: AlertId,
+        kind: Kind,
+        severity: Severity,
+    },
+    Report {
+        id: ReportId,
+        period: Day,
+        part: Option<usize>,
+    },
+}
+
+// The fields a line of a call to the sink names: the alert, the kind, the severity, a report's period and its part from 1.
+struct Said {
+    alert: Option<u64>,
+    kind: &'static str,
+    severity: Option<&'static str>,
+    period: Option<String>,
+    part: Option<u64>,
+}
+
+// One message the sender gives the sink, and the door that woke the pass giving it.
 struct Delivery {
     door: Door,
-    about: About,
-    kind: Option<(Kind, Severity)>,
+    named: Named,
 }
 
 impl Delivery {
@@ -599,15 +765,36 @@ impl Delivery {
         edited
     }
 
-    // The alert, kind and severity each line names; the connected message names no alert and no severity.
-    fn named(&self) -> (Option<u64>, &'static str, Option<&'static str>) {
-        let alert = match self.about {
-            About::Chat => None,
-            About::Alert(id) => Some(id.0),
+    fn about(&self) -> About {
+        match self.named {
+            Named::Connected => About::Chat,
+            Named::Alert { id, .. } => About::Alert(id),
+            Named::Report { id, .. } => About::Report(id),
+        }
+    }
+
+    // What each line names: an alert's id, kind and severity; the connected message by its kind alone; a report by its
+    // kind, its period and its part.
+    fn said(&self) -> Said {
+        let named = |kind| Said {
+            alert: None,
+            kind,
+            severity: None,
+            period: None,
+            part: None,
         };
-        match self.kind {
-            Some((kind, severity)) => (alert, kind.as_str(), Some(severity.as_str())),
-            None => (alert, "connected", None),
+        match self.named {
+            Named::Connected => named("connected"),
+            Named::Alert { id, kind, severity } => Said {
+                alert: Some(id.0),
+                severity: Some(severity.as_str()),
+                ..named(kind.as_str())
+            },
+            Named::Report { period, part, .. } => Said {
+                period: Some(period.to_string()),
+                part: part.map(|index| index as u64 + 1),
+                ..named("report")
+            },
         }
     }
 
@@ -620,16 +807,18 @@ impl Delivery {
         started: Instant,
     ) {
         let door = self.door.as_str();
-        let (alert, kind, severity) = self.named();
+        let said = self.said();
         let duration_ms = started.elapsed().as_millis() as u64;
         match outcome {
             Ok(outcome) => tracing::info!(
                 operation,
                 product = "analytics",
                 door,
-                alert,
-                kind,
-                severity,
+                alert = said.alert,
+                kind = said.kind,
+                severity = said.severity,
+                period = said.period.as_deref(),
+                part = said.part,
                 loud,
                 outcome,
                 duration_ms,
@@ -639,9 +828,11 @@ impl Delivery {
                 operation,
                 product = "analytics",
                 door,
-                alert,
-                kind,
-                severity,
+                alert = said.alert,
+                kind = said.kind,
+                severity = said.severity,
+                period = said.period.as_deref(),
+                part = said.part,
                 loud,
                 outcome = "failed",
                 cause = refusal.to_string(),
@@ -654,19 +845,23 @@ impl Delivery {
     // The sink took the message, but the lock was lost before its record committed: the next holder sends it again
     // (INV-5).
     fn dropped(&self, started: Instant) {
-        let operation = match self.kind {
-            Some((Kind::Edit, _)) => "sink.edit",
+        let operation = match self.named {
+            Named::Alert {
+                kind: Kind::Edit, ..
+            } => "sink.edit",
             _ => "sink.send",
         };
-        let (alert, kind, severity) = self.named();
+        let said = self.said();
         tracing::warn!(
             operation,
             product = "analytics",
             door = self.door.as_str(),
-            alert,
-            kind,
-            severity,
-            loud = self.kind.is_some_and(|(kind, _)| kind.sound()),
+            alert = said.alert,
+            kind = said.kind,
+            severity = said.severity,
+            period = said.period.as_deref(),
+            part = said.part,
+            loud = matches!(self.named, Named::Alert { kind, .. } if kind.sound()),
             outcome = "dropped",
             cause = "lock_lost",
             duration_ms = started.elapsed().as_millis() as u64,

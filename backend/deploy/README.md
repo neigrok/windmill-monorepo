@@ -136,7 +136,7 @@ there before dispatching again.
 | `SUBSCRIPTIONS_DB_PASSWORD` | The subscription database role's password, 64 lowercase hex characters ([below](#the-subscription-database)) |
 | `ANALYTICS_DB_PASSWORD` | Optional: the analytics database role's password, 64 lowercase hex characters; empty leaves the analytics service undeployed ([below](#the-analytics-service)) |
 | `ANALYTICS_READER_DB_PASSWORD` | Optional: the password of `windmill_analytics_reader`, the analytics service's reader of the backend's database, 64 lowercase hex characters; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
-| `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`), in which the reader's functions count days; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
+| `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 
@@ -343,13 +343,15 @@ spending capacity. Reopening admission is a separate decision after that account
 
 ## The analytics service
 
-The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) migrates its own
-database, holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it, and keeps what it
-reads: while `AI_READER_SECRET` is set, the AI service's budgets door each minute, and while
-`ANALYTICS_READER_DB_PASSWORD` and `ANALYTICS_TIME_ZONE` are set, the backend's database every 15 minutes through
-[its reader](#the-reader-of-the-backends-database). While its three Telegram secrets are set it sends the alerts its
-rules open to the owner's Telegram chat, which it tells once for each token that it writes to it. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex
-characters from `openssl rand -hex 32`.
+The analytics service ([services/analytics/RUNBOOK.md](../../services/analytics/RUNBOOK.md)) migrates its own database,
+holds its lock, checks in to the Sentry Cron Monitor `analytics-cycle` while it holds it, and keeps what it reads: while
+`AI_READER_SECRET` is set, the AI service's budgets door each minute, and while `ANALYTICS_READER_DB_PASSWORD` and
+`ANALYTICS_TIME_ZONE` are set, the backend's database every 15 minutes through [its
+reader](#the-reader-of-the-backends-database). While its three Telegram secrets are set it sends the alerts its rules
+open to the owner's Telegram chat, which it tells once for each token that it writes to it. While `ANALYTICS_TIME_ZONE`
+is set it also makes a daily report each morning at 09:00 in that zone and sends it to the same chat; empty, it makes
+none. A deploy runs it only while the GitHub secret `ANALYTICS_DB_PASSWORD` is set, 64 lowercase hex characters from
+`openssl rand -hex 32`.
 
 While the secret is empty the deploy pins no analytics image, runs neither `analytics-db` nor `analytics`, and prints
 one line where it would start them: `NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not
@@ -394,7 +396,8 @@ environment is its database URL, built from `ANALYTICS_DB_PASSWORD`; `AI_READER_
 `http://ai:8085` only with it, so the service holds both or neither and, with neither, reads no AI source;
 `ANALYTICS_READER_DATABASE_URL`, built from `ANALYTICS_READER_DB_PASSWORD` as
 `postgresql://windmill_analytics_reader:…@db:5432/windmill` and empty without it, and `ANALYTICS_TIME_ZONE`, so that
-with either empty, or the zone `malformed`, it reads no backend; `ANALYTICS_TELEGRAM_TOKEN`,
+with either empty, or the zone `malformed`, it reads no backend, and with the zone empty or `malformed` it makes no
+daily report; `ANALYTICS_TELEGRAM_TOKEN`,
 `ANALYTICS_TELEGRAM_CHAT_ID` and `ANALYTICS_TELEGRAM_OWNER_ID` as the render wrote them, never
 `ANALYTICS_TELEGRAM_API_URL`, so it calls Telegram itself; and `SENTRY_DSN` and `SENTRY_ENVIRONMENT`. The render checks
 the Telegram three before it writes them, in the forms [the service's
@@ -430,11 +433,11 @@ while two GitHub secrets are set: `ANALYTICS_READER_DB_PASSWORD`, 64 lowercase h
 32`, and `ANALYTICS_TIME_ZONE`, the owner's time zone as Postgres names it, a secret so the zone appears in no public
 log. Once the ledger has passed, `provision.sh` takes a fourth step:
 
-1. It checks that the time zone is one `pg_timezone_names` holds. It puts the rules in
-   `deploy/analytics-db/reader.pg_hba.conf` in a block of their own, `# BEGIN windmill_analytics_reader` to `# END
-   windmill_analytics_reader`, between `windmill_analytics`' and `windmill_subscriptions`', with the checks, the
-   rename, the reload and the putting back of [step 1](#the-subscription-database), and waits until the reader is
-   refused the database `postgres`. The reader reaches `windmill` with its password over the network, and no database
+1. It puts the rules in `deploy/analytics-db/reader.pg_hba.conf` in a block of their own, `# BEGIN
+   windmill_analytics_reader` to `# END windmill_analytics_reader`, between `windmill_analytics`' and
+   `windmill_subscriptions`', with the checks, the rename, the reload and the putting back of [step
+   1](#the-subscription-database), and waits until the reader is refused the database `postgres`. The reader reaches
+   `windmill` with its password over the network, and no database
    over the cluster's socket or any other database by any path.
 2. It sets the role's password, then applies `deploy/analytics-db/reader.sql` in one transaction as `windmill`, with the
    time zone: the role `windmill_analytics_definer`, which cannot log in, holds `SELECT` on the columns the functions
@@ -482,18 +485,22 @@ reader's. After an exit 3 it prints `FAIL analytics database's reader provisioni
 `analytics` all the same, and ends red with `FAIL deploy: the analytics reader did not pass; …` once every other unit
 has had its turn. A plain `docker compose up` reads an exit 3 as a failure and does not start `analytics`.
 
-While either secret is empty, nothing of the reader is made, and `analytics-db` ends in `NOTE
-windmill_analytics_reader role: <secret> is not set, so windmill_analytics_reader is not provisioned`. Emptying either
-once the reader exists keeps its role and its rules, takes its login away and ends its sessions: `… so
-windmill_analytics_reader cannot sign in`. Setting both again gives the login back. A time zone `pg_timezone_names`
-does not hold fails the step before it changes anything: `FAIL windmill_analytics_reader role: ANALYTICS_TIME_ZONE
-names no time zone Postgres knows, so the reader is left as it was`. The render passes a zone of more than 64
-characters, or of any character but letters, digits, `/`, `_`, `+` and `-`, on as the word `malformed`, and no line
-prints the zone. A password that is not 64 lowercase hex characters, which the render also passes on as `malformed`,
-is not taken: the live `.env` keeps its `ANALYTICS_READER_DB_PASSWORD` line, so `analytics-db` provisions the reader
-with the password it has, the run prints `FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex
-characters, so the reader keeps the password it has; the backend is deployed and serving`, and it ends red with `FAIL
-deploy: the analytics reader did not pass; …`.
+Before anything else, whenever the time zone is set and whatever the password, the step checks that it is a zone the
+analytics service takes: a name `pg_timezone_names` holds that is no abbreviation in `pg_timezone_abbrevs`, `UTC` and
+`GMT` aside, the rule its report's clock applies too. While either secret is empty, nothing of the reader is made, and
+`analytics-db` ends in `NOTE windmill_analytics_reader role: <secret> is not set, so windmill_analytics_reader is not
+provisioned`. Emptying either once the reader exists keeps its role and its rules, takes its login away and ends its
+sessions: `… so windmill_analytics_reader cannot sign in`. Setting both again gives the login back. A time zone the
+check refuses fails the step before it changes anything, whether or not the password is set: `FAIL
+windmill_analytics_reader role: ANALYTICS_TIME_ZONE names no time zone Postgres knows, so the reader is left as it was`,
+and the deploy ends red as for any failure of the reader's step. The service still starts with that zone, and its
+report's clock makes no report on it, writing `report.make` with `cause: zone_unknown` instead. The render passes a zone
+of more than 64 characters, or of any character but letters, digits, `/`, `_`, `+` and `-`, on as the word `malformed`,
+and no line prints the zone. A password that is not 64 lowercase hex characters, which the render also passes on as
+`malformed`, is not taken: the live `.env` keeps its `ANALYTICS_READER_DB_PASSWORD` line, so `analytics-db` provisions
+the reader with the password it has, the run prints `FAIL analytics reader: ANALYTICS_READER_DB_PASSWORD is not 64
+lowercase hex characters, so the reader keeps the password it has; the backend is deployed and serving`, and it ends red
+with `FAIL deploy: the analytics reader did not pass; …`.
 
 No function depends on a column, so a backend migration that drops or renames a column one reads still applies. Every
 backend reading of the analytics service then fails until `reader.sql` matches the schema, and so does the reader's

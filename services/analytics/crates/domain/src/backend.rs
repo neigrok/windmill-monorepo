@@ -1,4 +1,5 @@
-use crate::{Event, Metric, Product, Sample, UnixMillis};
+use crate::{CivilDate, Event, Metric, Product, Sample, UnixMillis};
+use std::fmt;
 use std::time::Duration;
 
 // BACKEND_READ_EVERY (spec §13).
@@ -20,6 +21,29 @@ pub const EVENT_STEP_MAX: i64 = 100_000;
 // A day in the owner's time zone, from one midnight to the next (spec §3.2), as days since 1970-01-01.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Day(pub i32);
+
+impl fmt::Display for Day {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        CivilDate(i64::from(self.0)).fmt(formatter)
+    }
+}
+
+// The owner's time zone as Postgres names it, which decides where the owner's days begin and end (spec §3.2, §7): the
+// service never computes a zone itself, and hands its name to Postgres only as a bound parameter. Neither Debug nor
+// Display, so it can never be printed.
+#[derive(Clone)]
+pub struct TimeZone(String);
+
+impl TimeZone {
+    pub fn new(name: String) -> Self {
+        Self(name)
+    }
+
+    // The zone's name, to bind as a statement's parameter and nowhere else.
+    pub fn name(&self) -> &str {
+        &self.0
+    }
+}
 
 // An event's id in the backend's `events` table. Ids grow as events are recorded, though a transaction that commits late
 // can make a lower one visible after a higher one, which CURSOR_LAG covers; a restore from a dump takes them back.

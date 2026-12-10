@@ -59,6 +59,7 @@ pub enum Failure {
     SourceRead(Source),
     SinkTelegram(Scope),
     SinkUnsent,
+    ReportMake,
 }
 
 impl Failure {
@@ -76,17 +77,20 @@ impl Failure {
             Self::SourceRead(_) => "source.read",
             Self::SinkTelegram(_) => "sink.telegram",
             Self::SinkUnsent => "sink.unsent",
+            Self::ReportMake => "report.make",
         }
     }
 
     // The door a failure of the service's own database answered to: the migration, the lock and retention answer to
-    // the service's own clock.
+    // the service's own clock, as the report's clock does.
     pub fn door(self) -> Option<Door> {
         match self {
             Self::StoreConnect(door) | Self::StoreRead(door) | Self::StoreRecord(door) => {
                 Some(door)
             }
-            Self::StoreMigrate | Self::StoreLock | Self::StoreRetain => Some(Door::Clock),
+            Self::StoreMigrate | Self::StoreLock | Self::StoreRetain | Self::ReportMake => {
+                Some(Door::Clock)
+            }
             _ => None,
         }
     }
@@ -307,19 +311,19 @@ pub fn store_failed(
     );
 }
 
-// Rows of alerts this build cannot read, which a load answering to `door` left out (spec §11): the line each time, the
-// report at once and then hourly.
-pub fn undecodable(door: Door, rows: usize) {
+// Rows of `what`, alerts or reports, this build cannot read, which a load answering to `door` left out (spec §11): the
+// line each time, the report at once and then hourly.
+pub fn undecodable(door: Door, what: &'static str, rows: usize) {
     if rows == 0 {
         return;
     }
     let failure = Failure::StoreRead(door);
-    let sentry_event_id = report(failure, "decode", &[("what", "alerts")]);
+    let sentry_event_id = report(failure, "decode", &[("what", what)]);
     tracing::warn!(
         operation = failure.as_str(),
         product = "analytics",
         door = door.as_str(),
-        what = "alerts",
+        what,
         outcome = "partial",
         cause = "decode",
         undecodable = rows,

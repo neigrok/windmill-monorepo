@@ -71,6 +71,7 @@ async fn after_its_lock_session_ends_the_holder_stops_checking_in_and_takes_the_
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace,
             health: Health::at(health.clone()),
         }

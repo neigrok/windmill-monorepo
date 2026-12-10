@@ -91,6 +91,7 @@ async fn run() -> Result<(), &'static str> {
         ai = config.ai.is_some(),
         backend = config.backend.is_some(),
         telegram = config.sink.is_some(),
+        report = config.report.is_some(),
         rules = rules.all().len(),
         "started"
     );
@@ -101,6 +102,7 @@ async fn run() -> Result<(), &'static str> {
         backend: config.backend,
         rules,
         sink: config.sink,
+        report: config.report,
         pace: Pace::PRODUCTION,
         health: Health::in_temp_dir(),
     };

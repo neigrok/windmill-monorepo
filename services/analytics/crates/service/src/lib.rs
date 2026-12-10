@@ -2,13 +2,16 @@ pub mod acknowledge;
 pub mod cycle;
 pub mod database;
 pub mod poll;
+pub mod report;
 pub mod retention;
 pub mod rules_file;
 pub mod send;
 pub mod telemetry;
 
-use analytics_domain::{BACKEND_READ_EVERY, Backoff, Rules, UNSENT_AFTER, UnixMillis};
-use analytics_sources::{AiSource, BackendSource, ReaderSecret, SetupFailure, TimeZone};
+use analytics_domain::{
+    BACKEND_READ_EVERY, Backoff, Rules, Source, TimeZone, UNSENT_AFTER, UnixMillis,
+};
+use analytics_sources::{AiSource, BackendSource, ReaderSecret, SetupFailure};
 use analytics_storage::Store;
 use analytics_telegram::{BotToken, ChatId, SetupFailure as TelegramSetup, Telegram, UserId};
 use cycle::{Health, Liveness};
@@ -37,6 +40,9 @@ pub struct Config {
     pub backend: Option<BackendSource>,
     // Telegram, written to while its token, chat and owner are all set; with none set, nothing is sent (§10.2).
     pub sink: Option<Telegram>,
+    // The owner's time zone, set and not `malformed`, which the daily report's clock keeps (spec §7); unset, no report is
+    // made.
+    pub report: Option<TimeZone>,
 }
 
 // A DSN always comes with the environment its check-ins and Issues belong to.
@@ -69,10 +75,12 @@ impl Config {
                 )?)
             }
         };
-        let zone = optional("ANALYTICS_TIME_ZONE").filter(|zone| zone != "malformed");
-        let backend = match (optional("ANALYTICS_READER_DATABASE_URL"), zone) {
+        let report = optional("ANALYTICS_TIME_ZONE")
+            .filter(|zone| zone != "malformed")
+            .map(TimeZone::new);
+        let backend = match (optional("ANALYTICS_READER_DATABASE_URL"), &report) {
             (Some(url), Some(zone)) => Some(
-                BackendSource::new(&url, TimeZone::new(zone))
+                BackendSource::new(&url, zone.clone())
                     .map_err(|_| "ANALYTICS_READER_DATABASE_URL")?,
             ),
             _ => None,
@@ -132,6 +140,7 @@ impl Config {
             ai,
             backend,
             sink,
+            report,
         })
     }
 }
@@ -153,7 +162,8 @@ pub struct Pace {
     // deleted (spec §4); then how long one such pass may take.
     pub retain_every: Duration,
     pub retain_within: Duration,
-    // How the sender backs off after refused sends, and how long a change may wait unsent before it says so (spec §6.2).
+    // How the sender backs off after refused sends and records that did not land, and the report's clock after makes
+    // that failed; then how long a change may wait unsent before it says so (spec §6.2).
     pub backoff: Backoff,
     pub unsent_after: Duration,
 }
@@ -183,20 +193,22 @@ pub fn unix_now() -> UnixMillis {
 }
 
 // Everything the service runs with: its database, the sources that are set, the rules file's rules, the sink when it is
-// set, its pace, and where it tells the health check it is alive.
+// set, the owner's time zone while the daily report is on, its pace, and where it tells the health check it is alive.
 pub struct Service {
     pub store: Store,
     pub ai: Option<AiSource>,
     pub backend: Option<BackendSource>,
     pub rules: Rules,
     pub sink: Option<Telegram>,
+    pub report: Option<TimeZone>,
     pub pace: Pace,
     pub health: Health,
 }
 
 impl Service {
     // Migrates its database, then holds the lock and runs the cycle loop, the sender, the retention loop, a loop for each
-    // source that is set, and the poller while the sink is set, until `stop`; a loop that ends first ends it.
+    // source that is set, the poller while the sink is set and the daily report's clock while it is on, until `stop`; a
+    // loop that ends first ends it.
     pub async fn run(self, stop: CancellationToken) -> Result<(), &'static str> {
         let Self {
             store,
@@ -204,6 +216,7 @@ impl Service {
             backend,
             rules,
             sink,
+            report,
             pace,
             health,
         } = self;
@@ -216,6 +229,13 @@ impl Service {
         let lease = Lease::default();
         let holding = lease.holding();
         let (wake, wakes) = Wake::channel();
+        let configured: Vec<Source> = [
+            ai.as_ref().map(|_| Source::Ai),
+            backend.as_ref().map(|_| Source::Backend),
+        ]
+        .into_iter()
+        .flatten()
+        .collect();
         let readers: Vec<Reader> = [
             ai.map(Reader::Ai),
             backend.map(|backend| Reader::Backend(Box::new(backend))),
@@ -223,8 +243,9 @@ impl Service {
         .into_iter()
         .flatten()
         .collect();
-        // Each reader's evaluation, the poller and the sender fence their writes, one at a time each.
-        let fencing = readers.len() as u32 + u32::from(sink.is_some()) + 1;
+        // Each reader's evaluation, the poller, the report's clock and the sender fence their writes, one at a time each.
+        let fencing =
+            readers.len() as u32 + u32::from(sink.is_some()) + u32::from(report.is_some()) + 1;
         let fenced = database::fenced_within(pace, fencing);
         let mut loops = JoinSet::new();
         for reader in readers {
@@ -252,6 +273,22 @@ impl Service {
                 liveness.register("telegram", acknowledge::bound(pace, fenced)),
                 stop.clone(),
             ));
+        }
+        if let Some(zone) = report {
+            loops.spawn(
+                report::Clock {
+                    zone,
+                    configured,
+                    store: store.clone(),
+                    pace,
+                    holding: holding.clone(),
+                    wake: wake.clone(),
+                }
+                .run(
+                    liveness.register("report", report::Clock::bound(pace, fenced)),
+                    stop.clone(),
+                ),
+            );
         }
         loops.spawn(
             Sender {

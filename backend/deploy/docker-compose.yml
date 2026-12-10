@@ -99,7 +99,8 @@ services:
   # analytics-db/pg_hba.conf. In the same run, while ANALYTICS_READER_DB_PASSWORD and ANALYTICS_TIME_ZONE are set, the
   # script provisions the reader of the backend's database, windmill_analytics_reader, with the rules in
   # analytics-db/reader.pg_hba.conf and the functions in analytics-db/reader.sql, which count by day in that zone. It
-  # exits 3 when only the reader failed. HBA has one writer at a time; ai-db finishes before this one starts.
+  # exits 3 when only the reader failed, as it does for a zone set that the analytics service would not take, whatever
+  # the password. HBA has one writer at a time; ai-db finishes before this one starts.
   analytics-db:
     image: postgres:16
     restart: "no"
@@ -400,7 +401,7 @@ services:
       AI_READER_SECRET: ${AI_READER_SECRET:-}
       # The reader's URL arrives only with its password, which is hex and so sits in it unescaped. With the owner's time
       # zone it lets the service read the backend's database; either empty, or the zone `malformed`, leaves the backend
-      # source unread.
+      # source unread. The zone alone turns the daily report on; empty or `malformed`, no report is made.
       ANALYTICS_READER_DATABASE_URL: ${ANALYTICS_READER_DB_PASSWORD:+postgresql://windmill_analytics_reader:${ANALYTICS_READER_DB_PASSWORD}@db:5432/windmill}
       ANALYTICS_TIME_ZONE: ${ANALYTICS_TIME_ZONE:-}
       # All three or none, as the deploy renders them; none leaves the service running with nothing sent.

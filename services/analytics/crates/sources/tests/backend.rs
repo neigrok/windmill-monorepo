@@ -1,8 +1,8 @@
 use analytics_domain::{
     Answer, Cause, ClosedDay, Counted, CountedDay, CursorMove, Day, EVENT_STEP_MAX, Event, EventId,
-    EventStep, Metric, Product, Sample, Sqlstate, UnixMillis,
+    EventStep, Metric, Product, Sample, Sqlstate, TimeZone, UnixMillis,
 };
-use analytics_sources::{BackendSource, SetupFailure, TimeZone};
+use analytics_sources::{BackendSource, SetupFailure};
 use sqlx::{Connection, PgConnection};
 use std::fmt::{Debug, Display};
 use std::process::Command;

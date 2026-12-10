@@ -373,18 +373,29 @@ admitted || fail "the backend's role no longer reaches its own database"
 
 printf 'PASS %s database: provisioned, refused to the backend role (rules %s)\n' "$ledger" "$outcome"
 
-# 4. The ledger's reader, when it has one. While its password or its time zone is empty, nothing of it is made, and a
-#    reader an earlier run made keeps its role and its rules but can no longer sign in, and loses its sessions. A time
-#    zone Postgres does not know leaves it as it is. Its rules go in as in step 1, in a block of their own, and hold
-#    once its role is refused the database `postgres`. The role then takes its password, and the reader's SQL runs in
-#    one transaction, as the backend's role in the backend's database, with the time zone as the psql variable `zone`.
-#    Over the network the reader signs in to the backend's database and is refused every ledger's and `postgres`, and
-#    the backend still reaches its own. Read from the catalog, which waits on no lock a table holds, the reader holds
-#    no privilege on a table, view, sequence or column of the backend's database, may make no temporary table and
-#    create nothing there, and may take no advisory lock and write no large object.
+# 4. The ledger's reader, when it has one. A time zone that is set is checked first, whatever the password: one Postgres
+#    does not name in pg_timezone_names, or names but also reads as an abbreviation of a fixed offset (UTC and GMT
+#    aside, which mean the same either way), leaves the reader as it is, and the analytics service's report clock
+#    refuses it too. While its password or its time zone is empty, nothing of it is made, and a reader an earlier run
+#    made keeps its role and its rules but can no longer sign in, and loses its sessions. Its rules go in as in step 1,
+#    in a block of their own, and hold once its role is refused the database `postgres`. The role then takes its
+#    password, and the reader's SQL runs in one transaction, as the backend's role in the backend's database, with the
+#    time zone as the psql variable `zone`. Over the network the reader signs in to the backend's database and is
+#    refused every ledger's and `postgres`, and the backend still reaches its own. Read from the catalog, which waits on
+#    no lock a table holds, the reader holds no privilege on a table, view, sequence or column of the backend's
+#    database, may make no temporary table and create nothing there, and may take no advisory lock and write no large
+#    object.
 [[ -n "$reader" ]] || exit 0
 subject="$reader role"
 failure_status=3
+if [[ -n "${!zone_variable:-}" ]]; then
+  known=$(psql -XAtq -v ON_ERROR_STOP=1 -v zone="${!zone_variable}" <<'SQL'
+select exists (select from pg_timezone_names where name = :'zone')
+  and (:'zone' in ('UTC', 'GMT') or not exists (select from pg_timezone_abbrevs where abbrev = :'zone'));
+SQL
+  ) || fail "the time zones Postgres knows could not be read"
+  [[ "$known" == t ]] || fail "$zone_variable names no time zone Postgres knows, so the reader is left as it was"
+fi
 if [[ -z "${!reader_password_variable:-}" || -z "${!zone_variable:-}" ]]; then
   if [[ -z "${!reader_password_variable:-}" && -z "${!zone_variable:-}" ]]; then
     why="$reader_password_variable and $zone_variable are not set"
@@ -408,11 +419,6 @@ SQL
   printf 'NOTE %s: %s, so %s cannot sign in\n' "$subject" "$why" "$reader"
   exit 0
 fi
-known=$(psql -XAtq -v ON_ERROR_STOP=1 -v zone="${!zone_variable}" <<'SQL'
-select exists (select from pg_timezone_names where name = :'zone');
-SQL
-) || fail "the time zones Postgres knows could not be read"
-[[ "$known" == t ]] || fail "$zone_variable names no time zone Postgres knows, so the reader is left as it was"
 install_rules "$reader" "$reader_rules" "the reader's role" refused "$reader" postgres
 sign_in "$reader" "$reader_password_variable" || fail "the role could not be created"
 psql -XAq -1 -v ON_ERROR_STOP=1 -v VERBOSITY=terse -v zone="${!zone_variable}" -c 'set client_min_messages = warning' \

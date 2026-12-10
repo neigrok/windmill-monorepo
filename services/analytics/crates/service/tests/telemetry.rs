@@ -22,6 +22,7 @@ async fn a_panic_reports_its_place_to_the_logs_and_to_sentry_and_never_its_messa
         ai: None,
         backend: None,
         sink: None,
+        report: None,
     };
     let sentry = telemetry::start(&config, move || writer.clone());
 

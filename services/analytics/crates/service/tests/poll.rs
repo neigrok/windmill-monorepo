@@ -1,9 +1,9 @@
 mod support;
 
-use analytics_domain::{Backoff, Reading, Rules, Source, UNSENT_AFTER, UnixMillis};
+use analytics_domain::{Backoff, Reading, Rules, Source, TimeZone, UNSENT_AFTER, UnixMillis};
 use analytics_service::cycle::Health;
 use analytics_service::{Pace, Service, telemetry};
-use analytics_sources::{AiSource, BackendSource, ReaderSecret, TimeZone};
+use analytics_sources::{AiSource, BackendSource, ReaderSecret};
 use analytics_storage::{Recorded, Store};
 use sentry::protocol::EnvelopeItem;
 use sentry::test::TestTransport;
@@ -115,6 +115,7 @@ async fn the_ai_source_is_read_only_while_the_lock_is_held_and_a_refused_secret_
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace,
             health: Health::at(health.clone()),
         }
@@ -310,6 +311,7 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace: pace(),
             health: Health::at(health.clone()),
         }
@@ -457,6 +459,7 @@ async fn a_reading_begun_under_a_lock_since_lost_is_dropped_and_none_is_read_whi
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace,
             health: Health::at(health.clone()),
         }
@@ -579,6 +582,7 @@ async fn a_pool_with_two_budgets_in_its_current_period_is_left_unread_and_the_re
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace: pace(),
             health: Health::at(health.clone()),
         }
@@ -696,6 +700,7 @@ async fn an_ai_reading_slower_than_its_interval_but_within_its_deadline_never_st
             backend: None,
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace: pace(),
             health: Health::at(health.clone()),
         }
@@ -819,6 +824,7 @@ async fn the_backend_is_read_as_the_lock_is_taken_and_no_event_or_day_is_counted
                 ),
                 rules: Rules::default(),
                 sink: None,
+                report: None,
                 pace,
                 health: Health::at(health.clone()),
             }
@@ -931,6 +937,7 @@ async fn a_backend_reading_that_fails_is_logged_and_reported_with_its_sqlstate_a
             ),
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace,
             health: Health::at(health.clone()),
         }
@@ -1141,6 +1148,7 @@ async fn a_backend_reading_whose_counts_the_store_cannot_load_reads_nothing_and_
             ),
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace,
             health: Health::at(health.clone()),
         }
@@ -1597,6 +1605,7 @@ async fn a_reading_logs_the_samples_and_days_it_kept_not_those_it_read() {
             ),
             rules: Rules::default(),
             sink: None,
+            report: None,
             pace: Pace {
                 read_backend: Duration::from_secs(60),
                 ..pace()

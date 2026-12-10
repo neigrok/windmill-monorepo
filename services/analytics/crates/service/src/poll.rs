@@ -270,7 +270,7 @@ pub async fn read(
                         let duration_ms = started.elapsed().as_millis() as u64;
                         match judged {
                             Fenced::Done((judgement, opened, undecodable)) => {
-                                telemetry::undecodable(Door::Poll, undecodable);
+                                telemetry::undecodable(Door::Poll, "alerts", undecodable);
                                 tracing::info!(
                                     operation = "rules.evaluate",
                                     product = "analytics",
