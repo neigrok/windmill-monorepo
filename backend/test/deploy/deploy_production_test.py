@@ -2166,7 +2166,13 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((environment["ANALYTICS_TELEGRAM_TOKEN"], environment["ANALYTICS_TELEGRAM_CHAT_ID"],
                                   environment["ANALYTICS_TELEGRAM_OWNER_ID"]), sink)
 
-    def test_windmill_one_settings_render_from_variables_to_the_server_and_default_to_closed(self):
+    def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
+        workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))
+        plain = [(path.name, name) for path in workflows
+                 for name in re.findall(r"\bvars\.([A-Z0-9_]*(?:EMAIL|ALLOWLIST)[A-Z0-9_]*)", path.read_text())]
+        self.assertEqual(plain, [])
+
+    def test_windmill_one_settings_render_to_the_server_and_default_to_closed(self):
         root = SCRIPT.parents[2]
         workflow = (root / ".github/workflows/deploy.yml").read_text()
         compose = (root / "backend/deploy/docker-compose.yml").read_text()
@@ -2174,13 +2180,15 @@ class DeployWorkflowTest(unittest.TestCase):
         render = re.search(r"for key in POSTGRES_PASSWORD[\s\S]*?\n\s*done", workflow).group()
         rendered = lambda environment: subprocess.run(["bash", "-euc", render], env=environment, check=True,
                                                       capture_output=True, text=True).stdout.splitlines()
-        settings = ("WINDMILL_SANDBOX_EMAILS", "SUBSCRIPTIONS_PURCHASABLE_STORES")
+        sources = {"WINDMILL_SANDBOX_EMAILS": "secrets", "SUBSCRIPTIONS_PURCHASABLE_STORES": "vars"}
+        settings = tuple(sources)
         keys = render.partition("; do")[0].replace("\\", "").split()[3:]
         unset = {key: "" for key in keys if key not in settings}
-        for name in settings:
+        for name, source in sources.items():
+            other = "vars" if source == "secrets" else "secrets"
             with self.subTest(name=name):
-                self.assertIn(f"          {name}: ${{{{ vars.{name} }}}}\n", workflow)
-                self.assertNotIn(f"secrets.{name}", workflow)
+                self.assertIn(f"          {name}: ${{{{ {source}.{name} }}}}\n", workflow)
+                self.assertNotIn(f"{other}.{name}", workflow)
                 self.assertIn(f"      {name}: ${{{name}:-}}\n", server)
                 self.assertIn(f"{name}=", rendered({**unset, **{other: "" for other in settings}}))
                 self.assertIn(f"{name}=configured", rendered({**unset, **{other: "configured" for other in settings}}))

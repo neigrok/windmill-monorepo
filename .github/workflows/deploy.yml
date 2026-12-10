@@ -105,7 +105,7 @@ jobs:
           ANALYTICS_TELEGRAM_OWNER_ID: ${{ secrets.ANALYTICS_TELEGRAM_OWNER_ID }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
-          ACME_EMAIL: ${{ vars.ACME_EMAIL }}
+          ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
           # Optional shared MCP bearer — /mcp stays gated by OAuth + per-user keys when this is empty:
           WINDMILL_MCP_TOKEN: ${{ secrets.WINDMILL_MCP_TOKEN }}
           # Service API keys (compose defaults them empty ⇒ that feature stays dark):
@@ -123,10 +123,11 @@ jobs:
           # Bearers for POST /v1/admin/journal/{nudge,echo}/sweep. Unset ⇒ each route 403s.
           JOURNAL_NUDGE_ADMIN_TOKEN: ${{ secrets.JOURNAL_NUDGE_ADMIN_TOKEN }}
           JOURNAL_ECHO_ADMIN_TOKEN: ${{ secrets.JOURNAL_ECHO_ADMIN_TOKEN }}
-          WINDMILL_OWNER_EMAILS: ${{ vars.WINDMILL_OWNER_EMAILS }}
+          # Windmill One's owners and sandbox testers. Addresses are secrets, so this public log masks them. Unset ⇒ none.
+          WINDMILL_OWNER_EMAILS: ${{ secrets.WINDMILL_OWNER_EMAILS }}
+          WINDMILL_SANDBOX_EMAILS: ${{ secrets.WINDMILL_SANDBOX_EMAILS }}
           # Config (variables; safe compose defaults when unset):
-          # Windmill One's sandbox testers and the stores its paid line is open on. Unset ⇒ none, and closed.
-          WINDMILL_SANDBOX_EMAILS: ${{ vars.WINDMILL_SANDBOX_EMAILS }}
+          # The stores Windmill One's paid line is open on. Unset ⇒ closed.
           SUBSCRIPTIONS_PURCHASABLE_STORES: ${{ vars.SUBSCRIPTIONS_PURCHASABLE_STORES }}
           SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID: ${{ vars.SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID }}
           SUBSCRIPTIONS_APP_STORE_API_KEY_ID: ${{ vars.SUBSCRIPTIONS_APP_STORE_API_KEY_ID }}
@@ -145,10 +146,10 @@ jobs:
           # The reminder engine's arming pair: an empty allowlist means NOBODY, so ENABLED alone
           # arms no account.
           REMINDERS_ENABLED: ${{ vars.REMINDERS_ENABLED }}
-          REMINDERS_ALLOWLIST: ${{ vars.REMINDERS_ALLOWLIST }}
+          REMINDERS_ALLOWLIST: ${{ secrets.REMINDERS_ALLOWLIST }}
           # Same rule for nudges; naming an id also reveals journal's nudge settings panel to that account.
           JOURNAL_NUDGE_ENABLED: ${{ vars.JOURNAL_NUDGE_ENABLED }}
-          JOURNAL_NUDGE_ALLOWLIST: ${{ vars.JOURNAL_NUDGE_ALLOWLIST }}
+          JOURNAL_NUDGE_ALLOWLIST: ${{ secrets.JOURNAL_NUDGE_ALLOWLIST }}
           APPLE_NATIVE_ENABLED: ${{ vars.APPLE_NATIVE_ENABLED || '0' }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
           WINDMILL_MCP_ALLOWED_ORIGINS: ${{ vars.WINDMILL_MCP_ALLOWED_ORIGINS }}
