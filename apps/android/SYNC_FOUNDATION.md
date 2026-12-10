@@ -205,8 +205,8 @@ no CMake or Docker target owns these modules.
 A2 implements product lifecycle, transport/token/fork-guard/telemetry composition and UI. Its
 installed-app evidence and limits are recorded separately. Nightly replay
 against the real backend/Postgres remains unwired; its CI workflow is outside this territory.
-Physical power loss and Android writer latency were not verified in the A1 gate. Hosted Linux CI
-was not run because pushing is forbidden. Native Robolectric SQLite
+Physical power loss and Android writer latency were not verified in the A1 gate. Android CI runs
+the gates on hosted Linux for every pull request and every merge to main. Native Robolectric SQLite
 and MockWebServer cover transactional failure,
 close/reopen, cancelled requests, stalled output, bounded queues and shutdown. Coroutine deadlines
 require cooperative suspension; synchronous commit bodies cannot be preempted.
