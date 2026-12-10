@@ -23,12 +23,13 @@ import SyncTesting
   }
 
   // The room's model as the app makes it, reading roadmap's notices and dismissing them through the phone's engine, and
-  // standing before the person; a band's time never ends unless a test ends it.
+  // standing before the person; a band's time never ends unless a test ends it. `reading` names the scope the room's
+  // views of a scope read, the scope itself unless a test has one read as another stands.
   func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry(),
-            copied: TelemetryBuffer<[String]>? = nil) -> RoadmapModel {
+            copied: TelemetryBuffer<[String]>? = nil, reading: @escaping (ScopeRef) -> ScopeRef = { $0 }) -> RoadmapModel {
     let sync = RoadmapModel.Sync(online: { true }, notices: { (try? engine.notices("roadmap")) ?? [] }, dismiss: { try engine.replica.dismissNotice($0) },
                                  binding: { nil })
-    let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
+    let model = RoadmapModel(records: { scope, type in try engine.records(reading(scope), type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
                              telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) }, sync: sync,
                              clipboard: Clipboard(holdsText: { false }, text: { nil }, copy: { text in copied?.withLock { $0.append(text) } }))
     model.roomOpened()
@@ -393,5 +394,48 @@ import SyncTesting
       "roadmap_kept door=swipe reason=roadmapDeleted step=discard", "roadmap_kept count=1 step=ask", "roadmap_kept step=cancel",
       "roadmap_kept count=1 step=ask", "roadmap_kept count=1 step=discardAll",
     ])
+  }
+
+  // A roadmap deleted elsewhere reaches the phone scope by scope, so its tree can end before the list lets it go: a read
+  // then finds Winter refit listed over a tree that holds nothing, which names nothing. Set Aside still names the roadmap,
+  // and the step its note was written on, by the copy the room read before.
+  @Test func aRoadmapReadEmptyWhileItsDeleteArrivesKeepsTheNamesSetAsideGivesItsChanges() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let steps = ImportedSteps(steps: [ImportedStep(key: "rota", RoadmapStep.Changes(label: "Plan the watch rota"))])
+    guard case .committed(let refit, _) = try runner.runAct(CreateRoadmap(title: "Winter refit", steps: steps)) else {
+      Issue.record("Winter refit was not planted")
+      return
+    }
+    let rota = try #require(refit.steps.first?.id)
+    memory.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
+    let other = engine.device()
+    engine.sync()
+    let ended = TelemetryBuffer<[ScopeRef: ScopeRef]>([:])
+    let model = room(engine, runner, memory, reading: { scope in ended.withLock { $0[scope] } ?? scope })
+    await reads(model, on: engine) { model.roadmaps.map { $0.title ?? "" }.sorted() == ["Learn to sail", "Winter refit"] }
+    guard case .committed = try elsewhere(other).runAct(DeleteRoadmap(tree: refit.tree)) else {
+      Issue.record("the other phone did not delete Winter refit")
+      return
+    }
+    other.leave()
+    var note = Draft(new: StepNote(id: DomainKit.ID(rota.record)), in: refit.tree.overlay)
+    note.current.text = "Two on, two off, from dusk."
+    guard case .saved = runner.save(&note, SaveStepNote.self) else {
+      Issue.record("Plan the watch rota's note was not written")
+      return
+    }
+
+    ended.withLock { $0[refit.tree.tree] = DomainKit.ID<RoadmapEntry>(RecordID("ended")).tree }
+    model.retry()
+    await reads(model, on: engine) { model.roadmaps.map { $0.title ?? "" } == ["Learn to sail"] }
+    #expect(model.roadmaps.map { $0.title ?? "" } == ["Learn to sail"])
+    engine.sync()
+    await reads(model, on: engine) { !model.landed.setAside.changes.isEmpty && model.roadmaps.count == 1 }
+    let listed = model.landed.setAside.groups.map { (group: SetAside.Group) -> [String] in
+      ["\(group.name ?? "none"): \(group.reason.words)"] + group.changes.map { "\($0.title) · \($0.line) · \($0.text)" }
+    }
+    #expect(listed == [["Winter refit: The roadmap was deleted elsewhere.", "Plan the watch rota · Note edited · Two on, two off, from dusk."]])
   }
 }
