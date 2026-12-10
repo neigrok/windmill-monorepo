@@ -87,6 +87,8 @@ nonisolated final class FaultInjectingTransport: SyncTransport {
       return .answered(.ok(LoggedLiveConnection(connection, log: log)))
     case .answered(.failed(let failure)):
       log.record(["kind": "live-open", "status": JSON(failure.status)])
+    case .unreadable:
+      log.record(["kind": "live-open", "status": "unreadable"])
     case .unreachable:
       log.record(["kind": "live-open", "status": "unreachable"])
     }
@@ -113,6 +115,8 @@ nonisolated final class FaultInjectingTransport: SyncTransport {
       entry["status"] = JSON(failure.status)
       entry["error"] = failure.error.map { .string($0) }
       entry["as"] = failure.servedAsLogged
+    case .unreadable:
+      entry["status"] = "unreadable"
     case .unreachable:
       entry["status"] = "unreachable"
     }
