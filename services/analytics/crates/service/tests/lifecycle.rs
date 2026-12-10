@@ -164,7 +164,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
                        "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false,
-                       "telegram": false, "rules": 5}),
+                       "telegram": false, "report": false, "rules": 5}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
@@ -260,7 +260,7 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
                        "product": "analytics", "sentry": false, "ai": false, "backend": false,
-                       "telegram": false, "rules": 5}),
+                       "telegram": false, "report": false, "rules": 5}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -339,10 +339,10 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     // Nothing listens on this port, so a reading that is made fails to connect.
     let reader = "postgresql://windmill_analytics_reader:0123abcdef@127.0.0.1:18539/windmill";
     let zone = "Pacific/Chatham";
-    let started = |backend: bool| {
+    let started = |backend: bool, report: bool| {
         json!({"level": "INFO", "message": "started", "operation": "service.start",
                "product": "analytics", "sentry": false, "ai": false, "backend": backend,
-               "telegram": false, "rules": 5})
+               "telegram": false, "report": report, "rules": 5})
     };
     let migrated = json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                           "product": "analytics", "outcome": "ok"});
@@ -362,40 +362,52 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
             reader,
             "",
             vec![
-                started(false),
+                started(false, false),
                 migrated.clone(),
                 held.clone(),
                 stopped.clone(),
             ],
+            None,
         ),
         (
             reader,
             "malformed",
             vec![
-                started(false),
+                started(false, false),
                 migrated.clone(),
                 held.clone(),
                 stopped.clone(),
             ],
+            None,
         ),
         (
             "",
             zone,
             vec![
-                started(false),
+                started(false, true),
                 migrated.clone(),
                 held.clone(),
                 stopped.clone(),
             ],
+            Some("made"),
         ),
         (
             reader,
             zone,
-            vec![started(true), migrated, held, unreachable, judged, stopped],
+            vec![
+                started(true, true),
+                migrated,
+                held,
+                unreachable,
+                judged,
+                stopped,
+            ],
+            Some("exists"),
         ),
     ];
 
-    for (address, time_zone, lines) in cases {
+    // The report each case's clock makes, the first a zone is set, and finds kept the next; with no sink it is spared.
+    for (address, time_zone, lines, made) in cases {
         let service = Service::start(&[
             ("ANALYTICS_DATABASE_URL", &database.url),
             ("ANALYTICS_READER_DATABASE_URL", address),
@@ -409,12 +421,51 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
             .filter(|line| line["operation"] == "rules.evaluate")
             .count();
         service.logged("rules.evaluate", evaluated).await;
+        service
+            .logged("report.make", usize::from(made.is_some()))
+            .await;
+        service
+            .logged("sink.send", usize::from(made == Some("made")))
+            .await;
         let text = service.lines.text();
         let mut stopped = service.stop();
-        // Retention runs on a clock of its own, so its line falls anywhere after the lock's.
-        stopped
-            .lines
-            .retain(|line| line["operation"] != "samples.retain");
+        // Retention and the report's clock run on clocks of their own, so their lines fall anywhere after the lock's.
+        let (report, others): (Vec<Value>, Vec<Value>) =
+            stopped.lines.into_iter().partition(|line| {
+                ["report.make", "sink.send"].contains(&line["operation"].as_str().unwrap())
+            });
+        stopped.lines = others
+            .into_iter()
+            .filter(|line| line["operation"] != "samples.retain")
+            .collect();
+        let period = report.first().map(|made| made["period"].clone());
+        let make = |outcome: &str| {
+            json!({"level": "INFO", "message": outcome, "operation": "report.make", "product": "analytics",
+                   "door": "clock", "kind": "daily", "period": period, "outcome": outcome})
+        };
+        let spared = json!({"level": "INFO", "message": "spared", "operation": "sink.send",
+                            "product": "analytics", "door": "clock", "kind": "report", "period": period,
+                            "loud": false, "outcome": "spared"});
+        assert_eq!(
+            report,
+            match made {
+                Some("made") => {
+                    let mut made = make("made");
+                    made["parts"] = json!(1);
+                    vec![made, spared]
+                }
+                Some(outcome) => vec![make(outcome)],
+                None => Vec::new(),
+            }
+        );
+        assert!(period.is_none_or(|period| {
+            let period = period.as_str().unwrap().as_bytes();
+            period.len() == 10
+                && period.iter().enumerate().all(|(index, byte)| match index {
+                    4 | 7 => *byte == b'-',
+                    _ => byte.is_ascii_digit(),
+                })
+        }));
 
         assert_eq!(
             stopped,

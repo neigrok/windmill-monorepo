@@ -325,7 +325,7 @@ impl Sender {
             .collect();
         for stored in &reports.stored {
             let (id, period) = (stored.id, stored.report.period);
-            let Sink::Configured { since } = sink else {
+            let (Some(telegram), Sink::Configured { since }) = (&self.sink, sink) else {
                 reports_owed.push(Letter::Report {
                     id,
                     period,
@@ -344,6 +344,7 @@ impl Sender {
                 id,
                 period,
                 part: Part::Send {
+                    telegram,
                     index,
                     of,
                     message,
@@ -404,15 +405,17 @@ impl Sender {
                 }
                 (
                     Letter::Report {
-                        part: Part::Send { message, .. },
+                        part:
+                            Part::Send {
+                                telegram, message, ..
+                            },
                         ..
                     },
-                    Some(telegram),
+                    _,
                 ) => delivery
                     .send(telegram, message, Sound::Off)
                     .await
                     .map(|_| None),
-                (Letter::Report { .. }, None) => Ok(None),
             };
             let shown = match delivered {
                 Ok(shown) => shown,
@@ -584,14 +587,16 @@ enum Letter<'a> {
     Report {
         id: ReportId,
         period: Day,
-        part: Part,
+        part: Part<'a>,
     },
 }
 
-// What a report is owed: one of its parts, the `index`th of `of`, waiting since the report was built or the sink was
-// configured; nothing, spared while the sink is not configured; or nothing ever, undecodable.
-enum Part {
+// What a report is owed: one of its parts, the `index`th of `of`, for the sink that is configured, waiting since the
+// report was built or the sink was configured; nothing, spared while the sink is not configured; or nothing ever,
+// undecodable.
+enum Part<'a> {
     Send {
+        telegram: &'a Telegram,
         index: usize,
         of: usize,
         message: Message,
