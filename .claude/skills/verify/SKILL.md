@@ -488,11 +488,12 @@ pasted steps and their Undo, Activity) and `RoadmapCoachIntegrationFlowTests` (C
 proposal applied away from the server, a signed-out conversation joined at sign-in). The stack is Roadmap Coach's
 (`tools/coach-e2e/room_stack.py`, whose README says how to build the backend and AI binaries): the backend over throwaway
 databases, the AI service and the provider it plays, and the phone's one origin; beside them the web app on vite, a mail
-sink keeping each sign-in code, and a control listener. A case begins at the control with accounts of its own, so the
-cases run in any order and again against one stack; a browser of an account plants, edits, deletes or reads its roadmaps
-(`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the web app opens in Playwright's
-Chromium signed out (`page.mjs`). It needs `web/node_modules` (clone it or `npm ci`, never a symlink) and Chromium
-(`npx playwright install chromium` in `web/`).
+sink keeping each sign-in code, and a control listener. A case begins at the control with accounts of its own and the
+phone's storage its own, so these cases run in any order and again against one stack; the sharing suite's first case and
+the Coach suite's first three change the stack's shared accounts, so they run once on a fresh stack. A browser of an
+account plants, edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in Node),
+and a page of the web app opens in Playwright's Chromium signed out (`page.mjs`). It needs `web/node_modules` (clone it
+or `npm ci`, never a symlink) and Chromium (`npx playwright install chromium` in `web/`).
 
 ```sh
 python3 tools/roadmap-e2e/drive_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \

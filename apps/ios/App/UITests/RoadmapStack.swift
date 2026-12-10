@@ -88,6 +88,9 @@ import XCTest
   let control: URL
   let name: String
   let accounts: [Account]
+  // The phone's storage and keychain for this run of the case, its own on every run: an AI installation a run binds at
+  // sign-in stays bound, and a later run signed out would be refused as a device bound to an account.
+  let storage = UUID().uuidString
 
   // The case begun with `count` accounts, named by the test's method.
   init(_ test: XCTestCase, accounts count: Int = 1) throws {
@@ -103,11 +106,11 @@ import XCTest
   }
 
   // The phone on the stack, in the Roadmap room: signed in to an account of the case, or never signed in, its storage the
-  // case's own; every band stands ten minutes, so a slow runner cannot outlast an Undo the case takes. Text `copying`
+  // run's own; every band stands ten minutes, so a slow runner cannot outlast an Undo the case takes. Text `copying`
   // names, the app copies itself at launch, as Paste Steps reads it without the system's question.
   func launch(signedIn account: Int? = 0, coach: Bool = false, copying copied: String? = nil, more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-scenario", (account == nil ? "gym-e2e-anonymous-roadmap-" : "gym-e2e-roadmap-") + name, "-server", server,
+    app.launchArguments = ["-scenario", (account == nil ? "gym-e2e-anonymous-roadmap-" : "gym-e2e-roadmap-") + storage, "-server", server,
                            "-telemetry", "-sentry-dsn", sentry, "-band-stands", "600"]
       + (account.map { ["-code-file", accounts[$0].session] } ?? []) + (coach ? ["-roadmap-coach", "on"] : []) + more
     app.launchEnvironment["WM_COPIED_STEPS"] = copied
