@@ -31,7 +31,8 @@ from local_stack import ROOT, Account, LocalStack, Origin, private_json, status 
 from room_stack import Provider, RoomStack  # noqa: E402
 
 # Every account a case begins with holds Windmill One, as the Coach suite's does, so the room's Coach answers each alike:
-# the backend's owner list names them all when it starts, so a stack has this many and no more. A full drive takes 13.
+# the backend's owner list names them all when it starts, so a stack has this many and no more. A full drive takes 15,
+# the sharing suite's owner and reader and the 13 its cases begin with.
 POOL = 80
 SIGN_IN_WAIT = 30
 # The code every UI test types, which the stack makes an account's once the backend has mailed it its own (DriveStack.code).

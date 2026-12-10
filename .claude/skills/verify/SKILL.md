@@ -494,16 +494,17 @@ code, and a control listener. It runs a `windmill_server` built as *Backend suit
 symlink) and Chromium (`npx playwright install chromium` in `web/`).
 
 A case begins at the control with accounts of its own. The stack has 80, every one named in the backend's owner list
-when it starts, so each holds Windmill One; a full drive takes 13, and a case begun once they are spent fails saying so:
-start a fresh stack. A case signs in with the fixture code `482913`: once the backend has mailed the account a code, the
-stack adds a newer one as the backend's resend does, so the code the backend minted reaches no test and no log. Each
-launch names one of two scenarios, `gym-e2e-roadmap` signed in or `gym-e2e-anonymous-roadmap` signed out, and a
-scenario's fresh launch removes its storage and its keychain's sessions and AI installation, so the cases run in any order
-and again against one stack, and a drive leaves the phone one of each. The sharing suite's first case and the Coach
-suite's first three change the stack's shared accounts, so they run once on a fresh stack. A browser of an account plants,
-edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the
-web app opens in Playwright's Chromium signed out (`page.mjs`); each runs in a process group of its own for 150 s at
-most, and a call it outlasts fails naming it.
+when it starts, so each holds Windmill One; a full drive takes 15, the sharing suite's owner and reader and the 13 its
+cases begin with, and a case begun once they are spent fails saying so: start a fresh stack. A case signs in with the
+fixture code `482913`: once the backend has mailed the account a code, the stack adds a newer one as the backend's
+resend does, so the code the backend minted reaches no test and no log. Each launch names one of two scenarios,
+`gym-e2e-roadmap` signed in or `gym-e2e-anonymous-roadmap` signed out, and a scenario's fresh launch removes its storage
+and its keychain's sessions and AI installation, so the cases run in any order and again against one stack, and a drive
+leaves the phone one of each. The sharing suite's first case and the Coach suite's first three change the stack's shared
+accounts, so they run once on a fresh stack. A browser of an account plants, edits, deletes or reads its roadmaps
+(`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the web app opens in Playwright's
+Chromium signed out (`page.mjs`); each runs in a process group of its own for 150 s at most, and a call it outlasts
+fails naming it.
 
 Write the suite's command as a JSON argv array, then run the stack with it from the repository root, on a simulator of
 your own with the tests built (`build-for-testing`) into your own DerivedData. The suite inherits the stack's
