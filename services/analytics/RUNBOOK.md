@@ -210,8 +210,10 @@ says what happened, `Warning`, `Critical`, `Rose to critical`, `Still critical` 
 its second the metric and subject; then the facts its rule fired with, `Read:` for the reading it judged, `Opened:`
 and, as they happen, `Acknowledged:` and `Resolved:` with the highest severity it reached, every instant in UTC. An open
 alert's message carries the Acknowledge button. A warning is sent once, quietly. A critical rings and is sent again
-every 30 minutes as `Still critical` until Acknowledge is pressed or it resolves. A resolution edits the message and
-sends one quiet `Resolved` with the highest severity the alert reached.
+every 30 minutes as `Still critical` until Acknowledge is pressed, it falls to a warning or it resolves. A warning
+that first rises to critical is sent anew as `Rose to critical`, ringing; a critical that fell to a warning and rises
+again is edited quietly, and repeats 30 minutes later. A resolution edits the message and sends one quiet `Resolved`
+with the highest severity the alert reached.
 
 An alert's lines are `alert.open`, `alert.escalate`, `alert.fall` and `alert.resolve` with its `rule` and `alert` id,
 each after the `rules.evaluate` of the reading that changed it; its messages are the `sink.send` and `sink.edit` lines
@@ -252,11 +254,13 @@ One entry for each rule of the catalog. Why the owner wants each is in the
 ### `ai.free_day.level`
 
 - **Fires** when the free day's pool, which every free person and anonymous phone draws on, has spent and held 80% of
-  its limit, as `Warning`, or 95%, as `Critical`.
+  its limit, as `Warning`, or 95%, as `Critical`. Run out, it refuses them as `free_day_exhausted` until it resets at
+  00:00 UTC ([ai-service.md](../../docs/foundation/ai-service.md) §5.3).
 - **Its message** shows `Used:`, what is spent and held of the limit with its share, then `Spent:` and `held:` apart,
   and `Resets:`, when the pool's day ends.
 - **Rings**: a warning never; it is sent once. A critical rings and is sent again every 30 minutes as `Still critical`
-  until Acknowledge is pressed or it resolves. A warning that rises is sent anew as `Rose to critical`, ringing.
+  until Acknowledge is pressed, it falls to a warning or it resolves. A warning's first rise is sent anew as
+  `Rose to critical`, ringing; a rise back after a fall is a quiet edit that repeats 30 minutes later.
 - **Clears**: a critical falls to a warning, by an edit, after 3 readings in a row at 90% or below; the alert resolves
   after 3 in a row at 75% or below, or at the first reading after the pool resets.
 - **What to do**: read what draws on the pool with **Ops · AI ledger read**, `budgets` for the pool and `since` for the
@@ -265,12 +269,13 @@ One entry for each rule of the catalog. Why the owner wants each is in the
   `services/ai/config/tiers.toml`, through a reviewed change and deploy
   ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)). The new limit governs the pool's current day
   from the restart that loads it ([ai-service.md](../../docs/foundation/ai-service.md) §5.1, R-13), and the next
-  readings judge the share against it. Otherwise the pool refuses until it resets, and the alert resolves then.
+  readings judge the share against it; the same change updates the limit that ai-service.md §3 states. Otherwise the
+  pool refuses until it resets, and the alert resolves then.
 
 ### `ai.free_month.level`
 
-The same as `ai.free_day.level` for the free month's pool, which ends with the UTC month: the same shares, message,
-rings and clearing, and the same actions on `month_pool` in place of `day_pool`.
+The same as `ai.free_day.level` for the free month's pool, which refuses as `free_month_exhausted` until the UTC month
+ends: the same shares, message, rings and clearing, and the same actions on `month_pool` in place of `day_pool`.
 
 ### `ai.background_month.level`
 
@@ -279,30 +284,35 @@ rings and clearing, and the same actions on `month_pool` in place of `day_pool`.
 - **Its message** shows the same lines as a free pool's.
 - **Rings**: never. It is sent once.
 - **Clears**: after 3 readings in a row at 90% or below, or at the first reading after the pool's month resets.
-- **What to do**: nothing waits on it. Raise `month` under `[background]` in `tiers.toml`, as a free pool's limit is
-  raised, only when Echoes should go on deriving this month. Otherwise the pool refuses background work until the month
-  ends, Echoes defers its pages meanwhile ([Echoes on the AI service](../../docs/foundation/echoes-on-ai-service.md)
-  §5), and the alert resolves then.
+- **What to do**: nothing waits on it. Its limit is an amount the owner ruled
+  ([Echoes on the AI service](../../docs/foundation/echoes-on-ai-service.md) R-4; ai-service.md R-18), so raising it,
+  for Echoes to go on deriving this month, is the owner's call: `month` under `[background]` in `tiers.toml`, raised as
+  a free pool's limit is, in a change that also updates those rulings, ai-service.md §3, Echoes on the AI service §11
+  and the value `services/ai/crates/server/tests/policy.rs` pins. Otherwise the pool refuses background work until the
+  month ends, Echoes defers its pages meanwhile (Echoes on the AI service §5), and the alert resolves then.
 
 ### `ai.fuse.open`
 
 - **Fires**, one alert for each provider, `anthropic` and `openai`, as `Critical` once the AI service's fuse for that
-  provider has been open for a minute, at the second reading that finds it open. The fuse opens when what the
+  provider has been open for a minute, at the second reading in a row that finds it open. The fuse opens when what the
   provider's calls cost over the trailing hour passes `hourly_fuse` in `services/ai/config/tiers.toml`, and every call
   to that provider is refused as `paused` until that sum falls ([ai-service.md](../../docs/foundation/ai-service.md)
   §5.7).
 - **Its message** names the provider in its second line, `ai.fuse.paused · anthropic`, and shows no amount; what the
   reading held of the hour's spend is in its samples ([The alerts](#the-alerts)).
-- **Rings** and is sent again every 30 minutes as `Still critical` until Acknowledge is pressed or it resolves.
+- **Rings** and is sent again every 30 minutes as `Still critical` until Acknowledge is pressed or it resolves; the rule
+  holds no warning to fall to.
 - **Clears** after 3 readings in a row with the fuse closed. A reading with it open again starts that count over, so a
   fuse hovering at its cap stays one alert (spec R-10).
-- **What to do**: the AI service reports the open fuse to Sentry as `provider.fuse` while it stays open
-  ([ai-service.md](../../docs/foundation/ai-service.md) §5.7;
+- **What to do**: the AI service reports `provider.fuse` to Sentry, a warning tagged with the provider, at most once a
+  minute while calls to that provider meet the open fuse ([ai-service.md](../../docs/foundation/ai-service.md) §5.7;
   [AI runbook](../ai/RUNBOOK.md#shutdown-recovery-and-acceptance)). Read what spent the hour with **Ops · AI ledger
   read**, `since` the epoch milliseconds of an hour ago
   ([deploy README](../../backend/deploy/README.md#read-the-ai-ledger)). The fuse closes by itself as the hour's spend
   falls; Acknowledge stops the repetition meanwhile. A raised `hourly_fuse`, changed as a pool's limit is
-  ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)), decides calls from the restart that loads it.
+  ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)), decides calls from the restart that loads it,
+  in a change that also updates `HOURLY_FUSE` in ai-service.md §9, the fuse Echoes on the AI service §11 names and the
+  value `services/ai/crates/server/tests/policy.rs` pins.
 
 ### `one.refund`
 
@@ -316,8 +326,8 @@ rings and clearing, and the same actions on `month_pool` in place of `day_pool`.
 - **What to do**: Windmill acts on the refund by itself. Access and the period's remaining funded allowance end when
   the store reports the refund, and spent allowance is not recovered
   ([subscriptions spec](../../docs/foundation/subscriptions.md) R-5); the backend closes the period's AI grant at the
-  refund (§6.3 there). The counted days are in `day_counts` ([The alerts](#the-alerts)). No runbook action exists yet
-  to learn which account was refunded: the alert and this service hold only each day's count, and the subscription
+  refund (§6.3 there). The counted days are in `day_counts` ([The alerts](#the-alerts)). No runbook action learns
+  which account was refunded: the alert and this service hold only each day's count, and the subscription
   service's lookup starts from an account id
   ([subscription runbook](../subscriptions/RUNBOOK.md#1-look-up-an-accounts-subscription)).
 
