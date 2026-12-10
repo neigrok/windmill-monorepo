@@ -353,10 +353,12 @@ import WindmillPlatform
     let picture = words == nil ? self.picture : nil
     guard running == nil, !holds, !TextSpec.isBlank(question) || picture != nil, question.utf8.count <= RoadmapLimits.questionBytes else { return }
     // A question from a composer Coach never opened has nothing to ask about: the phone's fault, and the question stays.
-    guard let about = thread.flatMap(about(of:)) ?? about else { return telemetry.failure("roadmap-coach-turn", kind: "unexpected") }
+    guard let about = thread.flatMap(about(of:)) ?? about else {
+      return telemetry.failure("roadmap-coach-turn", kind: "unexpected", properties: ["cause": "unopened"])
+    }
     let profile: Profile
     do { profile = try self.profile.profile(seat: seat.kind, about: about.treeId, writes: about.writes, drafting: form != nil) } catch {
-      telemetry.failure("roadmap-coach-turn", kind: "unexpected")
+      telemetry.failure("roadmap-coach-turn", kind: "unexpected", properties: ["cause": "profile"])
       return
     }
     // A photo goes with its question once: the message names it, and this phone keeps it in its row (Roadmap Coach §9).
@@ -944,7 +946,8 @@ import WindmillPlatform
 extension RoadmapCoach {
   // Coach as the app composes it on the room's runner: the engine's turn over roadmap's host, the AI client on the service a
   // Debug launch plays or else the server's origin, under the account signed in or this phone's installation. A model-server
-  // launch, whose server answers inside the app, asks a closed origin, so no fixture or unit test reaches the AI service.
+  // launch, whose server answers inside the app, and a build with no server origin ask a closed origin, so no fixture or unit
+  // test reaches the AI service.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry) throws -> RoadmapCoach {
     let profile = try CoachProfile()
     let seat = { @MainActor () throws -> Agent.Seat in

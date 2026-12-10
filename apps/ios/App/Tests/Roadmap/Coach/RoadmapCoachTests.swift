@@ -431,7 +431,7 @@ import WindmillPlatform
     phone.coach.field = "What’s next?"
     await phone.coach.send()
     #expect(try phone.coach.field == "What’s next?" && phone.coach.thread == nil && phone.coach.running == nil && (coachMessages(phone)).isEmpty)
-    #expect(events(phone, "client_error") == [["operation": "roadmap-coach-turn", "failure_kind": "unexpected"]])
+    #expect(events(phone, "client_error") == [["operation": "roadmap-coach-turn", "failure_kind": "unexpected", "cause": "unopened"]])
   }
 
   @Test func withNoConnectionTheQuestionStaysInTheFieldAndNothingIsWritten() async throws {
