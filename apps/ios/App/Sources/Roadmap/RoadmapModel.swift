@@ -16,12 +16,12 @@ final class RoadmapModel {
   // How the room waits out a band's time.
   typealias Wait = @Sendable (Duration) async throws -> Void
 
-  // What the room reads of sync beside the records: whether the phone has a connection, which the bar's subtitle says
-  // (10.1), roadmap's notices of the person's changes that could not land, which Set Aside lists, the dismissal of one,
-  // which its Discard is, and the engine's binding (`activeBinding()`), which the room's writes are planned under, read
-  // beside the account the engine's status shows, so an observer of it follows a sign-in or a sign-out once the views
-  // have taken it. A room that reads none, a reader's cover or a test that tells nothing of them, stands online with no
-  // notice, and plans its writes under no binding.
+  // What the room reads of sync beside the records: whether Windmill can be reached, the network up and the server
+  // answering, which the bar's subtitle says (10.1), roadmap's notices of the person's changes that could not land,
+  // which Set Aside lists, the dismissal of one, which its Discard is, and the engine's binding (`activeBinding()`),
+  // which the room's writes are planned under, read beside the account the engine's status shows, so an observer of it
+  // follows a sign-in or a sign-out once the views have taken it. A room that reads none, a reader's cover or a test
+  // that tells nothing of them, stands online with no notice, and plans its writes under no binding.
   struct Sync {
     let online: @MainActor () -> Bool
     let notices: @MainActor () -> [Notice]
@@ -693,7 +693,7 @@ final class RoadmapModel {
       || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kindsDoor != nil || $0.guide != nil || $0.exporting != nil }
   }
 
-  // The bar's subtitle: the roadmap's progress, and Offline joined to it while the phone has no connection (10.1), the
+  // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
   // one sign of it, since every change is written on the phone first.
   func subtitle(of open: OpenRoadmap) -> String {
     let progress = open.board.overall.progress
@@ -730,9 +730,12 @@ final class RoadmapModel {
     inside?.observe()
     root.goOnBringing()
     links?.followPending(in: self)
+    // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
+    // person's list is followed once the list cannot come, as soon as it cannot be reached.
     withObservationTracking {
       for view in views.values { _ = view.state }
-      if case .owner = role { _ = (sync.notices(), sync.binding()) }
+      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.online()) }
+      if case .reader(let shared) = role { _ = shared.sources.online() }
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.watch == current else { return }

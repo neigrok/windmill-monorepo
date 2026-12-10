@@ -15,7 +15,8 @@ import SyncReplica
 @Observable @MainActor
 final class RoadmapCover: Identifiable {
   // What a cover reads a shared roadmap through: the engine, which follows a scope while the cover stands and lets it go,
-  // and says whether the phone has a connection and is signed in, which the screens read as it changes; the session the
+  // and says whether Windmill can be reached, the network up and the server answering, and whether the phone is signed in,
+  // which the screens and the room's reads follow as it changes; the session the
   // phone can send as now, none signed out or while the session waits to be renewed; the backend's sharing requests; and
   // the site whose address the cover hands out.
   struct Sources {
@@ -97,8 +98,8 @@ final class RoadmapCover: Identifiable {
     room.observe()
   }
 
-  // Try Again (09.11, 01.5c), and a connection come back while the cover waits for one: the roadmap is read anew from
-  // views asked for anew, and the owner's progress where the last read of it failed.
+  // Try Again (09.11, 01.5c): the roadmap is read anew from views asked for anew, and the owner's progress where the last
+  // read of it failed.
   func retry() {
     read.retry(for: room)
     room.retry()
@@ -226,8 +227,11 @@ final class SharedRead {
   }
 
   // The roadmap as the phone's copy holds it and each roadmap above it, which its standing reads through; while a view is
-  // still loading, what shows stays. A read that throws says the cover could not read the copy.
+  // still loading, what shows stays. A roadmap the copy holds nothing of yet, its tree followed and not pulled, needs a
+  // connection while Windmill cannot be reached, and is read anew once it can be, its owner's progress asked again where
+  // the last read of it failed. A read that throws says the cover could not read the copy.
   func read(into room: RoadmapModel) throws {
+    if state == .needsConnection, sources.online() { retry(for: room) }
     do {
       var trees: [RoadmapTree] = []
       var scopes: Set<ScopeRef> = []
@@ -257,7 +261,7 @@ final class SharedRead {
         room.path = [.step(step, by: .link)]
         return
       }
-      if standing == nil && !sources.online() { return settle(.needsConnection) }
+      if trees.first?.meta == nil && !sources.online() { return settle(.needsConnection) }
       if standing == nil && (gone || trees.first?.read == .loaded) { return settle(.unopenable) }
       state = .reading
     } catch {

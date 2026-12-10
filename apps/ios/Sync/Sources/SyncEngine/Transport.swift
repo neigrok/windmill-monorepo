@@ -13,6 +13,15 @@ public enum Reply<Body: Sendable>: Sendable {
   case unreachable
 }
 
+extension Reply {
+  // Whether the server itself answered: a 5xx is its edge's, as no answer is.
+  var fromServer: Bool {
+    guard case .answered(let answer) = self else { return false }
+    guard case .failed(let failure) = answer else { return true }
+    return failure.status < 500
+  }
+}
+
 extension Reply where Body: ResponseBody {
   // A status and its JSON body, as every transport classifies them. A failure keeps what its body carries (`serverTime`
   // and `epoch` for the offset sample, `retryAfterMs`), or only its status when the body is not JSON of that shape.

@@ -49,7 +49,6 @@ struct RoadmapCoverScreen: View {
     .onChange(of: app.sheet == nil) { _, closed in if closed { cover.signInEnded() } }
     // Another account, or none, reads another copy, which follows the roadmap anew.
     .onChange(of: cover.signedIn) { _, _ in cover.accountChanged() }
-    .onChange(of: cover.online) { _, online in if online && cover.state == .needsConnection { cover.retry() } }
   }
 
   @ViewBuilder var content: some View {

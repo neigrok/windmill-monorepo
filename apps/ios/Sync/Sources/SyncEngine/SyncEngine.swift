@@ -475,6 +475,8 @@ final class EngineCore: Sendable {
   let seatTransitions = Mutex(0)
   let actor = Mutex(EngineCore.provisionalActor)
   let upgrade = Atomic(false)
+  // The server answered none of the engine's last requests, as the status says (`SyncStatus.unreachable`).
+  let unreachable = Atomic(false)
   let foreground = Atomic(true)
   let opened = Mutex<[ScopeRef]>([])
   let doubts = Mutex(Doubts())
@@ -672,11 +674,13 @@ final class EngineCore: Sendable {
           diagnostics.succeeded(operation)
           pullFaults.withLock { $0.served(at: clock.wall.reading().mono) }
         }
+        if !Task.isCancelled { heard(answered: reply.fromServer) }
         return (reply, invocation.kind.withLock { $0 })
       case .timedOut:
         if !Task.isCancelled {
           diagnostics.report(operation: operation, method: method, kind: "timeout",
                              durationMs: max(0, clock.wall.reading().mono - start))
+          heard(answered: false)
         }
         return (.unreachable, invocation.kind.withLock { $0 })
       case .stopped: return (.unreachable, nil)
@@ -832,6 +836,14 @@ final class EngineCore: Sendable {
     upgrade.store(true, ordering: .relaxed)
     publish(\.status)
     wakes.live.kick()
+  }
+
+  // Whether the server answers, as the web engine's `connection` learns it: a request that ends with no answer, past its
+  // deadline or with a 5xx marks it unreachable until one is answered, and a request stopped tells nothing.
+  func heard(answered: Bool) {
+    let unreachableNow = !answered
+    guard unreachable.exchange(unreachableNow, ordering: .relaxed) != unreachableNow else { return }
+    publish(\.status)
   }
 
   // What the store does not hold changed: the status (connectivity, an upgrade required), or the first pulls (the

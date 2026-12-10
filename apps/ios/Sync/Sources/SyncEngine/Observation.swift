@@ -408,7 +408,8 @@ final class ViewHub {
     let tally = try tx.outboxTally(of: device.active)
     let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
-      upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, pendingSignIn: device.meta.pendingSignIn,
+      upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, unreachable: core.unreachable.load(ordering: .relaxed),
+      pendingSignIn: device.meta.pendingSignIn,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
     return StatusRead(snapshot: snapshot, keptWork: Result {
       try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)
@@ -581,7 +582,8 @@ public final class UndoOffers {
 }
 
 // What the person may need to know about sync: who is signed in, a pause waiting for re-authentication, an upgrade the
-// server requires, the network, the unsent entries (a sent one may already have landed), and an unfinished sign-in.
+// server requires, the network and whether the server answers, the unsent entries (a sent one may already have landed),
+// and an unfinished sign-in.
 // `unansweredPushes` are the scopes of `failedPushes` whose last push got no answer the engine could read. `keptWork`
 // says a replica left by a sign-out with Keep (§7.10) still holds an entry or pending device work, which goes when its
 // account signs in here again.
@@ -592,6 +594,7 @@ public final class SyncStatus {
     var authPaused = false
     var upgradeRequired = false
     var online = true
+    var unreachable = false
     var pendingSignIn: String?
     var ready = 0
     var sent = 0
@@ -601,7 +604,7 @@ public final class SyncStatus {
 
     static func == (lhs: Snapshot, rhs: Snapshot) -> Bool {
       lhs.account.map { Array($0.utf8) } == rhs.account.map { Array($0.utf8) } && lhs.authPaused == rhs.authPaused
-        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.online == rhs.online
+        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.online == rhs.online && lhs.unreachable == rhs.unreachable
         && lhs.pendingSignIn.map { Array($0.utf8) } == rhs.pendingSignIn.map { Array($0.utf8) } && lhs.ready == rhs.ready
         && lhs.sent == rhs.sent && lhs.failedPushes == rhs.failedPushes && lhs.unansweredPushes == rhs.unansweredPushes
         && lhs.keptWork == rhs.keptWork
@@ -612,6 +615,9 @@ public final class SyncStatus {
   public private(set) var authPaused = false
   public private(set) var upgradeRequired = false
   public private(set) var online = true
+  // The server answered none of the engine's last requests: each ended with no answer, past its deadline or with a 5xx,
+  // until one is answered, whatever the network says.
+  public private(set) var unreachable = false
   public private(set) var pendingSignIn: String?
   public private(set) var ready = 0
   public private(set) var sent = 0
@@ -624,8 +630,11 @@ public final class SyncStatus {
     if let snapshot { apply(snapshot) }
   }
 
+  // Windmill can be reached: the network is up and the server answers.
+  public var reachable: Bool { online && !unreachable }
+
   var snapshot: Snapshot {
-    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, online: online,
+    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, online: online, unreachable: unreachable,
              pendingSignIn: pendingSignIn, ready: ready, sent: sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
              keptWork: keptWork)
   }
@@ -636,6 +645,7 @@ public final class SyncStatus {
     authPaused = next.authPaused
     upgradeRequired = next.upgradeRequired
     online = next.online
+    unreachable = next.unreachable
     pendingSignIn = next.pendingSignIn
     ready = next.ready
     sent = next.sent

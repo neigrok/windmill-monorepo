@@ -6,6 +6,7 @@ import XCTest
 // roadmap, and the browser reads by sync what the phone wrote. A roadmap made signed out joins the account at sign-in;
 // the phone and a browser edit one roadmap at once, and a step the phone edits while the browser deletes it comes back;
 // a step's form holding words stays when the browser's delete of its step reaches the phone, and Save brings the step back;
+// a shared link says it needs a connection while the server does not answer, and opens once it does;
 // changes made away from the server to a roadmap a browser deletes are set aside, copied and discarded; a delete the
 // phone leaves behind lands, and its Undo goes with the app; a pasted plan is planted, pasted steps are added and taken
 // back by Undo; and Activity shows a browser's completion once it has synced. Each case ends with what the stack saw.
@@ -135,6 +136,29 @@ import XCTest
     stack.wait("the browser reads Tie a bowline back") { $0.roadmap("E2E Plan")?.step("Tie a bowline") != nil }
     try stack.end(words: ["E2E Plan", "Tie a bowline", "Tied with eyes closed"],
                   events: ["roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
+  }
+
+  // Roadmap on iOS §4: the phone's network is up and the server answers nothing. The room's bar says Offline, and a public
+  // roadmap's link the phone does not hold opens a cover that says it needs a connection, with Try Again; once the server
+  // answers again, the cover opens the roadmap with its owner's progress.
+  func testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer() throws {
+    let stack = try RoadmapStack(self, accounts: 2)
+    try stack.plant("E2E Plan")
+    let shared = try stack.plant("E2E Shared", done: ["Choose a sailing course"], public: true, account: 1)
+    var app = stack.launch()
+    _ = stack.title("E2E Plan", in: app)
+    XCTAssertTrue(app.staticTexts["0 of 6 done"].waitForExistence(timeout: 30))
+
+    try stack.away()
+    XCTAssertTrue(app.staticTexts["0 of 6 done · Offline"].waitForExistence(timeout: 90), "the bar says Offline")
+    app = stack.launch(more: ["-restore-board", "-roadmap-link", stack.server + "/t/" + shared])
+    XCTAssertTrue(app.staticTexts["Needs a connection"].waitForExistence(timeout: 90), "the cover says it needs a connection")
+    XCTAssertTrue(app.buttons["roadmap-cover-try-again"].exists && !app.descendants(matching: .any)["roadmap-cover-reading"].exists)
+
+    try stack.back()
+    stack.kick(app)
+    XCTAssertTrue(app.staticTexts["Shared roadmap · 1 of 6 done"].waitForExistence(timeout: 90), "the cover opens once the server answers")
+    try stack.end(words: ["E2E Plan", "E2E Shared"], events: ["roadmap_link_opened", "roadmap_cover"])
   }
 
   // Roadmap · iOS 10.5a to 10.5c: away from the server, the phone adds a step to E2E Refit and writes a note on one of its

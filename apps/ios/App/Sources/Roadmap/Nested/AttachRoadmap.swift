@@ -218,8 +218,9 @@ final class PastedRoadmap {
     read()
   }
 
-  // The scope's meta as the phone's copy holds it, read again as the view changes until the read settles; a read that
-  // fails, the engine's of the view among them, reports and finds nothing the person can read.
+  // The scope's meta as the phone's copy holds it, read again as the view changes, and as Windmill comes within reach or
+  // out of it, until the read settles; a read that fails, the engine's of the view among them, reports and finds nothing
+  // the person can read.
   func read() {
     guard let tree, let sources, state == .reading || state == .needsConnection else { return }
     do {
@@ -232,8 +233,9 @@ final class PastedRoadmap {
         }
         if snapshot.firstPullComplete { return settle(.unreadable) }
       }
-      if !sources.online() { state = .needsConnection }
-      withObservationTracking { _ = view.state } onChange: { [weak self] in
+      let waiting: State = sources.online() ? .reading : .needsConnection
+      if state != waiting { state = waiting }
+      withObservationTracking { _ = (view.state, sources.online()) } onChange: { [weak self] in
         Task { @MainActor [weak self] in self?.read() }
       }
     } catch {

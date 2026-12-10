@@ -125,6 +125,15 @@ public final class SteppedEngine: Sendable {
     faults.failReads(failing)
   }
 
+  // A scope followed by hand, as a shared roadmap's cover follows its tree, and let go; nothing is pulled until `sync()`.
+  public func subscribe(_ scope: ScopeRef) throws -> SubscribeOutcome {
+    try engine.subscribe(scope)
+  }
+
+  public func unsubscribe(_ scope: ScopeRef) throws {
+    try engine.unsubscribe(scope)
+  }
+
   // MARK: Reading what the person sees
 
   public func drawn(_ scope: ScopeRef, _ type: String) throws -> [Record] {

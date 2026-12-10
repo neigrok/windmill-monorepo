@@ -511,6 +511,41 @@ struct ObservationTests {
     #expect(status.online == false)
   }
 
+  // Whether the server answers, as the web engine's connection learns it: a request past its deadline or answered with a
+  // 5xx leaves the network up and Windmill unreachable, and any answer the server makes itself, a refusal among them,
+  // makes it reachable again.
+  @MainActor @Test(.timeLimit(.minutes(1))) func theStatusSaysWindmillCannotBeReachedUntilTheServerAnswers() async throws {
+    let rig = try Rig(account: "A")
+    let status = rig.engine.status
+    let shown = { [status.online, status.unreachable, status.reachable] }
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    rig.transport.willNotAnswerPull()
+    async let unanswered = rig.engine.puller.step()
+    await rig.clock.asleep(until: rig.clock.reading().mono + Constants.requestTimeoutMs)
+    rig.clock.advance(ms: Constants.requestTimeoutMs)
+    _ = await unanswered
+    await rig.engine.settle()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerPull(429)
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    rig.transport.willAnswerPull(503)
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+    #expect(rig.transport.pulls.count == 4)
+  }
+
   // A replica a sign-out kept whose device row no longer reads leaves the rest of the status to move on: the status keeps
   // the kept work it showed while the connection it shows changes, and the failure reports once, however many reads meet it.
   @Test func aKeptReplicaThatCannotBeReadLeavesTheRestOfTheStatusToMoveOn() async throws {
