@@ -444,7 +444,8 @@ import SyncTesting
     guard case .committed(let made, _) = try runner.runAct(CreateRoadmap(title: "Learn to cook")), let cook = made.tree.record.string,
           case .committed(let asked, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: cook), question: "Where do I start?")),
           case .committed = try runner.runAct(RoadmapDomain.EndTurn(asked.coach, state: .completed, text: "Boil water.")),
-          case .committed = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: nil), question: "What should I learn next?")),
+          case .committed(let next, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: nil), question: "What should I learn next?")),
+          case .committed = try runner.runAct(RoadmapDomain.EndTurn(next.coach, state: .completed, text: "Sailing.")),
           case .committed(let withdrawn, _) = try runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: cook), question: "Never asked")),
           case .committed = try runner.runAct(RoadmapDomain.WithdrawTurn(turn: withdrawn)) else {
       Issue.record("the roadmap or its conversations were not made")
