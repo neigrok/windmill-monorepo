@@ -521,6 +521,12 @@ import WindmillPlatform
     let owner = await makeModel(response: makeResponse(windmillOne: true))
     #expect(owner.youPlanRowValue(locale: usLocale) == "Windmill One")
     #expect(!owner.opensBuySheetFromYou)
+
+    let ownerEnded = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .expired, autoRenew: false)))
+    #expect(ownerEnded.youPlanRowValue(locale: usLocale) == "Windmill One")
+
+    let ended = await makeModel(response: makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false)))
+    #expect(ended.youPlanRowValue(locale: usLocale) == "Free")
   }
 
   @Test func autoRenewingDetectionCoversGoverningAndOthersOnlyInProduction() async {

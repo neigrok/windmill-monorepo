@@ -245,7 +245,7 @@ final class SubscriptionModel {
     case .paused:
       return String(localized: "Paused")
     case .expired, .revoked:
-      return String(localized: "Free")
+      return response.windmillOne ? String(localized: "Windmill One") : String(localized: "Free")
     case .unknown:
       return response.windmillOne ? String(localized: "Windmill One") : nil
     }
