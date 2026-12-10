@@ -125,8 +125,8 @@ function accountWords({ items, total, held, onStep }) {
 // What products say into the account-change questions (engine.md §7.10): a sign-in question one answers by itself, the
 // sign-in question in its own words or in the shell's around its count, the steps of that question told back to it, and
 // the line on what signing out discards from this tab. Each product's hook is isolated: one that throws reports the
-// question it was asked (`adoption`, `signin`, `signout`, `step` or `notice`), and the shell asks as it would of a product
-// that says nothing, in its own words and the engine's count.
+// question it was asked (`adoption`, `signin`, `begin`, `forget`, `signout`, `step` or `notice`) and the product asked,
+// and the shell asks as it would of a product that says nothing, in its own words and the engine's count.
 export class ProductQuestions {
   constructor(products, report = () => {}) {
     this.products = products;
@@ -135,7 +135,7 @@ export class ProductQuestions {
 
   // The answer the due product gives by itself, or nothing for the person to give.
   adoptionAnswer(engine, due) {
-    return this.ask('adoption', () => this.syncOf(due.product)?.adoptionAnswer?.(engine, due));
+    return this.ask('adoption', due.product, () => this.syncOf(due.product)?.adoptionAnswer?.(engine, due));
   }
 
   // The sign-in question in the due product's own words (`sync.signInWords`), else in the shell's around the work it counts:
@@ -143,10 +143,10 @@ export class ProductQuestions {
   // engine, beside the unsaved changes its device work holds (`due.pending`).
   async signInWords(engine, due) {
     const sync = this.syncOf(due.product);
-    const own = await this.ask('signin', () => sync?.signInWords?.(engine, due));
-    if (own) return this.heard(own);
-    const work = await this.ask('signin', () => sync?.signInWork?.(engine, due));
-    return this.heard(accountWords(work ?? await this.countedWork(engine, due)));
+    const own = await this.ask('signin', due.product, () => sync?.signInWords?.(engine, due));
+    if (own) return this.heard(own, due.product);
+    const work = await this.ask('signin', due.product, () => sync?.signInWork?.(engine, due));
+    return this.heard(accountWords(work ?? await this.countedWork(engine, due)), due.product);
   }
 
   async countedWork(engine, due) {
@@ -156,7 +156,7 @@ export class ProductQuestions {
       const total = due.counted.length;
       return { items: [{ label: t('shell.syncDecisions.changes', { count: total }) }], total, held: t('shell.syncDecisions.heldWork') };
     }
-    const count = await this.ask('signin', () => sync.adoptionCount?.(engine)) ?? due.count?.[noun.type] ?? 0;
+    const count = await this.ask('signin', due.product, () => sync.adoptionCount?.(engine)) ?? due.count?.[noun.type] ?? 0;
     const pending = due.pending ?? 0;
     const items = [count > 0 || pending === 0 ? { label: noun.counted(count) } : null,
       pending > 0 ? { label: t('shell.syncDecisions.unsaved', { count: pending }) } : null].filter(Boolean);
@@ -164,9 +164,9 @@ export class ProductQuestions {
   }
 
   // What each product does as a sign-out begins (`sync.signOutBegins`), before the engine sends what the device holds:
-  // gym's Coach ends its running turn there, so the account's record carries the end.
+  // gym's Coach and roadmap's end their running turns there, so the account's record carries the end.
   async signOutBegins(engine) {
-    for (const product of this.products) await this.ask('begin', () => product.sync?.signOutBegins?.(engine));
+    for (const product of this.products) await this.ask('begin', product.id, () => product.sync?.signOutBegins?.(engine));
   }
 
   // The device rows each product takes from the account's replica when its sign-out finishes (`sync.signOutForgets`),
@@ -174,7 +174,7 @@ export class ProductQuestions {
   async signOutForgets(engine) {
     const rows = {};
     for (const product of this.products) {
-      const keys = await this.ask('forget', () => product.sync?.signOutForgets?.(engine));
+      const keys = await this.ask('forget', product.id, () => product.sync?.signOutForgets?.(engine));
       if (Array.isArray(keys) && keys.length) rows[product.id] = keys;
     }
     return rows;
@@ -183,36 +183,36 @@ export class ProductQuestions {
   // The sign-out question in the words of the product whose work it all is, where that product words its own.
   async signOutWords(engine, question) {
     for (const product of this.products) {
-      const words = await this.ask('signout', () => product.sync?.signOutWords?.(engine, question));
-      if (words) return { ...question, words: this.heard(words) };
+      const words = await this.ask('signout', product.id, () => product.sync?.signOutWords?.(engine, question));
+      if (words) return { ...question, words: this.heard(words, product.id) };
     }
     return question;
   }
 
   // Every product's line on what signing out discards from this tab (`signOutNotice()`), asked as the question renders.
   signOutNotices() {
-    return this.products.flatMap((product) => this.askNow('notice', () => product.signOutNotice?.()) ?? []);
+    return this.products.flatMap((product) => this.askNow('notice', product.id, () => product.signOutNotice?.()) ?? []);
   }
 
   // A product's words with each step the person takes told to it (`onStep`), a step it cannot hear dropped.
-  heard(words) {
-    return words && { ...words, onStep: (step) => this.askNow('step', () => words.onStep?.(step)) };
+  heard(words, product) {
+    return words && { ...words, onStep: (step) => this.askNow('step', product, () => words.onStep?.(step)) };
   }
 
-  async ask(question, hook) {
+  async ask(question, product, hook) {
     try {
       return await hook();
     } catch (error) {
-      this.report(question, error);
+      this.report(question, product, error);
       return undefined;
     }
   }
 
-  askNow(question, hook) {
+  askNow(question, product, hook) {
     try {
       return hook();
     } catch (error) {
-      this.report(question, error);
+      this.report(question, product, error);
       return undefined;
     }
   }
