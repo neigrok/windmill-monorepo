@@ -48,6 +48,10 @@ import WindmillPlatform
   enum Notice: Equatable {
     case offline
     case allowanceUsed(signedIn: Bool, renews: Instant?)
+    // An allowance that refused a request with something of it left: earlier requests hold the rest until their cost is
+    // confirmed, or the request needs more than is left.
+    case allowanceHeld(signedIn: Bool)
+    case allowanceShort(signedIn: Bool)
     case capacityUsed
     case busy
     case signIn
@@ -64,8 +68,13 @@ import WindmillPlatform
     init(code: String?, allowance: AiAllowance?, signedIn: Bool) {
       switch Access.forFailure(AiFailure(source: .text, code: code)) {
       case .allowanceUsed:
-        let renews = code.flatMap { allowance?.liftsAtMs(refused: $0) }.map(Instant.init(ms:))
-        self = .allowanceUsed(signedIn: signedIn, renews: renews)
+        switch allowance?.shortfall {
+        case .held: self = .allowanceHeld(signedIn: signedIn)
+        case .tooLarge: self = .allowanceShort(signedIn: signedIn)
+        case .spent, nil:
+          let renews = code.flatMap { allowance?.liftsAtMs(refused: $0) }.map(Instant.init(ms:))
+          self = .allowanceUsed(signedIn: signedIn, renews: renews)
+        }
       case .capacityUsed: self = .capacityUsed
       case .busy: self = .busy
       case .signIn: self = .signIn
@@ -76,10 +85,41 @@ import WindmillPlatform
       }
     }
 
+    // What the band says: the board's words, and gym Coach's for an allowance held or short, which no board draws.
+    var words: String {
+      switch self {
+      case .offline: String(localized: "Asking needs a connection.")
+      case .allowanceUsed(let signedIn, let renews):
+        if !signedIn { String(localized: "You have used all of your AI allowance. Sign in to continue.") }
+        else if let renews {
+          String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.app().day().month(.wide))).",
+                 comment: "Coach's notice when the allowance is spent, signed in: the day it renews")
+        } else { String(localized: "You have used all of your AI allowance.") }
+      case .allowanceHeld(let signedIn):
+        Self.continued(String(localized: "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began."),
+                       signedIn: signedIn)
+      case .allowanceShort(let signedIn):
+        Self.continued(String(localized: "This request needs more AI capacity than your remaining allowance."), signedIn: signedIn)
+      case .capacityUsed: String(localized: "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.")
+      case .busy: String(localized: "You can ask again later.")
+      case .signIn: String(localized: "This phone is linked to an account. Sign in to ask Coach.")
+      case .update: String(localized: "This version can’t ask Coach any more. Update Windmill to continue.")
+      case .switchedOff: String(localized: "This Windmill does not have Coach. You can still read your roadmap.")
+      case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment.")
+      case .photo: String(localized: "Choose a supported photo.")
+      case .photoUnloaded: String(localized: "This photo couldn’t be loaded. Try again.", comment: "Coach's notice when the library, a file or the camera could not hand over a photo")
+      }
+    }
+
+    // A refusal of the allowance said signed out goes on to say how to continue.
+    static func continued(_ sentence: String, signedIn: Bool) -> String {
+      signedIn ? sentence : "\(sentence) \(String(localized: "Sign in to continue."))"
+    }
+
     var reason: String {
       switch self {
       case .offline: "offline"
-      case .allowanceUsed: "allowanceUsed"
+      case .allowanceUsed, .allowanceHeld, .allowanceShort: "allowanceUsed"
       case .capacityUsed: "capacityUsed"
       case .busy: "busy"
       case .signIn: "signIn"

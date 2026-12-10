@@ -23,15 +23,20 @@ import WindmillPlatform
     func release() {}
   }
 
-  // The played service, but for the allowance a test sets, which every read after answers.
+  // The played service, but for the allowance a test sets, which every read after answers, and the allowance a test has a
+  // round's `subject_exhausted` refusal carry.
   @MainActor final class Answering: AiTransport {
     let played: PlayedAiService
     var allowance: JSON?
+    var refused: JSON?
     var reads = 0
 
     init(_ played: PlayedAiService) { self.played = played }
 
     func send(_ request: AiRequest) async throws -> AiResponse {
+      if let refused, request.method == "PUT", request.path.hasPrefix("/v1/calls/") {
+        return PlayedAiService.json(429, ["code": "subject_exhausted", "allowance": refused])
+      }
       guard let allowance, request.method == "GET", request.path == "/v1/allowance" else { return try await played.send(request) }
       reads += 1
       return PlayedAiService.json(200, allowance)
@@ -380,6 +385,42 @@ import WindmillPlatform
     await phone.coach.send()
     #expect(phone.answering.reads == 1, "the later request read the other allowance")
     #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+  }
+
+  // An allowance earlier requests hold is not used up: the notice says what holds the request, in gym Coach's words since
+  // no board draws it, and signed out goes on to say how to continue.
+  @Test func anAllowanceEarlierRequestsHoldSaysWhatHoldsTheRequest() async throws {
+    let held = "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began."
+    for (seat, said) in [(Agent.Seat(kind: .bound, key: "acct-1"), held), (Agent.Seat(kind: .anon, key: "installation"), held + " Sign in to continue.")] {
+      let phone = try await phone(seat: { seat })
+      phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.3", "reserved": "0.2", "remaining": "0",
+                                 "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                                 "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.field = "Should I add a night sail?"
+      await phone.coach.send()
+      #expect(phone.coach.notice == .allowanceHeld(signedIn: seat.kind == .bound))
+      #expect(phone.coach.notice?.words == said)
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+    }
+  }
+
+  // A request that needs more than the allowance has left is not the allowance used up: the notice says so, in gym Coach's
+  // words since no board draws it, and signed out goes on to say how to continue.
+  @Test func aRequestLargerThanWhatIsLeftSaysItNeedsMoreThanIsLeft() async throws {
+    let short = "This request needs more AI capacity than your remaining allowance."
+    for (seat, said) in [(Agent.Seat(kind: .bound, key: "acct-1"), short), (Agent.Seat(kind: .anon, key: "installation"), short + " Sign in to continue.")] {
+      let phone = try await phone(seat: { seat })
+      phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.4", "reserved": "0", "remaining": "0.1",
+                                 "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                                 "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.field = "Should I add a night sail?"
+      await phone.coach.send()
+      #expect(phone.coach.notice == .allowanceShort(signedIn: seat.kind == .bound))
+      #expect(phone.coach.notice?.words == said)
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+    }
   }
 
   // An answer that outgrows what its message holds: its words wait for the round's next second, so only the end carries

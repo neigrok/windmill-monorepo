@@ -1181,6 +1181,14 @@ words centred beneath in balanced lines.
   much further than with the sheet down, which no board draws. The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
+- **Roadmap · iOS · an allowance held or short.** A `subject_exhausted` refusal whose allowance shows something held or
+  something left is not the allowance used up, and no board draws it: 11.19a and 11.19b draw the allowance spent. The
+  iPhone's Roadmap Coach says it in gym Coach's words (`AiAllowance.sentence`, `App/Sources/Gym/Coach/CoachWire.swift`):
+  *Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after
+  each began.* with nothing left but something held, and *This request needs more AI capacity than your remaining
+  allowance.* with something left. Signed out each goes on *Sign in to continue.* with *Sign In*, as 11.19a does; signed
+  in it offers *Use Your Agent*, as 11.19b does. The web's Roadmap Coach says *You have used all of your AI allowance.*
+  for both, signed in with the day the allowance resets. To draw: the two notices, signed in and signed out.
 - **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
   to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
   ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view

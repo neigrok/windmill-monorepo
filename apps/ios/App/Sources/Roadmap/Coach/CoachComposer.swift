@@ -215,7 +215,7 @@ struct CoachNoticeBand: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
-      Text(words).foregroundStyle(RoadmapPalette.ink).fixedSize(horizontal: false, vertical: true)
+      Text(notice.words).foregroundStyle(RoadmapPalette.ink).fixedSize(horizontal: false, vertical: true)
         .accessibilityIdentifier("roadmap-coach-notice")
       if let way {
         HStack {
@@ -228,31 +228,14 @@ struct CoachNoticeBand: View {
       .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(RoadmapPalette.raised))
   }
 
-  var words: String {
-    switch notice {
-    case .offline: String(localized: "Asking needs a connection.")
-    case .allowanceUsed(let signedIn, let renews):
-      if !signedIn { String(localized: "You have used all of your AI allowance. Sign in to continue.") }
-      else if let renews {
-        String(localized: "You have used all of your AI allowance. It renews on \(Date(timeIntervalSince1970: Double(renews.ms) / 1_000).formatted(.app().day().month(.wide))).",
-               comment: "Coach's notice when the allowance is spent, signed in: the day it renews")
-      } else { String(localized: "You have used all of your AI allowance.") }
-    case .capacityUsed: String(localized: "Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.")
-    case .busy: String(localized: "You can ask again later.")
-    case .signIn: String(localized: "This phone is linked to an account. Sign in to ask Coach.")
-    case .update: String(localized: "This version can’t ask Coach any more. Update Windmill to continue.")
-    case .switchedOff: String(localized: "This Windmill does not have Coach. You can still read your roadmap.")
-    case .didNotAnswer: String(localized: "Coach didn’t answer. Try again in a moment.")
-    case .photo: String(localized: "Choose a supported photo.")
-    case .photoUnloaded: String(localized: "This photo couldn’t be loaded. Try again.", comment: "Coach's notice when the library, a file or the camera could not hand over a photo")
-    }
-  }
-
-  // The one way on: Sign In signed out, Use Your Agent where the allowance or the shared capacity is spent signed in.
+  // The one way on: Sign In signed out, Use Your Agent where the allowance refused the request or the shared capacity is spent
+  // signed in.
   var way: (title: String, action: () -> Void)? {
     switch notice {
-    case .allowanceUsed(signedIn: false, _), .signIn: (String(localized: "Sign In"), { app.openYou() })
-    case .allowanceUsed(signedIn: true, _), .capacityUsed: (String(localized: "Use Your Agent"), { app.openYou() })
+    case .allowanceUsed(signedIn: false, _), .allowanceHeld(signedIn: false), .allowanceShort(signedIn: false), .signIn:
+      (String(localized: "Sign In"), { app.openYou() })
+    case .allowanceUsed(signedIn: true, _), .allowanceHeld(signedIn: true), .allowanceShort(signedIn: true), .capacityUsed:
+      (String(localized: "Use Your Agent"), { app.openYou() })
     case .update: (String(localized: "Update"), { UIApplication.shared.open(AppSettings.updateDestination) })
     default: nil
     }
