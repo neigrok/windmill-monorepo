@@ -13,13 +13,15 @@ struct RoadmapFoot<Control: View>: ViewModifier {
   let away: Bool
   // The foot stands in a sheet the room raised, in front of the room's own screens.
   let inSheet: Bool
+  // The foot holds Coach's composer, a field whose focus opens Coach.
+  let holdsComposer: Bool
   let control: Control
   @Environment(\.openURL) private var openURL
   // The cover the screen stands on, for a reader; none in the person's own room.
   @Environment(RoadmapCover.self) private var cover: RoadmapCover?
 
   func body(content: Content) -> some View {
-    content.reachBand {
+    content.reachBand(holdsField: holdsComposer) {
       VStack(spacing: 0) {
         if roadmap.drawsBand(away: away, inSheet: inSheet), let band = roadmap.band {
           switch band.says {
@@ -272,7 +274,8 @@ struct SheetClose: View {
 }
 
 extension View {
-  func roadmapFoot(_ roadmap: RoadmapModel, away: Bool = false, inSheet: Bool = false, @ViewBuilder _ control: () -> some View) -> some View {
-    modifier(RoadmapFoot(roadmap: roadmap, away: away, inSheet: inSheet, control: control()))
+  func roadmapFoot(_ roadmap: RoadmapModel, away: Bool = false, inSheet: Bool = false, holdsComposer: Bool = false,
+                   @ViewBuilder _ control: () -> some View) -> some View {
+    modifier(RoadmapFoot(roadmap: roadmap, away: away, inSheet: inSheet, holdsComposer: holdsComposer, control: control()))
   }
 }

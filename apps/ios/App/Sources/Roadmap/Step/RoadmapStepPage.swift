@@ -135,7 +135,7 @@ struct RoadmapStepPage: View {
           if roadmap.addLink(address, titled: title, to: row.id) { addingLink = false }
         }
       }
-      .roadmapFoot(roadmap, away: addingSubtask || addingLink) {
+      .roadmapFoot(roadmap, away: addingSubtask || addingLink, holdsComposer: roadmap.owns && roadmap.root.coach != nil) {
         // 11.3: with Coach, an Up next page's Complete has the composer minimised to a Coach circle beside it, which opens it
         // about the step; any other page of the person's own has the composer itself. At the accessibility sizes Complete
         // takes the foot's width and the circle stands under it (12.2).

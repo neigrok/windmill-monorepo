@@ -43,7 +43,7 @@ struct CoachSheet: View {
           }
         }
         // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
-        .roadmapFoot(roadmap, inSheet: true) {
+        .roadmapFoot(roadmap, inSheet: true, holdsComposer: true) {
           CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6).background(RoadmapPalette.canvas)
         }
     }
