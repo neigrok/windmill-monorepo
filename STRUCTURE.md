@@ -31,9 +31,9 @@ web/                        Vite/React superapp for all three products
     products/               roadmap/, journal/ and gym/
   test/                     mirrors the source
 apps/
-  ios/                      App/ (the journal and gym app), Sync/ (the sync engine client), Domain/ (the
-                            domain kit, the gym, journal and roadmap domains on it), Agent/
-                            (the Coach engine), WindmillKit/ (its AI client and runtime),
+  ios/                      App/ (the roadmap, journal and gym app), Sync/ (the sync engine client),
+                            Domain/ (the domain kit, the gym, journal and roadmap domains on it),
+                            Agent/ (the Coach engine), WindmillKit/ (its AI client and runtime),
                             SyncTestingSurface/ and the dev-only SyncProbe/ app
   android/                  Kotlin/Compose gym app; :app, :platform, :gym (its presentation package
                             projects :gym:domain for the screens) and :gym:domain, the sync engine
@@ -73,7 +73,7 @@ room machinery.
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
 - **Native:** Android products depend on `:platform`; Android implements gym. Each phone holds a
   sync engine client, which names no product, and the domain kit with the product domains on it.
-  iOS implements journal and gym in one app (`apps/ios/App`).
+  iOS implements roadmap, journal and gym in one app (`apps/ios/App`).
 
 Raw design tokens are mirrored in `web/src/styles/tokens/` and
 `apps/android/platform/src/main/kotlin/works/windmill/platform/design/Tokens.kt`. Edit them together.

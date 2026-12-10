@@ -10,7 +10,7 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin (`apps/android/sync-*`).
 `windmill_server` serves gym, journal
 and roadmap on `/v1/sync`, and the engine is the only writer of their records: web (gym, journal, roadmap), iOS
-(journal, gym) and Android (gym) write through replicas, every surface's Coach among them, and MCP, gym's import door
+(journal, gym, roadmap) and Android (gym) write through replicas, every surface's Coach among them, and MCP, gym's import door
 and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
 (Appendices C and D), and its roadmaps by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
 `windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model

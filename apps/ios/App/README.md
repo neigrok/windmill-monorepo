@@ -1,4 +1,4 @@
-# Windmill · Journal and Gym
+# Windmill · Roadmap, Journal and Gym
 
 The product app uses `works.windmill.app`, the previous TestFlight bundle identifier. iOS 18 is the
 minimum. Generate the project with `python3 Tools/generate_project.py`, then open `Windmill.xcodeproj`.
@@ -113,7 +113,7 @@ two-line row, the set row and fact tiles, the load field and reps wheel and the 
 field read through GymDomain's `Equipment` (`MovementEquipment.swift`), the rename sheet with its model extension, the one count formatter, the one date formatter (`GymDate`) and the Instant–Date bridge.
 
 The Roadmap room ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md), boards on the Roadmap file's iOS page) exists
-where the build setting `WM_ROADMAP_ROOM_ENABLED` is `YES`: `project.yml` sets it in Debug and leaves it `NO` in Release, and
+where the build setting `WM_ROADMAP_ROOM_ENABLED` is `YES`, as `project.yml` sets it for every build, and
 `AppSettings.roadmapRoom` reads it from the Info.plist. Without it the app has no `RoadmapModel`, no Roadmap row in the room
 menu, a Roadmap window on Where to start? that opens the roadmap on the web, and an engine that subscribes no roadmap scope. `Sources/Roadmap/RoadmapModel.swift` observes the
 engine's views of every record of the person's roadmaps (`RoadmapModel.Records`, one view a type in each roadmap's tree scope
@@ -540,9 +540,9 @@ roadmap's line under it (`RoadmapGraph.marks`). Left out until their screens are
 proposal's changes.
 
 `Sharing/` is a roadmap's link and a shared roadmap's cover, Share, Export and the public gallery ([Roadmap on
-iOS](../../../docs/foundation/roadmap-ios.md) §3, §4, §7.3 and §7.4, boards 09.1a to 09.12b). The app claims the site's roadmap addresses in Debug builds alone: `project.yml` selects
-`Tools/Windmill-Debug-NO.entitlements` or `-YES` for Debug, each its Release twin with `applinks:windmill.works` added,
-and Release's carry no associated domain. A `RoadmapModel` is made in a role (`RoadmapModel.Role`): the owner's, with
+iOS](../../../docs/foundation/roadmap-ios.md) §3, §4, §7.3 and §7.4, boards 09.1a to 09.12b). Every build claims the site's roadmap addresses: both
+`Tools/Windmill-NO.entitlements` and `-YES`, the one `project.yml` selects by `WM_APPLE_SIGN_IN_ENABLED`, carry
+`applinks:windmill.works`. A `RoadmapModel` is made in a role (`RoadmapModel.Role`): the owner's, with
 the links the room follows (`RoadmapLinks`), or a reader's, with the read of one roadmap someone else shared
 (`SharedRead`), whose acts all refuse at the model's write door. `WindmillApp` hands a browsing activity's address to
 `AppModel.open(roadmapLink:)`, once the model is made where the address came first, which switches to the Roadmap room,
@@ -968,7 +968,7 @@ are *Write tonight*, which opens tonight's page with the keyboard up, and *Start
 items follow the gym as it changes; one that launches Windmill waits for the first screen and opens past the
 introduction. Parity with Android is tracked in `PARITY.md`.
 
-Both rooms and the shell follow Appearance in You's Settings (Light · Dark · System, System by default): Gym
+Every room and the shell follow Appearance in You's Settings (Light · Dark · System, System by default): Gym
 answers with Instrument or Daylight, Journal with Night or Day. The choice is the hosting window's interface style,
 so the status bar, keyboards and sheets follow it too. The window also carries the front room's accent as its tint —
 the shell's brand while You, Keep, sign-in or Where to start? is in front — so selection and the share sheet never
@@ -1503,7 +1503,7 @@ targets run it before they build, except the build `string_catalogs.py` makes, s
 
 `Tools/graph_bench.sh` measures the Graph against its budget ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §5:
 a first frame under a second and 60 frames a second, at 5,000 steps) inside an iOS simulator, on a Release-configuration
-build that compiles the Roadmap room and its simulator boards in, which no release carries:
+build that compiles the simulator boards in, which no release carries:
 
 ```sh
 bash apps/ios/App/Tools/graph_bench.sh    # SIM=<udid> uses a booted simulator, DERIVED_DATA=<path> a build folder
@@ -1656,8 +1656,8 @@ python3 Tools/export_design_captures.py --result "$RESULT" --output "$CAPTURES"
 ```
 
 Repeat `-only-testing:` for more tests, or name `WindmillUITests/RoutinesCaptures` for an area.
-`RoadmapCaptures/testFiveThousandSteps` (02.14) needs a Release-configuration build that compiles the room in, as
-`Tools/board_bench.sh` builds it (`-configuration Release ENABLE_TESTABILITY=YES WM_ROADMAP_ROOM_ENABLED=YES
+`RoadmapCaptures/testFiveThousandSteps` (02.14) needs a Release-configuration build that compiles the boards in, as
+`Tools/board_bench.sh` builds it (`-configuration Release ENABLE_TESTABILITY=YES
 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG'`): in a Debug build the app plants the 5,000-step handbook as
 it launches and answers no query for longer than XCTest waits for one, so the capture's first query fails.
 `TEST_RUNNER_WM_CAPTURE_ARGUMENTS` adds launch arguments to every capture the app launches itself, such as

@@ -6,7 +6,7 @@ logic is declared on ([domain-kit.md](../../docs/foundation/domain-kit.md)); and
 tests only, which proves from outside `WindmillSync` that its test harness is enough for the domain kit. Product domains include gym training, routines, catalogue, proposals, Notes and Bodyweight (`Domain/Sources/GymDomain`) and journal full-document
 saving, first-run retirement, pending-claim reconciliation and Journal Talk's pure parts (`Domain/Sources/JournalDomain`); the `domain-feature` skill
 (`.claude/skills/domain-feature/`) teaches building the next one from it. `Domain/Sources/RoadmapLayout` is the picture
-of a roadmap's Graph, a module that imports nothing ([Roadmap on iOS](../../docs/foundation/roadmap-ios.md) §5). `App/` is the Journal and Gym product app; `SyncProbe/` is the engine's dev
+of a roadmap's Graph, a module that imports nothing ([Roadmap on iOS](../../docs/foundation/roadmap-ios.md) §5). `App/` is the Roadmap, Journal and Gym product app; `SyncProbe/` is the engine's dev
 and test host over the probe product, with Journal Talk's pause recorder beside it, and `GraphBench/`
 the Graph's benchmark on a device's screen; neither ships.
 
