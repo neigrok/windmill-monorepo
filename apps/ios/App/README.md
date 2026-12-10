@@ -66,12 +66,17 @@ StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/
 transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
 429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
 transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
-Windmill One buy/restore sheet (`WindmillOneBuySheet`), the Plan page in every §3.2 state (`PlanScreen`), Apple's Manage
+Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the price with
+its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
+§3.2 state (`PlanScreen`, its sentences from `PlanPagePresentation.statusLines` and `manageFooter`), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
 You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
-the `Manage subscription` row in account deletion when a production subscription auto-renews (`AccountDeletion.swift`).
-Nothing about Windmill One is shown while signed out, and no buy control appears while `purchasable` is empty or in a
-non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
+the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
+not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
+plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
+store's subscription keeps its fields and its `Manage subscription`. Nothing about Windmill One is shown while signed out,
+and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
+(`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room

@@ -165,6 +165,8 @@ final class SubscriptionModel {
 
   struct AutoRenewingTarget: Equatable {
     let store: String
+    let state: SubscriptionState
+    let nextCharge: SubscriptionMoney?
     let manageURL: URL?
 
     var canManage: Bool {
@@ -199,7 +201,7 @@ final class SubscriptionModel {
     let manageURL = response.manage.flatMap { manage in
       manage.store == record.store ? URL(string: manage.url) : nil
     }
-    return AutoRenewingTarget(store: record.store, manageURL: manageURL)
+    return AutoRenewingTarget(store: record.store, state: record.state, nextCharge: record.nextCharge, manageURL: manageURL)
   }
 
   var hasAutoRenewingSubscription: Bool {

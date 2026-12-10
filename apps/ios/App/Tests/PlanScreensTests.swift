@@ -25,7 +25,8 @@ import WindmillPlatform
     nextChargeAt: Int64? = nil,
     nextCharge: SubscriptionMoney? = SubscriptionMoney(amount: "12.00", currency: "USD"),
     graceEndsAt: Int64? = nil,
-    endedAt: Int64? = nil
+    endedAt: Int64? = nil,
+    endReason: String? = nil
   ) -> SubscriptionRecord {
     SubscriptionRecord(
       subscriptionId: id,
@@ -47,7 +48,7 @@ import WindmillPlatform
       offerKind: nil,
       offerEndsAt: nil,
       endedAt: endedAt,
-      endReason: nil
+      endReason: endReason
     )
   }
 
@@ -192,12 +193,12 @@ import WindmillPlatform
     let activeResp = makeResponse(windmillOne: true, governing: active)
     #expect(
       PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
-        == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
+        == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
     )
     // 33a': renewal slack once the clock passes nextChargeAt, and never before it.
     #expect(
       PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, canBuyAppStore: false, nowMs: dec14Ms + 1)
-        == .activeRenewing(renewsOn: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
+        == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true)
     )
 
     let cancelled = makeRecord(state: .active, autoRenew: false, accessUntil: dec14Ms)
@@ -209,7 +210,7 @@ import WindmillPlatform
     let grace = makeRecord(state: .grace, autoRenew: true, accessUntil: dec30Ms, graceEndsAt: dec30Ms)
     #expect(
       PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: grace)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
-        == .grace(accessUntil: dec30Ms, store: "app_store", sandbox: false)
+        == .grace(store: "app_store", sandbox: false)
     )
 
     let onHold = makeRecord(state: .onHold, autoRenew: true)
@@ -224,14 +225,14 @@ import WindmillPlatform
         == .paused(store: "play_store", sandbox: false)
     )
 
-    let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms)
+    let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms, endReason: "cancelled")
     #expect(
       PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired, purchasable: ["app_store"])), activityState: .idle, canBuyAppStore: true, nowMs: dec30Ms)
-        == .ended(endedOn: dec14Ms, canSubscribeAgain: true)
+        == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store", canSubscribeAgain: true)
     )
     #expect(
       PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired)), activityState: .idle, canBuyAppStore: false, nowMs: dec30Ms)
-        == .ended(endedOn: dec14Ms, canSubscribeAgain: false)
+        == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store", canSubscribeAgain: false)
     )
 
     let revoked = makeRecord(state: .revoked, autoRenew: false, endedAt: dec3Ms)
@@ -248,6 +249,154 @@ import WindmillPlatform
       PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false)), activityState: .idle, canBuyAppStore: false, nowMs: nov14Ms)
         == .free(canSubscribe: false)
     )
+  }
+
+  @Test func theBuySheetSaysWhereEveryPurchaseAndRestoreStands() {
+    typealias Said = [String?]
+    let said = { (activity: SubscriptionModel.ActivityState) -> Said in
+      let presentation = BuySheetPresentation(activity)
+      return [presentation.title, presentation.sentence]
+    }
+    let offer: Said = [nil, nil]
+    let adding: Said = [nil, "Adding Windmill One to your account…"]
+    let received: Said = ["Purchase received", "Windmill is still adding it to your account. You won’t pay twice."]
+    let on: Said = ["Windmill One is on", "Manage or cancel it anytime in You › Plan."]
+    #expect(said(.idle) == offer)
+    #expect(said(.cancelled) == offer)
+    #expect(said(.signedOut) == offer)
+    #expect(said(.storeUnavailable) == ["Purchase failed", "The purchase didn’t go through."])
+    #expect(said(.restoreNothingFound) == ["Nothing to restore", "No Windmill One on this Apple Account."])
+    #expect(said(.restoring) == [nil, "Checking your Apple Account…"])
+    #expect(said(.purchasing) == adding)
+    #expect(said(.claiming) == adding)
+    #expect(said(.pending) == ["Waiting for approval", "Windmill One starts once the purchase is approved."])
+    #expect(said(.confirming) == received)
+    #expect(said(.confirmingDelayed) == received)
+    #expect(said(.claimUnavailable) == received)
+    #expect(said(.claimFailed) == ["Couldn’t confirm the purchase", "It isn’t on your account. If Apple charged you, request a refund."])
+    #expect(said(.bought) == on)
+    #expect(said(.restored) == on)
+    #expect(said(.boundToAnotherAccount) == [
+      "Linked to another account",
+      "This Apple Account pays for Windmill One on a different Windmill account. Sign in to that one to use it.",
+    ])
+  }
+
+  @Test func thePlanPageSaysEachStateUnderItsTitleAndNamesAppleOnlyForTheAppStore() {
+    let sandboxLine = "Test purchase. No money is taken."
+    let keeps = "Everything you made stays, and AI is back on the free allowance."
+    let charge = SubscriptionMoney(amount: "12.00", currency: "USD")
+    let renewing = { (store: String, sandbox: Bool, slack: Bool) in
+      PlanPagePresentation.activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: charge, store: store, sandbox: sandbox, renewalSlack: slack)
+    }
+    let ended = { (reason: String?, store: String) in
+      PlanPagePresentation.ended(endedOn: dec14Ms, reason: reason, store: store, canSubscribeAgain: true).statusLines
+    }
+    let footer = { (presentation: PlanPagePresentation) in presentation.manageFooter(locale: usLocale, timeZone: utc) }
+
+    #expect(PlanPagePresentation.loading.statusLines == [])
+    #expect(PlanPagePresentation.unavailable.statusLines == [])
+    #expect(PlanPagePresentation.ownerActive.statusLines == [])
+    #expect(PlanPagePresentation.free(canSubscribe: true).statusLines == [])
+    #expect(PlanPagePresentation.confirming.statusLines == ["Windmill is still adding it to your account. You won’t pay twice."])
+
+    #expect(renewing("app_store", false, false).statusLines == [])
+    #expect(footer(renewing("app_store", false, false)) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")
+    #expect(renewing("app_store", true, false).statusLines == [sandboxLine])
+    #expect(renewing("app_store", false, true).statusLines == ["Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance."])
+    #expect(footer(renewing("app_store", false, true)) == nil)
+    #expect(renewing("play_store", false, true).statusLines == [])
+    #expect(footer(renewing("play_store", false, false)) == nil)
+
+    let ends = PlanPagePresentation.activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: true)
+    #expect(ends.statusLines == [sandboxLine, "Renewal is off, so Apple won’t charge again."])
+    #expect(footer(ends) == "To keep Windmill One, turn renewal back on in the App Store.")
+    let endsElsewhere = PlanPagePresentation.activeEnds(endsOn: dec14Ms, store: "paddle", sandbox: false)
+    #expect(endsElsewhere.statusLines == [])
+    #expect(footer(endsElsewhere) == nil)
+
+    #expect(PlanPagePresentation.grace(store: "app_store", sandbox: false).statusLines
+            == ["Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits."])
+    #expect(PlanPagePresentation.grace(store: "play_store", sandbox: false).statusLines == [])
+    #expect(footer(.grace(store: "app_store", sandbox: false)) == nil)
+    #expect(PlanPagePresentation.onHold(store: "app_store", sandbox: true).statusLines
+            == [sandboxLine, "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through."])
+    #expect(PlanPagePresentation.onHold(store: "play_store", sandbox: false).statusLines == [])
+    #expect(PlanPagePresentation.paused(store: "play_store", sandbox: true).statusLines == [sandboxLine])
+
+    #expect(ended("cancelled", "app_store") == ["Renewal was turned off. \(keeps)"])
+    #expect(ended("cancelled", "play_store") == ["Renewal was turned off. \(keeps)"])
+    #expect(ended("billing", "app_store") == ["Apple couldn’t charge your payment method. \(keeps)"])
+    #expect(ended("billing", "play_store") == [keeps])
+    for reason in ["price_change_declined", "product_unavailable", "replaced", "sharing_removed", "unknown", nil] {
+      #expect(ended(reason, "app_store") == [keeps])
+    }
+    #expect(PlanPagePresentation.refunded(refundedOn: dec3Ms, canSubscribeAgain: true).statusLines
+            == ["Windmill One and the AI that was left ended then."])
+  }
+
+  @Test func deleteAccountSaysWhatDeletingDoesNotCancelAndWhereToCancelIt() async {
+    let fact = { (response: SubscriptionResponse) async -> DeletionPlanFact? in
+      let model = await makeModel(response: response)
+      return DeletionPlanFact(readState: model.readState, charging: model.autoRenewingProductionSubscription, locale: usLocale)
+    }
+    let cancelsNothing = "Deleting your account doesn’t cancel Windmill One."
+
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true))) == DeletionPlanFact(
+      sentence: "\(cancelsNothing) Apple keeps charging $12.00 a month until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true, nextCharge: nil))) == DeletionPlanFact(
+      sentence: "\(cancelsNothing) Apple keeps charging until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
+    for state in [SubscriptionState.grace, .onHold] {
+      #expect(await fact(makeResponse(windmillOne: state == .grace, governing: makeRecord(state: state, autoRenew: true, nextCharge: nil))) == DeletionPlanFact(
+        sentence: "\(cancelsNothing) Apple keeps retrying the payment until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
+    }
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: false, nextCharge: nil)))
+            == DeletionPlanFact(sentence: "Windmill One won’t renew, so Apple won’t charge again.", manageStore: nil, manageURL: nil))
+    #expect(DeletionPlanFact(readState: .unavailable, charging: nil, locale: usLocale) == DeletionPlanFact(
+      sentence: "Deleting your account doesn’t cancel a subscription. If you have Windmill One, cancel it in the App Store.",
+      manageStore: "app_store", manageURL: nil))
+
+    let play = SubscriptionManage(store: "play_store", url: "https://play.google.com/store/account/subscriptions")
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: true), manage: play))
+            == DeletionPlanFact(sentence: nil, manageStore: "play_store", manageURL: URL(string: play.url)))
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: true))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: false))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: makeRecord(state: .active, autoRenew: true))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", allowlisted: true, governing: makeRecord(state: .active, autoRenew: false))) == nil)
+    #expect(await fact(makeResponse(windmillOne: true)) == nil)
+    #expect(await fact(makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false, endReason: "cancelled"))) == nil)
+    #expect(DeletionPlanFact(readState: .loading, charging: nil, locale: usLocale) == nil)
+  }
+
+  // A short date ends in a period in several languages, and a sentence that closes on one must not double it.
+  @Test func everyDateCarryingMessageReadsWithoutADoubledPeriodInEveryLanguage() throws {
+    struct Catalog: Decodable {
+      struct Entry: Decodable {
+        struct Localization: Decodable {
+          struct Unit: Decodable { let value: String }
+          let stringUnit: Unit?
+        }
+
+        let localizations: [String: Localization]?
+      }
+
+      let strings: [String: Entry]
+    }
+    let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    let catalog = try JSONDecoder().decode(Catalog.self, from: Data(contentsOf: app.appending(path: "Resources/Localizable.xcstrings")))
+    let messages = ["Cancel anytime in the App Store. Windmill One stays on until %@.", "Ends %@", "Ended %@", "Refunded %@"]
+    var read: [String] = []
+    for language in ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"] {
+      let locale = Locale(app: language, preferred: [], current: usLocale)
+      for message in messages {
+        let written = language == "en" ? message : try #require(catalog.strings[message]?.localizations?[language]?.stringUnit?.value)
+        for day in [dec14Ms, dec3Ms, 1_788_220_800_000, 1_780_272_000_000] {
+          let line = written.replacingOccurrences(of: "%@", with: PlanFormat.shortDate(day, locale: locale, timeZone: utc))
+          if line.contains("..") || line.contains("%") { read.append("\(language): \(line)") }
+        }
+      }
+    }
+    #expect(read == [])
   }
 
   @Test func youPlanRowValueAndBuySheetRoutingRespectInv12() async {
@@ -414,7 +563,7 @@ import WindmillPlatform
     )
     await model.refresh()
     #expect(PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, canBuyAppStore: false, nowMs: nov14Ms)
-      == .activeRenewing(renewsOn: dec14Ms, nextCharge: renewing.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false))
+      == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: renewing.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false))
     await model.refreshAllowance()
     #expect(model.allowance?.tier == "one")
     #expect(waits.withLock { $0 } == [.seconds(2)])
@@ -478,7 +627,7 @@ import WindmillPlatform
     #expect(model.allowance == nil)
     #expect(
       PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
-        == .activeRenewing(renewsOn: dec14Ms, nextCharge: activeResp.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
+        == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: activeResp.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false)
     )
 
     // Ask to Buy .pending transitions to .bought when Transaction.updates delivers accepted claim.

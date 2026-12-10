@@ -80,12 +80,12 @@ enum PlanPagePresentation: Equatable {
   case loading
   case unavailable
   case confirming
-  case activeRenewing(renewsOn: Int64, nextCharge: SubscriptionMoney?, store: String, sandbox: Bool, renewalSlack: Bool)
+  case activeRenewing(renewsOn: Int64, periodEnd: Int64, nextCharge: SubscriptionMoney?, store: String, sandbox: Bool, renewalSlack: Bool)
   case activeEnds(endsOn: Int64, store: String, sandbox: Bool)
-  case grace(accessUntil: Int64, store: String, sandbox: Bool)
+  case grace(store: String, sandbox: Bool)
   case onHold(store: String, sandbox: Bool)
   case paused(store: String, sandbox: Bool)
-  case ended(endedOn: Int64, canSubscribeAgain: Bool)
+  case ended(endedOn: Int64, reason: String?, store: String, canSubscribeAgain: Bool)
   case refunded(refundedOn: Int64, canSubscribeAgain: Bool)
   case ownerActive
   case free(canSubscribe: Bool)
@@ -117,6 +117,7 @@ enum PlanPagePresentation: Equatable {
           // held on for RENEWAL_SLACK. Never before the period ends.
           return .activeRenewing(
             renewsOn: renewsOn,
+            periodEnd: governing.currentPeriod.end,
             nextCharge: governing.nextCharge,
             store: governing.store,
             sandbox: sandbox,
@@ -126,21 +127,161 @@ enum PlanPagePresentation: Equatable {
         let endsOn = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
         return .activeEnds(endsOn: endsOn, store: governing.store, sandbox: sandbox)
       case .grace:
-        let until = governing.graceEndsAt ?? governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
-        return .grace(accessUntil: until, store: governing.store, sandbox: sandbox)
+        return .grace(store: governing.store, sandbox: sandbox)
       case .onHold:
         return .onHold(store: governing.store, sandbox: sandbox)
       case .paused:
         return .paused(store: governing.store, sandbox: sandbox)
       case .expired:
         let endedOn = governing.endedAt ?? governing.currentPeriod.end
-        return .ended(endedOn: endedOn, canSubscribeAgain: canBuyAppStore)
+        return .ended(endedOn: endedOn, reason: governing.endReason, store: governing.store, canSubscribeAgain: canBuyAppStore)
       case .revoked:
         let refundedOn = governing.endedAt ?? governing.currentPeriod.end
         return .refunded(refundedOn: refundedOn, canSubscribeAgain: canBuyAppStore)
       case .unknown:
         return response.windmillOne ? .ownerActive : .free(canSubscribe: canBuyAppStore)
       }
+    }
+  }
+
+  // 33a′–33g: the lines under the status title. A sandbox purchase says first that no money is taken, and a sentence that
+  // names Apple is said of an App Store subscription alone.
+  var statusLines: [String] {
+    func billed(by store: String, sandbox: Bool, apple sentence: String? = nil) -> [String] {
+      [sandbox ? String(localized: "Test purchase. No money is taken.") : nil, store == SubscriptionWire.appStore ? sentence : nil]
+        .compactMap { $0 }
+    }
+    switch self {
+    case .loading, .unavailable, .ownerActive, .free:
+      return []
+    case .confirming:
+      return [String(localized: "Windmill is still adding it to your account. You won’t pay twice.")]
+    case .activeRenewing(_, _, _, let store, let sandbox, let renewalSlack):
+      return billed(by: store, sandbox: sandbox, apple: renewalSlack
+        ? String(localized: "Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance.") : nil)
+    case .activeEnds(_, let store, let sandbox):
+      return billed(by: store, sandbox: sandbox, apple: String(localized: "Renewal is off, so Apple won’t charge again."))
+    case .grace(let store, let sandbox):
+      return billed(by: store, sandbox: sandbox,
+                    apple: String(localized: "Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits."))
+    case .onHold(let store, let sandbox):
+      return billed(by: store, sandbox: sandbox,
+                    apple: String(localized: "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through."))
+    case .paused(let store, let sandbox):
+      return billed(by: store, sandbox: sandbox)
+    case .ended(_, let reason, let store, _):
+      let keeps = String(localized: "Everything you made stays, and AI is back on the free allowance.")
+      switch reason {
+      case "cancelled": return [String(localized: "Renewal was turned off.") + " " + keeps]
+      case "billing" where store == SubscriptionWire.appStore: return [String(localized: "Apple couldn’t charge your payment method.") + " " + keeps]
+      default: return [keeps]
+      }
+    case .refunded:
+      return [String(localized: "Windmill One and the AI that was left ended then.")]
+    }
+  }
+
+  // 33a, 33b: the Manage section's footer, said of an App Store subscription alone and left out during renewal slack.
+  func manageFooter(locale: Locale = .app, timeZone: TimeZone = .autoupdatingCurrent) -> String? {
+    switch self {
+    case .activeRenewing(_, let periodEnd, _, SubscriptionWire.appStore, _, false):
+      let date = PlanFormat.shortDate(periodEnd, locale: locale, timeZone: timeZone)
+      return String(localized: "Cancel anytime in the App Store. Windmill One stays on until \(date).")
+    case .activeEnds(_, SubscriptionWire.appStore, _):
+      return String(localized: "To keep Windmill One, turn renewal back on in the App Store.")
+    default:
+      return nil
+    }
+  }
+}
+
+// 31a–31j, 32a–32c: where a purchase or a restore stands, as the buy sheet shows it.
+enum BuySheetPresentation: Equatable {
+  case offer, purchaseFailed, nothingToRestore, restoring, adding, pending, received, notConfirmed, on, boundElsewhere
+
+  init(_ activity: SubscriptionModel.ActivityState) {
+    self = switch activity {
+    case .idle, .cancelled, .signedOut: .offer
+    case .storeUnavailable: .purchaseFailed
+    case .restoreNothingFound: .nothingToRestore
+    case .restoring: .restoring
+    case .purchasing, .claiming: .adding
+    case .pending: .pending
+    case .confirming, .confirmingDelayed, .claimUnavailable: .received
+    case .claimFailed: .notConfirmed
+    case .bought, .restored: .on
+    case .boundToAnotherAccount: .boundElsewhere
+    }
+  }
+
+  // The label a state stands under; the offer and the two waits have none.
+  var title: String? {
+    switch self {
+    case .offer, .restoring, .adding: nil
+    case .purchaseFailed: String(localized: "Purchase failed")
+    case .nothingToRestore: String(localized: "Nothing to restore")
+    case .pending: String(localized: "Waiting for approval")
+    case .received: String(localized: "Purchase received")
+    case .notConfirmed: String(localized: "Couldn’t confirm the purchase")
+    case .on: String(localized: "Windmill One is on")
+    case .boundElsewhere: String(localized: "Linked to another account")
+    }
+  }
+
+  var sentence: String? {
+    switch self {
+    case .offer: nil
+    case .purchaseFailed: String(localized: "The purchase didn’t go through.")
+    case .nothingToRestore: String(localized: "No Windmill One on this Apple Account.")
+    case .restoring: String(localized: "Checking your Apple Account…")
+    case .adding: String(localized: "Adding Windmill One to your account…")
+    case .pending: String(localized: "Windmill One starts once the purchase is approved.")
+    case .received: String(localized: "Windmill is still adding it to your account. You won’t pay twice.")
+    case .notConfirmed: String(localized: "It isn’t on your account. If Apple charged you, request a refund.")
+    case .on: String(localized: "Manage or cancel it anytime in You › Plan.")
+    case .boundElsewhere:
+      String(localized: "This Apple Account pays for Windmill One on a different Windmill account. Sign in to that one to use it.")
+    }
+  }
+}
+
+// 35a: Delete account's first fact, about a subscription that deleting the account does not cancel (subscriptions.md
+// §6.4): the sentence, which names Apple and so is said of an App Store subscription alone, and the store whose page
+// cancels it. A sandbox subscription has none, since no money is taken.
+struct DeletionPlanFact: Equatable {
+  let sentence: String?
+  let manageStore: String?
+  let manageURL: URL?
+}
+
+extension DeletionPlanFact {
+  init?(readState: SubscriptionModel.ReadState, charging: SubscriptionModel.AutoRenewingTarget?, locale: Locale = .app) {
+    switch (readState, charging) {
+    case (.unavailable, _):
+      self.init(
+        sentence: String(localized: "Deleting your account doesn’t cancel a subscription. If you have Windmill One, cancel it in the App Store."),
+        manageStore: SubscriptionWire.appStore,
+        manageURL: nil
+      )
+    case (_, let charging?):
+      let sentence: String? = switch (charging.store, charging.state, charging.nextCharge.map { PlanFormat.money($0, locale: locale) }) {
+      case (SubscriptionWire.appStore, .active, let amount?):
+        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps charging \(amount) a month until you cancel it in the App Store.")
+      case (SubscriptionWire.appStore, .active, nil):
+        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps charging until you cancel it in the App Store.")
+      case (SubscriptionWire.appStore, .grace, _), (SubscriptionWire.appStore, .onHold, _):
+        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps retrying the payment until you cancel it in the App Store.")
+      default:
+        nil
+      }
+      guard sentence != nil || charging.canManage else { return nil }
+      self.init(sentence: sentence, manageStore: charging.canManage ? charging.store : nil, manageURL: charging.manageURL)
+    case (.loaded(let response), nil):
+      guard response.environment == "production", let governing = response.governing, governing.store == SubscriptionWire.appStore,
+            governing.state == .active, !governing.autoRenew else { return nil }
+      self.init(sentence: String(localized: "Windmill One won’t renew, so Apple won’t charge again."), manageStore: nil, manageURL: nil)
+    default:
+      return nil
     }
   }
 }
@@ -188,7 +329,8 @@ enum StoreKitActions {
   }
 }
 
-// 31a–31j, 32a–32c: Buy and restore Windmill One in the App Store.
+// 31a–31j, 32a–32c: Buy and restore Windmill One in the App Store. The offer stays under every state but the purchase's
+// end (31f, 32c), which takes the sheet; the bottom band says where the purchase stands and holds its action.
 struct WindmillOneBuySheet: View {
   @Bindable var subscription: SubscriptionModel
   @State private var recordedBuyShown = false
@@ -207,12 +349,27 @@ struct WindmillOneBuySheet: View {
     }
   }
 
+  private var presentation: BuySheetPresentation { BuySheetPresentation(subscription.activityState) }
+
   var body: some View {
     NavigationStack {
-      ZStack {
-        ShellPalette.canvas.ignoresSafeArea()
-        content
+      GeometryReader { sheet in
+        ScrollView {
+          VStack(spacing: RoomSpace.panel) {
+            switch presentation {
+            case .on: outcome(symbol: "checkmark.circle", identifier: "buy-state-active")
+            case .boundElsewhere: outcome(symbol: "person.crop.circle.badge.exclamationmark", identifier: "buy-state-bound-elsewhere")
+            default: offer
+            }
+            band
+          }
+          .padding(.horizontal, RoomSpace.inset)
+          .padding(.bottom, RoomSpace.related)
+          .frame(minHeight: sheet.size.height)
+        }
+        .scrollBounceBehavior(.basedOnSize)
       }
+      .background(ShellPalette.canvas)
       .navigationTitle("Windmill One")
       .navigationBarTitleDisplayMode(.inline)
       .toolbarBackground(ShellPalette.canvas, for: .navigationBar)
@@ -253,98 +410,75 @@ struct WindmillOneBuySheet: View {
     }
   }
 
-  @ViewBuilder
-  private var content: some View {
-    switch subscription.activityState {
-    case .purchasing, .claiming:
-      progressView(title: String(localized: "Confirming…"), identifier: "buy-state-confirming")
-    case .restoring:
-      progressView(title: String(localized: "Restoring…"), identifier: "buy-state-restoring")
-    case .bought, .restored:
-      outcomeView(symbol: "checkmark.circle", title: String(localized: "Active"), identifier: "buy-state-active")
-    case .pending:
-      outcomeView(symbol: "clock", title: String(localized: "Waiting for approval"), identifier: "buy-state-pending")
-    case .confirming, .confirmingDelayed, .claimUnavailable:
-      outcomeView(symbol: "checkmark.circle", title: String(localized: "Purchase received"), identifier: "buy-state-received")
-    case .boundToAnotherAccount:
-      outcomeView(symbol: "person.crop.circle.badge.exclamationmark", title: String(localized: "Linked to another account"), identifier: "buy-state-bound-elsewhere")
-    case .claimFailed:
-      claimFailedView
-    case .idle, .cancelled, .storeUnavailable, .restoreNothingFound, .signedOut:
-      offerView
-    }
-  }
-
-  private var offerView: some View {
-    VStack(spacing: 0) {
-      Spacer()
-      VStack(spacing: RoomSpace.related) {
-        if case .loaded(let product) = subscription.productState {
-          HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(product.displayPrice)
-              .font(ShellType.display)
-              .foregroundStyle(ShellPalette.ink)
-              .accessibilityIdentifier("buy-sheet-price")
-            let suffix = PlanFormat.periodSuffix(product.subscriptionPeriod)
-            if !suffix.isEmpty {
-              Text(suffix)
-                .font(ShellType.title)
-                .foregroundStyle(ShellPalette.inkDim)
-                .accessibilityIdentifier("buy-sheet-period")
-            }
-          }
-        } else if subscription.productState == .loading || subscription.readState == .loading {
-          ProgressView()
-            .tint(ShellPalette.brand)
-            .accessibilityIdentifier("buy-sheet-loading")
-        } else {
-          Text("Unavailable")
-            .font(ShellType.title)
-            .foregroundStyle(ShellPalette.inkDim)
-            .accessibilityIdentifier("buy-sheet-unavailable")
-        }
-
-        if subscription.activityState == .storeUnavailable {
-          Text("Purchase failed")
-            .font(ShellType.subheadline)
-            .foregroundStyle(ShellPalette.inkDim)
-            .accessibilityIdentifier("buy-state-failed")
-        } else if subscription.activityState == .restoreNothingFound {
-          Text("Nothing to restore")
-            .font(ShellType.subheadline)
-            .foregroundStyle(ShellPalette.inkDim)
-            .accessibilityIdentifier("buy-state-restore-empty")
+  // What Windmill One adds and what stays free without it. The allowance row waits for the offer the server names.
+  private var offer: some View {
+    let rows = [
+      subscription.subscription?.offer.map { Text("\(PlanFormat.money($0.aiAllowance)) of AI each month for Coach and Talk") },
+      Text("Talk, which writes what you say into Journal"),
+      Text("On every device you sign in to"),
+      Text("By hand or with your own AI, Windmill stays free"),
+    ].compactMap { $0 }
+    return VStack(alignment: .leading, spacing: RoomSpace.inset) {
+      Text("More of Windmill’s AI")
+        .font(.title2.weight(.semibold))
+        .foregroundStyle(ShellPalette.ink)
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityIdentifier("buy-sheet-heading")
+      VStack(alignment: .leading, spacing: 0) {
+        ForEach(rows.indices, id: \.self) { index in
+          if index > 0 { Divider().overlay(ShellPalette.line).padding(.leading, RoomSpace.inset) }
+          rows[index]
+            .font(ShellType.body)
+            .foregroundStyle(ShellPalette.ink)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, RoomSpace.inset)
+            .padding(.vertical, 14)
         }
       }
-      .multilineTextAlignment(.center)
-      .padding(.horizontal, RoomSpace.inset)
-      Spacer()
-      VStack(spacing: RoomSpace.related) {
-        if case .loaded = subscription.productState, subscription.canBuyAppStore {
-          Button {
-            Task { await subscription.buy() }
-          } label: {
-            Text(subscription.activityState == .storeUnavailable ? "Try again" : "Subscribe")
-              .frame(maxWidth: .infinity)
-          }
-          .font(ShellType.action)
-          .buttonStyle(RoomPrimaryStyle(room: .shell))
-          .accessibilityIdentifier("buy-sheet-subscribe")
-        } else if subscription.productState == .failed || subscription.readState == .unavailable {
-          Button {
-            Task {
-              await subscription.refresh()
-              if subscription.product == nil { await subscription.loadProduct() }
-            }
-          } label: {
-            Text("Try again").frame(maxWidth: .infinity)
-          }
-          .font(ShellType.action)
-          .buttonStyle(RoomPrimaryStyle(room: .shell))
-          .accessibilityIdentifier("buy-sheet-retry")
-        }
+      .background(ShellPalette.card, in: .card)
+      Spacer(minLength: 0)
+    }
+    .padding(.top, RoomSpace.related)
+  }
 
-        if isSignedIn {
+  // 31f, 32c: the purchase's end, alone on the sheet.
+  private func outcome(symbol: String, identifier: String) -> some View {
+    VStack(spacing: RoomSpace.related) {
+      Spacer(minLength: RoomSpace.panel)
+      Image(systemName: symbol)
+        .font(.largeTitle)
+        .foregroundStyle(ShellPalette.ink)
+        .accessibilityHidden(true)
+      if let title = presentation.title {
+        Text(title)
+          .font(ShellType.title)
+          .foregroundStyle(ShellPalette.ink)
+          .accessibilityIdentifier(identifier)
+      }
+      if let sentence = presentation.sentence {
+        Text(sentence)
+          .font(ShellType.body)
+          .foregroundStyle(ShellPalette.inkDim)
+      }
+      Spacer(minLength: RoomSpace.panel)
+    }
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
+  }
+
+  // The bottom band, top to bottom: the price with its renewal line, the state's label and sentence beside the control
+  // they speak of, the action, then the links.
+  private var band: some View {
+    VStack(spacing: RoomSpace.related) {
+      switch presentation {
+      case .offer, .purchaseFailed, .nothingToRestore, .restoring:
+        price
+        if presentation == .purchaseFailed { status(identifier: "buy-state-failed") }
+        buyAction
+        if presentation == .nothingToRestore { status(identifier: "buy-state-restore-empty") }
+        if presentation == .restoring {
+          progress(identifier: "buy-state-restoring")
+        } else if isSignedIn {
           Button("Restore purchase") {
             Task { await subscription.restore() }
           }
@@ -353,7 +487,6 @@ struct WindmillOneBuySheet: View {
           .frame(minHeight: RoomSpace.minimumTarget)
           .accessibilityIdentifier("buy-sheet-restore")
         }
-
         HStack(spacing: 24) {
           Link("Terms", destination: PlanFormat.termsURL)
             .font(ShellType.meta)
@@ -366,83 +499,156 @@ struct WindmillOneBuySheet: View {
             .frame(minHeight: RoomSpace.minimumTarget)
             .accessibilityIdentifier("buy-sheet-privacy")
         }
-      }
-      .padding(.horizontal, RoomSpace.inset)
-      .padding(.bottom, 8)
-    }
-  }
-
-  private func progressView(title: String, identifier: String) -> some View {
-    VStack(spacing: RoomSpace.related) {
-      Spacer()
-      ProgressView().tint(ShellPalette.brand)
-      Text(title)
-        .font(ShellType.title)
-        .foregroundStyle(ShellPalette.ink)
-        .accessibilityIdentifier(identifier)
-      Spacer()
-    }
-    .padding(.horizontal, RoomSpace.inset)
-  }
-
-  private func outcomeView(symbol: String, title: String, identifier: String) -> some View {
-    VStack(spacing: RoomSpace.related) {
-      Spacer()
-      Image(systemName: symbol)
-        .font(.largeTitle)
-        .foregroundStyle(ShellPalette.ink)
-        .accessibilityHidden(true)
-      Text(title)
-        .font(ShellType.title)
-        .foregroundStyle(ShellPalette.ink)
-        .multilineTextAlignment(.center)
-        .accessibilityIdentifier(identifier)
-      Spacer()
-      Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+      case .adding:
+        progress(identifier: "buy-state-confirming")
+      case .pending:
+        status(symbol: "clock", identifier: "buy-state-pending")
+        doneAction
+      case .received:
+        status(symbol: "checkmark.circle", identifier: "buy-state-received")
+        doneAction
+      case .notConfirmed:
+        status(symbol: "exclamationmark.circle", identifier: "buy-state-not-confirmed")
+        Button {
+          Task {
+            await StoreKitActions.requestRefund(subscription: subscription, openURL: openURL)
+            await subscription.refresh()
+          }
+        } label: {
+          Text("Request a refund").frame(maxWidth: .infinity)
+        }
         .font(ShellType.action)
         .buttonStyle(RoomPrimaryStyle(room: .shell))
-        .accessibilityIdentifier("buy-sheet-outcome-done")
+        .accessibilityIdentifier("buy-sheet-refund")
+        Button("Done") { dismiss() }
+          .font(ShellType.secondaryAction)
+          .foregroundStyle(ShellPalette.brand)
+          .frame(minHeight: RoomSpace.minimumTarget)
+          .accessibilityIdentifier("buy-sheet-not-confirmed-done")
+      case .on, .boundElsewhere:
+        doneAction
+      }
     }
-    .padding(.horizontal, RoomSpace.inset)
-    .padding(.bottom, 8)
+    .multilineTextAlignment(.center)
+    .frame(maxWidth: .infinity)
   }
 
-  private var claimFailedView: some View {
-    VStack(spacing: RoomSpace.related) {
-      Spacer()
-      Image(systemName: "exclamationmark.circle")
-        .font(.largeTitle)
+  @ViewBuilder
+  private var price: some View {
+    if case .loaded(let product) = subscription.productState {
+      let amount = Text(product.displayPrice)
+        .font(ShellType.display)
         .foregroundStyle(ShellPalette.ink)
-        .accessibilityHidden(true)
-      Text("Not confirmed")
+        .accessibilityIdentifier("buy-sheet-price")
+      let period = Text(PlanFormat.periodSuffix(product.subscriptionPeriod))
         .font(ShellType.title)
-        .foregroundStyle(ShellPalette.ink)
-        .accessibilityIdentifier("buy-state-not-confirmed")
-      Spacer()
-      Button {
-        Task {
-          await StoreKitActions.requestRefund(subscription: subscription, openURL: openURL)
-          await subscription.refresh()
+        .foregroundStyle(ShellPalette.inkDim)
+        .accessibilityIdentifier("buy-sheet-period")
+      ViewThatFits(in: .horizontal) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          amount
+          period
         }
+        VStack(spacing: 0) {
+          amount
+          period
+        }
+      }
+      Text("Renews monthly until you cancel in the App Store.")
+        .font(ShellType.meta)
+        .foregroundStyle(ShellPalette.inkDim)
+        .accessibilityIdentifier("buy-sheet-renews")
+    } else if subscription.productState == .loading || subscription.readState == .loading {
+      ProgressView()
+        .tint(ShellPalette.brand)
+        .accessibilityIdentifier("buy-sheet-loading")
+    } else {
+      Text("Unavailable")
+        .font(ShellType.title)
+        .foregroundStyle(ShellPalette.inkDim)
+        .accessibilityIdentifier("buy-sheet-unavailable")
+      if subscription.productState == .failed {
+        Text("Couldn’t reach the App Store.")
+          .font(ShellType.subheadline)
+          .foregroundStyle(ShellPalette.inkDim)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var buyAction: some View {
+    if case .loaded = subscription.productState, subscription.canBuyAppStore {
+      Button {
+        Task { await subscription.buy() }
       } label: {
-        Text("Request a refund").frame(maxWidth: .infinity)
+        Text(subscription.activityState == .storeUnavailable ? "Try again" : "Subscribe")
+          .frame(maxWidth: .infinity)
       }
       .font(ShellType.action)
       .buttonStyle(RoomPrimaryStyle(room: .shell))
-      .accessibilityIdentifier("buy-sheet-refund")
-
-      Button("Done") { dismiss() }
-        .font(ShellType.secondaryAction)
-        .foregroundStyle(ShellPalette.brand)
-        .frame(minHeight: RoomSpace.minimumTarget)
-        .accessibilityIdentifier("buy-sheet-not-confirmed-done")
+      .disabled(subscription.isBusy)
+      .accessibilityIdentifier("buy-sheet-subscribe")
+    } else if subscription.productState == .failed || subscription.readState == .unavailable {
+      Button {
+        Task {
+          await subscription.refresh()
+          if subscription.product == nil { await subscription.loadProduct() }
+        }
+      } label: {
+        Text("Try again").frame(maxWidth: .infinity)
+      }
+      .font(ShellType.action)
+      .buttonStyle(RoomPrimaryStyle(room: .shell))
+      .disabled(subscription.isBusy)
+      .accessibilityIdentifier("buy-sheet-retry")
     }
-    .padding(.horizontal, RoomSpace.inset)
-    .padding(.bottom, 8)
+  }
+
+  private var doneAction: some View {
+    Button { dismiss() } label: { Text("Done").frame(maxWidth: .infinity) }
+      .font(ShellType.action)
+      .buttonStyle(RoomPrimaryStyle(room: .shell))
+      .accessibilityIdentifier("buy-sheet-outcome-done")
+  }
+
+  // The state's label with its sentence under it. An outcome that holds the band leads with its symbol and a heavier label.
+  private func status(symbol: String? = nil, identifier: String) -> some View {
+    VStack(spacing: RoomSpace.small) {
+      if let symbol {
+        Image(systemName: symbol)
+          .font(.title2)
+          .foregroundStyle(ShellPalette.ink)
+          .accessibilityHidden(true)
+      }
+      if let title = presentation.title {
+        Text(title)
+          .font(symbol == nil ? ShellType.subheadline : ShellType.action)
+          .foregroundStyle(ShellPalette.ink)
+          .accessibilityIdentifier(identifier)
+      }
+      if let sentence = presentation.sentence {
+        Text(sentence)
+          .font(ShellType.subheadline)
+          .foregroundStyle(ShellPalette.inkDim)
+      }
+    }
+  }
+
+  private func progress(identifier: String) -> some View {
+    HStack(spacing: RoomSpace.related) {
+      ProgressView().tint(ShellPalette.brand)
+      if let sentence = presentation.sentence {
+        Text(sentence)
+          .font(ShellType.subheadline)
+          .foregroundStyle(ShellPalette.inkDim)
+          .accessibilityIdentifier(identifier)
+      }
+    }
+    .frame(minHeight: RoomSpace.minimumTarget)
   }
 }
 
-// 33a–33h, 33a′, 34a–34c: Plan page pushed from You.
+// 33a–33j, 33a′, 34a–34c: Plan page pushed from You.
 struct PlanScreen: View {
   @Bindable var subscription: SubscriptionModel
   let openBuySheet: () -> Void
@@ -473,9 +679,10 @@ struct PlanScreen: View {
 
       contentSections
 
+      // 33j: one live subscription beside the governing one makes two that pay; more are listed without the count.
       let others = subscription.liveOtherSubscriptions
       if !others.isEmpty {
-        Section("Other subscriptions") {
+        Section {
           ForEach(others, id: \.subscriptionId) { record in
             LabeledContent {
               Text(PlanFormat.stateLabel(record.state)).foregroundStyle(ShellPalette.inkDim)
@@ -494,6 +701,12 @@ struct PlanScreen: View {
               }
               .buttonStyle(.plain)
             }
+          }
+        } header: {
+          if others.count == 1 { Text("You’re paying twice").textCase(nil) } else { Text("Other subscriptions") }
+        } footer: {
+          if others.count == 1 {
+            footer(String(localized: "Two subscriptions pay for Windmill One. Keep one and cancel the other where it’s billed."))
           }
         }
         .listRowBackground(ShellPalette.card)
@@ -541,7 +754,7 @@ struct PlanScreen: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("plan-manage")
       } header: {
-        statusHeader(symbol: "exclamationmark.circle", title: String(localized: "Couldn’t load"), sandbox: false)
+        statusHeader(symbol: "exclamationmark.circle", title: String(localized: "Couldn’t load your plan"), sandbox: false)
       }
       .listRowBackground(ShellPalette.card)
 
@@ -552,7 +765,7 @@ struct PlanScreen: View {
         statusHeader(symbol: "checkmark.circle", title: String(localized: "Purchase received"), sandbox: false)
       }
 
-    case .activeRenewing(let renewsOn, let nextCharge, let store, let sandbox, let renewalSlack):
+    case .activeRenewing(let renewsOn, _, let nextCharge, let store, let sandbox, let renewalSlack):
       Section {
         row(String(localized: "Renews"), value: renewalSlack ? String(localized: "Renewing") : PlanFormat.fullDate(renewsOn))
         if let nextCharge {
@@ -585,9 +798,8 @@ struct PlanScreen: View {
 
       manageSection(store: store, showRefund: store == SubscriptionWire.appStore)
 
-    case .grace(let accessUntil, let store, let sandbox):
+    case .grace(let store, let sandbox):
       Section {
-        row(String(localized: "Access until"), value: PlanFormat.fullDate(accessUntil))
         row(String(localized: "AI allowance"), value: String(localized: "Free until paid"))
         row(String(localized: "Billed by"), value: PlanFormat.storeName(store))
       } header: {
@@ -617,7 +829,7 @@ struct PlanScreen: View {
 
       manageSection(store: store, showRefund: false)
 
-    case .ended(let endedOn, _):
+    case .ended(let endedOn, _, _, _):
       Section {
         EmptyView()
       } header: {
@@ -640,6 +852,8 @@ struct PlanScreen: View {
         }
       } header: {
         statusHeader(symbol: "checkmark.circle", title: String(localized: "Active"), sandbox: false)
+      } footer: {
+        footer(String(localized: "This account has Windmill One without a subscription. Nothing is charged."))
       }
       .listRowBackground(ShellPalette.card)
 
@@ -679,7 +893,12 @@ struct PlanScreen: View {
             Task { await openRefund() }
           } label: {
             HStack {
-              Text("Request a refund").foregroundStyle(ShellPalette.ink)
+              VStack(alignment: .leading, spacing: RoomSpace.small) {
+                Text("Request a refund").foregroundStyle(ShellPalette.ink)
+                Text("Apple decides. A refund ends Windmill One and the AI that’s left.")
+                  .font(ShellType.subheadline)
+                  .foregroundStyle(ShellPalette.inkDim)
+              }
               Spacer()
               DoorChevron(room: .shell)
             }
@@ -687,6 +906,8 @@ struct PlanScreen: View {
           .buttonStyle(.plain)
           .accessibilityIdentifier("plan-refund")
         }
+      } footer: {
+        if let line = presentation.manageFooter() { footer(line) }
       }
       .listRowBackground(ShellPalette.card)
     }
@@ -695,14 +916,14 @@ struct PlanScreen: View {
   @ViewBuilder
   private var bottomAction: some View {
     switch presentation {
-    case .grace(_, let store, _), .onHold(let store, _):
+    case .grace(let store, _), .onHold(let store, _):
       let manageURL = subscription.manageURL(for: store)
       if store == SubscriptionWire.appStore || manageURL != nil {
         primaryFooter(title: String(localized: "Update payment"), identifier: "plan-update-payment") {
           Task { await openManage(store: store, url: manageURL) }
         }
       }
-    case .ended(_, true), .refunded(_, true):
+    case .ended(_, _, _, true), .refunded(_, true):
       primaryFooter(title: String(localized: "Subscribe again"), identifier: "plan-subscribe-again", action: openBuySheet)
     case .free(true):
       primaryFooter(title: String(localized: "Subscribe"), identifier: "plan-subscribe", action: openBuySheet)
@@ -729,28 +950,41 @@ struct PlanScreen: View {
   }
 
   private func statusHeader(symbol: String, title: String, sandbox: Bool) -> some View {
-    HStack(spacing: 10) {
-      Image(systemName: symbol)
-        .font(.title2.weight(.semibold))
-        .foregroundStyle(ShellPalette.ink)
-        .accessibilityHidden(true)
-      Text(title)
-        .font(.title.weight(.bold))
-        .foregroundStyle(ShellPalette.ink)
-        .accessibilityIdentifier("plan-status-title")
-      if sandbox {
-        Text("Sandbox")
-          .font(ShellType.caption)
+    VStack(alignment: .leading, spacing: RoomSpace.related) {
+      HStack(spacing: 10) {
+        Image(systemName: symbol)
+          .font(.title2.weight(.semibold))
+          .foregroundStyle(ShellPalette.ink)
+          .accessibilityHidden(true)
+        Text(title)
+          .font(.title.weight(.bold))
+          .foregroundStyle(ShellPalette.ink)
+          .accessibilityIdentifier("plan-status-title")
+        if sandbox {
+          Text("Sandbox")
+            .font(ShellType.caption)
+            .foregroundStyle(ShellPalette.inkDim)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(ShellPalette.card, in: Capsule())
+            .accessibilityIdentifier("plan-sandbox-tag")
+        }
+      }
+      ForEach(presentation.statusLines, id: \.self) { line in
+        Text(line)
+          .font(ShellType.subheadline)
           .foregroundStyle(ShellPalette.inkDim)
-          .padding(.horizontal, 8)
-          .padding(.vertical, 3)
-          .background(ShellPalette.card, in: Capsule())
-          .accessibilityIdentifier("plan-sandbox-tag")
       }
     }
     .textCase(nil)
     .padding(.leading, -RoomSpace.inset)
     .padding(.bottom, 10)
+  }
+
+  private func footer(_ line: String) -> some View {
+    Text(line)
+      .font(ShellType.meta)
+      .foregroundStyle(ShellPalette.inkDim)
   }
 
   private func row(_ label: String, value: String) -> some View {
