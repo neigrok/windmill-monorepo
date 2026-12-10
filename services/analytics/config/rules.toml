@@ -44,13 +44,14 @@ window = "1d"
 reaches = 1
 severity = "warning"
 
-# DRILL, temporary: fires one critical alert on a count production holds (gym's active accounts of the last closed day),
-# so the owner sees an alert ring, repeat, be acknowledged and resolve. The next deploy removes it, which resolves it.
+# DRILL, temporary: fires one critical alert on a count production holds (gym's active accounts of the last two closed
+# days), so the owner sees an alert ring, repeat, be acknowledged and resolve. The next deploy removes it, which resolves
+# it.
 [[rules]]
 id = "drill.gym_active"
 kind = "count"
 metric = "accounts.active"
 subject = "gym"
-window = "1d"
+window = "2d"
 reaches = 1
 severity = "critical"

@@ -154,7 +154,7 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
             rule(
                 "drill.gym_active",
                 Kind::Count {
-                    window: Duration::from_secs(86_400),
+                    window: Duration::from_secs(2 * 86_400),
                     reaches: 1,
                     severity: Severity::Critical,
                 },
@@ -212,7 +212,7 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
                     Metric::OnePeriodsRefunded,
                     Metric::AccountsActive(Product::Gym)
                 ],
-                since: minute(-24 * 60),
+                since: minute(-2 * 24 * 60),
             },
         ]
     );
