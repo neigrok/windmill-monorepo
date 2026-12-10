@@ -104,10 +104,10 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 
 **The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
-owner gets Share (an icon), Coach's ✦ where its switch has Coach (an icon, its tooltip naming ⌘K) and the
+owner gets Share (an icon), Coach's ✦ (an icon, its tooltip naming ⌘K) and the
 labelled New step, with Activity (A), Export, Settings and Keyboard shortcuts behind the head's ⋯, Keyboard
-shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
-its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
+shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦, which
+the demo has none of. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
 as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Settings opens the settings
 page on the roadmap's section (`/app/settings#roadmap`). New step's composer and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
@@ -431,8 +431,8 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     events. The page's Coach (`coach/roadmapCoach.js`) builds one host for each turn it runs, over the room that handed
     itself to it (`enterRoom`): the room's reading, the steps under its Board's held delete, which the copy still draws
     until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
-    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
-    stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
+    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen, and
+    [Roadmap Coach in the room](#roadmap-coach-in-the-room) how the room draws it.
   - The room draws no presence: the engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The head's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
   Settings' export (`readReplicaRoadmaps` in `settings/exportArchive.js`) opens a reading of no roadmap, which subscribes and
@@ -617,8 +617,8 @@ remains available to assistive technology while closed. Presses emit `roadmap_gr
 **Keys.** From 744px `/` focuses *Find a step* on either view, and G switches Board and Graph for owners and
 readers when the Graph is available. On the Graph, L and M turn the legend and the minimap on or off where the room's
 width shows them, as Display's switches do. Without WebGL2, G does nothing and its Board / Graph help row is absent.
-A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K opens Coach where its
-switch has it, and does nothing elsewhere. A opens
+A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K opens Coach in every room
+but the demo's, where it does nothing. A opens
 Activity from 744px when its destination is available; on phones it does nothing. `boardKey` in `shortcuts/shortcutMap.js` owns the
 Board's keys and their shared typing and covered-layer refusal: a step open over either view, a dialog or the
 composer prevents them acting. C completes a focused Up next card, or says what completes one that opens a tree; Backspace and Delete start a nine-second
@@ -972,7 +972,7 @@ the state in ink, the kind's dot and name (the owner's opens the roadmap's kinds
 step still owes, which opens Requires; how far the tree a step opens is; the owner's subtasks to go); the step's one verb
 at the meta row's end (Complete, Reset with its preview tooltip, or Open tree / Open subtree); the description; the
 shared links; the owner's private layer; and the relation line. Below 744px the column has 16px gutters and the verb is
-pinned in a reach band at the bottom (with Coach's ✦ beside it while Coach is on), which a locked step and a reader
+pinned in a reach band at the bottom (with Coach's ✦ beside it where the room has Coach), which a locked step and a reader
 without a verb do not have and which gives way while a field of the page is being written in. The description and the
 note read as the roadmap's Markdown (`<Markdown>`, P.10), up to 16,000 code points (`node.description` in
 `domain/roadmapRules.js`), at 17/28, 16/26 on a phone with a text heading at 18/26. A `?step=` link in them opens its
@@ -984,7 +984,7 @@ beneath it, several at once; one with nothing to show is absent, but an owner's 
 requirements, today's prerequisite picker. Rows are links to their steps. Opens adds what completing the step would
 make Up next where it would; Branch (owner, not on a locked step) counts the steps that lead here and follow, with Show
 on Board scoping the Board to the branch; History groups alike deeds in a row and shows ten rows before Show all. Ask
-Coach ends the line while Coach is on, and Coach docks beside the room only while open; the page draws no Coach slot of
+Coach ends the line where the room has Coach, and Coach docks beside the room only while open; the page draws no Coach slot of
 its own.
 
 `StepFacts` derives status, relationships, the branch and completion outcomes from the whole tree. Complete and Reset
@@ -1168,8 +1168,8 @@ takes an earlier receipt's toast with it when ⌘Z undoes that write.
 
 ## Roadmap Coach in the room
 
-Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount. The
-demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
+`SkillTreeView` gives every room a Coach through one hook and one mount, signed in and signed out, but the demo, which
+has none. `coach/useRoomCoach.js` hands the room to the page's Coach while it
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
 holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
 the room's band. `coach/RoomCoach.jsx` draws it.
@@ -1196,8 +1196,8 @@ and What Coach Read as each takes the conversation's place, and stays in History
 closes Coach from there too.
 
 **The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
-(`roomHashOf`), whatever the switch says, so the room stays mounted under the page and reads no step from the page's
-address; with Coach off the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
+(`roomHashOf`), so the room stays mounted under the page and reads no step from the page's address; in the demo, which
+has no Coach, the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
 history state, and Back traverses to the entry that opened it; a page reached by a link replaces its address with the
 room's, keeping `?step`. A `?step` that names no step of the room asks about the roadmap. A share opened by its path
 has no hash to stand on, and its page is held in the room's state.

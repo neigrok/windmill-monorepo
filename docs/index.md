@@ -35,7 +35,7 @@ Board cards and Graph activation open the step page of the approved step page bo
 ([1801:11072](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1801-11072), P.01–P.10): one centred
 column under a sticky step bar, its fields edited in place, the owner's private layer under Only you, a relation line
 of Requires, Opens, Branch and History, and an operable Shell. Delivery is tracked in the
-[Roadmap alignment subtree](https://windmill.works/#/app/t_63c2c557d482dece). Where Coach is on, it docks beside the
+[Roadmap alignment subtree](https://windmill.works/#/app/t_63c2c557d482dece). Coach docks beside the
 room only while open; the page draws no slot for it. Existing steps use one inline shared-field editor,
 with conflict and navigation recovery from 46/47. New step retains its separate composer;
 creation alignment remains unfinished. Link-copy recovery follows section 37.
@@ -99,7 +99,7 @@ Outstanding design gaps are tracked in the [consistency ledger](design/consisten
 ## Roadmap · iOS
 
 Roadmap · iOS: [the room](design/ios/roadmap.md), 🚀 In production but section 11, Coach in the room, 🔨 In dev; every board approved by the owner on 2026-11-21 — page [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) in the Roadmap file: Start here, 00 to 13 and the kit. Code: `apps/ios/App/Sources/Roadmap/`.
-Roadmap Coach: [rules ✅ ruled by the owner 2026-11-08](design/roadmap-coach.md). The web's boards are on the page [Roadmap Coach](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=668-5126) in the Roadmap file; the iPhone's are [section 11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) of Roadmap · iOS, 🔨 In dev. The chat that replaces tending (Ask AI) on iOS, web desktop and web phone.
+Roadmap Coach: [rules ✅ ruled by the owner 2026-11-08](design/roadmap-coach.md). The web's boards are on the page [Roadmap Coach](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=668-5126) in the Roadmap file; the iPhone's are [section 11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) of Roadmap · iOS, 🔨 In dev. The roadmap's chat with Coach on iOS, web desktop and web phone; on the web it is open to everyone, signed in or out.
 
 ## Journal · iOS
 
