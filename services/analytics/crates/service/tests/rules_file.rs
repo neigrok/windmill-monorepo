@@ -1,6 +1,6 @@
 use analytics_domain::{
     Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Judgement, Kind, Metric, Pool,
-    Provider, ReadState, Rule, RuleId, Rules, Sample, Severity, Shares, Source, UnixMillis,
+    Provider, ReadState, Reads, Rule, RuleId, Rules, Sample, Severity, Shares, Source, UnixMillis,
 };
 use analytics_service::rules_file::{self, Place, Problem, RulesFileError};
 use std::path::Path;
@@ -169,6 +169,39 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
             ("one.refund", Source::Backend),
         ]
         .map(|(id, source)| (id.to_owned(), source))
+    );
+    // What one evaluation of each source loads: the AI source's last 11 minutes, the fuse's minute and the 10 before the
+    // source goes stale, and the refund's day.
+    let pool = |pool| {
+        [
+            Metric::PoolSpent(pool),
+            Metric::PoolHeld(pool),
+            Metric::PoolLimit(pool),
+            Metric::PoolResetsAt(pool),
+        ]
+    };
+    let now = minute(0);
+    assert_eq!(
+        [Source::Ai, Source::Backend].map(|source| shipped().unwrap().reads(source, now)),
+        [
+            Reads {
+                metrics: [
+                    pool(Pool::FreeDay).to_vec(),
+                    pool(Pool::FreeMonth).to_vec(),
+                    pool(Pool::BackgroundMonth).to_vec(),
+                    vec![
+                        Metric::FusePaused(Provider::Anthropic),
+                        Metric::FusePaused(Provider::OpenAi),
+                    ],
+                ]
+                .concat(),
+                since: minute(-11),
+            },
+            Reads {
+                metrics: vec![Metric::OnePeriodsRefunded],
+                since: minute(-24 * 60),
+            },
+        ]
     );
     assert_eq!(
         rules_file::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-rules.toml")),

@@ -335,13 +335,14 @@ lock's own session ([The lock](#the-lock)).
 
 ### The rules file
 
-`config/rules.toml` holds one `[[rules]]` table for each rule and ships the seven rules of the owner's catalog (spec
-§5.3), each with a line saying what it means for the owner. `crates/service/tests/rules_file.rs` reads the shipped file
-itself: it loads with those rules, each judged after its source's readings, and readings judged through `Judgement` open
-each at the severity the catalog gives it and resolve it as its kind says. `rules_file::load` reads it strictly
-with serde and `deny_unknown_fields`. Every rule has an `id` (1 to 64 lowercase letters, digits, `.` or `_`, unique in the
-file), a `kind`, a `metric` key and, for a metric with subjects, a `subject`: one of the metric's subjects, or `each`, which
-stands for every one of them, each watched by an alert of its own. Each kind takes its own fields and no others:
+`config/rules.toml` holds one `[[rules]]` table for each rule and ships the five rules of the owner's catalog (spec
+§5.3), each with a line saying what it means for the owner; it holds no `runway` (spec R-9).
+`crates/service/tests/rules_file.rs` reads the shipped file itself: it loads with those rules, each judged after its
+source's readings, and readings judged through `Judgement` open each at the severity the catalog gives it and resolve it
+as its kind says. `rules_file::load` reads it strictly with serde and `deny_unknown_fields`. Every rule has an `id` (1
+to 64 lowercase letters, digits, `.` or `_`, unique in the file), a `kind`, a `metric` key and, for a metric with
+subjects, a `subject`: one of the metric's subjects, or `each`, which stands for every one of them, each watched by an
+alert of its own. Each kind takes its own fields and no others:
 
 | Kind | Watches | Fields |
 |---|---|---|
@@ -383,17 +384,19 @@ Money compares in 128-bit integers (spec INV-4).
   least `lead` before the reset the source gave. The projection multiplies with checked 128-bit operations, and one too
   large for them is `Unknown`. An open alert clears after `CLEAR_AFTER` readings without the projection, or at once on a
   reading past its period.
-- **`flag`** fires once the flag has been up for `duration`, from the first sample of its run of samples at 1 to the latest
-  reading. A gap in the samples is not a fall: two samples at 1 with none at 0 between show it held between them. An open
-  alert stays open while the flag is up and clears once a reading says it is down.
+- **`flag`** fires once the flag has been up for `duration` less `FLAG_TOLERANCE`, half of `AI_READ_EVERY`, from the
+  first sample of its run of samples at 1 to the latest reading: readings stamped by the wall clock a period apart may
+  fall a millisecond short of it. A gap in the samples is not a fall: two samples at 1 with none at 0 between show it
+  held between them. An open alert stays open while the flag is up and clears after `CLEAR_AFTER` readings in a row with
+  it down; a reading up again starts that count over, so a fuse hovering at its cap stays one alert (spec R-10).
 - **`count`** sums the samples whose instant lies after `now − window` and up to `now`, and fires while the sum reaches
   `reaches`. Each sample counts what no other sample of its metric counts: a step of events at the reading that took it,
   or a closed day's count at the instant the day closed, so a day's count holds the window for the window's length after
   its day closed, and a reading that counts several missed days at once never sums them into one window.
 
 A `Firing` keeps the instant of the reading it judged (`read_at`) and the readings in a row toward `CLEAR_AFTER` (`lower`,
-toward a fall, and `clear`, toward the clear), so a restart keeps them. A level or runway evaluated again on the reading
-its open firing judged, after a restart or a failed read, answers that firing unchanged, so `CLEAR_AFTER` counts
+toward a fall, and `clear`, toward the clear), so a restart keeps them. A level, runway or flag evaluated again on the
+reading its open firing judged, after a restart or a failed read, answers that firing unchanged, so `CLEAR_AFTER` counts
 readings, not evaluations. `Unknown` changes nothing, the counts included.
 
 ### The life of an alert
