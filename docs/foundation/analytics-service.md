@@ -431,7 +431,9 @@ that opened and resolved meanwhile is sent once, as resolved, saying the highest
   is gone, or that is refused for that message alone, is skipped, its `sink.edit` line saying why, and its
   quiet message is still sent.
 - Each backoff is `DELIVERY_BACKOFF`: 5 s after the first refusal in a row, doubling, at most 5 min. A
-  message the sink takes ends the backoff of what it is for and the sink's.
+  message the sink took whose record failed, or was cut off and may not have landed, is owed again and backs off what
+  it is for as a refusal of it does, on the same count, so the sink is not given it at every retry while the record
+  keeps failing. A message the sink takes and the service records ends the backoff of what it is for and the sink's.
 - Rendering bounds an alert's message well under Telegram's 4,096 characters: every value in it is a number, an
   instant or a label from a closed set. A report's bound is in §7.
 - When the oldest message not yet sent, the connected message and a report's parts included, is older than
@@ -451,39 +453,52 @@ the zone is a deployment secret, so it never appears in a public workflow's log,
 reports carries it (§11).
 
 **When.** The service never computes a zone itself. Its own database answers, on a session of the clock's own with
-the zone a bound parameter, from the instant now: the latest `REPORT_AT` passed (the owner's 09:00 today once it has
-passed, yesterday's until then); the owner's date that report covers, the date before it; that date's first instant
-and the next date's; and the next `REPORT_AT`. A date of 23 or 25 hours, as daylight saving time starts or ends, is
-covered whole. The report's clock is a loop of its own, door `clock`, that acts only while the lock is held: at each
-take of the lock, at each `REPORT_AT` and at least once a cycle. The report it owes covers the date of the latest
-`REPORT_AT` passed; unless one is kept for that date, it reads what the report reads, assembles it, keeps it on the
-lock's session, the first kept for a kind and date standing (INV-8), and wakes the sender. An earlier date whose report
+the zone a bound parameter, first whether the zone is one the service takes: a name `pg_timezone_names` holds that is
+no abbreviation in `pg_timezone_abbrevs`, UTC and GMT aside, which mean the same either way, since Postgres reads an
+abbreviation as its fixed offset whatever the season. For any other zone the make fails with cause `zone_unknown` and no
+report is made; the deploy's `analytics-db` step fails on the same zone (§10.2). Then, from the instant now: the
+latest `REPORT_AT` passed (the owner's 09:00 today once it has passed, yesterday's until then); the owner's date that
+report covers, the date before it; that date's first instant and the next date's; and the next `REPORT_AT`. A date of
+23 or 25 hours, as daylight saving time starts or ends, is covered whole: the date starts at the local midnight
+Postgres gives, so where a fall-back repeats midnight (Atlantic/Azores), the report and the backend's day counts both
+start the date at the later midnight. The report's clock is a loop of its own, door `clock`, that acts only while the
+lock is held: at each take of the lock, at each `REPORT_AT` and at least once a cycle; makes that fail in a row are
+tried again after `DELIVERY_BACKOFF`, until one answers. The report it owes covers the date of the latest `REPORT_AT`
+passed; it is owed only while no report of its kind is kept for that date or a later one (`period >=`), so a wall
+clock stepped back across `REPORT_AT`, or a zone moved west, never reports an older date after a newer one. While it is
+owed, the clock reads what the report reads, assembles it, keeps it on the lock's session, the insert guarded by the
+same rule and the first kept for a kind and date standing (INV-8), and wakes the sender. An earlier date whose report
 was never made is never reported: a restart at 09:00:30 makes no second report, a service down at 09:00 and started
 at 11:00 makes that morning's at 11:00, and a first deploy makes the latest at once.
 
-**What.** Four sections, in this order (R-6). Every value is a number, an instant, a duration, a date or a label from
-a closed set (INV-3); money is nano-USD, rendered as an alert renders it, and instants are UTC.
+**What.** An opening line, `Daily report · as of <the instant it was built>`, then four sections, in this order (R-6).
+Every value is a number, an instant, a duration, a date or a label from a closed set (INV-3); money is nano-USD,
+rendered as an alert renders it, and every instant is UTC with its date, `2026-12-10 01:00 UTC`.
 
 - **AI money · *UTC date* UTC**, over the last UTC day complete at the build, the AI service's periods: each day pool
-  (`free_day`, `background_day`) at the day's last reading, `$spent of $limit (NN%)`, or `$spent, no limit` when no
-  limit was read with it; each month pool at the latest reading, `… this month`; each fuse `closed`, or `paused`
-  for the time it was paused, summed over the day's readings with it paused, each counting the time to the fuse's
-  next reading and at most the AI's `STALE_AFTER`; and the background hour's peak, the day's largest
-  `ai.background_hour.used`.
+  (`free_day`, `background_day`) at the day's last reading, `$spent of $limit (NN%)`, or `$spent, no limit read` when
+  no limit was read with it; each month pool the same way, as of the day's end, `… this month`; each fuse `closed`, or
+  `paused` for the time it was paused, summed over the day's readings with it paused, each counting the time to the
+  fuse's next reading and at most the AI's `STALE_AFTER`; and the background hour's peak, the day's largest
+  `ai.background_hour.used`. While the AI source was stale for part of that UTC day, the fuses' lines and the peak's
+  say `(AI unread <duration>)`, the stale stretches of the day summed, as either may have missed that time.
 - **Accounts · *owner date***: `Created: N (7 days: M)`, the seven days being the date and the six before it;
   `Active: roadmap N · journal N · gym N`.
-- **Windmill One**: `Paying now: N`, the latest `one.paying`; `Periods started: N · refunded: N` on the date.
+- **Windmill One · *owner date***: `Paying now: N`, the latest `one.paying`; `Periods started: N · refunded: N` on the
+  date.
 - **Alerts · *owner date***: `Opened: N · resolved: N · open now: N`; then one line for each alert opened or resolved
   on the date or open at the build, the earliest opened first: its rule, its subject, the highest severity it
   reached, when it opened, and when it resolved or `open`; at most `REPORT_ALERTS_SHOWN` of them, then `and N more`.
-  Then each stretch of the date a configured source was stale, the earliest first, `Stale: ai 25 min from 03:10 UTC`,
+  Then each stretch of the date a configured source was stale, the earliest first,
+  `Stale: ai 25 min from 2026-12-09 03:10 UTC`,
   from a reading's `STALE_AFTER` until the next reading or, when none came, the build; at most
   `REPORT_STALE_SHOWN`, then `and N more stale`; or `Stale: none`.
 
 - **INV-6.** A number from a source whose last reading lies more than its `STALE_AFTER` before the instant the number
   stands for, the UTC day's end for a day's number and the build for one of now, says `(last read <instant>)`. A
-  number with no reading says `not read`, as does every number of a source not configured; a day the backend has not
-  counted says `not counted`; the seven days' sum says `from K days` when it misses any. A report never shows a stale
+  number with no reading says `not read`, as does every number of a source not configured, or configured and not read
+  once by the build; a day the backend has not counted says `not counted`; the seven days' sum says `from K days` when
+  it misses any. A report never shows a stale
   value as current.
 
 **Sending.** The sender sends a report after the alerts of the same pass (§6.2), quietly and with no button. A report
@@ -612,9 +627,11 @@ changes committed; the sender, retention, the report clock and the Telegram poll
   the schema and its functions, applies the grants and revokes everything else, each time it runs
   (§3.2). The ledger script makes one role for one database, so the reader's HBA block, admitting it to
   `windmill` alone, is a step of its own. It provisions the reader while `ANALYTICS_READER_DB_PASSWORD`
-  and `ANALYTICS_TIME_ZONE` are both set; with either emptied, the reader can no longer sign in. A
-  reader that cannot be provisioned fails the deploy on its own and never keeps the service from
-  starting (P-1).
+  and `ANALYTICS_TIME_ZONE` are both set; with either emptied, the reader can no longer sign in. A zone
+  that is set is checked first, whatever the password, by the rule the report's clock uses (§7): one it
+  refuses fails the reader's step. A reader that cannot be provisioned fails the deploy on its own and
+  never keeps the service from starting (P-1); a refused zone reaches the service as it is, and its
+  clock makes no report on it.
 - **Its container.** `analytics`, on the image `analytics-<sha>` that Backend CI publishes, on the
   compose network `default` (which reaches `db` and `ai:8085`), never on `internal-doors`. No host port,
   read-only root, a small `/tmp`, no Linux capabilities, no privilege escalation, core dumps off, a
@@ -631,7 +648,8 @@ changes committed; the sender, retention, the report clock and the Telegram poll
   digits with no leading zero. Once any is set, a set with one unset or malformed renders all three
   empty, with a `::warning::` naming each variable at fault and never a value, and the rest of the deploy
   goes on, so the service runs and sends nothing. An empty reader credential leaves that source unread,
-  which counts as stale.
+  which counts as stale. `ANALYTICS_TIME_ZONE` also turns the daily report on: empty, or `malformed`, no
+  report is made (§7).
 
 ### §10.3 What keeps the coupling honest
 
@@ -662,15 +680,17 @@ The service follows AGENTS.md, Observability.
   a report's part is kind `report` with its period and its part from 1, and names no alert or severity;
   a resolution or a report spared says `spared`, a report this build cannot read says `undecodable`, and a message
   the sink took whose record was dropped with the lock says `dropped` with cause `lock_lost`); `samples.retain` (the
-  days rolled, the daily rows made, the samples deleted); `report.make` (kind, period, outcome: `made` with the parts
-  it renders in, `exists`, `dropped` with cause `lock_lost`, or `failed` or `unknown` with its cause; duration);
+  days rolled, the daily rows made, the samples deleted); `report.make` (kind, period once the clock answered,
+  outcome: `made` with the parts it renders in, `exists`, `dropped` with cause `lock_lost`, or `failed` or `unknown`
+  with its cause, `zone_unknown` for a zone the service does not take; duration);
   `telegram.update` (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock`
   or `telegram`. A reading, an evaluation or a retention pass begun under a lock since lost says
   `dropped`.
 - A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the
   backend answered. A failure of the service's own database writes its line with its door and duration:
   `store.connect`; `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset`,
-  `history`, `told`, `report` for what the report's clock reads, or `reports` for the sender's), or a load of alerts
+  `history`, `told`, `report` for what the report's clock reads, or `reports` for the sender's, which holds back no
+  alert), or a load of alerts
   or reports that left out rows it cannot read (`partial`, cause `decode`, how many);
   `store.record`, a fenced write that failed, a read inside its transaction included, whose outcome is
   `unknown` when it was cut off and may have landed; `store.migrate`, `store.lock` and `store.retain`,
@@ -681,13 +701,15 @@ The service follows AGENTS.md, Observability.
   source that cannot be read (`source.read`, with its cause, never the driver's message), its own
   database (`store.*`, tagged with its door, and a load's `what`), a sink refusing (`sink.telegram`, whose
   scope is `sink`, `message` or `poll`; a `message` line says the alert, kind and severity, the kind
-  `connected` alone, or a report's kind, period and part), messages left unsent (`sink.unsent`, §6.2, keyed by its name alone, its cause a tag), a rules file that does not load
+  `connected` alone, or a report's kind, period and part), messages left unsent (`sink.unsent`, §6.2, keyed by its name
+  alone, its cause a tag), a zone the report's clock does not take
+  (`report.make`, cause `zone_unknown`), a rules file that does not load
   (`config.load`, tagged with its rule, id, field and line, §5.1).
 - The service checks in to the Sentry Cron Monitor `analytics-cycle` once a minute, and only when every
   loop has made progress within its own bound: the longest stretch it can go without progress, counting
   `CONNECT_DEADLINE` wherever it connects. A source's loop is bound by its read interval, the longest its
   reading may take and a session of its own database, or by a load and its fenced commit; the report's clock by a
-  cycle, its three reads on a session of its own and its fenced commit. A missed check-in is how a dead
+  cycle, its four reads on a session of its own and its fenced commit. A missed check-in is how a dead
   or stuck analytics service is noticed; routing it to the owner is infrastructure's, and is a gate on
   the first alert the service is trusted with (R-2).
 - It emits no product event.
@@ -725,7 +747,7 @@ The service follows AGENTS.md, Observability.
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |
 | `UNSENT_AFTER` | 15 min |
-| `DELIVERY_BACKOFF` | 5 s after the first refusal in a row, doubling, at most 5 min |
+| `DELIVERY_BACKOFF` | 5 s after the first refusal in a row, doubling, at most 5 min; the same after a record that did not land, and for the report's clock after makes that failed in a row |
 | `CONNECT_DEADLINE` | 10 s |
 | `SAMPLE_RETENTION` | 35 days |
 | `DAILY_SETTLE` | 1 h |

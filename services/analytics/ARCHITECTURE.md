@@ -99,12 +99,15 @@ bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. Each bound i
 without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects; each loop's `bound` says its stretch
 beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences and 2 s more, 12 s with both
 readers, the poller, the report's clock and the sender. With all five running, the lock loop is registered with a
-bound of 17 s, the 5 s between proofs and a proof behind that fenced work; the sender with 138 s, a minute's wait, then
+bound of 17 s, the 5 s between proofs and a proof behind that fenced work; the sender with 140 s, a minute's wait, then
 at a take of the lock the retiring of alerts and the read of whether the chat was told, and a message's record, fenced
-work each, a load on a session of its own (10 s to connect and a 2 s statement) and one message's two calls of at most
-15 s each; the Telegram poller with 92 s, a poll's 80 s deadline and its fenced commit, its backoff after a failed poll
-making progress each minute; the report's clock with 88 s, a minute's wait, a 10 s connect, its three 2 s reads and
-its fenced commit; retention with 100 s, a minute's wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the
+work each, its loads of alerts and of reports on a session of its own (10 s to connect and two 2 s statements) and one
+message's two calls of at most 15 s each; the Telegram poller with 92 s, a poll's 80 s deadline and its fenced commit,
+its backoff after a failed poll
+making progress each minute; the report's clock with 90 s, a minute's wait, a 10 s connect, its four 2 s reads
+(whether the zone is one it takes, the clock, whether its report is kept and what it reads) and its fenced commit, its
+backoff after failed makes making progress each minute; retention with 100 s, a minute's wait, a 10 s connect and its
+pass's 30 s. A loop past its bound turns the
 check-in into a `cycle.stalled` line naming it. `analytics health`, the image's `HEALTHCHECK`, answers `ready` while the
 file's deadline is ahead and exits 1 with `not ready` otherwise. So the container is healthy once it has migrated and
 while the cycle loop ticks, whether it holds the lock or waits for it: waiting is how a second process is meant to
@@ -309,15 +312,17 @@ analytics come to this chat, and are acknowledged here.` Every instant is UTC an
 (14:05 UTC)`. The widest message the renderer can make, every value at its extreme, is under 1,024 characters, a test
 renders it, so no alert's message is `too_long`.
 
-`Message::report(report)` renders a daily report's four sections (spec §7) from its stored numbers alone, each instant
-against the instant it was built, so a part sent again says what it said the first time; every instant it shows has
-passed then, so none says how far off it is. A number stale for the instant it stands for says `(last read …)`, one
-with no reading `not read`, a day the backend has not counted `not counted`. It joins the sections, a blank line between
-them, into as few parts as hold them, a section never split: `Message::length` is what Telegram measures against
+`Message::report(report)` renders a daily report from its stored numbers alone: an opening line, `Daily report · as of
+<the instant it was built>`, then its four sections (spec §7). Every instant it shows carries its date, `2026-12-10
+01:00 UTC`, so a part sent again says what it said the first time and none says how far off it is. A number stale for
+the instant it stands for says `(last read …)`, one with no reading `not read`, a day the backend has not counted `not
+counted`; the fuses' paused time and the background hour's peak say `(AI unread …)` while the AI source was unread for
+part of their UTC day. It joins the opening line and the sections, a blank line between them, into as few parts as hold
+them, a section never split: `Message::length` is what Telegram measures against
 `Message::LIMIT`, 4,096, the UTF-16 code units of the text once its entities are parsed, and a part holds at most 96
 fewer. Every section's lists are bounded (`REPORT_ALERTS_SHOWN`, 20 alerts, and `REPORT_STALE_SHOWN`, 3 stretches), so
 each fits one part whatever its values: a test renders every section at the extremes its types hold, the longest the
-alerts at 3,885 units, and checks that the parts join back into the sections.
+alerts at 3,885 units, and checks that the parts join back into the opening line and the sections.
 
 ## Image and CI
 
@@ -485,7 +490,10 @@ holds the retirement back, reads whether the sink's chat was told (`Lock::told`)
 `what: told` and is tried again at the loop's next turn; until a read succeeds in a term, the chat is not told. Each
 message a pass owes is a `Letter`: first `Connected`, while a read found the chat not told, then each unfinished
 alert's, asked what it is owed (`Alert::owed`), then each part of each unfinished report the sink has not taken
-(`Session::unfinished_reports`), in order. A connected message backing off for its chat alone, like a chat not yet
+(`Session::unfinished_reports`), in order. A pass loads alerts, then reports, on one session of its own: a load of
+alerts that fails ends the pass, to be tried again 5 s later; a load of reports that fails, `store.read` with `what:
+reports`, holds no alert back: the pass sends the connected message and the alerts and no report, and loads reports
+again 5 s later, their backoffs kept. A connected message backing off for its chat alone, like a chat not yet
 read, holds back no alert: they are sent, and it follows. Every letter goes through the one loop: an alert's message is
 sent by `deliver` and the connected one by `send`, quietly and with no button, and the record of it, `Alert::delivered`
 or the chat told, commits fenced on the lock's session once the sink took it, so a crash between the two sends it again
@@ -503,6 +511,10 @@ recorded. While the sink is not configured a resolution's record, and a report's
   with `scope` (`message` or `sink`), the alert, kind and severity (the connected message: kind `connected` alone; a
   report's part: kind `report`, its `period` and `part`), `cause` and `backoff_ms`, reported at once and then hourly. A backoff is `DELIVERY_BACKOFF`, 5 s doubling to 5 min, counted
   from refusals in a row, and ends with the next message the sink takes.
+- A record that fails, or whose outcome is unknown, after the sink took the message is `store.record` with `outcome:
+  failed` or `unknown`; the message is owed again and backs off what it was for as a refusal of it does, on the same
+  count, so a record that keeps failing does not give the sink the same message at every retry. The pass ends, to go
+  on 5 s later with what is not backing off.
 - Messages left past `UNSENT_AFTER`, the connected one and a report's parts included, a part waiting from when its
   report was built or the sink configured, whichever came later, are `sink.unsent`, once a pass at most, with how many
   and how long the oldest waited,
@@ -542,25 +554,37 @@ every other metric, then deletes the samples of the oldest UTC day that ended by
 ### The daily report
 
 While `ANALYTICS_TIME_ZONE` is set and not `malformed`, `report::Clock` runs (spec §7), only while the lock is held: at
-each take of the lock, at the next `REPORT_AT` and at least each cycle, or 5 s after a failure of the store. It never
-computes a zone itself. `Session::report_clock(zone, at)` asks the service's own database, the zone a bound parameter,
-for `ReportClock`: the owner's 09:00 today once it has passed and yesterday's until then, the date before it with that
-date's first instant and the next date's, and the next 09:00. Unless that date's report is kept
-(`Session::reported`), or this loop found it kept in this term already, it reads what the report reads
-(`ReportReads::new`, then `Session::observe`, one read-only snapshot: the UTC day's AI samples, the latest month pools
-and `one.paying`, each source's reading instants from the last before the date, the seven days' counts, and every alert
-not resolved before the date), assembles `DailyReport::new` in the domain from them and the sources configured, and
-keeps it fenced on the lock's session (`Lock::keep_report`, `INSERT … ON CONFLICT DO NOTHING` on kind and period), then
-wakes the sender. So a date the service was down across is never reported, and a restart makes no second report. Each
-make is one `report.make` line, door `clock`, with the kind, the period and its outcome: `made` with the parts it
-renders in, `exists`, `dropped` with `cause: lock_lost`, or `failed` or `unknown` with its cause after that failure's
-`store.read` (`what: report`) or `store.record` line. No line carries the zone.
+each take of the lock, at the next `REPORT_AT` and at least each cycle, or, after makes that failed in a row, once
+their backoff ends, `DELIVERY_BACKOFF`'s 5 s doubling to 5 min, until a make answers. It never computes a zone itself.
+`Session::report_clock(zone, at)` asks the service's own database, the zone a bound parameter, first whether the zone
+is one it takes: a name `pg_timezone_names` holds that `pg_timezone_abbrevs` does not, UTC and GMT aside, which mean the
+same either way, since `AT TIME ZONE` reads an abbreviation as its fixed offset; the deploy's `analytics-db` step asks
+the same. For one it does not take there is no clock, and the make fails with `cause: zone_unknown`, reported to
+Sentry as `report.make`. Otherwise it answers `ReportClock`: the owner's 09:00 today once it has passed and yesterday's
+until then, the date before it with that date's first instant and the next date's, and the next 09:00. Unless a report
+of its kind is kept for that date or a later one (`Session::reported`, `period >=`), or this loop found that date kept
+in this term already, it reads what the report reads (`ReportReads::new`, then `Session::observe`, one read-only
+snapshot: the AI samples of the UTC day and of `STALE_AFTER` past it, the latest `one.paying`, each source's reading
+instants from the last before the date or the UTC day began, whichever is earlier, the seven days' counts, and every
+alert not resolved before the date), assembles `DailyReport::new` in the domain from them and the sources configured,
+and keeps it fenced on the lock's session (`Lock::keep_report`, an insert guarded by the same `period >=` and `ON
+CONFLICT DO NOTHING` on kind and period), then wakes the sender. So a date the service was down across is never
+reported, a restart makes no second report, and a wall clock stepped back across 09:00 makes no report for a date
+older than one kept. A row deleted is made again only once the lock is taken again before the next 09:00. Each make is
+one `report.make` line, door `clock`, with the kind, the period once the clock answered, and its outcome: `made` with
+the parts it renders in, `exists`, `dropped` with `cause: lock_lost`, or `failed` or `unknown` with its cause, after
+that failure's `store.connect`, `store.read` (`what: report`) or `store.record` line, or `failed` with `cause:
+zone_unknown` alone. No line carries the zone.
 
 `DailyReport` holds only typed values: `Read<T>` for a number from samples, `Current`, `Stale` with its reading or
 `NotRead`, by its source's `STALE_AFTER` before the instant the number stands for; `Count` for a closed day's count,
-`NotCounted` or `NotRead`; `Week` for the seven days' sum and how many were counted; the alert lines and stale
-`Stretch`es, each list cut at its bound and the rest counted. A source not configured has every number `NotRead` and no
-stale stretch. Migration `0006_reports` adds `reports`, one row a kind and period: when it was built, its numbers as JSON
+`NotCounted` or `NotRead`; `Week` for the seven days' sum and how many were counted; `AiMoney::unread`, the time the AI
+source was stale in the UTC day its money covers, which the fuses' paused time and the background hour's peak may have
+missed; the alert lines and stale `Stretch`es, each list cut at its bound and the rest counted. A source not configured
+has
+every number `NotRead` and no stale stretch; one configured with no reading by the build has every number `NotRead`
+too, and is stale the whole date. Migration `0006_reports` adds `reports`, one row a kind and period: when it was built,
+its numbers as JSON
 (`storage::reports::Numbers`, every label from a closed set and every field known, or the row is undecodable), the
 parts the sink took and when, and how it finished, `sent`, `spared` or `undecodable`. Reports are kept for as long as
 the service runs.
