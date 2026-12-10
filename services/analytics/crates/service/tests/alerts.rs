@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use sqlx::Connection;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use support::{Database, FakeDoor, Lines, unique, until};
+use support::{Database, FakeDoor, Lines, unique};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::filter_fn;
@@ -155,26 +155,30 @@ impl Running {
             .await;
     }
 
-    // Until `count` messages were sent, not counting the sends the sink refused.
     async fn sent(&self, what: &str, count: usize) {
-        self.wait(what, || {
-            let sends = self.operations("sink.send");
-            sends
-                .iter()
-                .filter(|line| line["outcome"] == "sent")
-                .count()
-                >= count
-        })
-        .await;
+        self.wait(what, || self.sends() >= count).await;
     }
 
-    // A wait that ends in 20 s, and then fails with every line the service wrote.
+    // The messages sent, not counting the sends the sink refused.
+    fn sends(&self) -> usize {
+        self.operations("sink.send")
+            .iter()
+            .filter(|line| line["outcome"] == "sent")
+            .count()
+    }
+
+    // A wait that ends in 20 s, long enough for anything but a flag's minute.
     async fn wait(&self, what: &str, done: impl Fn() -> bool) {
+        self.within(what, Duration::from_secs(20), done).await;
+    }
+
+    // A wait that ends in `bound`, and then fails with every line the service wrote.
+    async fn within(&self, what: &str, bound: Duration, done: impl Fn() -> bool) {
         let started = Instant::now();
         while !done() {
             assert!(
-                started.elapsed() < Duration::from_secs(20),
-                "{what} did not happen within 20 s:\n{}",
+                started.elapsed() < bound,
+                "{what} did not happen within {bound:?}:\n{}",
                 self.lines.text()
             );
             tokio::time::sleep(Duration::from_millis(20)).await;
@@ -519,19 +523,33 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
         .unwrap(),
         sink: Some(telegram),
         report: None,
-        pace: pace(),
+        // Nothing here waits on a statement's deadline, so a statement slowed by a loaded machine keeps the lock.
+        pace: Pace {
+            statement: Duration::from_secs(10),
+            ..pace()
+        },
         health: Health::at(std::env::temp_dir().join(unique("analytics_health"))),
     });
 
     // A fuse's alert opens once the fuse has been paused for its rule's minute less FLAG_TOLERANCE: half a minute.
-    until("the five alerts open", Duration::from_secs(60), || {
-        running.operations("alert.open").len() >= 5
-    })
-    .await;
+    running
+        .within("the five alerts open", Duration::from_secs(60), || {
+            running.operations("alert.open").len() >= 5
+        })
+        .await;
     running.sent("the five are sent", 5).await;
     recorded(&database, "open").await;
-    for (update, message, alert) in [(1, 501, "1"), (2, 502, "2"), (3, 504, "4"), (4, 505, "5")] {
-        fake.push(press(update, message, alert));
+    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    // The message each alert was sent as, which its button's press names and its edits edit.
+    let messages: Vec<(i64, i64)> = sqlx::query_as("SELECT id, message_id FROM alerts ORDER BY id")
+        .fetch_all(&mut admin)
+        .await
+        .unwrap();
+    let ids: Vec<i64> = messages.iter().map(|(alert, _)| *alert).collect();
+    assert_eq!(ids, [1, 2, 3, 4, 5]);
+    let message_of = |alert: usize| messages[alert - 1].1;
+    for (update, alert) in [(1, 1), (2, 2), (3, 4), (4, 5)] {
+        fake.push(press(update, message_of(alert), &alert.to_string()));
     }
     running
         .until("each critical is acknowledged", "alert.acknowledge", 4)
@@ -540,10 +558,32 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
         .until("each acknowledgement is edited in", "sink.edit", 4)
         .await;
     door.answer(&budgets(4, false));
-    running.sent("each resolution is sent", 10).await;
+    // Telegram takes a message a second from the service (spec §8), and each of the five resolutions is an edit and a
+    // message: ten calls, after the three readings that clear them.
+    let paced = Duration::from_secs(1) * 10;
+    running
+        .within(
+            "each resolution is sent",
+            paced + Duration::from_secs(20),
+            || running.sends() >= 10,
+        )
+        .await;
     recorded(&database, "resolved").await;
     let lines = running.stop().await;
-    let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
+    // A lost lock, a failed statement or a failed reading skips or resends what the assertions below hold, so it fails
+    // here, by its cause.
+    let hiccups: Vec<Value> = lines
+        .parsed()
+        .into_iter()
+        .filter(|line| {
+            let operation = line["operation"].as_str().unwrap();
+            operation == "lock.lost"
+                || line["outcome"] == "dropped"
+                || (operation.starts_with("store.") && line.get("cause").is_some())
+                || (operation == "source.read" && line["outcome"] != "ok")
+        })
+        .collect();
+    assert_eq!(hiccups, Vec::<Value>::new());
     // Each alert's instants: when it opened and resolved, then as its messages show them, with the last reading it judged.
     let alerts: Vec<(i64, i64, String, Option<String>, String, String)> = sqlx::query_as(
         "SELECT opened_at_ms, resolved_at_ms, \
@@ -576,14 +616,42 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
     .unwrap();
     admin.close().await.unwrap();
 
-    // The pools' alerts open at the first reading, over their shares, and the fuses' at the first that finds them paused
-    // half a minute; each resolves at the CLEAR_AFTER-th reading after the last that fired it.
-    let fuses_open = readings
+    // Which kept readings the service evaluated: a reading's `source.read` line comes before the `rules.evaluate` of its
+    // evaluation, in the order the store kept them, and the reading kept as the service stopped may have neither.
+    let mut evaluations: Vec<bool> = Vec::new();
+    for line in lines.parsed() {
+        match line["operation"].as_str().unwrap() {
+            "source.read" => evaluations.push(false),
+            "rules.evaluate" => {
+                *evaluations
+                    .last_mut()
+                    .expect("a reading's line comes before its evaluation's") =
+                    line["outcome"] == "ok"
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        (evaluations.len()..=evaluations.len() + 1).contains(&readings.len()),
+        "{} readings kept, {} read",
+        readings.len(),
+        evaluations.len()
+    );
+    let evaluated: Vec<i64> = readings
+        .iter()
+        .zip(&evaluations)
+        .filter(|(_, evaluated)| **evaluated)
+        .map(|(at, _)| *at)
+        .collect();
+    // The pools' alerts open at the first reading evaluated, over their shares from the start, and the fuses' at the
+    // first evaluated that finds them paused half a minute, a flag holding from the first reading kept with it up; each
+    // resolves at the CLEAR_AFTER-th reading evaluated after the last that fired it.
+    let fuses_open = evaluated
         .iter()
         .copied()
         .find(|at| at - paused_first >= 30_000)
         .unwrap();
-    let cleared = readings
+    let cleared = evaluated
         .iter()
         .copied()
         .filter(|at| *at > paused_last)
@@ -596,9 +664,9 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
     assert_eq!(
         lived,
         [
-            (paused_first, cleared),
-            (paused_first, cleared),
-            (paused_first, cleared),
+            (evaluated[0], cleared),
+            (evaluated[0], cleared),
+            (evaluated[0], cleared),
             (fuses_open, cleared),
             (fuses_open, cleared)
         ]
@@ -659,8 +727,8 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
         Resolved,
         ResolvedQuietly,
     }
-    // A message the bot was given for an alert, as its request carries it. The fake numbers the messages it is sent from
-    // 501, so an alert's first is 500 and its id.
+    // A message the bot was given for an alert, as its request carries it; an edit edits the message the alert was sent
+    // as.
     let message = |alert: usize, shown: Shown, read: &str| {
         let (rule, metric, subject, severity, fired, last) = &watched[alert - 1];
         let (_, _, opened, acknowledged, resolved, judged) = &alerts[alert - 1];
@@ -694,7 +762,7 @@ async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_ackno
             ),
             Shown::Acknowledged | Shown::Resolved => (
                 "editMessageText",
-                json!({"chat_id": FakeBotApi::CHAT, "text": text, "parse_mode": "HTML", "message_id": 500 + alert}),
+                json!({"chat_id": FakeBotApi::CHAT, "text": text, "parse_mode": "HTML", "message_id": message_of(alert)}),
             ),
             Shown::ResolvedQuietly => (
                 "sendMessage",
