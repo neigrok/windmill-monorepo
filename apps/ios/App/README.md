@@ -401,7 +401,7 @@ to one of the person's roadmaps or a subtree of one chooses it (`ownRoot(of:)`),
 is refused in its row's words; to someone else's, `PastedRoadmap` follows its tree scope through the engine while the list
 stands and names it above theirs with *Fork Roadmap*, which needs a connection, its band says so otherwise, and a
 session, signed out *Sign In to Fork* raising the shell's sign-in; to none they can read, the list says so under the
-pasted row. A reader's cover shows the section with no door and no menu, the subtree counted as the owner's progress
+pasted row, while a copy on this phone that cannot be read waits for the engine's retry, as one still loading does. A reader's cover shows the section with no door and no menu, the subtree counted as the owner's progress
 tells it.
 
 `Activity/RoadmapActivity.swift` is a roadmap's Activity and a step's History (boards 01.13, 01.13b, 01.15 and 03.12),

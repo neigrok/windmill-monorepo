@@ -219,19 +219,22 @@ final class PastedRoadmap {
   }
 
   // The scope's meta as the phone's copy holds it, read again as the view changes, and as Windmill comes within reach or
-  // out of it, until the read settles; a read that fails, the engine's of the view among them, reports and finds nothing
-  // the person can read.
+  // out of it, until the read settles. A view the engine could not read from the phone's copy reports and waits for the
+  // engine's retry, as one still loading does: it says nothing of the roadmap at the address. A view that cannot be made
+  // reports and finds nothing the person can read.
   func read() {
     guard let tree, let sources, state == .reading || state == .needsConnection else { return }
     do {
       let view = try self.view ?? room.records(ID<RoadmapEntry>(RecordID(tree)).tree, RoadmapMeta.type)
       self.view = view
-      if case .failed = view.state { throw RoadmapModel.UnreadableView() }
-      if case .loaded(let snapshot) = view.state {
+      switch view.state {
+      case .loaded(let snapshot):
         if let meta = snapshot.records.first(where: { $0.id == RoadmapMeta.singleton.record }) {
           return settle(.readable((try? RoadmapMeta(Fields(meta)))?.title))
         }
         if snapshot.firstPullComplete { return settle(.unreadable) }
+      case .failed: room.report(read: RoadmapModel.UnreadableView())
+      case .loading: break
       }
       let waiting: State = sources.online() ? .reading : .needsConnection
       if state != waiting { state = waiting }

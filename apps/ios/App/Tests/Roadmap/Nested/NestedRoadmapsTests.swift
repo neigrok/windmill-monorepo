@@ -612,4 +612,40 @@ import Synchronization
     await settle(model, on: engine) { self.find("Sail at night", in: $0)?.opening != nil }
     #expect(told(telemetry, ["roadmap_tree_attach"]) == ["roadmap_tree_attach door=form step=attach", "roadmap_tree_attach door=form step=detach"])
   }
+
+  // Roadmap · iOS 07.7: a pasted link whose roadmap the phone's copy cannot read, as a store damaged on the phone leaves
+  // it, waits as it does while the copy loads, and says nothing of the address; once a retry of the engine's reads the
+  // copy, the row names the roadmap.
+  @Test func aPastedLinkWhoseCopyCannotBeReadWaitsForTheEnginesRetry() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    engine.sync()
+    let telemetry = TelemetryRecorder()
+    let sources = RoadmapCover.Sources(follow: { _ in .subscribed }, letGo: { _ in }, online: { true }, signedIn: { true },
+                                       credential: { SessionToken("session-1") }, requests: RoadmapCoverTests.Sharing(),
+                                       site: URL(string: "https://windmill.works"))
+    let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
+                             phone: memory, telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) },
+                             role: .owner(RoadmapLinks(sources: sources)))
+    engine.failReads(true)
+    let pasted = PastedRoadmap(sail.tree.description, room: model)
+    for _ in 0..<100 where pasted.view?.state != .failed {
+      await engine.settleViews()
+      pasted.read()
+    }
+    #expect(pasted.view?.state == .failed)
+    #expect(pasted.state == .reading && pasted.refusal == nil)
+
+    engine.failReads(false)
+    engine.advance(ms: 3_200)
+    for _ in 0..<100 where pasted.state == .reading {
+      await engine.settleViews()
+      pasted.read()
+    }
+    #expect(pasted.state == .readable("Learn to sail") && pasted.refusal == nil)
+    #expect(told(telemetry, ["roadmap_tree_attach", "client_error"]) == [
+      "client_error failure_kind=storage operation=roadmap_read", "roadmap_tree_attach outcome=readable step=paste",
+    ])
+  }
 }
