@@ -130,6 +130,7 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
             "day_counts",
             "events_cursor",
             "heartbeat",
+            "reports",
             "samples",
             "sources",
             "telegram_connected",
@@ -149,7 +150,14 @@ async fn the_migration_applies_to_an_empty_database_and_running_it_again_changes
     );
     assert_eq!(
         applied,
-        [(1, true), (2, true), (3, true), (4, true), (5, true)]
+        [
+            (1, true),
+            (2, true),
+            (3, true),
+            (4, true),
+            (5, true),
+            (6, true)
+        ]
     );
     admin.close().await.unwrap();
     database.finish().await;
