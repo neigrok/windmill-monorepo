@@ -13,6 +13,9 @@ pub const LEVEL_MARGIN: u8 = 5;
 pub const AI_READ_EVERY: Duration = Duration::from_secs(60);
 // A runway allows no gap over a tenth of its window, so a window shorter than ten readings could never be judged.
 pub const SHORTEST_RUNWAY_WINDOW: Duration = Duration::from_secs(10 * AI_READ_EVERY.as_secs());
+// FLAG_TOLERANCE (spec §13): how far short of its duration a flag may have been up and still hold for it. Readings are
+// stamped by the wall clock, so two a period apart may fall a millisecond short; flags are the AI source's alone.
+pub const FLAG_TOLERANCE: Duration = Duration::from_secs(AI_READ_EVERY.as_secs() / 2);
 // DAY_COUNT_LAG (spec §13): a closed day's count stands at its day's close and is first read by the first backend reading
 // DAY_SETTLE after it, so a count's window over such a metric must be longer, or it could pass before any reading holds it.
 pub const DAY_COUNT_LAG: Duration =
@@ -267,8 +270,12 @@ impl Rule {
         let Some(at) = history.current(now) else {
             return Verdict::Unknown;
         };
-        // Level and runway count readings toward CLEAR_AFTER, so the reading an open firing judged is not judged again.
-        let counts_readings = matches!(self.kind, Kind::Level { .. } | Kind::Runway { .. });
+        // Level, runway and flag count readings toward CLEAR_AFTER, so the reading an open firing judged is not judged
+        // again.
+        let counts_readings = matches!(
+            self.kind,
+            Kind::Level { .. } | Kind::Runway { .. } | Kind::Flag { .. }
+        );
         if let Some(open) = open.filter(|open| counts_readings && open.read_at == at) {
             return Verdict::Firing(*open);
         }
@@ -640,8 +647,22 @@ impl Evaluation<'_> {
         let Some(latest) = self.read(flag) else {
             return Verdict::Unknown;
         };
+        // An open alert clears only after CLEAR_AFTER readings in a row with the flag down; one up again starts over.
         if latest == 0 {
-            return Verdict::Clear;
+            let Some(open) = self.open else {
+                return Verdict::Clear;
+            };
+            let clear = open.clear.saturating_add(1);
+            if clear >= CLEAR_AFTER {
+                return Verdict::Clear;
+            }
+            return Verdict::Firing(Firing {
+                severity,
+                facts: Facts::Flag,
+                read_at: self.at,
+                lower: clear,
+                clear,
+            });
         }
         let firing = Verdict::Firing(Firing::new(severity, Facts::Flag, self.at));
         if self.open.is_some() {
@@ -656,7 +677,8 @@ impl Evaluation<'_> {
             .take_while(|(_, value)| *value != 0)
             .last()
             .map_or(self.at, |(sampled, _)| *sampled);
-        if i128::from(self.at.0) - i128::from(since.0) >= millis(duration) {
+        if i128::from(self.at.0) - i128::from(since.0) + millis(FLAG_TOLERANCE) >= millis(duration)
+        {
             return firing;
         }
         Verdict::Clear
@@ -682,8 +704,9 @@ impl Evaluation<'_> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AI_READ_EVERY, CLEAR_AFTER, DAY_COUNT_LAG, Facts, Firing, History, Kind, LEVEL_MARGIN,
-        Reads, Rule, RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit, Verdict,
+        AI_READ_EVERY, CLEAR_AFTER, DAY_COUNT_LAG, FLAG_TOLERANCE, Facts, Firing, History, Kind,
+        LEVEL_MARGIN, Reads, Rule, RuleId, Rules, SHORTEST_RUNWAY_WINDOW, Severity, Shares, Unfit,
+        Verdict,
     };
     use crate::{Event, Metric, Pool, Product, Provider, ReadState, Sample, Source, UnixMillis};
     use std::time::Duration;
@@ -1435,7 +1458,8 @@ mod tests {
     }
 
     #[test]
-    fn a_flag_fires_once_it_has_held_for_its_duration_and_clears_when_it_is_down() {
+    fn a_flag_fires_once_up_for_its_duration_less_its_tolerance_and_clears_after_clear_after_readings_down()
+     {
         let paused = Metric::FusePaused(Provider::Anthropic);
         let fuse = rule(
             Kind::Flag {
@@ -1445,6 +1469,12 @@ mod tests {
             vec![paused],
         );
         let open = Firing::new(Severity::Critical, Facts::Flag, at(0));
+        let down = |clear: u8, read_at: i64| Firing {
+            read_at: at(read_at),
+            lower: clear,
+            clear,
+            ..open
+        };
         let judge = |last_ok: i64, samples: &[(i64, i64)], open: Option<&Firing>| {
             let samples: Vec<(i64, Metric, i64)> = samples
                 .iter()
@@ -1465,8 +1495,13 @@ mod tests {
                 critical,
             ),
             (
-                "up for less than its duration",
-                judge(119, &[(0, 0), (60, 1), (119, 1)], None),
+                "up for its duration less its tolerance",
+                judge(90, &[(0, 0), (60, 1), (90, 1)], None),
+                critical,
+            ),
+            (
+                "up for a second less than that",
+                judge(89, &[(0, 0), (60, 1), (89, 1)], None),
                 Seen::Clear,
             ),
             (
@@ -1495,9 +1530,24 @@ mod tests {
                 critical,
             ),
             (
-                "an open alert once it is down",
+                "an open alert at its first reading down",
                 judge(120, &[(60, 1), (120, 0)], Some(&open)),
+                Seen::Firing(Severity::Critical, 1, 1),
+            ),
+            (
+                "an open alert at its CLEAR_AFTER-th reading down in a row",
+                judge(180, &[(120, 0), (180, 0)], Some(&down(2, 120))),
                 Seen::Clear,
+            ),
+            (
+                "an open alert up again after readings down",
+                judge(180, &[(120, 0), (180, 1)], Some(&down(2, 120))),
+                critical,
+            ),
+            (
+                "the reading an open alert last judged, judged again",
+                judge(120, &[(60, 0), (120, 0)], Some(&down(2, 120))),
+                Seen::Firing(Severity::Critical, 2, 2),
             ),
             (
                 "a reading without the flag",
@@ -1525,6 +1575,7 @@ mod tests {
             .map(|(name, _, expected)| (*name, *expected))
             .collect();
         assert_eq!(judged, expected);
+        assert_eq!(FLAG_TOLERANCE * 2, AI_READ_EVERY);
     }
 
     #[test]

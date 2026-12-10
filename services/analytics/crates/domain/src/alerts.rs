@@ -443,8 +443,8 @@ mod tests {
         Sent, Sink, State, UNSENT_AFTER, Unsent,
     };
     use crate::{
-        Facts, Firing, Kind, Metric, Pool, Provider, ReadState, Rule, RuleId, Rules, Sample,
-        Severity, Shares, Source, UnixMillis, Verdict,
+        CLEAR_AFTER, Facts, Firing, Kind, Metric, Pool, Provider, ReadState, Rule, RuleId, Rules,
+        Sample, Severity, Shares, Source, UnixMillis, Verdict,
     };
     use std::time::Duration;
 
@@ -1288,11 +1288,14 @@ mod tests {
                 ),
             ),
         );
+        // The anthropic fuse's alert has seen its flag down at the readings before, one short of CLEAR_AFTER.
+        let one_short = Firing {
+            lower: CLEAR_AFTER - 1,
+            clear: CLEAR_AFTER - 1,
+            ..fired(Severity::Critical)
+        };
         let others = vec![
-            (
-                AlertId(1),
-                alert_of("ai.fuse.open", anthropic, fired(Severity::Critical)),
-            ),
+            (AlertId(1), alert_of("ai.fuse.open", anthropic, one_short)),
             (
                 AlertId(2),
                 alert_of(
@@ -1346,7 +1349,7 @@ mod tests {
         let fuse = "ai.fuse.open".to_owned();
         let vectors: Vec<(&str, Judgement, Done)> = vec![
             (
-                "a firing subject with none open opens one, a clear one resolves its own, another source's is untouched",
+                "a firing subject with none open opens one, a clear one at its last reading resolves its own, another source's is untouched",
                 Judgement::new(&rules, read(0), &reading(960, 0), &others, now),
                 (
                     vec![

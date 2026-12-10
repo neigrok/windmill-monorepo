@@ -104,18 +104,13 @@ fn drawn(
 }
 
 #[test]
-fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after_its_sources_readings()
+fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_its_sources_readings()
  {
     let rule = |id, kind, subjects: Vec<Metric>| {
         Rule::new(RuleId::new(id).unwrap(), kind, subjects).unwrap()
     };
     let level = |warning, critical| Kind::Level {
         shares: Shares::new(warning, critical).unwrap(),
-    };
-    let runway = |window: u64, lead: u64| Kind::Runway {
-        window: Duration::from_secs(window * 60),
-        lead: Duration::from_secs(lead * 60),
-        severity: Severity::Warning,
     };
 
     assert_eq!(
@@ -127,18 +122,8 @@ fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after
                 vec![Metric::PoolSpent(Pool::FreeDay)]
             ),
             rule(
-                "ai.free_day.runway",
-                runway(60, 60),
-                vec![Metric::PoolSpent(Pool::FreeDay)]
-            ),
-            rule(
                 "ai.free_month.level",
                 level(Some(80), Some(95)),
-                vec![Metric::PoolSpent(Pool::FreeMonth)]
-            ),
-            rule(
-                "ai.free_month.runway",
-                runway(24 * 60, 24 * 60),
                 vec![Metric::PoolSpent(Pool::FreeMonth)]
             ),
             rule(
@@ -178,9 +163,7 @@ fn the_shipped_rules_file_holds_the_seven_rules_of_the_catalog_each_judged_after
             .collect::<Vec<_>>(),
         [
             ("ai.free_day.level", Source::Ai),
-            ("ai.free_day.runway", Source::Ai),
             ("ai.free_month.level", Source::Ai),
-            ("ai.free_month.runway", Source::Ai),
             ("ai.background_month.level", Source::Ai),
             ("ai.fuse.open", Source::Ai),
             ("one.refund", Source::Backend),
@@ -295,105 +278,13 @@ fn each_level_of_the_catalog_opens_at_its_shares_and_resolves_after_clear_after_
 }
 
 #[test]
-fn each_runway_of_the_catalog_opens_a_warning_once_spent_projects_its_limit_and_resolves_after_clear_after_readings_without_it_or_at_its_reset()
- {
-    // Spent climbs evenly to 99 percent of the limit over the first half of the window, then stays: a reading at each
-    // minute given, in a period that ends at minute `ends`.
-    let readings = |pool, limit: i64, window: i64, minutes: &[i64], ends: i64| {
-        minutes
-            .iter()
-            .map(|&step| {
-                let spent = limit / 100 * 99 * step.min(window / 2) / (window / 2);
-                (
-                    minute(step),
-                    drawn(minute(step), pool, spent, limit, minute(ends)),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    // The window holds no growth from a window and a half on, so the third reading from then resolves the alert.
-    let stopped = |pool, limit, window: i64, ends| {
-        let minutes: Vec<i64> = (0..=window * 3 / 2 + 2).collect();
-        readings(pool, limit, window, &minutes, ends)
-    };
-    // The source is not read again after the alert opens until the first reading of the next period, a lead and a
-    // window after the start.
-    let unread = |pool, limit: i64, window: i64, lead: i64, period: i64| {
-        let ends = window + lead;
-        let minutes: Vec<i64> = (0..=window / 2).collect();
-        [
-            readings(pool, limit, window, &minutes, ends),
-            vec![(
-                minute(ends),
-                drawn(minute(ends), pool, 0, limit, minute(ends + period)),
-            )],
-        ]
-        .concat()
-    };
-    // Each pool's limit in nano-USD, then the rule's window and lead and the pool's period, in minutes.
-    let (dollar, day, month) = (1_000_000_000, 1_440, 43_200);
-    let rows = [
-        ("ai.free_day.runway", Pool::FreeDay, 5 * dollar, 60, 60, day),
-        (
-            "ai.free_month.runway",
-            Pool::FreeMonth,
-            100 * dollar,
-            day,
-            day,
-            month,
-        ),
-    ];
-
-    let judged: Vec<_> = rows
-        .iter()
-        .map(|(rule, pool, limit, window, lead, period)| {
-            (
-                *rule,
-                play(Source::Ai, &stopped(*pool, *limit, *window, *period), rule),
-                play(
-                    Source::Ai,
-                    &unread(*pool, *limit, *window, *lead, *period),
-                    rule,
-                ),
-            )
-        })
-        .collect();
-
-    let said = |pool, step, did| (minute(step), Metric::PoolSpent(pool), did);
-    let opened = Did::Opened(Severity::Warning);
-    let resolved = Did::Resolved(Severity::Warning);
-    let (free_day, free_month) = (Pool::FreeDay, Pool::FreeMonth);
-    assert_eq!(
-        judged,
-        [
-            (
-                "ai.free_day.runway",
-                vec![said(free_day, 30, opened), said(free_day, 92, resolved)],
-                vec![said(free_day, 30, opened), said(free_day, 120, resolved)],
-            ),
-            (
-                "ai.free_month.runway",
-                vec![
-                    said(free_month, 720, opened),
-                    said(free_month, 2_162, resolved)
-                ],
-                vec![
-                    said(free_month, 720, opened),
-                    said(free_month, 2_880, resolved)
-                ],
-            ),
-        ]
-    );
-}
-
-#[test]
-fn the_fuse_opens_a_critical_for_each_provider_whose_fuse_held_open_a_minute_and_resolves_once_it_closes()
+fn the_fuse_opens_a_critical_for_each_provider_whose_fuse_held_open_a_minute_and_resolves_after_clear_after_readings_closed()
  {
     let anthropic = Metric::FusePaused(Provider::Anthropic);
     let openai = Metric::FusePaused(Provider::OpenAi);
     let paused =
         |metric, step, from, through| Sample::flag(metric, (from..=through).contains(&step));
-    let readings: Vec<_> = (0..=8)
+    let readings: Vec<_> = (0..=9)
         .map(|step| {
             let now = minute(step);
             (
@@ -411,8 +302,70 @@ fn the_fuse_opens_a_critical_for_each_provider_whose_fuse_held_open_a_minute_and
         [
             (minute(2), anthropic, Did::Opened(Severity::Critical)),
             (minute(3), openai, Did::Opened(Severity::Critical)),
-            (minute(4), anthropic, Did::Resolved(Severity::Critical)),
-            (minute(7), openai, Did::Resolved(Severity::Critical)),
+            (minute(6), anthropic, Did::Resolved(Severity::Critical)),
+            (minute(9), openai, Did::Resolved(Severity::Critical)),
+        ]
+    );
+}
+
+#[test]
+fn a_fuse_hovering_at_its_cap_stays_one_critical_alert_until_it_stays_closed_for_clear_after_readings()
+ {
+    // Paused two readings in three for half an hour, as a fuse is under demand at its cap, then closed.
+    let anthropic = Metric::FusePaused(Provider::Anthropic);
+    let openai = Metric::FusePaused(Provider::OpenAi);
+    let readings: Vec<_> = (0..=31)
+        .map(|step| {
+            let now = minute(step);
+            (
+                now,
+                vec![
+                    (now, Sample::flag(anthropic, step < 30 && step % 3 != 2)),
+                    (now, Sample::flag(openai, false)),
+                ],
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        play(Source::Ai, &readings, "ai.fuse.open"),
+        [
+            (minute(1), anthropic, Did::Opened(Severity::Critical)),
+            (minute(31), anthropic, Did::Resolved(Severity::Critical)),
+        ]
+    );
+}
+
+#[test]
+fn a_fuse_read_a_millisecond_short_of_a_minute_apart_opens_at_its_second_reading_and_never_on_one_alone()
+ {
+    // The loop stamps each reading with the wall clock, so readings a minute apart may fall a millisecond short of it.
+    let anthropic = Metric::FusePaused(Provider::Anthropic);
+    let openai = Metric::FusePaused(Provider::OpenAi);
+    let readings = |count: i64| {
+        (0..count)
+            .map(|step| {
+                let now = UnixMillis(minute(0).0 + step * 59_999);
+                (
+                    now,
+                    vec![
+                        (now, Sample::flag(anthropic, true)),
+                        (now, Sample::flag(openai, false)),
+                    ],
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        [1, 4].map(|count| play(Source::Ai, &readings(count), "ai.fuse.open")),
+        [
+            vec![],
+            vec![(
+                UnixMillis(minute(0).0 + 59_999),
+                anthropic,
+                Did::Opened(Severity::Critical)
+            )],
         ]
     );
 }
