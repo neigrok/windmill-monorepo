@@ -5,8 +5,8 @@
 # steps, and a paste of a thousand steps into roadmaps of a thousand, three thousand and five thousand, against the App
 # Hang report's two seconds, with a roadmap planted at its cap reported beside them)
 # and `RoadmapBoardBenchmarks` on its screen (the switch to the Board's first frame, and the frames scripted flings are
-# given). Both run on a Release-configuration build that compiles the Roadmap room and its simulator boards in, which no
-# release carries. Each measure prints one `bench` line beside its budget, and a measure over its budget fails the run.
+# given). Both run on a Release-configuration build that compiles the simulator boards in, which no release carries.
+# Each measure prints one `bench` line beside its budget, and a measure over its budget fails the run.
 # Run:  bash apps/ios/App/Tools/board_bench.sh [xcodebuild settings…]
 # Env:  SIM=<udid> uses a booted simulator; otherwise the run makes one and deletes it when it ends.
 #       DERIVED_DATA=<path> builds there and leaves the build, which is not a release's; otherwise a folder of the run's own.
@@ -42,7 +42,7 @@ python3 Tools/generate_project.py >/dev/null || exit 1
 # about four.
 env IOS_SENTRY_DSN="${IOS_SENTRY_DSN:-https://nonproduction@example.invalid/1}" TEST_RUNNER_WM_BOARD_BENCH=1 \
   perl -e 'alarm shift; exec @ARGV' 4200 xcodebuild test -project Windmill.xcodeproj -scheme Windmill -configuration Release \
-  ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES WM_ROADMAP_ROOM_ENABLED=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG' \
+  ONLY_ACTIVE_ARCH=YES ENABLE_TESTABILITY=YES 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG' \
   -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$derived" -parallel-testing-enabled NO \
   -only-testing:WindmillTests/BoardBenchmarks -only-testing:WindmillUITests/RoadmapBoardBenchmarks "$@" 2>&1 \
   | tee "${BOARD_BENCH_LOG:-/dev/null}" \
