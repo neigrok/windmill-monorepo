@@ -427,15 +427,18 @@ export class RoadmapCoach {
   }
 
   // A run that rejected: the engine reported the host's fault once. A turn whose record the host opened and never handed
-  // the engine is taken back, so no record stays running and the question returns to the field.
+  // the engine is taken back, so no record stays running and the question returns to the field; one whose taking back the
+  // record refused stands, failed.
   async broke(error, live) {
     if (this.running !== live) return;
     const { lease } = live;
     if (!lease.opened && !lease.withdrawn && lease.tools !== null) {
       try {
         await this.host.withdraw(lease);
-        this.setDraft(live.question);
-        this.publish({ withdrawn: this.withdrawnOf(live) });
+        if (lease.withdrawn) {
+          this.setDraft(live.question);
+          this.publish({ withdrawn: this.withdrawnOf(live) });
+        }
       } catch (withdrawing) {
         this.storageFault(withdrawing);
       }

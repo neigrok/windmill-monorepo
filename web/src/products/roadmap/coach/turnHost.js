@@ -395,14 +395,14 @@ export class RoadmapTurnHost {
     }
   }
 
-  // An end the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared. Where the record
-  // refuses even that, the mark lets go of the turn, for another device's sweep to end, and the turn is the host's no
-  // more. It answers whether the record took the end itself.
-  async settle(lease, end) {
-    for (const action of [end, new FailTurn(lease.turn.coach)]) {
+  // A turn's end or withdrawal the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared.
+  // Where the record refuses even that, the mark lets go of the turn, for another device's sweep to end, and the turn is
+  // the host's no more. It answers whether the record took the write asked.
+  async settle(lease, ending) {
+    for (const action of [ending, new FailTurn(lease.turn.coach)]) {
       try {
         await this.run(lease, action);
-        return action === end;
+        return action === ending;
       } catch (error) {
         if (!(error instanceof TurnRecordRefused)) throw error;
       }
@@ -411,13 +411,13 @@ export class RoadmapTurnHost {
     throw new HostUnavailable('let-go');
   }
 
-  // A turn refused before its answer began never happened: its records go, held as any roadmap delete is.
+  // A turn refused before its answer began never happened: its records go, held as any roadmap delete is. Where the record
+  // refuses that, the turn stands, failed as a refused end leaves it, and is not withdrawn.
   async withdraw(lease) {
     this.stopTrailing(lease);
-    lease.withdrawn = true;
     try {
-      await this.run(lease, new WithdrawTurn(lease.turn));
-      lease.threadStands = this.records(lease.binding).read(RoadmapScopes.account, (read) => read.repository(CoachThread).find(lease.turn.thread, 'drawn') !== null);
+      lease.withdrawn = await this.settle(lease, new WithdrawTurn(lease.turn));
+      if (lease.withdrawn) lease.threadStands = this.records(lease.binding).read(RoadmapScopes.account, (read) => read.repository(CoachThread).find(lease.turn.thread, 'drawn') !== null);
     } finally {
       if (this.current === lease) this.current = null;
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);

@@ -446,7 +446,30 @@ test('a text write a pause left that the record refuses is reported once, as the
     { state: 'failed', marks: [], reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'invalid' }]] });
 });
 
-test('a turn whose opening throws after its records opened is taken back; a refusal of that taking back is reported once, by the host, and never also as storage', async (t) => {
+test('a turn refused before its answer began whose taking back the record refuses stands, failed, its state alone with its mark cleared: its question stays in the conversation, its refusal is said, and it is reported once', async (t) => {
+  const { a, tree } = await sailing(t);
+  const allowance = { ...okAllowance, code: 'subject_exhausted', remaining: '0', resetsAt: 1_790_000_000_000 };
+  const { coach, told } = coachOver(a, playedAi([async () => ({ failure: { source: 'text', code: 'subject_exhausted', status: 402, admission: 'none', allowance } })]));
+  coach.enterRoom(await openRoom(t, a, tree));
+  const seated = coach.host.records.bind(coach.host);
+  coach.host.records = (binding) => {
+    const records = seated(binding);
+    const act = records.act.bind(records);
+    records.act = (action) => (action instanceof WithdrawTurn ? Promise.resolve({ kind: 'refused', refusal: { kind: 'other', refused: { code: 'stale' } } }) : act(action));
+    return records;
+  };
+  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await settle(coach);
+  const { refusal, draft, withdrawn } = coach.getSnapshot();
+  const answer = messageOf(a, turn.coach);
+  assert.deepEqual({ person: messageOf(a, turn.person)?.text, state: answer.state, recorded: answer.refusal, marks: marks(a), refusal, draft, withdrawn,
+    turns: told.events.filter(([name]) => name === 'roadmap_coach_turn').map(([, props]) => [props.state, props.code]),
+    reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    person: 'Where do I start?', state: 'failed', recorded: null, marks: [], refusal: { state: 'allowance', resetsAt: 1_790_000_000_000 }, draft: '', withdrawn: null,
+    turns: [['failed', 'subject_exhausted']], reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
+});
+
+test('a turn whose opening throws after its records opened is taken back; where the record refuses that it stands, failed, its mark cleared, and the refusal is reported once, by the host, and never also as storage', async (t) => {
   const { a, tree } = await sailing(t);
   const { coach, told } = coachOver(a, playedAi([]));
   coach.enterRoom(await openRoom(t, a, tree));
@@ -463,11 +486,13 @@ test('a turn whose opening throws after its records opened is taken back; a refu
     records.act = (action) => (action instanceof WithdrawTurn ? Promise.resolve({ kind: 'refused', refusal: { kind: 'other', refused: { code: 'stale' } } }) : act(action));
     return records;
   };
-  await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
   await settle(coach);
-  assert.deepEqual({ fault: coach.getSnapshot().fault, reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
-    fault: 'no-answer', reports: [['TypeError', 'agent-host', { operation: 'agent-host' }],
-      ['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
+  const { fault, draft, withdrawn } = coach.getSnapshot();
+  assert.deepEqual({ person: messageOf(a, turn.person)?.text, state: messageOf(a, turn.coach).state, marks: marks(a), fault, draft, withdrawn,
+    reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    person: 'Where do I start?', state: 'failed', marks: [], fault: 'no-answer', draft: '', withdrawn: null,
+    reports: [['TypeError', 'agent-host', { operation: 'agent-host' }], ['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
 });
 
 test('the earlier conversation a turn carries: its last 24 turns, oldest first, within 24,000 bytes, without the turn\'s own messages and without a turn taken back', async (t) => {
