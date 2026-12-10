@@ -63,7 +63,7 @@ python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server -
 ```
 
 The ports are, in this order, the backend's, the AI service's, the provider's, the AI service's internal and the phone's
-origin; a port already taken stops the run before it starts anything. At its end and on TERM, INT or HUP the run removes
+origin; a port already taken stops the run before it starts anything. At its end and on TERM, INT, HUP or ALRM the run removes
 its session file, then stops the processes it started by their process groups and drops its databases; a run killed
 with SIGKILL leaves them, as the Talk stack's README says.
 
@@ -98,9 +98,9 @@ node node_modules/vite/bin/vite.js build --outDir <folder> --emptyOutDir
 ```
 
 With no `--command-file` the stack runs no suite: it prints `serving` with its two origins and the session file, and stays
-up until it is sent TERM, INT or HUP or `--suite-seconds` pass. It then removes what it made, the session file with it,
-writes `evidence.json`, and fails only where a client sent a backend credential toward the AI service or a log holds the
-session, a pass or an installation credential.
+up until it is sent TERM, INT, HUP or ALRM or `--suite-seconds` pass. It then removes what it made, the session file with
+it, writes `evidence.json`, and fails only where a client sent a backend credential toward the AI service or a `.log` or
+`.json` file in its scratch folder holds the session, a pass or an installation credential.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \

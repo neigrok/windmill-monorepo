@@ -752,6 +752,13 @@ events, 505 of them the room's, and every Roadmap row of the table above arrives
 `RoadmapIntegrationFlowTests`, against the verify skill's backend, posts `roadmap_verb` (open, publish, copy, link),
 `roadmap_export` (open and saved, door menu), `roadmap_gallery` (open, load available, copy), `fork_attempt` and
 `fork_claim` with mode browse and `roadmap_sheet` (switch, door gallery), each with only the labels its row names.
+The room's drive against `tools/roadmap-e2e/drive_stack.py` (the verify skill's "The iOS Roadmap room against the
+backend") runs the end-to-end cases of the roadmap spec's §10 and keeps each case's events, write lines and Sentry events.
+Each case fails unless every event its steps name arrived, and fails where an event's labels or an envelope, its header's
+DSN aside, hold a title or step text the case wrote, an id its browsers planted, the email of an account the stack signed
+in, or `127.0.0.1` or `localhost`, the hosts every address of the stack names; a gallery read the server fails arrives as
+one report, operation `roadmap_gallery` and kind `http`. When the stack closes it searches every log and record it wrote
+for each session it signed in and each AI pass and installation credential, and fails the run on any.
 `-board roadmap-unreadable` forces `roadmap_read` (unexpected)
 and `-board roadmap-unwritable` `roadmap_write` (storage, write mark); each arrives at the envelope collector as one
 handled event with its allowlisted tags and no message, request, user, extra or breadcrumbs, beside its `client_error`

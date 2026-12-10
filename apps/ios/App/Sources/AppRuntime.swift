@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import DomainKit
 import JournalDomain
 import GymDomain
@@ -86,6 +87,8 @@ struct AppSettings {
   let scenario: String?
   let report: String?
   let codeFile: String?
+  // A roadmap's address a simulator's Debug launch hands the app (`-roadmap-link`), as the system hands it one the app claims.
+  let roadmapLink: URL?
   let automated: Bool
   let telemetryInfo: [String: Any]
   // TestFlight offers this build's successor.
@@ -105,8 +108,9 @@ struct AppSettings {
     scenario = argument("scenario")
     report = argument("report")
     codeFile = argument("code-file")
+    roadmapLink = argument("roadmap-link").flatMap(URL.init(string:))
     #else
-    board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil
+    board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
     #endif
     #if DEBUG && targetEnvironment(simulator)
     let coachAsked = argument("roadmap-coach") == "on"
@@ -191,6 +195,12 @@ final class AppRuntime {
     let storageDirectory = directory ?? URL.applicationSupportDirectory.appending(path: settings.board.map { "JournalBoards/\($0)" } ?? settings.scenario.map { "JournalVerification/\($0)" } ?? "WindmillSync")
     if directory == nil && ((settings.board != nil || settings.scenario != nil) && !settings.restoreBoard) { try? FileManager.default.removeItem(at: storageDirectory) }
     let keychainService = service ?? settings.board.map { "works.windmill.boards.\($0)" } ?? settings.scenario.map { "works.windmill.scenarios.\($0)" } ?? "works.windmill.app"
+    // A scenario launched afresh finds none of an earlier launch's sessions or AI installation, as it finds none of its storage.
+    if service == nil && settings.board == nil && settings.scenario != nil && !settings.restoreBoard {
+      for kept in [keychainService, keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: kept] as CFDictionary)
+      }
+    }
     tokens = KeychainTokenStore(service: keychainService, telemetry: telemetry)
     revocations = KeychainTokenStore(service: keychainService + ".signed-out-sessions", telemetry: telemetry)
     var installationSession: URLSession?

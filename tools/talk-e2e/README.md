@@ -30,9 +30,9 @@ named by `--database-prefix` (`wm_talk_e2e_`) on the Postgres socket in `/tmp`, 
 
 The run removes the session file first, then releases the origin's holds and connections, tells every process group it
 started (the backend's, the AI service's and the suite's) to stop at once and kills those still running 6 s later, then
-stops its listeners and drops its databases; once it has begun, a further TERM, INT or HUP is ignored. It does so at its
-own end and on TERM, INT or HUP, and so finishes inside the 10 s the house `timeout.sh` gives between its TERM and its
-KILL. A run killed with SIGKILL leaves them: stop the backend and the AI service still listening on its ports and the
+stops its listeners and drops its databases; once it has begun, a further TERM, INT, HUP or ALRM is ignored. It does so
+at its own end and on TERM, INT, HUP or ALRM (what `perl -e 'alarm shift; exec @ARGV'` sends), and so finishes inside the
+10 s the house `timeout.sh` gives between its TERM and its KILL. A run killed with SIGKILL leaves them: stop the backend and the AI service still listening on its ports and the
 suite's `xcodebuild`, drop the databases named by its prefix and delete `session.json` from its scratch folder.
 
 ## The provider

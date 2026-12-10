@@ -5,7 +5,7 @@
 # development key, the Rust AI service with its provider on loopback, and one origin in front of both through which
 # every byte of the phone passes. A stack starts only on ports no one holds, stops only the processes it started, drops
 # and creates the databases of its prefix, and removes them, its session file and its holds when it closes, on its own
-# end or on TERM, INT or HUP; it never reads a provider credential and never calls a provider.
+# end or on TERM, INT, HUP or ALRM; it never reads a provider credential and never calls a provider.
 import base64
 import getpass
 import hashlib
@@ -32,6 +32,7 @@ CALL = re.compile(r"^/v1/calls/[^/]+")
 ENVELOPE = re.compile(r"^/api/\d+/envelope/?$")
 ENVELOPE_MAX = 8 << 20
 STOP_WAIT = 6
+STOPPING = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGALRM)
 PG_PORT = os.environ.get("PGPORT", "5432")
 
 
@@ -49,6 +50,14 @@ def route(path):
     return CALL.sub("/v1/calls/{callId}", urllib.parse.urlsplit(path).path)
 
 
+# A JSON file only its owner may read from the moment it exists, a session's or a suite's variables: one there already
+# is narrowed before a byte is written.
+def private_json(path, value):
+    with open(path, "w", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
+        os.fchmod(file.fileno(), 0o600)
+        json.dump(value, file)
+
+
 # An account signed in by rows in the backend's own throwaway database: its id, its session and its email, written for a
 # suite as the journal suite's `-code-file` reads them.
 class Account:
@@ -58,8 +67,7 @@ class Account:
         self.email = email
 
     def write(self, path):
-        path.write_text(json.dumps({"account": self.id, "token": self.token, "email": self.email}))
-        os.chmod(path, 0o600)
+        private_json(path, {"account": self.id, "token": self.token, "email": self.email})
 
 
 # The network between the phone and the AI service's live door (`/v1/calls/…` WebSockets), as a suite breaks it: a cut
@@ -308,6 +316,8 @@ class LocalStack:
         self.backend_binary, self.ai_binary = backend_binary.resolve(), ai_binary.resolve()
         self.processes, self.servers, self.databases = [], [], []
         self.requests, self.leaks, self.removed, self.events, self.reports = [], [], [], [], []
+        # Every account signed in by the stack's rows, whose sessions no log may hold.
+        self.signed_in = []
         self.unreadable = 0
         self.network = Network()
         self.vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
@@ -319,12 +329,13 @@ class LocalStack:
                 if probe.connect_ex(("127.0.0.1", port)) == 0:
                     raise SystemExit("port " + str(port) + " is already taken; this run starts nothing on it")
 
-    # TERM, INT and HUP end the run as its own end does, through the caller's `finally`.
+    # TERM, INT, HUP and ALRM end the run as its own end does, through the caller's `finally`: ALRM is what a run bounded
+    # by `perl -e 'alarm shift; exec @ARGV'` receives.
     @staticmethod
     def stop_on_signals():
         def stop(number, frame):
             raise SystemExit("stopped by signal " + str(number))
-        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for number in STOPPING:
             signal.signal(number, stop)
 
     # A line of the stack's own part's log (`origin`, `provider`, `stack`), which names no id, word or credential.
@@ -409,6 +420,7 @@ class LocalStack:
         self.sql(self.rest, "INSERT INTO users(id,email) VALUES ('" + account.id + "','" + account.email + "'); "
                  "INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(account.token.encode()).hexdigest()
                  + "','" + account.id + "'," + str(expires) + ")")
+        self.signed_in.append(account)
 
     # The suite's command, an argv list, in a process group of its own that `close` stops too, with `values` in its
     # environment and in the `TEST_RUNNER_` copies Xcode forwards; its exit code, or 124 where it ran past `seconds`.
@@ -418,8 +430,7 @@ class LocalStack:
         try:
             return suite.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
-            os.killpg(suite.pid, signal.SIGKILL)
-            suite.wait(timeout=30)
+            self.halt([suite])
             self.log("stack", "the suite ran past its time")
             return 124
 
@@ -476,16 +487,16 @@ class LocalStack:
         self.reports += reports
 
     # The session file first, then the holds and every connection, every process the run started, every listener and every
-    # database it created. A further TERM, INT or HUP is ignored once it has begun. Each part is tried whatever the one
-    # before did; the first failure is raised.
+    # database it created. A further TERM, INT, HUP or ALRM is ignored once it has begun. Each part is tried whatever the
+    # one before did; the first failure is raised.
     def close(self):
         if self.closed:
             return
         self.closed = True
-        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for number in STOPPING:
             signal.signal(number, signal.SIG_IGN)
         failures = []
-        steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close, self.stop]
+        steps = [lambda: self.session_file.unlink(missing_ok=True), self.network.close, lambda: self.halt(self.processes)]
         steps += [lambda server=server: (server.shutdown(), server.server_close()) for server in self.servers]
         steps += [lambda name=name: self.drop(name) for name in reversed(self.databases)]
         for step in steps:
@@ -496,14 +507,15 @@ class LocalStack:
         if failures:
             raise SystemExit("the stack could not close: " + str(failures[0]))
 
-    # Every process group the run started told TERM at once, and those still running after STOP_WAIT told KILL, so a stop
-    # fits inside the 10 s timeout.sh gives before its own KILL.
-    def stop(self):
-        running = [process for process in self.processes if process.poll() is None]
+    # Each process's group told TERM at once, and those still running after STOP_WAIT told KILL, so a stop fits inside the
+    # 10 s timeout.sh gives before its own KILL. A group gone meanwhile is passed over: macOS answers EPERM, not ESRCH, for
+    # a group left with only its exited leader, not yet reaped.
+    def halt(self, processes):
+        running = [process for process in processes if process.poll() is None]
         for process in running:
             try:
                 os.killpg(process.pid, signal.SIGTERM)
-            except ProcessLookupError:
+            except (ProcessLookupError, PermissionError):
                 pass
         deadline = time.monotonic() + STOP_WAIT
         while time.monotonic() < deadline and any(process.poll() is None for process in running):
@@ -512,7 +524,7 @@ class LocalStack:
             if process.poll() is None:
                 try:
                     os.killpg(process.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
                 process.wait(timeout=5)
 

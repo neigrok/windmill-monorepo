@@ -157,14 +157,16 @@ class RoomStack(LocalStack):
                 return False
         return read.returncode == 0
 
-    # What the run leaves to judge it by. Every log the stack writes, the services', the web origin's, the seed's and the
-    # suite's, is searched for the session, for a pass signed and for a credential issued.
+    # What the run leaves to judge it by. Every log and record the stack wrote in its scratch folder, in any folder there,
+    # the services', the web origin's, the seed's and the suite's among them, is searched for each session it signed in,
+    # for a pass signed and for a credential issued.
     def evidence(self):
-        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")))
+        logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.rglob("*")) if path.suffix in (".log", ".json"))
         backend = (self.scratch / "backend.log").read_text(errors="replace")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name.startswith(("roadmap_coach_", "roadmap_proposal_")))
-        return {"leaks": self.leaks, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
+        return {"leaks": self.leaks, "sessionLogged": any(account.token in logs for account in self.signed_in),
+                "passLogged": any(value in logs for value in self.passes),
                 "credentialLogged": any(value in logs for value in self.credentials),
                 "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "requests": len(self.requests), "coachEvents": {name: names.count(name) for name in coach}}

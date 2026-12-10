@@ -771,7 +771,9 @@ final class RoadmapModel {
     treeScopes.keep(Set(overlays.keys))
     account = RoadmapAccount(trees)
     seat = reading
-    landed.remembered.merge(trees.map { ($0.id, $0) }) { _, read in read }
+    // A roadmap whose tree holds no meta names nothing: one deleted elsewhere reads so while its delete reaches the phone
+    // scope by scope, its tree ended before the list lets it go, and the copy read before keeps its names for Set Aside.
+    landed.remembered.merge(trees.filter { $0.meta != nil }.map { ($0.id, $0) }) { _, read in read }
     let listed = roadmaps
     roadmaps = account.list()
     // §6 The landing note of a roadmap gone from the person's list goes whole, so a roadmap that never opens again keeps

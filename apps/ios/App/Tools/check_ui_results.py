@@ -22,6 +22,21 @@ EXPECTED_SKIPS = {
         "requires tools/coach-e2e/room_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testASentenceInTheNewStepFormFillsTheDraftThroughTheStack"):
         "requires tools/coach-e2e/room_stack.py",
+    **{(suite, case): "requires tools/roadmap-e2e/drive_stack.py" for suite, case in (
+        ("RoadmapIntegrationFlowTests", "testASharedLinkOpensOnACoverInTheAppSignedOut"),
+        ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicOnThePhoneOpensInABrowserSignedOut"),
+        ("RoadmapIntegrationFlowTests", "testAGalleryTheServerFailsReportsUnderItsNameAndTryAgainReadsIt"),
+        ("RoadmapCoachIntegrationFlowTests", "testCoachsDirectWriteAndItsUndoEachReachABrowser"),
+        ("RoadmapCoachIntegrationFlowTests", "testAProposalAppliedAwayFromTheServerLandsOnceThePhoneIsBack"),
+        ("RoadmapCoachIntegrationFlowTests", "testASignedOutConversationJoinsTheAccountAtSignIn"),
+        ("RoadmapSyncIntegrationFlowTests", "testARoadmapMadeSignedOutJoinsTheAccountAtSignIn"),
+        ("RoadmapSyncIntegrationFlowTests", "testABrowserAndThePhoneEditOneRoadmapAtOnce"),
+        ("RoadmapSyncIntegrationFlowTests", "testChangesMadeAwayToARoadmapDeletedElsewhereAreSetAside"),
+        ("RoadmapSyncIntegrationFlowTests", "testADeleteHeldWhenTheAppLeavesLandsAndItsUndoGoesWithIt"),
+        ("RoadmapSyncIntegrationFlowTests", "testAPlanPastedIntoNewRoadmapIsPlanted"),
+        ("RoadmapSyncIntegrationFlowTests", "testStepsPastedIntoARoadmapAreTakenBackByUndo"),
+        ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
+    )},
     **{("GymCoachIntegrationFlowTests", case): "requires tools/coach-e2e/gym_stack.py" for case in (
         "testAQuestionIsAnsweredAndItsCallsWriteOnThePhone",
         "testAPictureIsSeenAndStopEndsTheTurn",

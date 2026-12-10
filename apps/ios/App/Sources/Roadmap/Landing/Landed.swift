@@ -25,8 +25,8 @@ extension RoadmapModel {
     var setAside = SetAside()
     var listOpen = false
     var asksDiscardAll = false
-    // Every roadmap read since the account last changed, as last read: what names a change set aside in a roadmap since
-    // deleted elsewhere, of which the phone keeps nothing.
+    // Every roadmap read with its meta since the account last changed, as last read so: what names a change set aside in
+    // a roadmap since deleted elsewhere, of which the phone keeps nothing.
     @ObservationIgnored var remembered: [String: RoadmapTree] = [:]
 
     struct Line: Identifiable, Equatable {
