@@ -115,8 +115,8 @@ One `NavigationStack`, no `TabView`.
   own verbs, the same *Guide*, *Kinds* and *Activity* `ControlGroup` over *Export* (07.11b).
 
 `AppModel.Room` gains `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* draws the Roadmap
-window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)): it opens the room
-where the build carries it, and elsewhere its plate says *On the web* and it opens the roadmap on the web.
+window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which opens the
+room.
 
 ## Coach is on the open screen
 

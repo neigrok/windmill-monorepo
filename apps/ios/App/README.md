@@ -74,7 +74,7 @@ Nothing about Windmill One is shown while signed out, and no buy control appears
 non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
-gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
+every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
 take `roadmapRunner`, which holds a removal for the engine's nine seconds. Writes made anonymously stay
 local until adoption. Occupied accounts ask one question naming every room's work by kind
@@ -112,10 +112,9 @@ two-line row, the set row and fact tiles, the load field and reps wheel and the 
 (`NameField.swift`: a movement's through `exercise.name`, a routine's through `routine.name`), a movement's equipment
 field read through GymDomain's `Equipment` (`MovementEquipment.swift`), the rename sheet with its model extension, the one count formatter, the one date formatter (`GymDate`) and the Instant–Date bridge.
 
-The Roadmap room ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md), boards on the Roadmap file's iOS page) exists
-where the build setting `WM_ROADMAP_ROOM_ENABLED` is `YES`, as `project.yml` sets it for every build, and
-`AppSettings.roadmapRoom` reads it from the Info.plist. Without it the app has no `RoadmapModel`, no Roadmap row in the room
-menu, a Roadmap window on Where to start? that opens the roadmap on the web, and an engine that subscribes no roadmap scope. `Sources/Roadmap/RoadmapModel.swift` observes the
+The Roadmap room ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md), boards on the Roadmap file's iOS page) is in
+every build, and `AppModel.roadmap` holds its model: none only for an `AppModel` made with no runtime, as unit tests make
+it. `Sources/Roadmap/RoadmapModel.swift` observes the
 engine's views of every record of the person's roadmaps (`RoadmapModel.Records`, one view a type in each roadmap's tree scope
 and in their overlay of it, the marks, the pointers and the workspace's subtasks, links and notes) and reads them through
 `RoadmapDomain`: the list from `RoadmapAccount.list()`, each roadmap as
@@ -1068,8 +1067,8 @@ holds for it at that moment, another surface's included, and its source when it 
 is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
-The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
-exists, with the current room checked; the separate account button opens You. The last room persists across launches. The
+The room seat is a native menu of the three rooms (`AppModel.Room`), Journal · Gym · Roadmap, with the current room
+checked; the separate account button opens You. The last room persists across launches. The
 introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
 marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch`). The `windmillIntroductionShown` an
 updated install can carry does not say the introduction was presented and is not read, so that install presents once. A door
@@ -1082,10 +1081,8 @@ presents it again. The launch decides once for the process, and the replay from 
 the introduction a phone holding work opens its room, and a phone holding nothing stands on Where to start?
 (`WhereToStart.swift`, Shell
 [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which draws every room as an arched
-stained-glass window, Roadmap, Journal and Gym from the left, each one button named by its room. Journal's and Gym's
-open their rooms. Roadmap's opens its room where the build carries it; elsewhere its plate says *On the web*, it is a
-link, and it opens `/roadmap` at the server's origin in the browser (`AppModel.openFromStart`), one open for one tap:
-until the system refuses the open or the app is in the background or active again, a further tap does nothing. `WhereToStart.Windows`
+stained-glass window, Roadmap, Journal and Gym from the left, each one button named by its room that opens the room
+(`AppModel.openRoom`). `WhereToStart.Windows`
 sizes the windows from the screen and the measured words: each stands by its left edge, 12 pt from the screen's sides
 and 6 pt apart; a picture box gives up height to the words, cut top and bottom by each picture's own share; and the
 three plates draw their words at one scale, the one that stands the widest inside its plate. Under the windows the
