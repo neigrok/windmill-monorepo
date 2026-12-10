@@ -7,10 +7,10 @@ Windmill is one brand with three self-growth products:
 - **gym** — a training log.
 
 One shared backend serves all three behind one account and one paid line; each surface presents the
-products it carries as one superapp. Web carries all three products. Android carries gym only
-(Kotlin/Compose, modules `:app` `:platform` `:gym`). iOS carries journal and gym: `apps/ios` holds the
-engine client, the domain kit, the app (`apps/ios/App`, on TestFlight) and a dev-only probe app. Every
-surface writes gym and journal data through the sync engine.
+products it carries as one superapp. Web and iOS carry all three products; Android carries gym only
+(Kotlin/Compose, modules `:app` `:platform` `:gym`). `apps/ios` holds the engine client, the domain
+kit, the app (`apps/ios/App`, on TestFlight) and a dev-only probe app. Every surface writes the data
+of the products it carries through the sync engine.
 
 The paid line — Windmill One — is one backend predicate, `Entitlements::hasWindmillOne`, read from the
 subscription service's copy. It cannot be bought: no surface holds a checkout, and `GET /v1/subscription`
