@@ -15,8 +15,9 @@ import SyncStore
 // replica change) pulls nothing. The next socket after a reconnect opens after the channel's own backoff, with its own
 // `k` and a 30 s ceiling, `k` reset once a socket has stayed open 30 s; a re-authentication that clears the pause opens
 // the next one at once, with `k` reset. A 401 at the handshake pauses the replica; a 426 at the handshake carries no body,
-// so it reconnects like any refusal, and the channel stops once a hello, push or pull has required the upgrade. When the
-// loops run, a reader task per socket receives its frames; in step mode the caller receives them.
+// so it reconnects like any refusal, and the channel stops once a hello, push or pull has required the upgrade. A socket
+// that opens, and each frame it delivers, say the server is heard. When the loops run, a reader task per socket receives
+// its frames; in step mode the caller receives them.
 
 package enum LiveStep: Sendable, Hashable {
   // Look again now: the socket was closed or replaced while this step waited, the seat changed during the handshake, or a
@@ -182,6 +183,7 @@ package actor LiveChannel {
       socket = Socket(
         connection: connection, replica: meta.replica, account: account, token: token, generation: generation, openedAt: now(),
         connectivity: connectivity, lifecycle: lifecycle, heardAt: now())
+      core.heard(answered: true)
       if core.config.drivesLoops { read(connection, generation: generation) }
       return await keep(meta)
     case .answered(.failed(let failure)) where failure.status == 401:
@@ -190,7 +192,7 @@ package actor LiveChannel {
       return (try? core.pauseAuth(meta.replica, sentUnder: token)) == true ? .paused : .again
     // A handshake's refusal carries no body, so a 426 here proves nothing: the pull it kicks hears the server's own
     // verdict, and a required upgrade ends the channel through `wanted`.
-    case .answered(.failed), .unreachable:
+    case .answered(.failed), .unreadable, .unreachable:
       return reopenLater()
     }
   }
@@ -261,6 +263,7 @@ package actor LiveChannel {
   func receive(_ frame: LiveFrame, generation: Int) async {
     guard let socket, socket.generation == generation else { return }
     self.socket?.heardAt = now()
+    core.heard(answered: true)
     switch frame {
     case .pong:
       self.socket?.pongDue = nil

@@ -104,17 +104,16 @@ struct TransportTests {
     ])
   }
 
-  // A 200 that is no push response, and no response at all, are both retried as the network is.
-  @Test func anUnreadableAnswerAndNoAnswerAreUnreachable() async throws {
+  // A 200 that is no push response is the server's answer the engine cannot read; no response at all is unreachable.
+  @Test func anUnreadableAnswerIsTheServersAndNoAnswerIsUnreachable() async throws {
     let garbled = Stub.transport("garbled.test") { _, _ in (200, #"{"serverTime": 1000}"#) }
     let silent = Stub.transport("silent.test") { _, _ in nil }
-    for reply in [await garbled.push(Self.request, token: SessionToken("t")), await silent.push(Self.request, token: SessionToken("t"))] {
-      guard case .unreachable = reply else { throw RigError("\(reply) is not unreachable") }
-    }
+    guard case .unreadable = await garbled.push(Self.request, token: SessionToken("t")) else { throw RigError("the 200 is not unreadable") }
+    guard case .unreachable = await silent.push(Self.request, token: SessionToken("t")) else { throw RigError("no answer is not unreachable") }
   }
 
   // §9.3: a push naming a command with scoped effects is answered within SCOPED_RESPONSE_MAX_BYTES of the body's actual
-  // UTF-8 bytes, or is unreachable and reported undecodable; any other push keeps its unbounded answer.
+  // UTF-8 bytes, or is unreadable and reported undecodable; any other push keeps its unbounded answer.
   @Test func anOptedPushIsAnsweredWithinItsBytes() async throws {
     let body = #"{"serverTime": 1000, "epoch": "épοch", "as": "A", "lastN": 5, "results": [{"n": 5, "s": "ok", "seq": 12, "write": []}]}"#
     let telemetry = TelemetryTests.Recorder()
@@ -127,8 +126,11 @@ struct TransportTests {
     let bytes = body.utf8.count
     #expect(bytes > body.count)
     for (limit, request, answered) in [(bytes, capture, true), (bytes - 1, capture, false), (bytes - 1, Self.request, true)] {
-      let reply = await opted(limit).push(request, token: SessionToken("t"))
-      if case .answered(.ok) = reply { #expect(answered, "\(limit)") } else { #expect(!answered, "\(limit)") }
+      switch await opted(limit).push(request, token: SessionToken("t")) {
+      case .answered(.ok): #expect(answered, "\(limit)")
+      case .unreadable: #expect(!answered, "\(limit)")
+      case let reply: Issue.record("\(reply) at \(limit)")
+      }
     }
     let failures: [String] = telemetry.failures.map { failure in "\(failure.name) \(failure.kind ?? "")" }
     #expect(failures == ["sync_push decode"])

@@ -10,7 +10,7 @@ Gym load validation accepts finite normalized values; a load a write enters past
 past it stands until a write changes it. Explicit zero remains distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
 existing unavailable slots, and creates no technical failure or event. Existing set, target, fix and
 import actions retain their bounded outcome events and storage/transport failure reporters. Fresh
-sender hellos use the existing sync diagnostics. Loads, numeric buffers, metric values and raw
+sender hellos, and the hellos that ask an unreachable server again, use the existing sync diagnostics. Loads, numeric buffers, metric values and raw
 refusal text never enter telemetry properties.
 
 ## Configuration

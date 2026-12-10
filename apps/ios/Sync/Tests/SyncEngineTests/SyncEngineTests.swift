@@ -346,6 +346,89 @@ struct SyncEngineTests {
     #expect(try rig.engine.physNow() == Rig.startMs)
   }
 
+  // MARK: The reprobe
+
+  // A signed-out phone sends and pulls nothing of its own, so after a launch hello the edge answered 502 nothing else
+  // would ask Windmill again: a network change asks at once, and the answer turns the status back.
+  @MainActor @Test(.timeLimit(.minutes(1))) func aNetworkChangeAsksAnUnreachableWindmillAgainAtOnce() async throws {
+    let rig = try Rig(drivesLoops: true)
+    let status = rig.engine.status
+    rig.transport.willAnswerHello(502)
+    await rig.engine.start()
+    await rig.engine.settle()
+    #expect([status.online, status.unreachable, status.reachable] == [true, true, false])
+    rig.connectivity.set(online: false)
+    rig.connectivity.set(online: true)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+    while !status.reachable, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(1))
+      await rig.engine.settle()
+    }
+    #expect([status.online, status.unreachable, status.reachable] == [true, false, true])
+    #expect(rig.transport.calls == [.hello(token: nil), .hello(token: nil)])
+  }
+
+  // While Windmill cannot be reached a hello asks it again on the backoff ladder, though nothing waits to be sent or
+  // pulled: a second 502 draws a longer wait, and the hello it answers turns the status back.
+  @MainActor @Test(.timeLimit(.minutes(1))) func anUnreachableWindmillIsAskedAgainOnTheBackoffLadder() async throws {
+    let rig = try Rig(drivesLoops: true)
+    let status = rig.engine.status
+    rig.transport.willAnswerHello(502)
+    rig.transport.willAnswerHello(502)
+    rig.random.queue(raw: .max, count: 2)
+    await rig.engine.start()
+    await rig.clock.asleep(until: 1_000)
+    rig.clock.advance(ms: 1_000)
+    await rig.clock.asleep(until: 3_000)
+    await rig.engine.settle()
+    #expect([status.unreachable, status.reachable] == [true, false])
+    #expect(rig.transport.calls == [.hello(token: nil), .hello(token: nil)])
+    rig.clock.advance(ms: 2_000)
+    let deadline = ContinuousClock.now.advanced(by: .seconds(30))
+    while !status.reachable, ContinuousClock.now < deadline {
+      try await Task.sleep(for: .milliseconds(1))
+      await rig.engine.settle()
+    }
+    #expect([status.unreachable, status.reachable] == [false, true])
+    #expect(rig.transport.calls == [.hello(token: nil), .hello(token: nil), .hello(token: nil)])
+  }
+
+  // The flip is paced by the ladder: a server that answers hellos and turns unreachable again within 30 s is asked ever
+  // more slowly, the ladder starting afresh once it has been heard 30 s on end, or at a network change. Nothing is asked
+  // while it is heard, or while the phone is offline.
+  @Test func theReprobeLadderStartsAfreshOnlyOnceTheServerIsHeardAWhile() async throws {
+    let rig = try Rig()
+    let unreachable = {
+      rig.transport.willAnswerHello(502)
+      _ = await rig.engine.hello(token: nil)
+    }
+    #expect(await rig.engine.prober.step() == .idle)
+    rig.random.queue(raw: .max, count: 4)
+    await unreachable()
+    #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
+    rig.clock.advance(ms: 1_000)
+    #expect(await rig.engine.prober.step() == .again)
+    #expect(await rig.engine.prober.step() == .idle)
+
+    rig.clock.advance(ms: 29_999)
+    await unreachable()
+    #expect(await rig.engine.prober.step() == .wait(ms: 2_000))
+    rig.clock.advance(ms: 2_000)
+    #expect(await rig.engine.prober.step() == .again)
+    #expect(await rig.engine.prober.step() == .idle)
+
+    rig.clock.advance(ms: 30_000)
+    await unreachable()
+    #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
+    rig.connectivity.set(online: false)
+    #expect(await rig.engine.prober.step() == .idle)
+    rig.transport.willAnswerHello(502)
+    rig.connectivity.set(online: true)
+    #expect(await rig.engine.prober.step() == .again)
+    #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
+    #expect(rig.transport.calls == Array(repeating: .hello(token: nil), count: 6))
+  }
+
   // MARK: Two devices over one server
 
   struct Device {

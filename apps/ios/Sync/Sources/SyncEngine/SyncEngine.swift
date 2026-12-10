@@ -53,6 +53,7 @@ public final class SyncEngine: Replica {
   package let puller: Puller
   package let live: LiveChannel
   package let sweeper: Sweeper
+  package let prober: Prober
   let loops = Mutex(Loops())
   let holdingsByAccount = Mutex<[String: [String: HelloResponse.Holding]]>([:])
 
@@ -88,6 +89,7 @@ public final class SyncEngine: Replica {
     puller = Puller(core: core, transport: transport)
     live = LiveChannel(core: core, transport: transport, puller: puller)
     sweeper = Sweeper(core: core)
+    prober = Prober(core: core, transport: transport)
     let (hub, changes) = (hub, core.publisher.changes)
     loops.withLock { $0.tasks.append(Task { @MainActor in await hub.run(changes) }) }
     connectivity.onChange { [weak core] _ in
@@ -112,19 +114,17 @@ public final class SyncEngine: Replica {
     if let pending = try? core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) {
       _ = try? await continueSignIn(as: pending)
     } else {
-      let seat = try? core.seat()
-      let account = seat?.state == .bound && seat?.authPaused == false ? seat?.account : nil
-      _ = await hello(token: account.flatMap { core.tokens.token(for: $0) })
+      _ = await hello(token: core.seatToken())
     }
     core.pullWants.all()
     guard core.config.drivesLoops else { return }
-    let (sender, releaser, puller, live, sweeper) = (sender, releaser, puller, live, sweeper)
+    let (sender, releaser, puller, live, sweeper, prober) = (sender, releaser, puller, live, sweeper, prober)
     loops.withLock { loops in
       guard !loops.started else { return }
       loops.started = true
       loops.tasks += [
         Task { await sender.run() }, Task { await releaser.run() }, Task { await puller.run() }, Task { await live.run() },
-        Task { await sweeper.run() },
+        Task { await sweeper.run() }, Task { await prober.run() },
       ]
     }
   }
@@ -749,6 +749,13 @@ final class EngineCore: Sendable {
     try storageRead { tx in try tx.meta(of: tx.activeReplica()) }
   }
 
+  // The token a hello of the seat goes under: its account's while the active replica is bound to it and not paused, and
+  // none otherwise.
+  func seatToken() -> SessionToken? {
+    guard let seat = try? seat(), seat.state == .bound, !seat.authPaused, let account = seat.account else { return nil }
+    return tokens.token(for: account)
+  }
+
   // The central read/write boundaries report only storage failures, preserving product/body errors as thrown.
   func storageRead<T>(_ body: (StoreTransaction) throws -> T) throws -> T {
     try storageOperation { try store.read(body) }
@@ -773,6 +780,7 @@ final class EngineCore: Sendable {
     case .answered(.ok): properties = ["outcome": "ok"]
     case .answered(.failed(let failure)):
       properties = ["outcome": "failed", "failure_kind": "http", "status": String(failure.status)]
+    case .unreadable: properties = ["outcome": "failed", "failure_kind": failureKind ?? "decode"]
     case .unreachable: properties = ["outcome": "failed", "failure_kind": failureKind ?? "transport"]
     }
     telemetry.event(name, properties: properties, durationMs: max(0, clock.wall.reading().mono - start))
@@ -839,11 +847,14 @@ final class EngineCore: Sendable {
   }
 
   // Whether the server answers, as the web engine's `connection` learns it: a request that ends with no answer, past its
-  // deadline or with a 5xx marks it unreachable until one is answered, and a request stopped tells nothing.
+  // deadline or with a 5xx marks it unreachable until the server is heard again, by an answer below 500, a 200 the engine
+  // cannot read among them, or by the live socket opening or delivering a frame; a request stopped tells nothing. Each
+  // change wakes the prober, which asks again while the server stays unreachable.
   func heard(answered: Bool) {
     let unreachableNow = !answered
     guard unreachable.exchange(unreachableNow, ordering: .relaxed) != unreachableNow else { return }
     publish(\.status)
+    wakes.prober.kick()
   }
 
   // What the store does not hold changed: the status (connectivity, an upgrade required), or the first pulls (the
@@ -998,5 +1009,78 @@ package final class Sweeper: Sendable {
     } catch {
       return .wait(ms: Constants.backoffBaseMs)
     }
+  }
+}
+
+// MARK: - The reprobe
+
+package enum ProberStep: Sendable, Hashable {
+  // Look again now: a hello has just been answered, or has not.
+  case again
+  // The server answers, or nothing may ask it now (offline, in the background, an upgrade required): wait for a kick.
+  case idle
+  // The server cannot be reached: ask it again in `ms`, or at a kick.
+  case wait(ms: Int64)
+}
+
+// While the server is marked unreachable (`EngineCore.heard`), a hello asks it again on the backoff ladder, so the status
+// turns back even on a phone whose loops have nothing to send or pull; a network change asks at once, on a fresh ladder.
+// The ladder starts afresh too once the server has been heard `settledMs` on end, so a server that answers hellos and
+// fails the rest is asked ever more slowly, and the status turns no faster than the ladder.
+package actor Prober {
+  static let settledMs: Int64 = 30_000
+
+  let core: EngineCore
+  let transport: any SyncTransport
+  var backoff = Backoff()
+  var due: Int64?
+  var network: Int
+  // When the server was first seen heard in this stretch of it being heard.
+  var heardSince: Int64?
+
+  init(core: EngineCore, transport: any SyncTransport) {
+    self.core = core
+    self.transport = transport
+    network = core.connectivityGeneration.withLock { $0 }
+  }
+
+  package nonisolated var wake: Wake { core.wakes.prober }
+
+  func run() async {
+    while !Task.isCancelled {
+      let seen = wake.kicks
+      switch await step() {
+      case .again: continue
+      case .idle: await wake.wait(past: seen)
+      case .wait(let ms): await wake.wait(past: seen, atMost: .milliseconds(ms), clock: core.clock.sleeper)
+      }
+    }
+  }
+
+  // Asks the server under the seat's token once the next hello is due, or answers how long until it is.
+  package func step() async -> ProberStep {
+    let mono = core.clock.wall.reading().mono
+    let network = core.connectivityGeneration.withLock { $0 }
+    if network != self.network {
+      self.network = network
+      backoff.reset()
+      due = mono
+    }
+    guard core.unreachable.load(ordering: .relaxed) else {
+      heardSince = heardSince ?? mono
+      due = nil
+      return .idle
+    }
+    if let heardSince, mono - heardSince >= Self.settledMs { backoff.reset() }
+    heardSince = nil
+    guard core.isForeground, core.connectivity.isOnline, !core.upgradeRequired else { return .idle }
+    let due = self.due ?? mono + backoff.next(ceilingMs: core.backoffCeilingMs(), floorMs: 0, random: core.random)
+    guard due <= mono else {
+      self.due = due
+      return .wait(ms: due - mono)
+    }
+    self.due = nil
+    _ = await core.hello(transport: transport, token: core.seatToken())
+    return .again
   }
 }

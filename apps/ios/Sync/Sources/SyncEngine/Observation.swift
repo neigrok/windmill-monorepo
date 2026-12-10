@@ -616,7 +616,7 @@ public final class SyncStatus {
   public private(set) var upgradeRequired = false
   public private(set) var online = true
   // The server answered none of the engine's last requests: each ended with no answer, past its deadline or with a 5xx,
-  // until one is answered, whatever the network says.
+  // until the server is heard again, whatever the network says. The engine asks again on a backoff while it is not.
   public private(set) var unreachable = false
   public private(set) var pendingSignIn: String?
   public private(set) var ready = 0

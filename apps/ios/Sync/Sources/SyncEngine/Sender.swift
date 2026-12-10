@@ -156,7 +156,7 @@ package actor Sender {
       var failureKind = exchange.failureKind
       if case .answered(let answer) = reply, case .failed(let failure) = answer,
          failure.status == 409, !answer.isUnauthenticated(for: account), !failure.isRecoveryConflict {
-        reply = .unreachable
+        reply = .unreadable
         failureKind = "decode"
         core.telemetry.failure("sync_push", kind: "decode")
       }
@@ -168,7 +168,7 @@ package actor Sender {
         // undecodable answer does.
         core.telemetry.failure("sync_push", kind: "decode")
         core.recordPushFailure(request, .answered)
-        core.outcome("sync_push_outcome", reply: Reply<PushResponse>.unreachable, since: send.mono, failureKind: "decode")
+        core.outcome("sync_push_outcome", reply: Reply<PushResponse>.unreadable, since: send.mono, failureKind: "decode")
         return .backoff(ms: nextBackoff(floorMs: 0))
       }
       // A 400 or 413 was halved or refused, so the next push differs, and a conflict re-identifies; every other failure

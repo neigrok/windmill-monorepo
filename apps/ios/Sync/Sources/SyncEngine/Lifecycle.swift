@@ -133,7 +133,7 @@ extension SyncEngine {
       return holdsRecords
     case .answered(.failed(let failure)) where failure.status == 401: throw EngineError.unauthenticated
     case .answered(.failed(let failure)) where failure.requiresUpgrade: throw EngineError.upgradeRequired
-    case .answered(.failed), .unreachable: throw EngineError.unreachable
+    case .answered(.failed), .unreadable, .unreachable: throw EngineError.unreachable
     }
   }
 

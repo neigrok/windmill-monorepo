@@ -272,10 +272,11 @@ struct Wakes: Sendable {
   let puller = Wake()
   let live = Wake()
   let sweeper = Wake()
+  let prober = Wake()
 
   // Connectivity, foreground and re-authentication: every loop looks again.
   func kickAll() {
-    for wake in [sender, releaser, puller, live] { wake.kick() }
+    for wake in [sender, releaser, puller, live, prober] { wake.kick() }
   }
 }
 

@@ -546,6 +546,40 @@ struct ObservationTests {
     #expect(rig.transport.pulls.count == 4)
   }
 
+  // The server is heard by more than a well-formed answer: a 200 whose body the engine cannot read is still the server's,
+  // and so are a live socket that opens and the frames it delivers. Each turns Windmill reachable again after a 502.
+  @MainActor @Test(.timeLimit(.minutes(1))) func anUnreadableAnswerAndTheLiveSocketSayTheServerIsHeard() async throws {
+    let rig = try Rig(account: "A")
+    let status = rig.engine.status
+    let shown = { [status.online, status.unreachable, status.reachable] }
+    let token = rig.tokens.token(for: "A")
+    let unreachable = {
+      rig.transport.willAnswerHello(502)
+      _ = await rig.engine.hello(token: token)
+      await rig.engine.settle()
+    }
+    await unreachable()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerHello(200, ["serverTime": 1000])
+    _ = await rig.engine.hello(token: token)
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    await unreachable()
+    let socket = FakeLiveConnection()
+    rig.transport.willOpenLive(socket)
+    #expect(await rig.engine.live.step() == .open(ms: 25_000))
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    await unreachable()
+    socket.deliver(.pong)
+    #expect(await rig.engine.live.receiveNext())
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+  }
+
   // A replica a sign-out kept whose device row no longer reads leaves the rest of the status to move on: the status keeps
   // the kept work it showed while the connection it shows changes, and the failure reports once, however many reads meet it.
   @Test func aKeptReplicaThatCannotBeReadLeavesTheRestOfTheStatusToMoveOn() async throws {
