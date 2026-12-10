@@ -9,7 +9,7 @@ use analytics_domain::{
 };
 use analytics_service::cycle::Health;
 use analytics_service::database::Lease;
-use analytics_service::report::{Clock, Made};
+use analytics_service::report::{Clock, Outcome};
 use analytics_service::send::Wake;
 use analytics_service::telemetry::Door;
 use analytics_service::{Pace, Service, rules_file, telemetry, unix_now};
@@ -160,9 +160,9 @@ async fn the_report_owed_is_made_once_at_nine_and_a_restart_half_a_minute_later_
         ),
         (
             Day(20_796),
-            Some(Made::Made { parts: 1 }),
+            Some(Outcome::Made { parts: 1 }),
             Ok(Door::Clock),
-            Some(Made::Exists),
+            Some(Outcome::Exists),
             None,
             true
         )
@@ -200,8 +200,8 @@ async fn a_service_down_at_nine_makes_the_latest_report_when_it_starts_and_never
     assert_eq!(
         made.map(|(clock, made)| (clock.covers.day, made)),
         [
-            (Day(20_798), Some(Made::Made { parts: 1 })),
-            (Day(20_800), Some(Made::Made { parts: 1 })),
+            (Day(20_798), Some(Outcome::Made { parts: 1 })),
+            (Day(20_800), Some(Outcome::Made { parts: 1 })),
         ]
     );
     assert_eq!(
@@ -236,7 +236,7 @@ async fn a_report_made_after_the_lock_was_lost_is_dropped_and_one_the_store_cann
 
     assert_eq!(
         (dropped.1, failed, wakes.try_recv().is_err()),
-        (Some(Made::Dropped), None, true)
+        (Some(Outcome::Dropped), None, true)
     );
     assert_eq!(
         [of(&lines, "report.make"), of(&lines, "store.read")],

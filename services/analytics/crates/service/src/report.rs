@@ -4,7 +4,7 @@ use crate::send::Wake;
 use crate::telemetry::{self, Door, Failure};
 use crate::{Pace, unix_now};
 use analytics_domain::{
-    DailyReport, Day, ReportClock, ReportKind, ReportReads, Source, TimeZone, UnixMillis,
+    DailyReport, Day, Observed, ReportClock, ReportKind, ReportReads, Source, TimeZone, UnixMillis,
 };
 use analytics_storage::Store;
 use analytics_telegram::Message;
@@ -27,7 +27,7 @@ pub struct Clock {
 // What the clock did about the report owed at an instant: made it, rendering in `parts`; found it kept, by this process
 // or another; or made it under a lock lost before its commit, which dropped it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Made {
+pub enum Outcome {
     Made { parts: usize },
     Exists,
     Dropped,
@@ -35,7 +35,8 @@ pub enum Made {
 
 impl Clock {
     // The longest the loop goes without progress, where `fenced` bounds fenced work: a wait of at most a cycle, then the
-    // clock, whether its report is kept and what the report reads, on a session of its own, and its fenced commit.
+    // clock, whether its report is kept and what the report reads, each a statement on a session of its own, and its
+    // fenced commit.
     pub fn bound(pace: Pace, fenced: Duration) -> Duration {
         pace.cycle + Store::CONNECT_DEADLINE + pace.statement * 3 + fenced
     }
@@ -61,18 +62,24 @@ impl Clock {
                 return;
             };
             if let Some((clock, made)) = asked
-                && made != Some(Made::Dropped)
+                && made != Some(Outcome::Dropped)
             {
                 known = Some((term, clock.covers.day));
             }
             progress.made();
-            // The next REPORT_AT, and at least each cycle, so a clock that jumped is caught within one.
-            let next = asked.map_or(unix_now(), |(clock, _)| clock.next);
-            let until = u64::try_from(next.0.saturating_sub(unix_now().0)).unwrap_or(0);
-            let wait = Duration::from_millis(until).min(self.pace.cycle);
+            // The next REPORT_AT, and at least each cycle so a clock that jumped is caught within one; after a failure of
+            // the store, a retry's wait.
+            let wait = match asked {
+                Some((clock, _)) => {
+                    let until = clock.next.0.saturating_sub(unix_now().0);
+                    let until = Duration::from_millis(u64::try_from(until).unwrap_or(0));
+                    until.clamp(Duration::from_millis(1), self.pace.cycle)
+                }
+                None => self.pace.retry,
+            };
             tokio::select! {
                 _ = stop.cancelled() => return,
-                _ = tokio::time::sleep(wait.max(Duration::from_millis(1))) => {}
+                _ = tokio::time::sleep(wait) => {}
             }
         }
     }
@@ -86,7 +93,14 @@ impl Clock {
         term: Term,
         at: UnixMillis,
         kept: Option<Day>,
-    ) -> Option<(ReportClock, Option<Made>)> {
+    ) -> Option<(ReportClock, Option<Outcome>)> {
+        // What the store answered for the clock's date: nothing asked, the date being known kept; kept; or not kept, with
+        // what the report reads and how many alerts this build left out.
+        enum Found {
+            Known,
+            Kept,
+            Unkept(Observed, usize),
+        }
         let started = Instant::now();
         let kind = ReportKind::Daily;
         let loaded = async {
@@ -99,20 +113,21 @@ impl Clock {
                 let clock = session.report_clock(&self.zone, at).await?;
                 let day = clock.covers.day;
                 if kept == Some(day) {
-                    return Ok((clock, None));
+                    return Ok((clock, Found::Known));
                 }
                 if session.reported(kind, day).await? {
-                    return Ok((clock, Some(None)));
+                    return Ok((clock, Found::Kept));
                 }
-                let observed = session.observe(&ReportReads::new(clock.covers, at)).await?;
-                Ok((clock, Some(Some(observed))))
+                let (observed, undecodable) =
+                    session.observe(&ReportReads::new(clock.covers, at)).await?;
+                Ok((clock, Found::Unkept(observed, undecodable)))
             }
             .await;
             session.close().await;
             loaded.map_err(|error| (Failure::StoreRead(Door::Clock), error, Some("report")))
         }
         .await;
-        let (clock, owed) = match loaded {
+        let (clock, found) = match loaded {
             Ok(loaded) => loaded,
             Err((failure, error, what)) => {
                 telemetry::store_failed(failure, error, "failed", what, None, started);
@@ -121,13 +136,13 @@ impl Clock {
             }
         };
         let period = clock.covers.day;
-        let (observed, undecodable) = match owed {
-            None => return Some((clock, None)),
-            Some(None) => {
-                said(Some(period), Ok(Made::Exists), started);
-                return Some((clock, Some(Made::Exists)));
+        let (observed, undecodable) = match found {
+            Found::Known => return Some((clock, None)),
+            Found::Kept => {
+                said(Some(period), Ok(Outcome::Exists), started);
+                return Some((clock, Some(Outcome::Exists)));
             }
-            Some(Some(observed)) => observed,
+            Found::Unkept(observed, undecodable) => (observed, undecodable),
         };
         telemetry::undecodable(Door::Clock, "alerts", undecodable);
         let report = DailyReport::new(clock.covers, at, &self.configured, &observed);
@@ -139,9 +154,9 @@ impl Clock {
             })
             .await;
         let made = match committed {
-            Fenced::Done(Some(_)) => Made::Made { parts },
-            Fenced::Done(None) => Made::Exists,
-            Fenced::Dropped => Made::Dropped,
+            Fenced::Done(Some(_)) => Outcome::Made { parts },
+            Fenced::Done(None) => Outcome::Exists,
+            Fenced::Dropped => Outcome::Dropped,
             Fenced::Failed(error) => {
                 let failure = Failure::StoreRecord(Door::Clock);
                 telemetry::store_failed(failure, error, "failed", None, None, started);
@@ -158,7 +173,7 @@ impl Clock {
             }
         };
         said(Some(period), Ok(made), started);
-        if let Made::Made { .. } = made {
+        if let Outcome::Made { .. } = made {
             self.wake.wake(Door::Clock);
         }
         Some((clock, Some(made)))
@@ -168,13 +183,13 @@ impl Clock {
 // The line of what the clock did about the report of `period` (spec §11): made, with its parts; found kept; dropped with
 // the lock; or a failure of the service's own database, `failed` or `unknown`, with its cause, after that failure's own
 // line. Never the zone, nor a number the report shows.
-fn said(period: Option<Day>, made: Result<Made, (&'static str, &str)>, started: Instant) {
+fn said(period: Option<Day>, made: Result<Outcome, (&'static str, &str)>, started: Instant) {
     let period = period.map(|day| day.to_string());
     let kind = ReportKind::Daily.as_str();
     let duration_ms = started.elapsed().as_millis() as u64;
     let door = Door::Clock.as_str();
     match made {
-        Ok(Made::Made { parts }) => tracing::info!(
+        Ok(Outcome::Made { parts }) => tracing::info!(
             operation = "report.make",
             product = "analytics",
             door,
@@ -185,7 +200,7 @@ fn said(period: Option<Day>, made: Result<Made, (&'static str, &str)>, started: 
             duration_ms,
             "made"
         ),
-        Ok(Made::Exists) => tracing::info!(
+        Ok(Outcome::Exists) => tracing::info!(
             operation = "report.make",
             product = "analytics",
             door,
@@ -195,7 +210,7 @@ fn said(period: Option<Day>, made: Result<Made, (&'static str, &str)>, started: 
             duration_ms,
             "exists"
         ),
-        Ok(Made::Dropped) => tracing::warn!(
+        Ok(Outcome::Dropped) => tracing::warn!(
             operation = "report.make",
             product = "analytics",
             door,
