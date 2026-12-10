@@ -13,8 +13,9 @@ struct WhereToStart: View {
   @State var rowWords = CGFloat.zero
   @State var foot = CGFloat.zero
 
-  // A build without the Roadmap room still draws its window, which leads to the roadmap on the web and says so.
+  // A build without the Roadmap room still draws its window, which leads to the roadmap on the web and says so in its tag.
   var roadmapOnTheWeb: Bool { model.roadmap == nil }
+  static let webTag: LocalizedStringResource = "On the web"
 
   var body: some View {
     GeometryReader { screen in
@@ -110,7 +111,7 @@ struct WhereToStart: View {
     let web = room == .roadmap && roadmapOnTheWeb
     return Button(action: { model.openFromStart(room) { openURL($0, completion: $1) } }, label: label)
       .buttonStyle(StartPress())
-      .accessibilityLabel(room.title).accessibilityValue(web ? String(localized: OnboardingPage.Location.web.label) : "")
+      .accessibilityLabel(room.title).accessibilityValue(web ? String(localized: Self.webTag) : "")
       .accessibilityAddTraits(web ? .isLink : []).accessibilityRemoveTraits(web ? .isButton : [])
       .accessibilityIdentifier("open-" + room.rawValue)
   }
@@ -138,7 +139,7 @@ struct WhereToStart: View {
     VStack(spacing: Windows.tagGap) {
       Text(room.title).font(ShellType.secondaryAction).foregroundStyle(ShellPalette.ink).frame(height: nameLine)
       if room == .roadmap && roadmapOnTheWeb {
-        Text(OnboardingPage.Location.web.label).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim).frame(height: tagLine)
+        Text(Self.webTag).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim).frame(height: tagLine)
       }
     }.lineLimit(1).fixedSize()
   }
@@ -164,7 +165,7 @@ struct WhereToStart: View {
     VStack(alignment: .leading, spacing: 0) {
       Text(room.title).font(ShellType.action).foregroundStyle(ShellPalette.ink)
       if room == .roadmap && roadmapOnTheWeb {
-        Text(OnboardingPage.Location.web.label).font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim)
+        Text(Self.webTag).font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim)
       }
     }.lineLimit(1).fixedSize()
   }

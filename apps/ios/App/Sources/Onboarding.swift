@@ -13,7 +13,6 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
      "End the day with a line or a page, in your own words.",
      "Two taps a set, and next time your numbers are already there."][rawValue]
   }
-  var location: Location? { [nil, .app, .app, .app][rawValue] }
   // A square stained-glass picture whose inscribed circle is the picture, and what it shows as VoiceOver reads it.
   var picture: String { ["onboarding/golden-hour", "onboarding/dusk", "onboarding/deep-night", "onboarding/dawn"][rawValue] }
   var scene: LocalizedStringResource {
@@ -25,17 +24,8 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
   // The lead rim of every first-run picture: these roundels, and the windows and rows of Where to start?.
   static let rim = Color("onboarding/rim")
 
-  // Where a page's room lives, as its tag says it: the app in hand wears the brand, the web the neutral capsule.
-  nonisolated enum Location {
-    case web, app
-    var label: LocalizedStringResource { self == .web ? "On the web" : "In this app" }
-    var ink: Color { self == .app ? ShellPalette.brand : ShellPalette.inkDim }
-    var ground: Color { self == .app ? ShellPalette.brandWash : ShellPalette.raised }
-    var edge: Color { self == .app ? ShellPalette.brand : ShellPalette.lineStrong }
-  }
-
   // Every page's column, between 24 pt gutters: a 9 pt top inset, the picture, a 26 pt gap, the text block (eyebrow,
-  // title, body, tag) and a 16 pt foot.
+  // title, body) and a 16 pt foot.
   static let gutter: CGFloat = 24
   static let topInset: CGFloat = 9
   static let gap: CGFloat = 26
@@ -199,7 +189,7 @@ struct OnboardingScreen: View {
       .accessibilityIdentifier("onboarding-picture").accessibilitySortPriority(30)
   }
 
-  // A page's words, centred under its picture: the room's eyebrow, the title, the body and where the room lives.
+  // A page's words, centred under its picture: the room's eyebrow, the title and the body.
   func words(_ item: OnboardingPage) -> some View {
     VStack(spacing: 10) {
       if let eyebrow = item.eyebrow {
@@ -219,13 +209,6 @@ struct OnboardingScreen: View {
           .accessibilityIdentifier("onboarding-body").accessibilitySortPriority(50)
         BalancedLines.widestWord(of: item.message)
       }.font(ShellType.body).tracking(-0.3)
-      if let location = item.location {
-        Text(location.label).font(ShellType.caption).foregroundStyle(location.ink).multilineTextAlignment(.center)
-          .padding(.horizontal, 10).padding(.vertical, 5)
-          .background(location.ground, in: Capsule())
-          .overlay(Capsule().stroke(location.edge, lineWidth: 1))
-          .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("onboarding-tag").accessibilitySortPriority(40)
-      }
     }
   }
 

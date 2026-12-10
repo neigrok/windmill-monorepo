@@ -19,7 +19,7 @@ import XCTest
       }
       XCTAssertEqual(identifiers, page == 0
         ? ["onboarding-identity", "onboarding-exit", "onboarding-title", "onboarding-body", "onboarding-picture", "onboarding-page-control", "onboarding-next"]
-        : (page < 3 ? ["onboarding-exit"] : []) + ["onboarding-eyebrow", "onboarding-title", "onboarding-body", "onboarding-tag", "onboarding-picture",
+        : (page < 3 ? ["onboarding-exit"] : []) + ["onboarding-eyebrow", "onboarding-title", "onboarding-body", "onboarding-picture",
                                                   "onboarding-page-control", "onboarding-next"], snapshot)
       let picture = pages.picture(page)
       XCTAssertEqual([picture.staticTexts.count, picture.buttons.count, picture.images.count], [0, 0, 0])

@@ -538,7 +538,7 @@ import XCTest
       let picture = pages.picture(page).frame
       let scroll = app.scrollViews.containing(NSPredicate(format: "label == %@", OnboardingPages.titles[page])).firstMatch
       let top = scroll.staticTexts.matching(identifier: page == 0 ? "onboarding-title" : "onboarding-eyebrow").firstMatch.frame.minY
-      let end = scroll.staticTexts[page == 0 ? OnboardingPages.bodies[0] : "In this app"].frame.maxY
+      let end = scroll.staticTexts[OnboardingPages.bodies[page]].frame.maxY
       evidence += "Page \(page + 1): \(picture), text \(top)–\(end) in \(scroll.frame). "
       // Accessibility frames round outward to whole points, so each is checked to within one.
       XCTAssertEqual(picture.minY, scroll.frame.minY + 9, accuracy: 1, evidence)
