@@ -209,9 +209,7 @@ final class ViewHub {
       keptWorkUnreadable = false
       snapshot.keptWork = kept
     case .failure(let error):
-      if !keptWorkUnreadable {
-        core.telemetry.failure("sync_kept_work", kind: Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected"))
-      }
+      if !keptWorkUnreadable { core.telemetry.failure("sync_kept_work", kind: Self.failureKind(error)) }
       keptWorkUnreadable = true
       snapshot.keptWork = shown
     }
@@ -230,14 +228,14 @@ final class ViewHub {
       let (key, owed) = (view.key, view.beginRead())
       do {
         if core.movesFirstPulls(owed), firstPulls[key.scope] == nil {
-          firstPulls[key.scope] = try await load { [core] tx in try core.firstPullComplete(tx, of: key.scope, in: tx.activeReplica()) }
+          firstPulls[key.scope] = try await readView { [core] tx in try core.firstPullComplete(tx, of: key.scope, in: tx.activeReplica()) }
         }
         switch view.refresh(of: shown, owing: owed, firstPullComplete: firstPulls[key.scope]) {
         case .none: view.land(nil)
-        case .read(let read): view.land(try await load { [core] tx in try Self.loadRecords(tx, key, read, core: core) })
+        case .read(let read): view.land(try await readView { [core] tx in try Self.loadRecords(tx, key, read, core: core) })
         }
       } catch {
-        fail(view, owing: owed)
+        fail(view, owing: owed, error)
       }
     }
   }
@@ -251,9 +249,9 @@ final class ViewHub {
       while let hub = self, let view = hub.liveRecords.values.lazy.compactMap(\.view).first(where: \.awaitsFirstLoad) {
         let (key, owed, core) = (view.key, view.beginRead(), hub.core)
         do {
-          view.land(try await hub.load { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) })
+          view.land(try await hub.readView { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) })
         } catch {
-          hub.fail(view, owing: owed)
+          hub.fail(view, owing: owed, error)
         }
         core.publisher.nudge()
       }
@@ -263,9 +261,11 @@ final class ViewHub {
 
   // A read for `view` failed: it owes again what the read was to read, and waits for the retry, which is due after the
   // backoff of the reads the view failed in a row unless one is due already. At the retry every waiting view reads again,
-  // one not loaded in the lane of first loads.
-  func fail(_ view: RecordsView, owing owed: StoreChange) {
+  // one not loaded in the lane of first loads. The first failure of a run reports `storage_read`; the retries that fail
+  // after it report nothing more, until a read of the view lands.
+  func fail(_ view: RecordsView, owing owed: StoreChange, _ error: any Error) {
     view.fail(owing: owed)
+    if view.failures == 1 { core.telemetry.failure("storage_read", kind: Self.failureKind(error)) }
     guard retry == nil else { return }
     let ms = Self.retryMs[min(view.failures, Self.retryMs.count) - 1]
     retry = Task { [weak self, sleeper = core.clock.sleeper] in
@@ -326,11 +326,20 @@ final class ViewHub {
 
   // MARK: Loads
 
-  // Every read of a records view runs on the concurrent executor; a notices view, the Undo offers and the status, each
-  // a small read, load on the main actor when first asked for, and one whose read fails keeps what it shows until the
-  // next change.
+  // Every read of a records view runs on the concurrent executor, and its failure is the view's to report (`fail`); a
+  // notices view, the Undo offers and the status, each a small read, load on the main actor when first asked for, and
+  // one whose read fails reports it as the engine's storage read and keeps what it shows until the next change.
+  @concurrent nonisolated func readView<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
+    try core.store.read(read)
+  }
+
   @concurrent nonisolated func load<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
     try core.storageRead(read)
+  }
+
+  // A failed read as a report names it, which carries no message: the store's own kinds, a row that is no JSON as decode.
+  nonisolated static func failureKind(_ error: any Error) -> String {
+    Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected")
   }
 
   // What `read` makes of the view `key`: the snapshot to show, or nil when the view shows it already.
@@ -411,7 +420,8 @@ final class ViewHub {
 
 // The records of one type of one scope, drawn or stored, as the store holds them after every applied change: the visible
 // ones, every one or only those whose top-level ref field names an id (ER-12), or every record the view folds, visible
-// or not. The view is `.loading` until its first load, read off the main actor, lands. A change then reads again only
+// or not. The view is `.loading` until its first load, read off the main actor, lands, and `.failed` while that load
+// fails, which is read again after a backoff until it lands. A change then reads again only
 // the records of its type it touched: a change to one the view does not list costs it one read of that record, and a
 // change that touches none of its type costs it no read, but the one read of its scope's first pull all the scope's
 // views share when the change may have moved it.
@@ -422,9 +432,11 @@ public final class RecordsView {
     let listing: Listing
   }
 
+  // A loaded view whose refresh fails keeps what it shows, and reads what it missed at the retry.
   public enum State: Sendable, Equatable {
     case loading
     case loaded(Snapshot)
+    case failed
   }
 
   // What a loaded view lists: its records in id-byte order, as the one-shot read of the same list returns them, and
@@ -502,7 +514,7 @@ public final class RecordsView {
   public var mode: ViewMode { key.listing.mode }
 
   var awaitsFirstLoad: Bool {
-    guard case .loading = state else { return false }
+    if case .loaded = state { return false }
     return !waitsForRetry
   }
 
@@ -531,13 +543,15 @@ public final class RecordsView {
     failures = 0
   }
 
-  // A read for the view failed: it owes again what the read was to read, and waits for the hub's retry.
+  // A read for the view failed: it owes again what the read was to read, and waits for the hub's retry; one with nothing
+  // loaded shows it failed.
   func fail(owing read: StoreChange) {
     var owing = read
     owing.merge(owed)
     owed = owing
     failures += 1
     waitsForRetry = true
+    if case .loading = state { state = .failed }
   }
 }
 

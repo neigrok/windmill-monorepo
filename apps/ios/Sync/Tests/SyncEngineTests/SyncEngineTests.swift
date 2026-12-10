@@ -134,7 +134,7 @@ struct SyncEngineTests {
   // MARK: The commit contract (§7.1)
 
   @Test func aCommitThatFailsBeforeItsTransactionCommitsLeavesNothing() throws {
-    let faults = CommitFaults()
+    let faults = StoreFaults()
     let rig = try Rig(crashPoints: faults.crashPoints)
     let before = try rig.store.read { try $0.device(rows: true).json }
     faults.failNextCommit()
@@ -151,7 +151,7 @@ struct SyncEngineTests {
   // body threw it, and none of them writes anything.
   @Test func aCommitFailsNotWritableMalformedOrInTheStoreAndPassesTheBodysOwnError() throws {
     struct Declined: Error, Equatable {}
-    let faults = CommitFaults()
+    let faults = StoreFaults()
     let rig = try Rig(account: "A", crashPoints: faults.crashPoints)
     let before = try rig.store.read { try $0.device(rows: true).json }
     #expect(throws: CommitFailure(.malformed, "card card0404 is absent from drawn")) {

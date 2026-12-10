@@ -272,8 +272,8 @@ struct ObservationTests {
     #expect(asked == nil)
   }
 
-  // A first load whose read fails leaves the view loading, and so does the views' settling; the retry, due after the
-  // first backoff, loads it with no change to prompt it.
+  // A first load whose read fails shows the view failed, and the views' settling waits for no retry; the retry, due after
+  // the first backoff, loads it with no change to prompt it.
   @Test(.timeLimit(.minutes(3))) func aFailedFirstLoadIsRetriedAfterTheBackoff() async throws {
     let reads = ReadPoint()
     let rig = try Rig(crashPoints: reads.crashPoints)
@@ -281,13 +281,45 @@ struct ObservationTests {
     reads.failNext()
     let view = try rig.engine.records(Rig.scope, "card")
     await rig.engine.settle()
-    #expect(view.state == .loading)
+    #expect(view.state == .failed)
     let retry = try #require(rig.engine.hub.retry)
     await rig.clock.asleep(until: ViewHub.retryMs[0])
     rig.clock.advance(ms: ViewHub.retryMs[0])
     await retry.value
     await rig.engine.settle()
     #expect(view.state == .loaded(try Self.read(view, on: rig.engine)))
+  }
+
+  // A confirmed row that is no JSON, as a store damaged on the phone holds it and no pull of the unchanged row replaces:
+  // the view of its type shows it failed through every retry, and the failure reports `storage_read` once for the run of
+  // them. Once the row reads again, the next retry loads the view, and a later failure is a run of its own.
+  @Test(.timeLimit(.minutes(3))) func aViewWhoseRowsCannotBeReadShowsFailedAndReportsOnceARun() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    let engine = rig.engine
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]))
+    #expect(await engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    let row = try await rig.store.writer.read { db in try Data.fetchOne(db, sql: "SELECT row FROM set_row WHERE type = 'card'") }
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE set_row SET row = x'7b' WHERE type = 'card'") }
+    let view = try engine.records(Rig.scope, "card")
+    await engine.settle()
+    #expect(view.state == .failed)
+    let retried = { (index: Int) in
+      let retry = try #require(engine.hub.retry)
+      await rig.clock.asleep(until: rig.clock.reading().mono + ViewHub.retryMs[index])
+      rig.clock.advance(ms: ViewHub.retryMs[index])
+      await retry.value
+      await engine.settle()
+    }
+    for index in 0..<2 {
+      try await retried(index)
+      #expect(view.state == .failed)
+    }
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE set_row SET row = ? WHERE type = 'card'", arguments: [row]) }
+    try await retried(2)
+    #expect(Self.titles(view) == ["card0001": "One"])
+    await TelemetryTests().drain(engine.core.telemetry)
+    #expect(recorder.failures == [TelemetryTests.Recorded(name: "storage_read", kind: "decode", properties: [:], durationMs: nil)])
   }
 
   // A refresh whose read fails leaves the view behind its read, and so does the views' settling; the retry reads what

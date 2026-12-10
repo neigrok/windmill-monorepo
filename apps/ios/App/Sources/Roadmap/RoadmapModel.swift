@@ -908,13 +908,19 @@ final class RoadmapModel {
     return count <= 20 ? "6-20" : "21+"
   }
 
-  // What the view of one type in one scope holds, nil until it has loaded.
+  // A view of the phone's copy whose read the engine could not make, which it reads again on its own.
+  struct UnreadableView: Error {}
+
+  // What the view of one type in one scope holds, nil until it has loaded; one the engine could not read throws.
   func snapshot(_ scope: ScopeRef, _ type: String) throws -> RecordsView.Snapshot? {
     let key = ViewKey(scope: scope, type: type)
     let view = try views[key] ?? records(scope, type)
     views[key] = view
-    guard case .loaded(let snapshot) = view.state else { return nil }
-    return snapshot
+    switch view.state {
+    case .loading: return nil
+    case .loaded(let snapshot): return snapshot
+    case .failed: throw UnreadableView()
+    }
   }
 
   // A read of the phone's copy that failed: the room says so and offers Try Again.
@@ -923,9 +929,14 @@ final class RoadmapModel {
     report(read: error)
   }
 
-  // Each kind of failed read reports once a launch, since a read runs with every change; the engine reports a view's own.
+  // Each kind of failed read reports once a launch, since a read runs with every change; a view the engine could not read
+  // as storage, which the engine reports as its own storage read too.
   func report(read error: any Error) {
-    let kind = error is DecodeError ? "decode" : "unexpected"
+    let kind = switch error {
+    case is DecodeError: "decode"
+    case is UnreadableView: "storage"
+    default: "unexpected"
+    }
     guard reportedFailures.insert(kind).inserted else { return }
     telemetry.failure("roadmap_read", kind: kind)
   }

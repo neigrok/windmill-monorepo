@@ -56,7 +56,10 @@ in any replica) opens anyway and reports `storage_read` as decode with `reads_fa
 notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at
-capacity is not tried again until the count changes. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
+capacity is not tried again until the count changes. A records view whose read fails (a stored row that is not JSON reads
+as decode, the store's own failures as sqlite, storage or unloaded, anything else as unexpected) reports `storage_read`
+once for each run of failures, however many of the engine's retries meet it, until a read of the view lands; a view with
+nothing loaded shows itself failed meanwhile. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
 as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
 patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. A stored
 entry that is not JSON, or does not decode, is corrupt wherever the store reads it (a load of the replica's entries, a
@@ -429,10 +432,12 @@ message. `roadmap_export` says the system's exporter could not write the file Ex
 Cocoa file error, unexpected for any other, with error_domain: cocoa, posix or other and error_code: missing, permission,
 space, unreadable, cancelled or other, its code as a bucket, as `roadmap_file`'s, and with no file's name or message; the
 person's choice to save nothing is an event. A read reports a view of the person's
-roadmaps the room could not ask the engine for (failure_kind unexpected), or records the domain could not read (decode), while
+roadmaps the room could not ask the engine for (failure_kind unexpected), a view the engine could not read from the store
+(storage), or records the domain could not read (decode), while
 the room shows *Couldn’t load this roadmap* and *The copy on this iPhone couldn’t be read.* with *Try Again*; New Step's read of how many steps the roadmap holds reports the
 same way where it throws, and opens no form. The model reports each kind once per launch, since a read runs
-again with every change; a view's own failed read of the store reports through the engine's `storage_read`. A write reports
+again with every change; the engine reports the view's failed read of the store as its own `storage_read` too, and once a
+retry of it lands the room shows the roadmap by itself. A write reports
 every throw of an act's commit but one a sign-in or a sign-out overtook (`ReplicaChanged`), which wrote nothing, is no report
 and is told by the engine's `sync_commit` (outcome refused, code not-writable), and every throw of an Undo or of letting an act's journal go, when its band leaves or at once for a creation
 and a rename, which keep no Undo, with the write as its one label (mark for Complete and Reset, DeleteNode, createRoadmap,

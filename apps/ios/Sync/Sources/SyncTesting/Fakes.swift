@@ -233,15 +233,16 @@ public final class EventLog: Sendable {
 
 // MARK: - Store faults
 
-// The domain kit's `failNextCommit()` (kit ER-9), on the store's crash-point hook: once armed, the next commit throws
-// before its transaction commits, as a full disk would, whether or not its body decided a gesture, and nothing of it is
-// stored.
-public final class CommitFaults: Sendable {
+// A store's faults, on its crash-point hook. The domain kit's `failNextCommit()` (kit ER-9): once armed, the next commit
+// throws before its transaction commits, as a full disk would, whether or not its body decided a gesture, and nothing of
+// it is stored. `failReads`: every read throws while it stands, as a store damaged on the phone does.
+public final class StoreFaults: Sendable {
   public struct Injected: Error, Hashable {
     public init() {}
   }
 
   let armed = Atomic(false)
+  let readsFail = Atomic(false)
 
   public init() {}
 
@@ -249,7 +250,12 @@ public final class CommitFaults: Sendable {
     armed.store(true, ordering: .relaxed)
   }
 
+  public func failReads(_ failing: Bool) {
+    readsFail.store(failing, ordering: .relaxed)
+  }
+
   public func hit(_ point: CrashPoint) throws {
+    if point == .read, readsFail.load(ordering: .relaxed) { throw Injected() }
     guard point == .beforeCommit(.commit), armed.exchange(false, ordering: .relaxed) else { return }
     throw Injected()
   }
