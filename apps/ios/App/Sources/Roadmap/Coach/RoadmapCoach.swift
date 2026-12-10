@@ -393,11 +393,11 @@ import WindmillPlatform
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
     engine.client.failure = nil
-    guard let end = await engine.turn.run(input: input, profile: profile) else {
-      // Another execution took the engine after the records opened: they are withdrawn, and the question is back.
-      engine.host.next = nil
-      do { _ = try runner.runAct(WithdrawTurn(turn: turn)) } catch { telemetry.failure("roadmap-coach-turn", kind: "storage") }
-      return finished(turn, end: nil)
+    let end = await engine.turn.run(input: input, profile: profile)
+    // Records the engine never took, since another turn held it or their open failed, go, and the question is back; a turn
+    // it took ends as its host settled it, let go of included.
+    do { try engine.host.withdrawUntaken(turn) } catch {
+      if !(error is HostFailure) { telemetry.failure("roadmap-coach-turn", kind: "storage") }
     }
     finished(turn, end: end)
   }

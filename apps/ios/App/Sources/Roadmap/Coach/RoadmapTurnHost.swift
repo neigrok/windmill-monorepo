@@ -65,6 +65,8 @@ import WindmillPlatform
   var generation: UInt64 = 0
   // The turn a refusal of its own record was reported for: once a turn, however many of its writes the record refuses.
   var refusalTold: String?
+  // What the last send opened, until the engine's open has read all the turn needs: until then its records are the host's
+  // to give back (`withdrawUntaken`).
   var next: Opened? {
     didSet { if let next { door = next.drafting ? "form" : "room" } }
   }
@@ -90,20 +92,29 @@ import WindmillPlatform
   func open(_ input: TurnInput) async throws -> Agent.OpenTurn {
     lastEnd = nil
     guard let opened = next, opened.turn.coach.description == input.turnId else { throw HostFailure.recordGone }
-    next = nil
-    let lease = try leased(input)
+    let lease = try leased(input.turnId, seat: input.seat)
     let started = Writing(opened)
-    writing = started
     let context = try opened.tools.context(step: opened.step)
     started.calls.append(Self.contextCall(context, about: opened.about))
     let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
     let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
-    guard case .success(let told) = context else { return Agent.OpenTurn(lease: lease, history: profile.history(earlier), pictures: input.pictures) }
-    // §8: a turn from the New step form is told its draft after the context, and records that it was.
-    let draft = try form(of: opened).map { try opened.tools.context(of: $0) }
-    if draft != nil { started.calls.append(CoachCall(ability: CoachCall.draft, treeId: opened.about, outcome: "ok")) }
-    let parts = [profile.context(told, about: opened.about)] + (draft.map { [profile.context(draft: $0)] } ?? [])
+    var parts: [String] = []
+    if case .success(let told) = context {
+      // §8: a turn from the New step form is told its draft after the context, and records that it was.
+      let draft = try form(of: opened).map { try opened.tools.context(of: $0) }
+      if draft != nil { started.calls.append(CoachCall(ability: CoachCall.draft, treeId: opened.about, outcome: "ok")) }
+      parts = [profile.context(told, about: opened.about)] + (draft.map { [profile.context(draft: $0)] } ?? [])
+    }
+    (next, writing) = (nil, started)
     return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: parts, pictures: input.pictures)
+  }
+
+  // Records a send opened that the engine never took, since another turn held it or their open failed, go under the seat
+  // they were opened under, and fail where the record refuses that, as a refused end does.
+  func withdrawUntaken(_ turn: RoadmapDomain.OpenTurn.Turn) throws {
+    guard let opened = next, opened.turn == turn else { return }
+    next = nil
+    _ = try settle(WithdrawTurn(turn: turn), of: turn.coach, lease: try leased(turn.coach.description, seat: opened.seat))
   }
 
   // The draft of the New step form a turn was asked from, while that form stands: none for a room's turn, and none once the
@@ -141,13 +152,13 @@ import WindmillPlatform
           message.isCoach, message.replica == replica, message.state == .running || message.state == .interrupted else { return nil }
     let asked = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: message.threadId) }?.form
     door = asked == .newStep ? "form" : "room"
-    let lease = try leased(input)
+    let lease = try leased(input.turnId, seat: input.seat)
     return Recovery(lease: lease, mark: Agent.Mark(turnId: input.turnId, callId: mark.callId, textBytesBeforeRound: mark.bytesBefore), text: message.text)
   }
 
-  func leased(_ input: TurnInput) throws -> HostLease {
+  func leased(_ turnId: String, seat: Agent.Seat) throws -> HostLease {
     let replica = try runner.read(CoachMessage.scope) { $0.replica }
-    let lease = HostLease(turnId: input.turnId, seat: input.seat, generation: generation, replica: replica)
+    let lease = HostLease(turnId: turnId, seat: seat, generation: generation, replica: replica)
     try check(lease)
     return lease
   }
@@ -223,12 +234,12 @@ import WindmillPlatform
     return told
   }
 
-  // An end the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared, so no turn stays
-  // running because a write of its own was refused. Where the record refuses even that, the mark lets go of the turn and the
-  // turn is the host's no more. It answers whether the record took the end asked.
-  func settle(_ end: RoadmapDomain.EndTurn, of message: ID<CoachMessage>, lease: HostLease) throws -> Bool {
+  // A turn's end or withdrawal the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared, so
+  // no turn stays running because a write of its own was refused. Where the record refuses even that, the mark lets go of
+  // the turn and the turn is the host's no more. It answers whether the record took the write asked.
+  func settle<A: ActAction>(_ ending: A, of message: ID<CoachMessage>, lease: HostLease) throws -> Bool where A.Refusal == RoadmapRefusal {
     do {
-      try run(end, lease: lease)
+      try run(ending, lease: lease)
       return true
     } catch HostFailure.recordRefused {}
     do {
@@ -240,18 +251,21 @@ import WindmillPlatform
     }
   }
 
+  // A turn refused before its answer began never happened: its records go. Where the record refuses that, the turn stands,
+  // failed as a refused end leaves it.
   func withdraw(lease: HostLease) async throws {
     let withdrawn = writing
     writing?.trailing?.cancel()
     writing = nil
     try check(lease)
     guard let turn = withdrawn?.opened.turn else { return }
-    try run(WithdrawTurn(turn: turn), lease: lease)
+    _ = try settle(WithdrawTurn(turn: turn), of: turn.coach, lease: lease)
   }
 
   // One act of the turn's records under its lease. A refusal of the turn's own record is no outcome of any call: gone, a
   // conversation deleted elsewhere took it, and its mark is let go of; final, its writer ended it already; anything else is
-  // this phone's turn gone wrong, reported here once a turn, which the engine ends `failed` `host-fault`.
+  // this phone's turn gone wrong, reported here once a turn with its code as the web names it, the sync engine's where
+  // roadmap has no kind for it, else roadmap's kind.
   func run<A: ActAction>(_ act: A, lease: HostLease) throws where A.Refusal == RoadmapRefusal {
     try check(lease)
     switch try runner.runAct(act) {
@@ -260,8 +274,12 @@ import WindmillPlatform
       _ = try runner.runAct(ForgetRunningTurn(ID(RecordID(lease.turnId))))
       throw HostFailure.recordGone
     case .refused(.other(let refused)) where refused.code.text == "turn-final": throw HostFailure.recordGone
-    case .refused:
-      if refusalTold != lease.turnId { telemetry.failure("roadmap-coach-turn", kind: "refusal") }
+    case .refused(let refusal):
+      let code = switch refusal {
+      case .other(let refused): RefusalCode.engine.contains(refused.code) ? refused.code.text : "other"
+      default: refusal.label
+      }
+      if refusalTold != lease.turnId { telemetry.failure("roadmap-coach-turn", kind: "refusal", properties: ["code": code]) }
       refusalTold = lease.turnId
       throw HostFailure.recordRefused
     }

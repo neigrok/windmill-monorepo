@@ -12,6 +12,7 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import Synchronization
 import WindmillPlatform
 @testable import Windmill
 
@@ -43,6 +44,77 @@ import WindmillPlatform
     }
 
     func cancel() { played.cancel() }
+  }
+
+  // The phone's replica, but for what a test has it do: refuse the writes `refuses` names, `stale`, as a sync engine refuses
+  // a write it cannot take; and fail the first read after a write `breaksReads` names has landed.
+  nonisolated final class FaultyReplica: Replica {
+    struct Broken: Error {}
+    let base: any Replica
+    let refuses = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
+    let breaksReads = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
+    let broken = Mutex(false)
+
+    init(_ base: any Replica) { self.base = base }
+
+    func commitAct<T>(planned: ActiveBinding?, _ prepare: (any ActContext) throws -> (ActRequest?, T),
+                      segment: (T, Int, any CommitContext) throws -> SyncAPI.Gesture) throws -> (outcome: ActCommitOutcome?, value: T) {
+      let (refuses, breaks) = (self.refuses.withLock { $0 }, breaksReads.withLock { $0 })
+      var prepared: T?
+      var breaking = false
+      do {
+        let committed = try base.commitAct(planned: planned, { context in
+          let made = try prepare(context)
+          prepared = made.1
+          return made
+        }, segment: { value, index, context in
+          let gesture = try segment(value, index, context)
+          if refuses(gesture) { throw Broken() }
+          breaking = breaking || breaks(gesture)
+          return gesture
+        })
+        if breaking { broken.withLock { $0 = true } }
+        return committed
+      } catch is Broken {
+        return (.refused(segment: 0, code: .stale, detail: nil), prepared!)
+      }
+    }
+
+    func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
+      if broken.withLock({ let was = $0; $0 = false; return was }) { throw Broken() }
+      return try base.read(scope, body)
+    }
+
+    func commit<T>(_ scope: ScopeRef, planned: ActiveBinding?, _ body: (any CommitContext) throws -> (SyncAPI.Gesture?, T)) throws -> (outcome: CommitOutcome?, value: T) {
+      try base.commit(scope, planned: planned, body)
+    }
+    func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
+    func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }
+    func readInverseResult(_ requestId: String) throws -> InverseResult { try base.readInverseResult(requestId) }
+    func releaseReversibleAct(_ actId: String) throws -> Bool { try base.releaseReversibleAct(actId) }
+    func mintID(_ type: String) throws -> RecordID { try base.mintID(type) }
+    func physNow() throws -> Int64 { try base.physNow() }
+    func dismissNotice(_ id: String) throws -> Bool { try base.dismissNotice(id) }
+  }
+
+  // A write of Coach's message that opens it, that ends it, its end or its failure, and that takes it back.
+  static let opens: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .create = change.operation else { return false }
+      return true
+    }
+  }
+  static let ends: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .update = change.operation, let state = change.values["state"] else { return false }
+      return state != .string("running")
+    }
+  }
+  static let takesBack: @Sendable (SyncAPI.Gesture) -> Bool = { gesture in
+    gesture.changes.contains { change in
+      guard change.type == CoachMessage.type, case .delete = change.operation else { return false }
+      return true
+    }
   }
 
   // The AI client as the turn uses it, over the phone's: a round a test plays in the service's place, and what a test does
@@ -85,6 +157,7 @@ import WindmillPlatform
 
   struct Phone {
     let engine: SteppedEngine
+    let replica: FaultyReplica
     let runner: ActionRunner
     let room: RoadmapModel
     let coach: RoadmapCoach
@@ -100,7 +173,8 @@ import WindmillPlatform
              installation: @escaping @MainActor () async throws -> Void = {}, textEvery: Duration = .zero) async throws -> Phone {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    let replica = FaultyReplica(engine.replica)
+    let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     let telemetry = TelemetryRecorder()
     let room = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
                             phone: UserDefaults(suiteName: "coach-\(UUID().uuidString)")!, telemetry: telemetry,
@@ -128,7 +202,7 @@ import WindmillPlatform
       room.observe()
     }
     #expect(room.shown != nil)
-    return Phone(engine: engine, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted, answering: answering, relay: relay)
+    return Phone(engine: engine, replica: replica, runner: runner, room: room, coach: coach, telemetry: telemetry, planted: planted, answering: answering, relay: relay)
   }
 
   func step(_ key: String, of phone: Phone) -> (id: String, label: String) {
@@ -435,7 +509,8 @@ import WindmillPlatform
     let answer = try #require(try coachMessages(phone).first)
     #expect(answer.state == .failed && answer.text.isEmpty && answer.refusal == nil && answer.calls == nil && answer.receipts == nil)
     #expect(try marks(phone) == 0, "the failure lets go of the mark")
-    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name, $0.properties["failure_kind"] ?? ""] } == [["roadmap-coach-turn", "refusal"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name, $0.properties["failure_kind"], $0.properties["code"]] } == [["roadmap-coach-turn", "refusal", "invalid"]])
+    #expect(TelemetryPrivacy.properties(["failure_kind": "refusal", "code": "invalid"]) == ["failure_kind": .label("refusal"), "code": .label("invalid")])
     let turn = try #require(events(phone, "roadmap_coach_turn").first)
     #expect([turn["state"], turn["code"], turn["answer_bytes"]] == ["failed", "host-fault", "0"])
     #expect(phone.coach.running == nil)
@@ -444,6 +519,60 @@ import WindmillPlatform
     phone.coach.field = "And then?"
     await phone.coach.send()
     #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed], "the conversation takes the next question")
+  }
+
+  // An end the record refuses, and its failure after it: the mark lets go of the turn for another device's sweep to end, and
+  // nothing is taken back: the question stays in the conversation and Coach's message as the record holds it, reported once.
+  @Test func aTurnLetGoOfKeepsItsQuestionAndCoachsMessageWithNoMarkReportedOnce() async throws {
+    let phone = try await phone()
+    phone.replica.refuses.withLock { $0 = Self.ends }
+    phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string("Tie a bowline.")]), AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Where do I start?"
+    await phone.coach.send()
+    let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
+    #expect(messages.filter { !$0.isCoach }.map(\.text) == ["Where do I start?"])
+    #expect(messages.filter(\.isCoach).map(\.state) == [.running])
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field.isEmpty && phone.coach.running == nil)
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "refusal", "code": "stale"]]])
+  }
+
+  // A turn refused before its answer began whose taking back the record refuses stands, failed, its state alone with its
+  // mark cleared: its question stays in the conversation, not the field, its refusal is said, and it is reported once.
+  @Test func aTurnWhoseTakingBackTheRecordRefusesStandsFailedWithItsRefusalSaid() async throws {
+    let phone = try await phone()
+    phone.replica.refuses.withLock { $0 = Self.takesBack }
+    phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.5", "reserved": "0", "remaining": "0",
+                               "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
+                               "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Should I add a night sail?"
+    await phone.coach.send()
+    let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
+    #expect(messages.filter { !$0.isCoach }.map(\.text) == ["Should I add a night sail?"])
+    #expect(messages.filter(\.isCoach).map { [$0.state.rawValue, $0.refusal ?? "none"] } == [["failed", "none"]])
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field.isEmpty)
+    #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
+    #expect(events(phone, "roadmap_coach_ask_refused").isEmpty)
+    #expect(events(phone, "roadmap_coach_turn").map { [$0["state"], $0["code"]] } == [["failed", "subject_exhausted"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "refusal", "code": "stale"]]])
+  }
+
+  // A turn whose open breaks after its records opened never reached the engine: they are the host's still, so they go, and
+  // the question is back in the field with Coach didn't answer.
+  @Test func aTurnWhoseOpenBreaksAfterItsRecordsOpenedIsTakenBackWithItsQuestionGivenBack() async throws {
+    let phone = try await phone()
+    phone.replica.breaksReads.withLock { $0 = Self.opens }
+    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.field = "Where do I start?"
+    await phone.coach.send()
+    #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty)
+    #expect(try marks(phone) == 0)
+    #expect(phone.coach.field == "Where do I start?" && phone.coach.notice == .didNotAnswer)
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "didNotAnswer", "door": "room"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["agent-host": ["failure_kind": "host"]]])
   }
 
   @Test func aTurnWhoseProcessEndedIsReadBackByItsRoundAndEnded() async throws {

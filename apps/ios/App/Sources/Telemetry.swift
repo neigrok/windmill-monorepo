@@ -123,6 +123,8 @@ nonisolated enum TelemetryPrivacy {
       .union(AiFailure.codes)
       // A notice's refusal code: the engine's, and each product's its registry declares.
       .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
+      // What a roadmap Coach turn's own record refused its write with, where roadmap has a kind for it (`RoadmapRefusal.label`).
+      .union(["invalid", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit"])
       // The wire codes a Talk refusal names.
       .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],
