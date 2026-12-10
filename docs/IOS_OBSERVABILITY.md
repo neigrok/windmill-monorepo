@@ -660,8 +660,8 @@ with Apple capability, and `YES` selects the entitlement and UI only for a confi
 entitlement file and `Tools/WorkoutActivity.entitlements` declare the App Group `group.works.windmill.app`, registered
 in the developer portal and assigned to `works.windmill.app` and `works.windmill.app.workout-activity`. Both app
 entitlement files declare the associated domain `applinks:windmill.works`, which claims a roadmap's link for the
-Roadmap room in every build. Whether the release workflow's automatic signing turns on Associated Domains for the App
-ID stays open until a run's signing log shows it ([Roadmap on iOS](foundation/roadmap-ios.md) §4).
+Roadmap room in every build. The App ID carries Associated Domains, which the release workflow's automatic signing
+turns on, so a release archive is signed with that domain ([Roadmap on iOS](foundation/roadmap-ios.md) §4).
 Apple sign-in remains postponed pending developer-portal setup and a real-device check.
 `CFBundleVersion` follows `CURRENT_PROJECT_VERSION`. The app's `PrivacyInfo.xcprivacy` declares
 UserDefaults for local app state and monotonic time for elapsed durations, with no tracking. Its

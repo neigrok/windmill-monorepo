@@ -155,9 +155,9 @@ browser's.
   running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
-- Apple's fetch of the file passes the site's edge: its CDN serves the site's file. Not known
-  until it is tried on a device: that the release's signing turns the capability on with no step
-  in Apple's portal.
+- Apple's fetch of the file passes the site's edge: its CDN serves the site's file. The App ID
+  carries Associated Domains, which the release's automatic signing turns on with no step in
+  Apple's portal. Not known until it is tried on a device: that iOS hands a tapped link to the app.
 
 ## §5 The Graph
 
