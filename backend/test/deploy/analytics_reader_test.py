@@ -436,6 +436,27 @@ class AnalyticsReaderTest(unittest.TestCase):
                          [(0, unchanged[one_shot]) for one_shot in one_shots])
         self.assertEqual(self.hba(), after)
 
+    def test_a_zone_postgres_does_not_know_fails_the_reader_whatever_its_password_and_utc_passes(self):
+        refused = []
+        for password, zone in (("", "PRIVATE_ZONE_CANARY"), (self.settings["ANALYTICS_READER_DB_PASSWORD"], "CET"),
+                               ("", "EST")):
+            self.write_env({**self.settings, "ANALYTICS_READER_DB_PASSWORD": password, "ANALYTICS_TIME_ZONE": zone})
+            refused.append(self.provision("analytics-db"))
+        self.write_env({**self.settings, "ANALYTICS_READER_DB_PASSWORD": "", "ANALYTICS_TIME_ZONE": "UTC"})
+        utc = self.provision("analytics-db")
+        made = self.backend("select count(*) from pg_roles where rolname = 'windmill_analytics_reader'")
+
+        unknown = ("FAIL windmill_analytics_reader role: ANALYTICS_TIME_ZONE names no time zone Postgres knows, so the "
+                   "reader is left as it was")
+        self.assertEqual([(result.returncode, result.stdout, result.stderr.strip().splitlines()[-1])
+                          for result in refused], [
+            (3, LEDGER_PASSED.replace("unchanged", "installed"), unknown), (3, LEDGER_PASSED, unknown),
+            (3, LEDGER_PASSED, unknown)])
+        self.assertNotIn("PRIVATE_ZONE_CANARY", refused[0].stdout + refused[0].stderr)
+        self.assertEqual((utc.returncode, utc.stdout), (0, LEDGER_PASSED + "NOTE windmill_analytics_reader role: "
+                         "ANALYTICS_READER_DB_PASSWORD is not set, so windmill_analytics_reader is not provisioned\n"))
+        self.assertEqual(made, "0\n")
+
     def test_an_emptied_secret_keeps_the_reader_from_signing_in_and_ends_its_sessions_until_both_are_set_again(self):
         provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]
         installed = self.hba()

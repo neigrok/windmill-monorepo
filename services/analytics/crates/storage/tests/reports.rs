@@ -335,7 +335,7 @@ async fn the_report_clock_is_the_owners_nine_oclock_and_the_date_before_it_in_ut
 }
 
 #[tokio::test]
-async fn a_zone_postgres_does_not_name_or_also_reads_as_a_fixed_abbreviation_has_no_clock_and_utc_and_gmt_do()
+async fn only_a_zone_postgres_names_exactly_has_a_clock_and_an_abbreviation_or_an_unknown_name_has_none()
  {
     let database = Database::new().await;
     let (store, lock) = database.locked().await;
