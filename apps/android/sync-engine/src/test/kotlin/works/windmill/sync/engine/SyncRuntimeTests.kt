@@ -142,6 +142,8 @@ class SyncRuntimeTests {
         val hellos = Channel<String?>(Channel.UNLIMITED)
         var holdsRecords = false
         var schema = 2L
+        // The account the server answers a token as: the name after "token:", unless a test names the account every token is.
+        @Volatile var account: String? = null
         @Volatile var helloAnswer: CompletableDeferred<Reply<SyncResponse>>? = null
         @Volatile var refuseReopen = false
         @Volatile var liveRefusal: SyncResponse? = null
@@ -153,7 +155,7 @@ class SyncRuntimeTests {
             val answer = helloAnswer
             hellos.send(token)
             return answer?.await() ?: Reply.Answer(SyncResponse(200, Json.objectOf(
-                "serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"), "as" to (token?.removePrefix("token:")?.let(Json::of) ?: Json.Null),
+                "serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"), "as" to ((account ?: token?.removePrefix("token:"))?.let(Json::of) ?: Json.Null),
                 "schema" to Json.of(schema), "minSchema" to Json.of(2), "holdsRecords" to Json.objectOf("probe" to Json.of(holdsRecords)))))
         }
         override suspend fun push(request: Json, token: String): Reply<SyncResponse> {
@@ -178,7 +180,7 @@ class SyncRuntimeTests {
                 catch (cancelled: CancellationException) { pull.cancelled.complete(Unit); throw cancelled }
             }
             return Reply.Answer(SyncResponse(200, Json.objectOf("serverTime" to Json.of(5_000), "epoch" to Json.of("ep-1"),
-                "as" to (token?.removePrefix("token:")?.let(Json::of) ?: Json.Null), "pages" to Json.array())))
+                "as" to ((account ?: token?.removePrefix("token:"))?.let(Json::of) ?: Json.Null), "pages" to Json.array())))
         }
         override suspend fun openLive(token: String): Reply<LiveConnection> {
             // Taken before the open is counted: a test that saw it and set the next answer has not changed this one's.
@@ -1816,7 +1818,8 @@ class SyncRuntimeTests {
         val time = VirtualTime(clock)
         Fixture(sleeper = time, draw = { it - 1 }, clock = clock).use { fixture ->
             fixture.transport.freshSockets = true
-            fixture.transport.helloAnswer = CompletableDeferred(helloResponse())
+            // Both tokens are A's, so the server answers a hello or a pull with either as A: the first pull may go after the new token is saved.
+            fixture.transport.account = "A"
             fixture.runtime.enter()
             until { fixture.transport.sockets.size == 1 && fixture.transport.sockets[0].sends.isNotEmpty() }
             // Once the new token is saved, a frame ends the old token's socket and the next opens with the new one before the re-authentication goes on.
