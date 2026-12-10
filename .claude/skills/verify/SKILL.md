@@ -486,23 +486,52 @@ Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e
 joined at sign-in, a browser and the phone editing at once, Set Aside, a held delete as the app leaves, a pasted plan,
 pasted steps and their Undo, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, direct write and Undo, a
 proposal applied away from the server, a signed-out conversation joined at sign-in). The stack is Roadmap Coach's
-(`tools/coach-e2e/room_stack.py`, whose README says how to build the backend and AI binaries): the backend over throwaway
-databases, the AI service and the provider it plays, and the phone's one origin; beside them the web app on vite, a mail
-sink keeping each sign-in code, and a control listener. A case begins at the control with accounts of its own and the
-phone's storage its own, so these cases run in any order and again against one stack; the sharing suite's first case and
-the Coach suite's first three change the stack's shared accounts, so they run once on a fresh stack. A browser of an
-account plants, edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in Node),
-and a page of the web app opens in Playwright's Chromium signed out (`page.mjs`). It needs `web/node_modules` (clone it
-or `npm ci`, never a symlink) and Chromium (`npx playwright install chromium` in `web/`).
+(`tools/coach-e2e/room_stack.py`): the backend over throwaway databases, the AI service and the provider it plays, and
+the phone's one origin; beside them the web app on vite, a mail sink noting which address the backend mailed a sign-in
+code, and a control listener. It runs a `windmill_server` built as *Backend suites* above builds it (`cmake -S backend -B
+<build>`, then `cmake --build <build> --target windmill_server`) and a `windmill-ai` built in `services/ai` (`cargo build
+--release --bin windmill-ai`, the binary *Launch* step 6 runs). It needs `web/node_modules` (clone it or `npm ci`, never a
+symlink) and Chromium (`npx playwright install chromium` in `web/`).
+
+A case begins at the control with accounts of its own. The stack has 80, every one named in the backend's owner list
+when it starts, so each holds Windmill One; a full drive takes 13, and a case begun once they are spent fails saying so:
+start a fresh stack. A case signs in with the fixture code `482913`: once the backend has mailed the account a code, the
+stack adds a newer one as the backend's resend does, so the code the backend minted reaches no test and no log. Each
+launch names one of two scenarios, `gym-e2e-roadmap` signed in or `gym-e2e-anonymous-roadmap` signed out, and a
+scenario's fresh launch removes its storage and its keychain's sessions and AI installation, so the cases run in any order
+and again against one stack, and a drive leaves the phone one of each. The sharing suite's first case and the Coach
+suite's first three change the stack's shared accounts, so they run once on a fresh stack. A browser of an account plants,
+edits, deletes or reads its roadmaps (`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the
+web app opens in Playwright's Chromium signed out (`page.mjs`); each runs in a process group of its own for 150 s at
+most, and a call it outlasts fails naming it.
+
+Write the suite's command as a JSON argv array, then run the stack with it from the repository root, on a simulator of
+your own with the tests built (`build-for-testing`) into your own DerivedData. The suite inherits the stack's
+environment, so `DEVELOPER_DIR` names Xcode where `xcode-select` names the Command Line Tools:
 
 ```sh
-python3 tools/roadmap-e2e/drive_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
-  --scratch <empty folder> --database-prefix wm_drive_<yours>_ --suite-seconds 7200
+cat > <folder>/drive.json <<'EOF'
+["xcodebuild", "test-without-building",
+ "-xctestrun", "<DerivedData>/Build/Products/Windmill_iphonesimulator27.1-arm64.xctestrun",
+ "-destination", "id=<your simulator>", "-resultBundlePath", "<folder>/drive.xcresult",
+ "-only-testing:WindmillUITests/RoadmapIntegrationFlowTests", "-only-testing:WindmillUITests/RoadmapSyncIntegrationFlowTests",
+ "-only-testing:WindmillUITests/RoadmapCoachIntegrationFlowTests",
+ "-test-timeouts-enabled", "YES", "-default-test-execution-time-allowance", "600"]
+EOF
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer perl -e 'alarm shift; exec @ARGV' 9000 python3 tools/roadmap-e2e/drive_stack.py \
+  --backend-binary <build>/windmill_server --ai-binary <target>/release/windmill-ai --scratch <empty folder> \
+  --database-prefix wm_drive_<yours>_ --command-file <folder>/drive.json --suite-seconds 7200 > <folder>/drive.log 2>&1
 ```
 
-The ports are 18088 (backend), 18092 (AI), 18094 (provider), 18093 (AI internal) and 18091 (the phone's origin), set with
-`--ports` in that order, then 18095 (`--control-port`) and 15173 (`--web-port`). Once it prints `serving`, `<scratch>/suite.json`
-(mode 0600) holds the suites' variables, each passed prefixed `TEST_RUNNER_`; a suite skips without them:
+The stack starts, runs the command with each variable below in its environment, and again prefixed `TEST_RUNNER_` as
+Xcode passes it to the tests, then closes and prints `suite exit` with the suite's code and what it found in its logs; it
+exits with the suite's code, 124 where the suite ran past `--suite-seconds`, and fails where a client sent a backend
+credential toward the AI service or a log holds a session, a pass or a credential.
+Its variables reach the suite whole; a shell that expands them word by word splits *E2E Plan*. The ports are 18088
+(backend), 18092 (AI), 18094 (provider), 18093 (AI internal) and 18091 (the phone's origin), set with `--ports` in that
+order, then 18095 (`--control-port`) and 15173 (`--web-port`). With no `--command-file` the stack serves until it is
+stopped, for driving it by hand: once it prints `serving`, `<scratch>/suite.json`, readable by its owner alone from the
+moment it exists, holds the same variables. A suite skips without them:
 
 - `WM_ROADMAP_E2E_SERVER` and `WM_COACH_E2E_SERVER`: the phone's origin.
 - `WM_ROADMAP_E2E_SENTRY`: the DSN `http://ios@127.0.0.1:18091/42`, whose envelopes the origin keeps.
@@ -515,23 +544,19 @@ The ports are 18088 (backend), 18092 (AI), 18094 (provider), 18093 (AI internal)
 - `WM_COACH_E2E_SESSION` and `WM_COACH_E2E_EMAIL`: the Coach suite's account, with *Learn to sail* and its two
   conversations seeded.
 
-Run a suite on a simulator of your own, the tests built (`build-for-testing`) into your own DerivedData:
-
-```sh
-env $(python3 -c 'import json, sys; print(" ".join("TEST_RUNNER_" + k + "=" + v for k, v in json.load(open(sys.argv[1])).items()))' <scratch>/suite.json) \
-  perl -e 'alarm shift; exec @ARGV' 3600 xcodebuild test-without-building \
-  -xctestrun <DerivedData>/Build/Products/Windmill_iphonesimulator27.1-arm64.xctestrun -destination id=<your simulator> \
-  -only-testing:WindmillUITests/RoadmapSyncIntegrationFlowTests -test-timeouts-enabled YES -default-test-execution-time-allowance 600
-```
-
 The phone launches with `-telemetry -sentry-dsn $WM_ROADMAP_E2E_SENTRY`, so its events land in the stack's `events`
 table and its reports at the origin. A case can take the phone's connection away (every request to the origin closed
 unanswered and every socket ended, so the phone meets a server that does not answer, not *Offline*), give it back, and
 answer a route 500 a number of times. When a case ends, the stack waits for the phone's events and reports to stop, then
 writes `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): `events.json`, the phone's events (`props->>'platform'='ios'`);
 `writes.log`, the server's `write {…}` lines; `requests.log`, the origin's; `sentry.json`, the Sentry events that
-arrived; `leaks.json`; and `browser.log` and `page.png`. The case fails where an event or report holds a title, step text or
-id it wrote, or an event its steps emit did not arrive.
+arrived; `leaks.json`; `browser.log`, the errors of the case's `browser.mjs` runs; `seed.log`, its Coach seeds and
+read-backs (`room_seed.mjs`); and `page.log` and `page.png`, what `page.mjs` printed and showed. The case fails where its
+events' labels, or its envelopes with their header's DSN aside, hold a title or step text it wrote, an id its browsers
+planted, the email of an account the stack signed in, or `127.0.0.1` or `localhost`, the hosts every address of the stack
+names; and where an event its steps emit did not arrive. When the stack closes, every `.log` and `.json` file in its
+scratch folder, each case's among them, is searched for each session it signed in and each AI pass and installation
+credential the origin carried, and any found fails the run.
 
 The sharing suite's first case makes the owner's roadmap public in Share, copies its link, exports it and waits for
 *Backed up*; signed in as the reader, it makes a roadmap, forks the owner's row from *Planted in Public* and opens the copy
@@ -547,9 +572,9 @@ Beside the suites, the sharing case's export lands in the app's temporary folder
 answers the share route, a page that sends a browser to the web app's `/#/t/<id>`; the case of a roadmap made public on
 the phone opens the web app's `/t/<id>` in Chromium and finds the roadmap's title and steps there.
 
-Stop the stack with TERM (or INT or HUP), or let `--suite-seconds` pass: it removes its session files, stops its processes
-and drops its databases, and prints `served` with what it found in its logs. A stack killed with SIGKILL leaves them: stop
-its listeners by port and `dropdb -h /tmp` each `wm_drive_<yours>_` database.
+The stack closes at its own end, on TERM, INT, HUP or ALRM, or once `--suite-seconds` pass: it removes its session files,
+stops its processes and every script a control call is running, each by its process group, and drops its databases. A
+stack killed with SIGKILL leaves them: stop its listeners by port and `dropdb -h /tmp` each `wm_drive_<yours>_` database.
 
 ## What the server saw
 
