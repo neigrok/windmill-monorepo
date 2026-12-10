@@ -123,7 +123,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Pick up where you left off"].waitForExistence(timeout: 10))
   }
 
-  // Shell W3, Roadmap · iOS 01.2 and 01.5: the Roadmap window, the empty room with New Roadmap, three rooms, and a relaunch.
+  // Where to start? and Roadmap · iOS 01.2 and 01.5: the Roadmap window, the empty room with New Roadmap, three rooms, and a relaunch.
   func testTheRoadmapWindowOpensTheRoomOnAPhoneWithNoRoadmap() {
     let app = launch("shell-anonymous")
     let window = app.buttons["open-roadmap"]

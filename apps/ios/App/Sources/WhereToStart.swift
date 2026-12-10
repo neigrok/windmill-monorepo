@@ -4,24 +4,17 @@ import SwiftUI
 struct WhereToStart: View {
   let model: AppModel
   @Environment(\.dynamicTypeSize) var typeSize
-  @Environment(\.openURL) var openURL
-  // The line boxes of a plate's name and tag, which grow with the text.
+  // The line box of a plate's name, which grows with the text.
   @ScaledMetric(relativeTo: .subheadline) var nameLine = 20.0
-  @ScaledMetric(relativeTo: .caption) var tagLine = 16.0
   @State var head = CGFloat.zero
   @State var plateWords = CGFloat.zero
   @State var rowWords = CGFloat.zero
   @State var foot = CGFloat.zero
 
-  // A build without the Roadmap room still draws its window, which leads to the roadmap on the web and says so in its tag.
-  var roadmapOnTheWeb: Bool { model.roadmap == nil }
-  static let webTag: LocalizedStringResource = "On the web"
-
   var body: some View {
     GeometryReader { screen in
-      let windows = Windows(width: screen.size.width, height: screen.size.height, head: head, name: nameLine,
-                            tag: roadmapOnTheWeb ? tagLine : nil, plateWords: plateWords, foot: foot,
-                            accessible: typeSize.isAccessibilitySize)
+      let windows = Windows(width: screen.size.width, height: screen.size.height, head: head, name: nameLine, plateWords: plateWords,
+                            foot: foot, accessible: typeSize.isAccessibilitySize)
       if let windows {
         VStack(spacing: 0) {
           words(centred: true).padding(.horizontal, Windows.textMargin).padding(.top, windows.above)
@@ -83,11 +76,10 @@ struct WhereToStart: View {
     .background(ShellPalette.canvas.ignoresSafeArea())
   }
 
-  // The title and the line that names the rooms this build carries: centred in balanced lines over the windows, leading over the rows, where the title shrinks before a word of it breaks.
+  // The title and the line that names the rooms: centred in balanced lines over the windows, leading over the rows, where the title shrinks before a word of it breaks.
   func words(centred: Bool) -> some View {
     let title: LocalizedStringResource = "Where to start?"
-    let line: LocalizedStringResource = roadmapOnTheWeb ? "Your journal and training, no account needed."
-      : "Your roadmap, journal and training, no account needed."
+    let line: LocalizedStringResource = "Your roadmap, journal and training, no account needed."
     return VStack(alignment: centred ? .center : .leading, spacing: 8) {
       if centred {
         BalancedLines {
@@ -106,13 +98,11 @@ struct WhereToStart: View {
     }.frame(maxWidth: .infinity, alignment: centred ? .center : .leading)
   }
 
-  // A room's button, drawn as its window or its row and read as one element named by the room; where it leads to the web it is a link that reads the tag after the name.
+  // A room's button, drawn as its window or its row, read as one element named by the room, that opens the room.
   func roomButton(_ room: AppModel.Room, @ViewBuilder label: () -> some View) -> some View {
-    let web = room == .roadmap && roadmapOnTheWeb
-    return Button(action: { model.openFromStart(room) { openURL($0, completion: $1) } }, label: label)
+    Button(action: { model.openRoom(room) }, label: label)
       .buttonStyle(StartPress())
-      .accessibilityLabel(room.title).accessibilityValue(web ? String(localized: Self.webTag) : "")
-      .accessibilityAddTraits(web ? .isLink : []).accessibilityRemoveTraits(web ? .isButton : [])
+      .accessibilityLabel(room.title)
       .accessibilityIdentifier("open-" + room.rawValue)
   }
 
@@ -134,14 +124,9 @@ struct WhereToStart: View {
     }.padding(Windows.rim).frame(width: windows.window.width).background(OnboardingPage.rim, in: arch).contentShape(arch)
   }
 
-  // A plate's words at their own size, the name over the tag of a room on the web, each in its line box; a window draws them at its row's one scale.
+  // A plate's words at their own size, the room's name in its line box; a window draws them at its row's one scale.
   func plate(_ room: AppModel.Room) -> some View {
-    VStack(spacing: Windows.tagGap) {
-      Text(room.title).font(ShellType.secondaryAction).foregroundStyle(ShellPalette.ink).frame(height: nameLine)
-      if room == .roadmap && roadmapOnTheWeb {
-        Text(Self.webTag).font(ShellType.caption).foregroundStyle(ShellPalette.inkDim).frame(height: tagLine)
-      }
-    }.lineLimit(1).fixedSize()
+    Text(room.title).font(ShellType.secondaryAction).foregroundStyle(ShellPalette.ink).frame(height: nameLine).lineLimit(1).fixedSize()
   }
 
   // A row: the introduction's round picture of the room beside its words, drawn at the rows' one scale.
@@ -160,14 +145,9 @@ struct WhereToStart: View {
       .contentShape(.card)
   }
 
-  // A row's words at their own size, each whole on one line: the room's name, and under it the tag where it leads to the web.
+  // A row's words at their own size: the room's name, whole on one line.
   func rowLabel(_ room: AppModel.Room) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      Text(room.title).font(ShellType.action).foregroundStyle(ShellPalette.ink)
-      if room == .roadmap && roadmapOnTheWeb {
-        Text(Self.webTag).font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim)
-      }
-    }.lineLimit(1).fixedSize()
+    Text(room.title).font(ShellType.action).foregroundStyle(ShellPalette.ink).lineLimit(1).fixedSize()
   }
 
   // The kept-work note: the last line of the rows' column, and in the windows the line above Sign in.
@@ -208,7 +188,6 @@ struct WhereToStart: View {
     static let plateTop: CGFloat = 10
     static let plateBottom: CGFloat = 12
     static let plateSide: CGFloat = 6
-    static let tagGap: CGFloat = 1
     static let leastWordScale: CGFloat = 0.8
     // A window picture is 390 × 1521: 3.9 times as tall as it is wide.
     static let proportion: CGFloat = 3.9
@@ -216,7 +195,7 @@ struct WhereToStart: View {
     // Of what a short box cuts from a picture, the share that comes off its top, so heads and hands stay inside.
     static let topShares: [AppModel.Room: CGFloat] = [.roadmap: 0.70, .journal: 0.45, .gym: 0.50]
 
-    // A window's whole size, its picture box, and its plate, which stands 10 pt above and 12 pt below its words; every plate is as tall as the one that carries the tag.
+    // A window's whole size, its picture box, and its plate, which stands 10 pt above and 12 pt below its words.
     let window: CGSize
     let picture: CGSize
     let plate: CGFloat
@@ -259,16 +238,15 @@ extension WhereToStart {
 }
 
 extension WhereToStart.Windows {
-  // Top to bottom inside the safe area: a space, the title and line (`head`), 28 pt, the windows, whose plates hold the `name` and `tag` line boxes, a space, the note and Sign in (`foot`), 16 pt; the two spaces share what is left, 16 pt above and 20 pt below at least.
-  init?(width: CGFloat, height: CGFloat, head: CGFloat, name: CGFloat, tag: CGFloat?, plateWords: CGFloat, foot: CGFloat,
-        accessible: Bool) {
+  // Top to bottom inside the safe area: a space, the title and line (`head`), 28 pt, the windows, whose plates hold the `name` line box, a space, the note and Sign in (`foot`), 16 pt; the two spaces share what is left, 16 pt above and 20 pt below at least.
+  init?(width: CGFloat, height: CGFloat, head: CGFloat, name: CGFloat, plateWords: CGFloat, foot: CGFloat, accessible: Bool) {
     let window = (width - 2 * Self.margin - 2 * Self.gap) / 3
     let pictureWidth = window - 2 * Self.rim
     let wordRoom = pictureWidth - 2 * Self.plateSide
     guard !accessible, wordRoom > 0, plateWords * Self.leastWordScale <= wordRoom else { return nil }
     let wordScale = min(1, wordRoom / max(plateWords, wordRoom))
     let full = (pictureWidth * Self.proportion).rounded(.down)
-    let plate = Self.plateTop + ((name + (tag.map { Self.tagGap + $0 } ?? 0)) * wordScale).rounded(.up) + Self.plateBottom
+    let plate = Self.plateTop + (name * wordScale).rounded(.up) + Self.plateBottom
     let setting = 3 * Self.rim + plate
     let left = height - head - Self.headGap - setting - foot - Self.foot
     let box = min(full, (left - Self.leastAbove - Self.leastBelow).rounded(.down))

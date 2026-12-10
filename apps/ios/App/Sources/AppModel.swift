@@ -44,7 +44,6 @@ final class AppModel {
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
   var keptWork: Bool { runtime?.engine.status.keptWork ?? false }
-  @ObservationIgnored var roadmapWebOpenUnderWay = false
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -319,19 +318,6 @@ final class AppModel {
   func dismissUpdateFailure() { updateOpenFailed = false }
 
   func openJournal() { openRoom(.journal) }
-  // A room chosen on Where to start?. A build without the Roadmap room opens the roadmap on the web and stays on the screen. Taps still land after the system accepts the open and while the scene turns inactive for the browser, so from the tap until the system refuses the open or the scene is in the background or active again, a further tap on the room does nothing.
-  func openFromStart(_ room: Room, web open: (URL, @escaping (Bool) -> Void) -> Void) {
-    guard room == .roadmap, roadmap == nil else { return openRoom(room) }
-    guard !roadmapWebOpenUnderWay else { return }
-    roadmapWebOpenUnderWay = true
-    choose("open_roadmap_web", screen: "welcome")
-    let origin = runtime?.settings.baseURL ?? URL(string: "https://windmill.works")!
-    open(origin.appending(path: "roadmap")) { [weak self, telemetry] accepted in
-      guard !accepted else { return }
-      self?.roadmapWebOpenUnderWay = false
-      telemetry.failure("open_roadmap_web", kind: "unexpected")
-    }
-  }
   func openYou() { journal.done(); sheet = .you }
   func openWindmillOneBuySheet() {
     guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }
@@ -451,7 +437,6 @@ final class AppModel {
   }
 
   func scenePhaseChanged(_ phase: ScenePhase) {
-    if phase != .inactive { roadmapWebOpenUnderWay = false }
     switch phase {
     case .inactive: if journal.dirty { _ = journal.preserveDraft() }
     case .background: background()
