@@ -399,7 +399,8 @@ makes it false.
   lists the Up next steps under *Next*, brings the one chosen there or by *Open in Graph* into view, and shows the whole
   roadmap alone under
   *Fit*; it has no Find. A proposal's review draws its changes over the same picture (§8); Coach is §8's. A roadmap's link opens the
-  room: every build's entitlements claim the site's addresses. The app's onboarding says roadmap is in this app.
+  room: every build's entitlements claim the site's addresses. The introduction gives the room a page, and Where to start?'s
+  Roadmap window opens it.
 - `RoadmapDomain` holds the pure reads, the entities, the rule book, the replica read and every action of the
   room, of a roadmap, its steps, kinds, progress and workspace and of what a device tells once, plays every Undo scene,
   and holds the plan grammar's read, its planting and grafting and its writer (`RoadmapDomain/Plan/`), held to every
