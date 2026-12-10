@@ -251,8 +251,9 @@ export class RoadmapTurnHost {
       lease.trailing = null;
       const live = this.live?.message.equals(lease.turn.coach) ? this.live.text : null;
       if (live === null) return;
+      // A write the seat's change overtook is no failure, and a refusal of the turn's own record was reported as one.
       this.commit(lease, live).catch((error) => {
-        if (!(error instanceof HostUnavailable)) this.telemetry.fault('storage', error);
+        if (!(error instanceof HostUnavailable) && !(error instanceof HostRefused)) this.telemetry.fault('storage', error);
       });
     }, wait);
     return undefined;

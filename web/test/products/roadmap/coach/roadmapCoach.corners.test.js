@@ -430,6 +430,22 @@ test('an end the record refuses, and its failed after it, lets go of the turn: i
       reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'too-large' }]] });
 });
 
+test('a text write a pause left that the record refuses is reported once, as the turn\'s refusal and never also as storage', async (t) => {
+  const { a, tree } = await sailing(t);
+  // Words past the 131,072 bytes a message holds, written by the round's next second while the round still runs.
+  const ai = playedAi([async ({ onText }) => {
+    await onText('x'.repeat(140_000));
+    await wait(1_300);
+    return ended('completed', [{ text: 'x' }]);
+  }]);
+  const { coach, told } = coachOver(a, ai, { textEvery: 1_000 });
+  coach.enterRoom(await openRoom(t, a, tree));
+  const turn = await coach.send({ question: 'Tell me everything', about: { treeId: tree } });
+  await settle(coach);
+  assert.deepEqual({ state: messageOf(a, turn.coach).state, marks: marks(a), reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) },
+    { state: 'failed', marks: [], reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'invalid' }]] });
+});
+
 test('a turn whose opening throws after its records opened is taken back; a refusal of that taking back is reported once, by the host, and never also as storage', async (t) => {
   const { a, tree } = await sailing(t);
   const { coach, told } = coachOver(a, playedAi([]));
