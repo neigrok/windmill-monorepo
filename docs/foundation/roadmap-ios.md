@@ -368,7 +368,7 @@ makes it false.
 
 ## §13 Gaps this build closes
 
-- The app's third room, behind a build switch every build turns on (`WM_ROADMAP_ROOM_ENABLED`), shows a roadmap's
+- The app's third room, in every build, shows a roadmap's
   Board, its Graph and a step's page from the phone's copy, writes five gestures on a step, Create
   and Edit from the step form and Complete, Reset and Delete, each with its Undo, and makes, opens, renames and
   deletes a roadmap from the title menu, All Roadmaps and New Roadmap, which starts one blank, from a copied plan or from
