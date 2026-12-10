@@ -4,10 +4,11 @@ The analytics service runs in production with its own database, `windmill_analyt
 holds its lock, checks in to Sentry once a minute while it holds it and, while it holds it, reads its sources and keeps
 what it read: the AI service's budgets door once a minute while its reader secret is set, and the backend's database
 every 15 minutes while its reader's password and the owner's time zone are set. After each reading it judges the rules
-of the image's `config/rules.toml`, which ships with none, and while its three Telegram values are set it sends the
-alerts they open to the owner and takes the owner's Acknowledge presses. The deploy passes it the three from the
-repository's secrets, all three or none ([Connect it to Telegram](#connect-it-to-telegram)), and the service tells each
-chat once, for each token, that it writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
+of the image's `config/rules.toml`, which ships the owner's catalog ([The alerts](#the-alerts)), and while its three
+Telegram values are set it sends the alerts they open to the owner and takes the owner's Acknowledge presses. The deploy
+passes it the three from the repository's secrets, all three or none
+([Connect it to Telegram](#connect-it-to-telegram)), and the service tells each chat once, for each token, that it
+writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
 [deployment runbook](../../backend/deploy/README.md#the-analytics-service).
@@ -185,6 +186,84 @@ one quiet resolution if it already resolved); when its state is `resolved` (a re
 `sent_highest` (an escalation); when its state is `open` at `critical` and `sent_repeat_at_ms` has passed (a
 repetition); or when its state or `severity` differs from `sent_state` or `sent_severity` (an edit). While the sink is
 not configured only a resolved alert is owed, and its record is kept as spared, with no message.
+
+## The alerts
+
+The image's `config/rules.toml` holds the owner's catalog, five rules (spec §5.3); none warns that a pool will run out
+before it reaches a share of its limit (spec R-9). Its AI rules are judged after each reading of the AI service, once a
+minute, and `one.refund` after each reading of the backend, every 15 minutes; while a source is stale its rules answer
+unknown and no alert of it opens, changes or resolves. A message's first line says what happened, `Warning`, `Critical`,
+`Rose to critical`, `Still critical` or `Resolved`, with the rule's id, and its second the metric and subject. A warning
+is sent once, quietly. A critical rings and is sent again every 30 minutes as `Still critical` until Acknowledge is
+pressed or it resolves. A resolution edits the message and sends one quiet `Resolved` with the highest severity the
+alert reached.
+
+- **`ai.free_day.level`** and **`ai.free_month.level`**: the free pool every free person and anonymous phone shares,
+  `Warning` once its spent and held reach 80% of its limit and `Critical` at 95%. Run out, it refuses them AI, as
+  `free_day_exhausted` or `free_month_exhausted`, until it resets: the free day at 00:00 UTC, the free month as the UTC
+  month ends. The message says what is used of the limit, what is spent and held, and when the pool resets. A critical
+  falls to a warning after 3 readings in a row at 90% or below; the alert resolves after 3 in a row at 75% or below, or
+  at the first reading of the next period.
+- **`ai.background_month.level`**: the background month's pool, Windmill's own cost of work nobody waits on, `Warning`
+  once its spent and held reach 95% of its limit. Run out, Echoes stops deriving until the month ends. It resolves after
+  3 readings in a row at 90% or below, or at the first reading of the next month.
+- **`ai.fuse.open`**: one alert for each provider, `anthropic` and `openai`, `Critical` once its fuse has been open for
+  a minute, at its second reading open: the provider's spend over the trailing hour passed the AI service's hourly cap,
+  and every call to it is refused as `paused` until that spend falls. The message names the provider. It resolves
+  after 3 readings in a row with the fuse closed; a reading with it open again starts that count over, so a fuse
+  hovering at its cap stays one alert, repeated every 30 minutes until Acknowledge is pressed.
+- **`one.refund`**: `Warning` once a closed day in the owner's time zone counted a paid period of Windmill One
+  refunded. It opens at the first backend reading 6 hours after that day closed, its message's `Counted` says how many,
+  and it resolves at the first backend reading a day after the day closed. A day first read more than a day after it
+  closed, as after the backend could not be read that long, raises nothing.
+
+What to do about each:
+
+- **A free pool's level**: read what draws on the pool with **Ops · AI ledger read**, `budgets` for the pool
+  and `since` for the calls behind it
+  ([deploy README](../../backend/deploy/README.md#read-the-ai-ledger)). To keep free AI open until the reset, raise the
+  `limit` of its `day_pool` or `month_pool` in `services/ai/config/tiers.toml`, in each row that draws on it, through a
+  reviewed change and deploy; the AI service holds the new limit from its restart
+  ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)). Otherwise the pool refuses until it resets, and
+  the alert resolves then.
+- **The background month**: nothing waits on it. Raise `month` under `[background]` in `tiers.toml` the same way only
+  when Echoes should go on deriving this month.
+- **A fuse**: the AI service reports it to Sentry as `provider.fuse` while it stays open, and the calls of the last
+  hour, `since` the epoch milliseconds of an hour ago, show what spent it. The fuse closes by itself as the hour's spend
+  falls; Acknowledge stops the repetition meanwhile.
+- **A refund**: nothing in Windmill to undo. The backend closes the refunded period's AI grant at the refund
+  ([subscriptions spec](../../docs/foundation/subscriptions.md) §6.3).
+
+An alert's lines are `alert.open`, `alert.escalate`, `alert.fall` and `alert.resolve` with its `rule` and `alert` id,
+each after the `rules.evaluate` of the reading that changed it; its messages are the `sink.send` and `sink.edit` lines
+with that `alert` id. From `~/windmill`, a rule's lines and its latest alerts:
+
+```sh
+docker compose logs --since 24h analytics | grep -F '"rule":"ai.free_day.level"'
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select id, subject, severity, peak, to_timestamp(opened_at_ms / 1000.0) as opened,
+         to_timestamp(acknowledged_at_ms / 1000.0) as acknowledged, to_timestamp(resolved_at_ms / 1000.0) as resolved
+  from alerts where rule = 'ai.free_day.level' order by id desc limit 5"
+```
+
+What its rule read: a pool's latest reading in nano-USD and milliseconds (`free_day`, `free_month` or
+`background_month`), the fuses' latest reading, and the refunds of the latest closed days:
+
+```sh
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select to_timestamp(read_at_ms / 1000.0) as read, metric, value from samples
+  where metric like 'ai.pool.%' and subject = 'free_day' and read_at_ms = (
+    select max(read_at_ms) from samples where metric like 'ai.pool.%' and subject = 'free_day')
+  order by metric"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select to_timestamp(read_at_ms / 1000.0) as read, metric, subject, value from samples
+  where metric in ('ai.fuse.paused', 'ai.fuse.spent') and read_at_ms = (
+    select max(read_at_ms) from samples where metric in ('ai.fuse.paused', 'ai.fuse.spent'))
+  order by metric, subject"
+docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
+  select day, value, to_timestamp(closes_at_ms / 1000.0) as closed, to_timestamp(read_at_ms / 1000.0) as read
+  from day_counts where metric = 'one.periods_refunded' order by day desc limit 3"
+```
 
 ## When `analytics-cycle` misses
 
@@ -429,24 +508,27 @@ PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose
 
 ## Memory limit
 
-Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's
-`memory.peak`, which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104
-bytes (13.5 MiB) in a container that started, migrated, took the lock, checked in,
-read the AI source and kept its samples, then failed to read it for ten minutes with `status_401`, reporting it to
-Sentry once, until the source went stale; 8.1 MiB of it was the process's own. With the backend source alone, it
-reached at most 13,516,800 bytes (12.9 MiB) in a container that read the backend's database as it took the lock,
-counting 35 closed days, was started again to fail with `42703`, and again to read the events recorded since. Sending,
-it reached at most 14,725,120 bytes (14.0 MiB) in a container run as compose runs it, against a fake AI door and a fake
-Bot API, that read the AI source each minute, opened a critical alert and sent it, took an Acknowledge press and a
-repeated one, edited the message, and resolved the alert three readings later with its edit and quiet message. All three
-were measured on Docker Desktop, `linux/arm64`; the VPS runs `linux/amd64`. The service holds at most seven database
-sessions, the lock's, one for each source's loop on its own database, its reader's on the backend's, the sender's, the
-Telegram poller's and retention's; one answer of the AI door, which it refuses past 4 MiB; one Telegram call and one
-long poll; and Sentry's queue, which holds at most 30 envelopes and drops the next while each send gives up after 2 s.
-The limit leaves 4.5 times the highest peak for what that queue holds while Sentry is slow and for an answer near 4 MiB;
-the measurements read answers under 1 KB. Reaching the limit kills the process, `docker inspect --format
-'{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts it again. Measure again, the same way, after a
-change to what the service holds:
+Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's `memory.peak`,
+which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104 bytes (13.5 MiB) in a
+container that started, migrated, took the lock, checked in, read the AI source and kept its samples, then failed to
+read it for ten minutes with `status_401`, reporting it to Sentry once, until the source went stale; 8.1 MiB of it was
+the process's own. With the backend source alone, it reached at most 13,516,800 bytes (12.9 MiB) in a container that
+read the backend's database as it took the lock, counting 35 closed days, was started again to fail with `42703`, and
+again to read the events recorded since. Sending, it reached at most 14,725,120 bytes (14.0 MiB) in a container run as
+compose runs it, against a fake AI door and a fake Bot API, that read the AI source each minute, opened a critical alert
+and sent it, took an Acknowledge press and a repeated one, edited the message, and resolved the alert three readings
+later with its edit and quiet message. All three were measured on Docker Desktop, `linux/arm64`; the VPS runs
+`linux/amd64`. An evaluation loads only the history its source's rules read back to their longest lookback. With the
+shipped rules, that is the AI source's last 11 minutes of readings, the fuse's minute and the 10 minutes before the
+source goes stale, at most 18 samples a reading: the four pool metrics of each of four pools and the two fuses' flags.
+For the backend it is one row for each day-counted metric and subject of each day that closed in the last day, the
+refund's window. The service holds at most seven database sessions, the lock's, one for each source's loop on its own
+database, its reader's on the backend's, the sender's, the Telegram poller's and retention's; one answer of the AI door,
+which it refuses past 4 MiB; one Telegram call and one long poll; and Sentry's queue, which holds at most 30 envelopes
+and drops the next while each send gives up after 2 s. The limit leaves 4.5 times the highest peak for what that queue
+holds while Sentry is slow and for an answer near 4 MiB; the measurements read answers under 1 KB. Reaching the limit
+kills the process, `docker inspect --format '{{.State.OOMKilled}}'` turns `true`, and `restart: unless-stopped` starts
+it again. Measure again, the same way, after a change to what the service holds:
 
 ```sh
 docker exec "$(docker compose ps -q analytics)" cat /sys/fs/cgroup/memory.peak

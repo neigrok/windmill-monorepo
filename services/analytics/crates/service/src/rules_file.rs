@@ -329,7 +329,7 @@ impl Entry {
         }
         Rule::new(id, kind, subjects).map_err(|unfit| match unfit {
             Unfit::Metric => Problem::WrongMetric,
-            Unfit::Window => Problem::Invalid("window"),
+            Unfit::RunwayWindow | Unfit::DayCountWindow => Problem::Invalid("window"),
         })
     }
 }

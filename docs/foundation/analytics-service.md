@@ -9,8 +9,8 @@ nodes can cite them.
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
 password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
 password and the owner's time zone are set, the backend's database (§3.2). It judges the rules of `config/rules.toml`,
-which ships with none, and sends their alerts to the owner while its three Telegram values are set, which the deploy
-passes from the repository's secrets (§10.2); it sends no report yet. The build order and its
+which ships the five rules of §5.3, and sends their alerts to the owner while its three Telegram values are set, which
+the deploy passes from the repository's secrets (§10.2); it sends no report yet. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
@@ -309,7 +309,7 @@ and is summed by no window.
 |---|---|---|
 | `level` | a pool's `spent + held` reaches a share of its limit, the share the AI service's own thresholds judge; one rule may hold a warning share and a critical share | it falls `LEVEL_MARGIN` below the lowest share for `CLEAR_AFTER` evaluations, or its period resets |
 | `runway` | at the rate `spent` grew over its window, the pool reaches its limit at least its lead before the period resets | the projection no longer holds for `CLEAR_AFTER` evaluations, or the period resets |
-| `flag` | a flag has held for at least its duration | the flag is down |
+| `flag` | a flag has held for at least its duration, less `FLAG_TOLERANCE` | the flag is down for `CLEAR_AFTER` readings in a row (R-10) |
 | `count` | a counted metric over a window reaches a number | the window no longer holds it |
 
 `held` moves with every call in flight, so a `runway` projects from `spent` alone. It projects only
@@ -317,22 +317,30 @@ from samples inside the current period that cover at least half its window, with
 a tenth of its window. Otherwise it answers `unknown`, as it does when a `spent` in its window is
 negative or the projection is too large to compute. Its window is at least ten readings at
 `AI_READ_EVERY`, since the gap rule could not pass with fewer. A pool's reset is the period end its
-source gave, never a midnight the service computes.
+source gave, never a midnight the service computes. The catalog of §5.3 holds no `runway` now (R-9).
 
 - **Clearing counts readings.** An open `level` alert keeps its severity while `spent + held` lies
   above that share less `LEVEL_MARGIN`. After `CLEAR_AFTER` readings in a row at least `LEVEL_MARGIN`
   below it, critical falls to warning; after `CLEAR_AFTER` in a row at least `LEVEL_MARGIN` below the
   lowest share, it resolves. An open `runway` alert resolves after `CLEAR_AFTER` readings in a row that
-  do not project. A reading judged again, after a restart or a failed read, counts once, and `unknown`
-  neither counts nor restarts the count.
+  do not project. An open `flag` alert resolves after `CLEAR_AFTER` readings in a row with the flag down,
+  and a reading with it up again starts that count over, so a flag flickering at its edge holds one alert
+  (R-10). A reading judged again, after a restart or a failed read, counts once, and `unknown` neither
+  counts nor restarts the count.
 - **A reset resolves.** A pool's period has reset when a reading's instant is at or past the
   `resets_at` the alert last fired with; a `level` or `runway` alert of that period resolves at once. A
   pool whose reading carries no `limit` is not drawn on in its period, and its rules are clear.
 - **A flag** has held from the first sample of its run of samples at 1 to the latest reading; a gap in
-  the samples is not a fall.
+  the samples is not a fall. It has held for its duration once that span is at least the duration less
+  `FLAG_TOLERANCE`, half a reading of the AI source, whose flags alone exist: the wall clock stamps each
+  reading, so two readings a period apart may fall a millisecond short of it. A flag of 1 min holds at
+  its second reading up, never at one alone.
 - **A count** sums the samples whose instant lies inside its window: a step of events at the reading
   that counted it, and a closed day's count at the instant the day closed in the owner's time zone, so
-  days a reading counts late never share one window (§12).
+  days a reading counts late never share one window (§12). A closed day's count is first read by the first
+  backend reading `DAY_SETTLE` after its day closed, so a `count` of `accounts.created`, `accounts.active`,
+  `one.periods_started` or `one.periods_refunded` takes only a window longer than `DAY_COUNT_LAG`: a window no
+  longer could pass before any reading holds the day.
 
 ### §5.2 Stale sources
 
@@ -343,21 +351,21 @@ names each source that was stale and for how long (INV-6). No Telegram alert is 
 
 ### §5.3 The first catalog
 
-The owner chose the catalog (R-4). Each rule is an entry in `config/rules.toml`:
+The owner chose the catalog (R-4, R-9). Each rule is an entry in `config/rules.toml`:
 
 | Id | Kind | Subject | Severity | Why the owner needs it |
 |---|---|---|---|---|
 | `ai.free_day.level` | `level` | `free_day` | warning 80%, critical 95% | when it runs out, every free person and anonymous phone is refused AI until 00:00 UTC |
-| `ai.free_day.runway` | `runway`, window 60 min, lead 60 min | `free_day` | warning | the same, seen hours earlier |
 | `ai.free_month.level` | `level` | `free_month` | warning 80%, critical 95% | the same until the month ends |
-| `ai.free_month.runway` | `runway`, window 24 h, lead 1 day | `free_month` | warning | the same, seen days earlier |
 | `ai.background_month.level` | `level` | `background_month` | warning 95% | Echoes stops deriving until the month ends; nobody waits on it |
-| `ai.fuse.open` | `flag`, 1 min | each provider | critical | the hourly spending cap is reached: every call to that provider is refused as paused |
+| `ai.fuse.open` | `flag`, 1 min | each provider | critical | the hourly spending cap is reached: every call to that provider is refused as paused until its hour's spend falls |
 | `one.refund` | `count`, 1 a day | none | warning | money was taken back |
 
-The background day and the background hour refuse work by design and alert nothing; the report shows
-them. A paid period's grant waiting to reach the AI service is a delivery pipeline the backend already
-reports to Sentry (`subscription.grant.deliver`), so it is not in the catalog.
+No rule warns that a pool will run out before it reaches a share of its limit: a runway waits until real
+traffic can tune it (R-9). The background day and the background hour refuse work by design and alert
+nothing; the report shows them. A paid period's grant waiting to reach the AI service is a delivery
+pipeline the backend already reports to Sentry (`subscription.grant.deliver`), so it is not in the
+catalog.
 
 ## §6 Alerts
 
@@ -669,7 +677,9 @@ The service follows AGENTS.md, Observability.
 | `EVENT_STEP_MAX` | 100,000 event ids |
 | `DAYS_BACK` | 35 days |
 | `DAY_SETTLE` | 6 h |
+| `DAY_COUNT_LAG` | `DAY_SETTLE` and `BACKEND_READ_EVERY` together: 6 h 15 min |
 | `CLEAR_AFTER` | 3 readings in a row |
+| `FLAG_TOLERANCE` | half of `AI_READ_EVERY`: 30 s |
 | `LEVEL_MARGIN` | 5 percentage points |
 | `REPEAT_EVERY` | 30 min (R-5) |
 | `UNSENT_AFTER` | 15 min |
@@ -692,3 +702,5 @@ The service follows AGENTS.md, Observability.
 | R-6 | What the daily report holds, and when | The four sections of §7, daily at 09:00 in the owner's time zone. (owner, 2026-12-08) |
 | R-7 | The AI service's own threshold reports | Once the pool alerts are live in production, the AI service stops reporting threshold crossings to Sentry and drops its crossing tables and their outbox, and ai-service.md R-2 says the analytics service hears them. The fuse's Sentry warning stays, as the AI service's evidence of a spend spike. (owner, 2026-12-08) |
 | R-8 | Whether a stale source alerts through Telegram | No. A source that cannot be read is a technical failure: it reports to Sentry and infrastructure hears it; the report names it (§5.2). (owner, 2026-12-08) |
+| R-9 | Whether the catalog warns early that a pool will run out | Not for now: the catalog holds no `runway`, and the kind stays in the domain and the loader. A 60-min rate projected over the rest of a day warned 7–12 times on an ordinary day for a pool that never ran out, so early warnings wait until real traffic can tune them. (owner, 2026-12-10) |
+| R-10 | When a flag's alert clears | After `CLEAR_AFTER` readings in a row with the flag down, as a level's does; a reading with the flag up again starts that count over. A fuse hovering at its cap stays one critical alert that repeats every `REPEAT_EVERY` until acknowledged. (owner, 2026-12-10) |

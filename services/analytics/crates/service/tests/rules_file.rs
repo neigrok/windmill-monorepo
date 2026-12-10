@@ -1,4 +1,7 @@
-use analytics_domain::{Kind, Metric, Pool, Provider, Rule, RuleId, Rules, Severity, Shares};
+use analytics_domain::{
+    Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Judgement, Kind, Metric, Pool,
+    Provider, ReadState, Reads, Rule, RuleId, Rules, Sample, Severity, Shares, Source, UnixMillis,
+};
 use analytics_service::rules_file::{self, Place, Problem, RulesFileError};
 use std::path::Path;
 use std::time::Duration;
@@ -13,96 +16,105 @@ fn at(index: usize, id: Option<&str>, problem: Problem) -> RulesFileError {
     }
 }
 
-#[test]
-fn the_shipped_rules_file_loads_with_no_rules() {
-    let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/rules.toml");
+// The rules file the image carries.
+fn shipped() -> Result<Rules, RulesFileError> {
+    rules_file::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config/rules.toml"))
+}
 
-    assert_eq!(rules_file::load(&shipped), Ok(Rules::default()));
-    assert_eq!(
-        rules_file::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-rules.toml")),
-        Err(RulesFileError {
-            rule: None,
-            problem: Problem::Unreadable,
-        })
-    );
+fn minute(count: i64) -> UnixMillis {
+    UnixMillis(1_800_000_000_000 + count * 60_000)
+}
+
+// What a reading did to an alert, as its `alert.*` line says it: opened, rose or fell at a severity, or resolved at the
+// highest it reached.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Did {
+    Opened(Severity),
+    Rose(Severity),
+    Fell(Severity),
+    Resolved(Severity),
+}
+
+// Judges the shipped rules after each answered reading of `source` in turn, as its loop does: on the history
+// `Rules::reads` names up to the reading, with every alert still open. Says what each did to the alerts of `rule`.
+fn play(
+    source: Source,
+    readings: &[(UnixMillis, Vec<(UnixMillis, Sample)>)],
+    rule: &str,
+) -> Vec<(UnixMillis, Metric, Did)> {
+    let rules = shipped().unwrap();
+    let mut ids = (1..).map(AlertId);
+    let mut kept: Vec<(UnixMillis, Sample)> = Vec::new();
+    let mut open: Vec<(AlertId, Alert)> = Vec::new();
+    let mut did = Vec::new();
+    for (now, samples) in readings {
+        kept.extend(samples);
+        let reads = rules.reads(source, *now);
+        let history: Vec<(UnixMillis, Sample)> = kept
+            .iter()
+            .copied()
+            .filter(|(at, sample)| {
+                reads.since <= *at && at <= now && reads.metrics.contains(&sample.metric)
+            })
+            .collect();
+        let read = ReadState {
+            source,
+            last_ok: Some(*now),
+        };
+        let judgement = Judgement::new(&rules, read, &history, &open, *now);
+        assert_eq!(judgement.retired, []);
+        for alert in judgement.opened {
+            if alert.rule.as_str() == rule {
+                did.push((*now, alert.subject, Did::Opened(alert.severity())));
+            }
+            open.push((ids.next().unwrap(), alert));
+        }
+        for (id, alert, change) in judgement.changed {
+            let said = match change {
+                Change::Rose => Some(Did::Rose(alert.severity())),
+                Change::Fell => Some(Did::Fell(alert.severity())),
+                Change::Resolved => Some(Did::Resolved(alert.peak)),
+                Change::Held | Change::Unchanged => None,
+            };
+            if let Some(said) = said.filter(|_| alert.rule.as_str() == rule) {
+                did.push((*now, alert.subject, said));
+            }
+            let (_, stored) = open.iter_mut().find(|(open, _)| *open == id).unwrap();
+            *stored = alert;
+        }
+        open.retain(|(_, alert)| alert.resolved_at.is_none());
+    }
+    did
+}
+
+// An AI reading's samples of one pool drawn on in its period, each at the reading's instant.
+fn drawn(
+    now: UnixMillis,
+    pool: Pool,
+    spent: i64,
+    limit: i64,
+    resets_at: UnixMillis,
+) -> Vec<(UnixMillis, Sample)> {
+    vec![
+        (now, Sample::count(Metric::PoolSpent(pool), spent)),
+        (now, Sample::count(Metric::PoolHeld(pool), 0)),
+        (now, Sample::count(Metric::PoolLimit(pool), limit)),
+        (now, Sample::instant(Metric::PoolResetsAt(pool), resets_at)),
+    ]
 }
 
 #[test]
-fn the_whole_first_catalog_loads_each_rule_with_its_kind_numbers_and_subjects() {
-    let catalog = r#"
-# The rules the owner is alerted on, one [[rules]] table each: docs/foundation/analytics-service.md §5.3 holds the catalog.
-
-[[rules]]
-id = "ai.free_day.level"
-kind = "level"
-metric = "ai.pool.spent"
-subject = "free_day"
-warning = 80
-critical = 95
-
-[[rules]]
-id = "ai.free_day.runway"
-kind = "runway"
-metric = "ai.pool.spent"
-subject = "free_day"
-window = "60min"
-lead = "60min"
-severity = "warning"
-
-[[rules]]
-id = "ai.free_month.level"
-kind = "level"
-metric = "ai.pool.spent"
-subject = "free_month"
-warning = 80
-critical = 95
-
-[[rules]]
-id = "ai.free_month.runway"
-kind = "runway"
-metric = "ai.pool.spent"
-subject = "free_month"
-window = "24h"
-lead = "1d"
-severity = "warning"
-
-[[rules]]
-id = "ai.background_month.level"
-kind = "level"
-metric = "ai.pool.spent"
-subject = "background_month"
-warning = 95
-
-[[rules]]
-id = "ai.fuse.open"
-kind = "flag"
-metric = "ai.fuse.paused"
-subject = "each"
-duration = "1min"
-severity = "critical"
-
-[[rules]]
-id = "one.refund"
-kind = "count"
-metric = "one.periods_refunded"
-window = "1d"
-reaches = 1
-severity = "warning"
-"#;
+fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_its_sources_readings()
+ {
     let rule = |id, kind, subjects: Vec<Metric>| {
         Rule::new(RuleId::new(id).unwrap(), kind, subjects).unwrap()
     };
     let level = |warning, critical| Kind::Level {
         shares: Shares::new(warning, critical).unwrap(),
     };
-    let runway = |window: u64, lead: u64| Kind::Runway {
-        window: Duration::from_secs(window * 60),
-        lead: Duration::from_secs(lead * 60),
-        severity: Severity::Warning,
-    };
 
     assert_eq!(
-        rules_file::parse(catalog),
+        shipped(),
         Ok(Rules::new(vec![
             rule(
                 "ai.free_day.level",
@@ -110,18 +122,8 @@ severity = "warning"
                 vec![Metric::PoolSpent(Pool::FreeDay)]
             ),
             rule(
-                "ai.free_day.runway",
-                runway(60, 60),
-                vec![Metric::PoolSpent(Pool::FreeDay)]
-            ),
-            rule(
                 "ai.free_month.level",
                 level(Some(80), Some(95)),
-                vec![Metric::PoolSpent(Pool::FreeMonth)]
-            ),
-            rule(
-                "ai.free_month.runway",
-                runway(24 * 60, 24 * 60),
                 vec![Metric::PoolSpent(Pool::FreeMonth)]
             ),
             rule(
@@ -151,6 +153,296 @@ severity = "warning"
             ),
         ])
         .unwrap())
+    );
+    assert_eq!(
+        shipped()
+            .unwrap()
+            .all()
+            .iter()
+            .map(|rule| (rule.id().as_str().to_owned(), rule.source()))
+            .collect::<Vec<_>>(),
+        [
+            ("ai.free_day.level", Source::Ai),
+            ("ai.free_month.level", Source::Ai),
+            ("ai.background_month.level", Source::Ai),
+            ("ai.fuse.open", Source::Ai),
+            ("one.refund", Source::Backend),
+        ]
+        .map(|(id, source)| (id.to_owned(), source))
+    );
+    // What one evaluation of each source loads: the AI source's last 11 minutes, the fuse's minute and the 10 before the
+    // source goes stale, and the refund's day.
+    let pool = |pool| {
+        [
+            Metric::PoolSpent(pool),
+            Metric::PoolHeld(pool),
+            Metric::PoolLimit(pool),
+            Metric::PoolResetsAt(pool),
+        ]
+    };
+    let now = minute(0);
+    assert_eq!(
+        [Source::Ai, Source::Backend].map(|source| shipped().unwrap().reads(source, now)),
+        [
+            Reads {
+                metrics: [
+                    pool(Pool::FreeDay).to_vec(),
+                    pool(Pool::FreeMonth).to_vec(),
+                    pool(Pool::BackgroundMonth).to_vec(),
+                    vec![
+                        Metric::FusePaused(Provider::Anthropic),
+                        Metric::FusePaused(Provider::OpenAi),
+                    ],
+                ]
+                .concat(),
+                since: minute(-11),
+            },
+            Reads {
+                metrics: vec![Metric::OnePeriodsRefunded],
+                since: minute(-24 * 60),
+            },
+        ]
+    );
+    assert_eq!(
+        rules_file::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-rules.toml")),
+        Err(RulesFileError {
+            rule: None,
+            problem: Problem::Unreadable,
+        })
+    );
+}
+
+#[test]
+fn each_level_of_the_catalog_opens_at_its_shares_and_resolves_after_clear_after_readings_below_the_margin_or_at_its_reset()
+ {
+    // Readings a minute apart of the pool at each percent of its limit, in a period that ends at minute `ends`.
+    let readings = |pool, limit: i64, used: &[i64], ends: i64| {
+        (0..)
+            .zip(used)
+            .map(|(step, percent)| {
+                let now = minute(step);
+                (
+                    now,
+                    drawn(now, pool, limit / 100 * percent, limit, minute(ends)),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let falling = [79, 80, 95, 91, 89, 89, 89, 74, 74, 74];
+    // Two readings at 96 percent in a period that ends at minute 2, then the first reading of the next period.
+    let reset = |pool, limit: i64, period: i64| {
+        let next = minute(2);
+        [
+            readings(pool, limit, &[96, 96], 2),
+            vec![(
+                next,
+                drawn(next, pool, limit / 100, limit, minute(2 + period)),
+            )],
+        ]
+        .concat()
+    };
+    // Each pool's limit in nano-USD and its period in minutes, as the AI service's tiers give them.
+    let (dollar, day, month) = (1_000_000_000, 1_440, 43_200);
+    let rows = [
+        ("ai.free_day.level", Pool::FreeDay, 5 * dollar, day),
+        ("ai.free_month.level", Pool::FreeMonth, 100 * dollar, month),
+        (
+            "ai.background_month.level",
+            Pool::BackgroundMonth,
+            30 * dollar,
+            month,
+        ),
+    ];
+
+    let judged: Vec<_> = rows
+        .iter()
+        .map(|(rule, pool, limit, period)| {
+            (
+                *rule,
+                (
+                    play(
+                        Source::Ai,
+                        &readings(*pool, *limit, &falling, *period),
+                        rule,
+                    ),
+                    play(Source::Ai, &reset(*pool, *limit, *period), rule),
+                ),
+            )
+        })
+        .collect();
+
+    let said = |pool, step, did| (minute(step), Metric::PoolSpent(pool), did);
+    let (warning, critical) = (Severity::Warning, Severity::Critical);
+    let both_shares = |pool| {
+        (
+            vec![
+                said(pool, 1, Did::Opened(warning)),
+                said(pool, 2, Did::Rose(critical)),
+                said(pool, 6, Did::Fell(warning)),
+                said(pool, 9, Did::Resolved(critical)),
+            ],
+            vec![
+                said(pool, 0, Did::Opened(critical)),
+                said(pool, 2, Did::Resolved(critical)),
+            ],
+        )
+    };
+    let background = Pool::BackgroundMonth;
+    assert_eq!(
+        judged,
+        [
+            ("ai.free_day.level", both_shares(Pool::FreeDay)),
+            ("ai.free_month.level", both_shares(Pool::FreeMonth)),
+            (
+                "ai.background_month.level",
+                (
+                    vec![
+                        said(background, 2, Did::Opened(warning)),
+                        said(background, 6, Did::Resolved(warning)),
+                    ],
+                    vec![
+                        said(background, 0, Did::Opened(warning)),
+                        said(background, 2, Did::Resolved(warning)),
+                    ],
+                ),
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_fuse_opens_a_critical_for_each_provider_whose_fuse_held_open_a_minute_and_resolves_after_clear_after_readings_closed()
+ {
+    let anthropic = Metric::FusePaused(Provider::Anthropic);
+    let openai = Metric::FusePaused(Provider::OpenAi);
+    let paused =
+        |metric, step, from, through| Sample::flag(metric, (from..=through).contains(&step));
+    let readings: Vec<_> = (0..=9)
+        .map(|step| {
+            let now = minute(step);
+            (
+                now,
+                vec![
+                    (now, paused(anthropic, step, 1, 3)),
+                    (now, paused(openai, step, 2, 6)),
+                ],
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        play(Source::Ai, &readings, "ai.fuse.open"),
+        [
+            (minute(2), anthropic, Did::Opened(Severity::Critical)),
+            (minute(3), openai, Did::Opened(Severity::Critical)),
+            (minute(6), anthropic, Did::Resolved(Severity::Critical)),
+            (minute(9), openai, Did::Resolved(Severity::Critical)),
+        ]
+    );
+}
+
+#[test]
+fn a_fuse_hovering_at_its_cap_stays_one_critical_alert_until_it_stays_closed_for_clear_after_readings()
+ {
+    // Paused two readings in three for half an hour, as a fuse is under demand at its cap, then closed.
+    let anthropic = Metric::FusePaused(Provider::Anthropic);
+    let openai = Metric::FusePaused(Provider::OpenAi);
+    let readings: Vec<_> = (0..=31)
+        .map(|step| {
+            let now = minute(step);
+            (
+                now,
+                vec![
+                    (now, Sample::flag(anthropic, step < 30 && step % 3 != 2)),
+                    (now, Sample::flag(openai, false)),
+                ],
+            )
+        })
+        .collect();
+
+    assert_eq!(
+        play(Source::Ai, &readings, "ai.fuse.open"),
+        [
+            (minute(1), anthropic, Did::Opened(Severity::Critical)),
+            (minute(31), anthropic, Did::Resolved(Severity::Critical)),
+        ]
+    );
+}
+
+#[test]
+fn a_fuse_read_a_millisecond_short_of_a_minute_apart_opens_at_its_second_reading_and_never_on_one_alone()
+ {
+    // The loop stamps each reading with the wall clock, so readings a minute apart may fall a millisecond short of it.
+    let anthropic = Metric::FusePaused(Provider::Anthropic);
+    let openai = Metric::FusePaused(Provider::OpenAi);
+    let readings = |count: i64| {
+        (0..count)
+            .map(|step| {
+                let now = UnixMillis(minute(0).0 + step * 59_999);
+                (
+                    now,
+                    vec![
+                        (now, Sample::flag(anthropic, true)),
+                        (now, Sample::flag(openai, false)),
+                    ],
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+
+    assert_eq!(
+        [1, 4].map(|count| play(Source::Ai, &readings(count), "ai.fuse.open")),
+        [
+            vec![],
+            vec![(
+                UnixMillis(minute(0).0 + 59_999),
+                anthropic,
+                Did::Opened(Severity::Critical)
+            )],
+        ]
+    );
+}
+
+#[test]
+fn a_refund_opens_a_warning_once_its_closed_day_is_read_and_resolves_once_that_day_leaves_the_window()
+ {
+    // A day with one refund closes at minute 0 and the next, with none, a day later; each is read by the first backend
+    // reading DAY_SETTLE after its close, and the backend is read every BACKEND_READ_EVERY from minute 5.
+    let settle = i64::try_from(DAY_SETTLE.as_secs() / 60).unwrap();
+    let every = i64::try_from(BACKEND_READ_EVERY.as_secs() / 60).unwrap();
+    let day = 1_440;
+    let days = [(0, 1), (day, 0)];
+    let readings: Vec<_> = (0..=120)
+        .map(|step| {
+            let now = 5 + every * step;
+            let counted = days
+                .iter()
+                .filter(|(closed, _)| closed + settle <= now && now - every < closed + settle)
+                .map(|(closed, refunds)| {
+                    (
+                        minute(*closed),
+                        Sample::count(Metric::OnePeriodsRefunded, *refunds),
+                    )
+                })
+                .collect();
+            (minute(now), counted)
+        })
+        .collect();
+
+    assert_eq!(
+        play(Source::Backend, &readings, "one.refund"),
+        [
+            (
+                minute(settle + 5),
+                Metric::OnePeriodsRefunded,
+                Did::Opened(Severity::Warning)
+            ),
+            (
+                minute(day + 5),
+                Metric::OnePeriodsRefunded,
+                Did::Resolved(Severity::Warning)
+            ),
+        ]
     );
 }
 
@@ -219,6 +511,11 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
             "a runway window shorter than ten readings",
             runway("9min"),
             at(0, Some("ai.free_day.runway"), Problem::Invalid("window")),
+        ),
+        (
+            "a window over closed days no longer than a day's count waits to be read",
+            refund_with("1d", "375min"),
+            at(0, Some("one.refund"), Problem::Invalid("window")),
         ),
         (
             "an unknown kind",
@@ -414,12 +711,20 @@ fn each_bad_rule_is_refused_by_its_position_and_its_fields_name_and_never_by_a_v
             .unwrap_or_default()
     };
     assert_eq!(
-        rules_file::parse(&runway("10min")).map(|rules| rules.all()[0].kind()),
-        Ok(Kind::Runway {
-            window: Duration::from_secs(600),
-            lead: Duration::from_secs(3600),
-            severity: Severity::Warning,
-        })
+        [runway("10min"), refund_with("1d", "376min")]
+            .map(|text| rules_file::parse(&text).map(|rules| rules.all()[0].kind())),
+        [
+            Ok(Kind::Runway {
+                window: Duration::from_secs(600),
+                lead: Duration::from_secs(3600),
+                severity: Severity::Warning,
+            }),
+            Ok(Kind::Count {
+                window: Duration::from_secs(376 * 60),
+                reaches: 1,
+                severity: Severity::Warning,
+            }),
+        ]
     );
     assert_eq!(
         [
