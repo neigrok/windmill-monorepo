@@ -768,19 +768,15 @@ words centred beneath in balanced lines.
   - **No regular glass button in the library.** The library's `_iOS / Button` set has no regular glass style, so the
     boards widen the toolbar's glass capsule to stand for the stock `Button` in the `.glass` style. To fix in the
     library: that style of the button.
-  - **Sign in's height.** The boards draw Sign in 52 pt tall, as the introduction's primary; the app draws the
-    system's large glass button untouched, 50⅓ pt on an iPhone 17 at the default text size (iOS 27). To fix in the
-    drawing.
   - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
     no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
-    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured in the build without
-    the Roadmap room on a 375 pt phone (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary
-    one (XXXL): without the kept-work note, French takes the rows from XXL and Russian and Bengali at XXXL, and
-    English, German, Spanish, Portuguese and Indonesian keep the windows throughout; with the note above Sign in,
-    Bengali takes the rows from the default size, Spanish and French from XL, Portuguese from XXL, and German,
-    Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
-    plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
-    rows.
+    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured on a 375 pt phone
+    (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary one (XXXL): without the kept-work
+    note, French takes the rows from XXL and Russian at XXXL, and English, German, Spanish, Portuguese, Bengali and
+    Indonesian keep the windows throughout; with the note above Sign in, Spanish and Bengali take the rows from XL,
+    French from XXL, and Portuguese and Russian at XXXL, and English, German and Indonesian keep the windows
+    throughout. Where the windows stand, the three plates draw their words at one scale, so the names stay one size.
+    For the owner: whether those cases keep the rows.
 
 ## Roadmap
 

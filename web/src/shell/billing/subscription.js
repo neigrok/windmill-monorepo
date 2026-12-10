@@ -77,19 +77,38 @@ function willKeepCharging(entry) {
   return entry.state === 'grace' || entry.state === 'on_hold' || entry.state === 'paused';
 }
 
-export function storesChargingAfterClose(subscription) {
-  if (!subscription || subscription.environment !== 'production') return [];
-  const entries = [subscription.governing, ...(subscription.others ?? [])].filter(willKeepCharging);
-  const seen = new Set();
-  const links = [];
-  for (const entry of entries) {
-    if (!entry.store || seen.has(entry.store)) continue;
-    const url = manageUrlFor(subscription, entry);
-    if (!url) continue;
-    seen.add(entry.store);
-    links.push({ store: entry.store, url });
+// A paused subscription has its store's link and no sentence, and so do three stores at once.
+export function closeAccountNotice(subscriptionStatus, subscription, now = Date.now()) {
+  const silent = { kind: 'none', stores: [], charge: null, date: null, links: [] };
+  if (subscriptionStatus === 'loading') return silent;
+  if (subscriptionStatus === 'error' || !subscription) {
+    return { ...silent, kind: 'unknown', stores: ['app_store'], links: [{ store: 'app_store', url: STORE_MANAGE_URLS.app_store }] };
   }
-  return links;
+  const { governing } = subscription;
+  if (subscription.environment !== 'production' || !governing) return silent;
+
+  const charging = [governing, ...(subscription.others ?? [])].filter((entry) => willKeepCharging(entry) && entry.store);
+  const links = charging
+    .filter((entry, index) => charging.findIndex((each) => each.store === entry.store) === index)
+    .map((entry) => ({ store: entry.store, url: manageUrlFor(subscription, entry) }))
+    .filter((link) => link.url);
+  const named = charging.filter((entry) => entry.state !== 'paused');
+  const stores = [...new Set(named.map((entry) => entry.store))];
+
+  if (stores.length === 2) return { ...silent, kind: 'twice', stores, links };
+  if (stores.length === 1) {
+    const [entry] = named;
+    const facts = named.length === 1 ? entry : {};
+    if (entry.state === 'active') {
+      const ahead = Number.isFinite(facts.nextChargeAt) && facts.nextChargeAt > now;
+      return { kind: 'renewing', stores, charge: ahead ? facts.nextCharge ?? null : null, date: ahead ? facts.nextChargeAt : null, links };
+    }
+    return { kind: 'retrying', stores, charge: null, date: facts.paymentFailedAt ?? null, links };
+  }
+  if (charging.length === 0 && governing.state === 'active' && governing.autoRenew === false && governing.store) {
+    return { ...silent, kind: 'renewalOff', stores: [governing.store] };
+  }
+  return { ...silent, links };
 }
 
 export function planTelemetry(subscriptionStatus, subscription, now = Date.now()) {
@@ -100,7 +119,7 @@ export function planTelemetry(subscriptionStatus, subscription, now = Date.now()
   const governing = subscription.governing;
   const twice = Array.isArray(subscription.others) && subscription.others.length > 0;
   if (!governing) {
-    return { state: 'free', store: 'none', environment, twice: false };
+    return { state: subscription.windmillOne ? 'owner' : 'free', store: 'none', environment, twice: false };
   }
   const store = telemetryStore(governing.store);
   if (governing.state === 'active') {

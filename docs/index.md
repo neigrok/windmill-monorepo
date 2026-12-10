@@ -168,7 +168,7 @@ replaced ([consistency.md](design/consistency.md) 10o, 10p, 10q, 10r, 12a–12n)
 | 09 · Notes & Connected log | [`1117:1768`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1117-1768) | You → Notes / Connected log |
 
 First run, sign-in, You, sign out and Delete account (section 4c `47:3852`): Shell file, page [iOS](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=1-5).
-Where to start? as three arched windows, with its small phone, kept-work note, Roadmap room and largest-text boards: section [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499) on the same page.
+Where to start? as three arched windows, with its small phone, kept-work note and largest-text boards: section [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499) on the same page.
 
 The six [iOS Gym flow contracts](engineering/ios-gym-ui-flows.md) record human approval, implementation
 boundaries, scoped native/backend results and the existing load-wheel responsiveness follow-up.

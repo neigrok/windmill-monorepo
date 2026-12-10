@@ -4,7 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { closingDeal } from '../../../src/shell/settings/accountClosure.js';
+import { closingDeal, storeChargeLine } from '../../../src/shell/settings/accountClosure.js';
+import { formatMoney, shortDayMonth } from '../../../src/shell/settings/format.js';
 import { PRODUCTS } from '../../../src/shell/products.js';
 
 const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src');
@@ -43,6 +44,35 @@ test('the deal names the exports the registry says exist, and no other', () => {
 test('no line of the deal promises an undo without a limit', () => {
   for (const line of lines(closingDeal(PRODUCTS.map((product) => product.label), ['Roadmap'])))
     assert.equal(/\b(the undo|back whole|any time|forever)\b/i.test(line), false, `"${line}" promises more than 30 days`);
+});
+
+test('the store charge line says what each store goes on doing, with the amount and the date only where both are known', () => {
+  const at = Date.UTC(2026, 11, 14, 12);
+  const charge = { amount: '12.00', currency: 'USD' };
+  const notice = (fields) => ({ kind: 'none', stores: [], charge: null, date: null, links: [], ...fields });
+  assert.deepEqual([
+    storeChargeLine(notice({ kind: 'renewing', stores: ['app_store'], charge, date: at })),
+    storeChargeLine(notice({ kind: 'renewing', stores: ['app_store'], charge })),
+    storeChargeLine(notice({ kind: 'renewing', stores: ['app_store'], date: at })),
+    storeChargeLine(notice({ kind: 'renewing', stores: ['app_store'], charge: { amount: '', currency: 'USD' }, date: at })),
+    storeChargeLine(notice({ kind: 'retrying', stores: ['play_store'], date: at })),
+    storeChargeLine(notice({ kind: 'retrying', stores: ['play_store'] })),
+    storeChargeLine(notice({ kind: 'renewalOff', stores: ['app_store'] })),
+    storeChargeLine(notice({ kind: 'twice', stores: ['app_store', 'play_store'] })),
+    storeChargeLine(notice({ kind: 'unknown', stores: ['app_store'] })),
+    storeChargeLine(notice({})),
+  ], [
+    `Closing your account doesn’t cancel Windmill One. Apple charges ${formatMoney('12.00', 'USD')} on ${shortDayMonth(at)} and keeps renewing until you cancel with Apple.`,
+    'Closing your account doesn’t cancel Windmill One. Apple keeps renewing it until you cancel with Apple.',
+    'Closing your account doesn’t cancel Windmill One. Apple keeps renewing it until you cancel with Apple.',
+    'Closing your account doesn’t cancel Windmill One. Apple keeps renewing it until you cancel with Apple.',
+    `Closing your account doesn’t cancel Windmill One. Google Play keeps retrying the ${shortDayMonth(at)} payment until you cancel with Google Play.`,
+    'Closing your account doesn’t cancel Windmill One. Google Play keeps retrying the payment until you cancel with Google Play.',
+    'Windmill One won’t renew, so Apple won’t charge again.',
+    'Closing your account doesn’t cancel Windmill One. Apple and Google Play keep charging until you cancel with each.',
+    'Closing your account doesn’t cancel a subscription. If you have Windmill One, cancel it with Apple.',
+    null,
+  ]);
 });
 
 function sourceFiles(dir) {

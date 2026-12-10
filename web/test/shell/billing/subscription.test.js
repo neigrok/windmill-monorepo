@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import {
+  closeAccountNotice,
   fetchSubscription,
   hasProductionAppStoreRefundLink,
   holdsWindmillOne,
@@ -10,7 +11,6 @@ import {
   manageUrlFor,
   planTelemetry,
   readSubscription,
-  storesChargingAfterClose,
   telemetryStore,
 } from '../../../src/shell/billing/subscription.js';
 
@@ -90,7 +90,7 @@ test('the read reports a server failure and a body of another shape, and nothing
   ]);
 });
 
-test('planTelemetry, refund links, renewal slack and close-account cancel stores follow the contract across every fixture', () => {
+test('planTelemetry, refund links, renewal slack and store manage links follow the contract across every fixture', () => {
   const byName = Object.fromEntries(examples().map(({ name, body }) => [name, body]));
   const beforeEnd = byName.active.governing.nextChargeAt - 1000;
   const afterEnd = byName.active.governing.nextChargeAt + 1000;
@@ -101,6 +101,7 @@ test('planTelemetry, refund links, renewal slack and close-account cancel stores
 
   assert.deepEqual(planTelemetry('error', null, beforeEnd), { state: 'error', store: 'none', environment: 'none', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.never_subscribed_line_closed, beforeEnd), { state: 'free', store: 'none', environment: 'production', twice: false });
+  assert.deepEqual(planTelemetry('ready', byName.owner_line_open, beforeEnd), { state: 'owner', store: 'none', environment: 'production', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.active, beforeEnd), { state: 'active', store: 'app_store', environment: 'production', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.active, afterEnd), { state: 'renewal_slack', store: 'app_store', environment: 'production', twice: false });
   assert.deepEqual(planTelemetry('ready', byName.cancelled_access_continues, beforeEnd), { state: 'renewal_off', store: 'app_store', environment: 'production', twice: false });
@@ -126,24 +127,10 @@ test('planTelemetry, refund links, renewal slack and close-account cancel stores
   assert.equal(hasProductionAppStoreRefundLink(byName.revoked_line_open), false);
   assert.equal(hasProductionAppStoreRefundLink(byName.sandbox_allowlisted), false);
 
-  assert.deepEqual(storesChargingAfterClose(byName.active), [{ store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' }]);
-  assert.deepEqual(storesChargingAfterClose(byName.grace), [{ store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' }]);
-  assert.deepEqual(storesChargingAfterClose(byName.on_hold), [{ store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' }]);
-  assert.deepEqual(storesChargingAfterClose(byName.charged_twice), [{ store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' }]);
-  assert.deepEqual(storesChargingAfterClose(byName.cancelled_access_continues), []);
-  assert.deepEqual(storesChargingAfterClose(byName.expired_line_open), []);
-  assert.deepEqual(storesChargingAfterClose(byName.revoked_line_open), []);
-  assert.deepEqual(storesChargingAfterClose(byName.sandbox_allowlisted), []);
-  assert.deepEqual(storesChargingAfterClose(byName.never_subscribed_line_closed), []);
-
   const crossStore = {
     ...byName.charged_twice,
     others: [{ ...byName.charged_twice.others[0], store: 'play_store' }],
   };
-  assert.deepEqual(storesChargingAfterClose(crossStore), [
-    { store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' },
-    { store: 'play_store', url: 'https://play.google.com/store/account/subscriptions' },
-  ]);
   assert.equal(manageUrlFor(crossStore, crossStore.others[0]), 'https://play.google.com/store/account/subscriptions');
 
   // Paying twice where App Store entries are on_hold/paused must not show the Apple refund link.
@@ -177,4 +164,66 @@ test('planTelemetry, refund links, renewal slack and close-account cancel stores
     ),
     'https://customer-portal.paddle.com/cpl_123',
   );
+});
+
+test('Close account\'s notice names what each store goes on charging and where to cancel, no charge on a day already past, and nothing a response does not carry', () => {
+  const byName = Object.fromEntries(examples().map(({ name, body }) => [name, body]));
+  const apple = { store: 'app_store', url: 'https://apps.apple.com/account/subscriptions' };
+  const play = { store: 'play_store', url: 'https://play.google.com/store/account/subscriptions' };
+  const silent = { kind: 'none', stores: [], charge: null, date: null, links: [] };
+  const governingAs = (body, fields) => ({ ...body, governing: { ...body.governing, ...fields } });
+  const other = byName.charged_twice.others[0];
+  const paused = { ...byName.on_hold.governing, store: 'play_store', state: 'paused', paymentFailedAt: null };
+  const beforeCharge = byName.active.governing.nextChargeAt - 1000;
+
+  const read = {
+    renewing: closeAccountNotice('ready', byName.active, beforeCharge),
+    renewingNoCharge: closeAccountNotice('ready', governingAs(byName.active, { nextCharge: null }), beforeCharge),
+    renewingNoDate: closeAccountNotice('ready', governingAs(byName.active, { nextChargeAt: null }), beforeCharge),
+    renewalLate: closeAccountNotice('ready', byName.active, byName.active.governing.nextChargeAt + 3 * 86_400_000),
+    grace: closeAccountNotice('ready', byName.grace, beforeCharge),
+    onHold: closeAccountNotice('ready', byName.on_hold, beforeCharge),
+    graceNoDate: closeAccountNotice('ready', governingAs(byName.grace, { paymentFailedAt: null }), beforeCharge),
+    onHoldNoDate: closeAccountNotice('ready', governingAs(byName.on_hold, { paymentFailedAt: null }), beforeCharge),
+    renewalOff: closeAccountNotice('ready', byName.cancelled_access_continues, beforeCharge),
+    twoStores: closeAccountNotice('ready', { ...byName.charged_twice, others: [{ ...other, store: 'play_store' }] }, beforeCharge),
+    twiceOnOneStore: closeAccountNotice('ready', byName.charged_twice, beforeCharge),
+    threeStores: closeAccountNotice('ready', { ...byName.charged_twice, others: [{ ...other, store: 'play_store' }, { ...other, store: 'paddle' }] }, beforeCharge),
+    storeWithNoPage: closeAccountNotice('ready', { ...governingAs(byName.active, { store: 'paddle' }), manage: null }, beforeCharge),
+    paused: closeAccountNotice('ready', { ...byName.on_hold, governing: paused }, beforeCharge),
+    renewalOffBesidePaused: closeAccountNotice('ready', { ...byName.cancelled_access_continues, others: [paused] }, beforeCharge),
+    readFailed: closeAccountNotice('error', null, beforeCharge),
+    noAnswer: closeAccountNotice('ready', null, beforeCharge),
+    loading: closeAccountNotice('loading', byName.active, beforeCharge),
+    sandbox: closeAccountNotice('ready', byName.sandbox_allowlisted, beforeCharge),
+    free: closeAccountNotice('ready', byName.never_subscribed_line_closed, beforeCharge),
+    heldWithoutSubscription: closeAccountNotice('ready', byName.owner_line_open, beforeCharge),
+    expired: closeAccountNotice('ready', byName.expired_line_open, beforeCharge),
+    refunded: closeAccountNotice('ready', byName.revoked_line_open, beforeCharge),
+  };
+  assert.deepEqual(read, {
+    renewing: { kind: 'renewing', stores: ['app_store'], charge: { amount: '12.00', currency: 'USD' }, date: byName.active.governing.nextChargeAt, links: [apple] },
+    renewingNoCharge: { kind: 'renewing', stores: ['app_store'], charge: null, date: byName.active.governing.nextChargeAt, links: [apple] },
+    renewingNoDate: { kind: 'renewing', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    renewalLate: { kind: 'renewing', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    grace: { kind: 'retrying', stores: ['app_store'], charge: null, date: byName.grace.governing.paymentFailedAt, links: [apple] },
+    onHold: { kind: 'retrying', stores: ['app_store'], charge: null, date: byName.on_hold.governing.paymentFailedAt, links: [apple] },
+    graceNoDate: { kind: 'retrying', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    onHoldNoDate: { kind: 'retrying', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    renewalOff: { kind: 'renewalOff', stores: ['app_store'], charge: null, date: null, links: [] },
+    twoStores: { kind: 'twice', stores: ['app_store', 'play_store'], charge: null, date: null, links: [apple, play] },
+    twiceOnOneStore: { kind: 'renewing', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    threeStores: { ...silent, links: [apple, play] },
+    storeWithNoPage: { kind: 'renewing', stores: ['paddle'], charge: { amount: '12.00', currency: 'USD' }, date: byName.active.governing.nextChargeAt, links: [] },
+    paused: { ...silent, links: [play] },
+    renewalOffBesidePaused: { ...silent, links: [play] },
+    readFailed: { kind: 'unknown', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    noAnswer: { kind: 'unknown', stores: ['app_store'], charge: null, date: null, links: [apple] },
+    loading: silent,
+    sandbox: silent,
+    free: silent,
+    heldWithoutSubscription: silent,
+    expired: silent,
+    refunded: silent,
+  });
 });
