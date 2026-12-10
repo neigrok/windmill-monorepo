@@ -149,8 +149,10 @@ browser's.
 
 - The web's build ships the association file at `/.well-known/apple-app-site-association`, served
   as JSON with no redirect, and the deploy's route test checks it.
-- The app parses an address by the shared address cases (`roadmap-addresses.json`), which Swift
-  joins the web and the backend in running.
+- The app takes an address only on the origin of the site whose addresses Share hands out (the
+  app's server), scheme, host and port; any other names no roadmap. It then parses the address by
+  the shared address cases (`roadmap-addresses.json`), which Swift joins the web and the backend in
+  running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. Not known

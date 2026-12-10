@@ -63,7 +63,10 @@ import SyncTesting
             UserDefaults(suiteName: suite)!, suite)
   }
 
-  func link(_ address: String) throws -> ClaimedLink { ClaimedLink(try #require(URL(string: "https://windmill.works" + address))) }
+  func link(_ address: String) throws -> ClaimedLink { try link(url: "https://windmill.works" + address) }
+
+  // A link the system hands the app, on any origin, read against the site the room's sources name.
+  func link(url: String) throws -> ClaimedLink { ClaimedLink(try #require(URL(string: url)), on: URL(string: "https://windmill.works")) }
 
   // A cover over the owner's room for a link, standing as the room's own.
   func cover(_ address: String, over owner: RoadmapModel) throws -> RoadmapCover {
@@ -148,6 +151,31 @@ import SyncTesting
     model.roomOpened()
     await settle(engine, [model]) { links.pending == nil }
     #expect(model.shown?.listed.id == sail.tree.description && links.cover == nil)
+  }
+
+  // A link is the site's only on the site's own origin: one of another host, scheme or port names no roadmap, whatever its
+  // path, so it opens All Roadmaps as any link that names none does, and raises no cover.
+  @Test func aLinkOffTheSitesOwnOriginNamesNoRoadmap() async throws {
+    let (engine, _, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    engine.sync()
+    let (phone, telemetry) = (Phone(), TelemetryRecorder())
+    let model = room(engine, memory, phone: phone, sharing: Sharing(), telemetry: telemetry)
+    let links = try #require(model.links)
+    model.roomOpened()
+    await settle(engine, [model]) { model.listArrived }
+    let other = "t_00000000000000aa"
+    for url in ["https://evil.example/t/\(other)", "http://windmill.works/t/\(other)", "https://windmill.works:8443/t/\(other)",
+                "https://windmill.works.evil.example/#/app/\(other)", "javascript:alert(1)//windmill.works/t/\(other)"] {
+      model.path = []
+      links.follow(try link(url: url), in: model)
+      #expect(model.path == [.roadmaps] && links.cover == nil, "\(url)")
+    }
+    links.follow(try link(url: "https://WINDMILL.works:443/t/\(other)"), in: model)
+    #expect(links.cover?.address == RoadmapAddress(tree: other, step: nil))
+    #expect(phone.followed == [ID<RoadmapEntry>(RecordID(other)).tree])
+    #expect(told(telemetry, ["roadmap_link_opened"]) == Array(repeating: "roadmap_link_opened address=share target=none", count: 3)
+      + Array(repeating: "roadmap_link_opened address=app target=none", count: 2) + ["roadmap_link_opened address=share mine=false target=roadmap"])
   }
 
   @Test func aCoverShowsAnotherOwnersRoadmapOnItsGraphWithTheirProgressItsNamedStepAndOffersNoAct() async throws {

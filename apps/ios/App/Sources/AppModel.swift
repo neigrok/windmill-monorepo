@@ -613,7 +613,7 @@ final class AppModel {
     guard let roadmap, let links = roadmap.links, !editorReadOnly else { return }
     welcome = false
     switchRoom(.roadmap)
-    links.follow(ClaimedLink(url), in: roadmap)
+    links.follow(ClaimedLink(url, on: links.sources.site), in: roadmap)
   }
 
   func closeKeep() { choose("close", screen: "keep"); sheet = nil; dismissKeep() }

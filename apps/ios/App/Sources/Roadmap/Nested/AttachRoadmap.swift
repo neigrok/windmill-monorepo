@@ -150,7 +150,7 @@ struct AttachRoadmap: View {
   // which the list dims, is refused; any other is read through the engine, and a link that names no roadmap is refused
   // where it was pasted.
   func paste(_ url: URL?) {
-    let tree = url.flatMap { ClaimedLink($0).address?.tree }
+    let tree = url.flatMap { ClaimedLink($0, on: roadmap.root.links?.sources.site).address?.tree }
     pasted?.letGo()
     (pasted, refused) = (nil, nil)
     guard let tree, roadmap.root.ownRoot(of: tree) != nil else {
