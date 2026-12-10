@@ -142,9 +142,11 @@ image was built from.
   runtime of 1 minute. The margin covers a deploy replacing the container and a lock taken again after a
   lost session, both well under a minute, beside a tick that comes late; the maximum runtime is Sentry's
   least and bounds only in-progress check-ins, which the service never sends. A process that stops, panics,
-  waits for the lock, has lost it, or whose lock loop has stalled sends nothing, and Sentry marks the monitor
-  missed 3 minutes after the last check-in. Routing a missed check-in to the owner is a Sentry alert rule,
-  set in Sentry, not here.
+  waits for the lock, has lost it, or whose lock loop has stalled sends nothing. The monitor is disabled in
+  Sentry, which drops every check-in ([spec](../../docs/foundation/analytics-service.md) R-11), so nothing
+  marks it missed: a dead service shows as a daily report that does not arrive. Enabled in Sentry's Crons, it
+  is marked missed 3 minutes after the last check-in, and an alert rule set there sends a miss to the owner;
+  neither needs a change here.
 
 ## Read its logs on the host
 
@@ -275,7 +277,7 @@ docker compose exec db psql -U windmill_analytics windmill_analytics -XAc "
   from day_counts where metric = 'one.periods_refunded' order by day desc limit 3"
 ```
 
-## When `analytics-cycle` misses
+## When the service is down or stuck
 
 1. **Is the service meant to run?** A deploy whose `ANALYTICS_DB_PASSWORD` is empty prints `NOTE analytics
    service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not
@@ -415,8 +417,8 @@ one for a date earlier than a report kept, as after a wall clock stepped back ac
    runbook](../../backend/deploy/README.md#the-analytics-service)). Set it with `gh secret set ANALYTICS_TIME_ZONE`, a
    name from `pg_timezone_names` given at the prompt that is no abbreviation, UTC and GMT aside (`Europe/Berlin`, not
    `CET`), and deploy. The same zone turns the backend's reader on, and no line of the service prints it.
-2. **Does it hold the lock?** The clock acts only while the lock is held: [When `analytics-cycle`
-   misses](#when-analytics-cycle-misses). A clock past its bound is `cycle.stalled` with `stalled: report`.
+2. **Does it hold the lock?** The clock acts only while the lock is held: [When the service is down or
+   stuck](#when-the-service-is-down-or-stuck). A clock past its bound is `cycle.stalled` with `stalled: report`.
 3. **Was it made?** Its `report.make` line, door `clock`, says by `outcome`:
    - **`made`**, with `period` the date it covers and `parts` the messages it renders in, and **`exists`**, once each
      take of the lock after: the report, or one for a later date, is kept; read on at step 4.

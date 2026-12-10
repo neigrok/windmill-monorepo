@@ -706,9 +706,12 @@ The service follows AGENTS.md, Observability.
   loop has made progress within its own bound: the longest stretch it can go without progress, counting
   `CONNECT_DEADLINE` wherever it connects. A source's loop is bound by its read interval, the longest its
   reading may take and a session of its own database, or by a load and its fenced commit; the report's clock by a
-  cycle, its four reads on a session of its own and its fenced commit. A missed check-in is how a dead
-  or stuck analytics service is noticed; routing it to the owner is infrastructure's, and is a gate on
-  the first alert the service is trusted with (R-2).
+  cycle, its four reads on a session of its own and its fenced commit. The monitor is disabled in Sentry,
+  which drops every check-in (R-11), so a missed check-in reaches no one. A dead service is noticed by the
+  daily report that does not arrive (§7), up to a day after it stopped, and a reader that stopped reading
+  by the stale reading the report names (INV-6). Enabling the monitor in Sentry, with an alert rule on a
+  miss, notices a dead service within 3 minutes and a stuck loop 3 minutes after its bound, and changes
+  nothing in the service.
 - It emits no product event.
 - Nothing it logs or reports carries what INV-3 forbids, a secret, a Telegram URL, a chat or user id, a
   message's text or the owner's time zone.
@@ -720,8 +723,8 @@ The service follows AGENTS.md, Observability.
 | The AI service | `ai` goes stale after `STALE_AFTER`; its rules hold their alerts as they are; `source.read` reports to Sentry. |
 | The backend's database | `backend` goes stale the same way; the backend is never blocked by the service. A closed day first counted after its `count` rule's window has passed raises no alert. Restored from a backup, it is read before the server starts, and the cursor is placed again (§3.2). |
 | Telegram | Alerts open and resolve and reports are made; the sender retries, and sends each alert's latest state and each report's parts not taken once Telegram answers (§6.2); `sink.unsent` past `UNSENT_AFTER`. |
-| The service's own database | Nothing is read or sent; `store.*` reports to Sentry; the Cron Monitor misses check-ins. |
-| This service | Nothing else changes (P-1). The Cron Monitor misses check-ins. A condition that came and went while it was down is not seen. |
+| The service's own database | Nothing is read or sent; `store.*` reports to Sentry; check-ins stop, and no daily report arrives. |
+| This service | Nothing else changes (P-1). Check-ins stop, and no daily report arrives. A condition that came and went while it was down is not seen. |
 | The host | Nothing on it can say so. The outside watch is infrastructure's. |
 
 ## §13 Values
@@ -767,3 +770,4 @@ The service follows AGENTS.md, Observability.
 | R-8 | Whether a stale source alerts through Telegram | No. A source that cannot be read is a technical failure: it reports to Sentry and infrastructure hears it; the report names it (§5.2). (owner, 2026-12-08) |
 | R-9 | Whether the catalog warns early that a pool will run out | Not for now: the catalog holds no `runway`, and the kind stays in the domain and the loader. A 60-min rate projected over the rest of a day warned 7–12 times on an ordinary day for a pool that never ran out, so early warnings wait until real traffic can tune them. (owner, 2026-12-10) |
 | R-10 | When a flag's alert clears | After `CLEAR_AFTER` readings in a row with the flag down, as a level's does; a reading with the flag up again starts that count over. A fuse hovering at its cap stays one critical alert that repeats every `REPEAT_EVERY` until acknowledged. (owner, 2026-12-10) |
+| R-11 | How a dead analytics service is noticed | Not by the Cron Monitor: `analytics-cycle` stays disabled in Sentry, and no alert waits on routing its misses to the owner. (owner, 2026-12-10) |
