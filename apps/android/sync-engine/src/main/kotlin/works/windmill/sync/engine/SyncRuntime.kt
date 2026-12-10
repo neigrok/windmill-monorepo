@@ -277,12 +277,12 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                     liveWait.backoff(mono(), engine::draw, liveHint = true)
                     wait(liveWake, liveWait.until - mono())
                 } catch (cancelled: CancellationException) { if (!isActive) break }
-                catch (_: Exception) {
-                    // The seat could not be read (its token's storage, the replica): reported once a run, then the whole backoff, which no wake cuts short.
-                    if (!faulted) engine.report(EngineOperation.live, EngineOutcome.failure)
-                    faulted = true
+                catch (failure: Exception) {
+                    // The seat could not be read (its token's storage, the replica): a failure not filed where it was thrown is reported once a run.
+                    // Then the whole backoff, which no wake cuts short, and a wait even when the backoff drew no time: the seat is never read again at once.
+                    if (!faulted && !failure.filed) { engine.report(EngineOperation.live, EngineOutcome.failure); faulted = true }
                     liveWait.backoff(mono(), engine::draw, liveHint = true)
-                    while (isActive && liveWait.until > mono()) wait(liveWake, liveWait.until - mono())
+                    do wait(liveWake, liveWait.until - mono()) while (isActive && liveWait.until > mono())
                 }
             }
             closeLive()
@@ -744,10 +744,11 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
         pullerBackoff { kick(it) }
         true
     }
-    // One open of the live socket and its life, run by the live worker. An exception it did not expect is reported here and ends the step as a socket that failed.
+    // One open of the live socket and its life, run by the live worker. An exception it did not expect ends the step as a socket that failed,
+    // reported here unless it was filed where it was thrown.
     private suspend fun liveStep(): LiveEnd = try { liveTurn.withLock { liveOpen() } }
         catch (cancelled: CancellationException) { throw cancelled }
-        catch (_: Exception) { engine.report(EngineOperation.live, EngineOutcome.failure); LiveEnd.dropped }
+        catch (failure: Exception) { if (!failure.filed) engine.report(EngineOperation.live, EngineOutcome.failure); LiveEnd.dropped }
         finally { liveToken = null }
     private suspend fun liveOpen(): LiveEnd {
         if (!activityAllowed() || !foreground || !online || closed) return LiveEnd.closed
