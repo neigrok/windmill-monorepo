@@ -322,6 +322,41 @@ struct ObservationTests {
     #expect(recorder.failures == [TelemetryTests.Recorded(name: "storage_read", kind: "decode", properties: [:], durationMs: nil)])
   }
 
+  // A store that fails every read fails each records view the app holds, and the run reports `storage_read` once for all
+  // of them, through every retry; once a read lands the run is over, and a view that fails after it is a run of its own.
+  @Test(.timeLimit(.minutes(1))) func aRunOfFailedReadsReportsOnceAcrossEveryView() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let faults = StoreFaults()
+    let rig = try Rig(crashPoints: faults.crashPoints, telemetry: recorder)
+    let engine = rig.engine
+    await engine.settle()
+    faults.failReads(true)
+    let views = [try engine.records(Rig.scope, "card", .drawn), try engine.records(Rig.scope, "card", .stored)]
+    await engine.settle()
+    #expect(views.map(\.state) == [.failed, .failed])
+    let retried = { (index: Int) in
+      let retry = try #require(engine.hub.retry)
+      await rig.clock.asleep(until: rig.clock.reading().mono + ViewHub.retryMs[index])
+      rig.clock.advance(ms: ViewHub.retryMs[index])
+      await retry.value
+      await engine.settle()
+    }
+    for index in 0..<3 { try await retried(index) }
+    #expect(views.map(\.state) == [.failed, .failed])
+
+    faults.failReads(false)
+    try await retried(3)
+    let empty = RecordsView.Snapshot(records: [], firstPullComplete: true)
+    #expect(views.map(\.state) == [.loaded(empty), .loaded(empty)])
+    faults.failReads(true)
+    let later = try engine.records(Rig.scope, "card", .drawn, visibleOnly: false)
+    await engine.settle()
+    #expect(later.state == .failed)
+    await TelemetryTests().drain(engine.core.telemetry)
+    #expect(recorder.failures == Array(repeating: TelemetryTests.Recorded(name: "storage_read", kind: "unexpected", properties: [:], durationMs: nil),
+                                      count: 2))
+  }
+
   // A refresh whose read fails leaves the view behind its read, and so does the views' settling; the retry reads what
   // the view missed, with no change to prompt it.
   @Test(.timeLimit(.minutes(3))) func aFailedRefreshIsRetriedAfterTheBackoff() async throws {

@@ -110,6 +110,9 @@ final class ViewHub {
   var firstLoads: Task<Void, Never>?
   // The retry of the records views' failed reads, while one is due.
   var retry: Task<Void, Never>?
+  // A run of failed records reads is under way: its first failure reported `storage_read`, and no other reports, of any
+  // view, until a read of a records view lands.
+  var readsFailing = false
   // Keyed by the product's bytes, so products that differ only by canonical equivalence are two views.
   var liveNotices: [[UInt8]: Weak<NoticesView>] = [:]
   // How many stored notices did not decode when that count was last reported.
@@ -232,7 +235,7 @@ final class ViewHub {
         }
         switch view.refresh(of: shown, owing: owed, firstPullComplete: firstPulls[key.scope]) {
         case .none: view.land(nil)
-        case .read(let read): view.land(try await readView { [core] tx in try Self.loadRecords(tx, key, read, core: core) })
+        case .read(let read): land(try await readView { [core] tx in try Self.loadRecords(tx, key, read, core: core) }, in: view)
         }
       } catch {
         fail(view, owing: owed, error)
@@ -249,7 +252,7 @@ final class ViewHub {
       while let hub = self, let view = hub.liveRecords.values.lazy.compactMap(\.view).first(where: \.awaitsFirstLoad) {
         let (key, owed, core) = (view.key, view.beginRead(), hub.core)
         do {
-          view.land(try await hub.readView { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) })
+          hub.land(try await hub.readView { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) }, in: view)
         } catch {
           hub.fail(view, owing: owed, error)
         }
@@ -259,13 +262,21 @@ final class ViewHub {
     }
   }
 
+  // A read for `view` landed: the view shows what it read, unless it shows it already, and a run of failed reads is over.
+  func land(_ next: RecordsView.Snapshot?, in view: RecordsView) {
+    view.land(next)
+    readsFailing = false
+  }
+
   // A read for `view` failed: it owes again what the read was to read, and waits for the retry, which is due after the
   // backoff of the reads the view failed in a row unless one is due already. At the retry every waiting view reads again,
-  // one not loaded in the lane of first loads. The first failure of a run reports `storage_read`; the retries that fail
-  // after it report nothing more, until a read of the view lands.
+  // one not loaded in the lane of first loads. The first failure of a run reports `storage_read` once for every view: a
+  // store that fails every read fails each view the app holds, and the reads that fail after it, of this view or another,
+  // report nothing more until a read of a records view lands.
   func fail(_ view: RecordsView, owing owed: StoreChange, _ error: any Error) {
     view.fail(owing: owed)
-    if view.failures == 1 { core.telemetry.failure("storage_read", kind: Self.failureKind(error)) }
+    if !readsFailing { core.telemetry.failure("storage_read", kind: Self.failureKind(error)) }
+    readsFailing = true
     guard retry == nil else { return }
     let ms = Self.retryMs[min(view.failures, Self.retryMs.count) - 1]
     retry = Task { [weak self, sleeper = core.clock.sleeper] in

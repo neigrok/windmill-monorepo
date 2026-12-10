@@ -57,9 +57,9 @@ notices view that finds stored notices it cannot decode lists the rest and repor
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at
 capacity is not tried again until the count changes. A records view whose read fails (a stored row that is not JSON reads
-as decode, the store's own failures as sqlite, storage or unloaded, anything else as unexpected) reports `storage_read`
-once for each run of failures, however many of the engine's retries meet it, until a read of the view lands; a view with
-nothing loaded shows itself failed meanwhile. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
+as decode, the store's own failures as sqlite, storage or unloaded, anything else as unexpected) starts a run of failures,
+which reports `storage_read` once, however many of the engine's views fail in it and however many of its retries meet them,
+until a read of a records view lands; a view with nothing loaded shows itself failed meanwhile. A push answer to an opted entry that exceeds its byte bound reports `sync_push`
 as decode and changes nothing. A push result whose restamp cannot read a later entry at its receipt's records, or
 patch it in place, fails its transaction whole, as any engine write that throws, and reports `storage_write`. A stored
 entry that is not JSON, or does not decode, is corrupt wherever the store reads it (a load of the replica's entries, a
