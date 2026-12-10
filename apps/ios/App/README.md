@@ -256,7 +256,9 @@ last two answered by a proposal the person rejected and one out of date;
 three changes, and `-changed` and `-deleted` beside it the same, once the launched phone holds the proposal with that phone
 rewriting *Rig the boat*'s description, or with the launched phone deleting the step while the server answers none of what
 it sends, and `-offline` the same, the launched phone losing its connection once it has asked a question of its own.
-`RoadmapCoachIntegrationFlowTests` runs against `tools/coach-e2e/room_stack.py`.
+`RoadmapIntegrationFlowTests`, `RoadmapSyncIntegrationFlowTests` and `RoadmapCoachIntegrationFlowTests` drive the room
+end to end against `tools/roadmap-e2e/drive_stack.py`, as the verify skill's *The iOS Roadmap room against the backend*
+says: its variables, the run and the evidence each case leaves.
 
 `RoadmapRoom.swift` is the room's one `NavigationStack` over the model's `path`: the room capsule and the account in the bar,
 the roadmap's name and progress, the switch row pinned under the bar, whose *Board | Graph* chooses the roadmap's view,

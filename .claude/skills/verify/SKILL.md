@@ -479,21 +479,76 @@ launches post their events to the same server, so `select name, props from event
 shows the journey's `first_run_choice` write and done_writing, `journal_line_saved` and the sync outcomes. Echoes stay
 dark on a local server, so the echo sheet is driven by the in-process `journal-echoes` boards instead.
 
-### The iOS Roadmap room's sharing against the backend
+### The iOS Roadmap room against the backend
 
-`apps/ios/App/UITests/RoadmapIntegrationFlowTests.swift` reads the server origin from `WM_ROADMAP_E2E_SERVER`, two
-signed-in sessions from the JSON files at `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER` (minted like the gym's
-`signed` identity above) and the title of a roadmap the owner holds from `WM_ROADMAP_E2E_ROADMAP`; pass each prefixed
-`TEST_RUNNER_`, or the test skips. The owner's roadmap is planted
-through MCP (`roadmap_create_tree`, then `roadmap_import_subgraph` with steps, links and `progress`). Signed in as the
-owner, the test makes the roadmap public in Share, copies its link, exports it (the launch's `-roadmap-export
-roadmap-e2e.md` writes the file to the app's temporary folder, `xcrun simctl get_app_container <simulator>
-works.windmill.app data` then `tmp/`) and waits for *Backed up*; signed in as the reader, it makes a roadmap, opens
-*Planted in Public* from All Roadmaps, forks the owner's row and opens the copy once it has arrived by sync. Then
-`curl http://127.0.0.1:<port>/t/<id>` with no credential answers the roadmap's share page, the exported file goes
-through the web's importer in Node (`parsePlan`, `plantedRoadmap` and `ReplicaBirth.creation`), and
-`select name, props from events where props->>'platform'='ios'` holds `roadmap_verb`, `roadmap_export`,
-`roadmap_gallery`, `fork_attempt` and `fork_claim` with mode browse.
+Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e2e/drive_stack.py`:
+`RoadmapIntegrationFlowTests` (Share, Export, links and the public gallery), `RoadmapSyncIntegrationFlowTests` (a roadmap
+joined at sign-in, a browser and the phone editing at once, Set Aside, a held delete as the app leaves, a pasted plan,
+pasted steps and their Undo, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, direct write and Undo, a
+proposal applied away from the server, a signed-out conversation joined at sign-in). The stack is Roadmap Coach's
+(`tools/coach-e2e/room_stack.py`, whose README says how to build the backend and AI binaries): the backend over throwaway
+databases, the AI service and the provider it plays, and the phone's one origin; beside them the web app on vite, a mail
+sink keeping each sign-in code, and a control listener. A case begins at the control with accounts of its own, so the
+cases run in any order and again against one stack; a browser of an account plants, edits, deletes or reads its roadmaps
+(`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the web app opens in Playwright's
+Chromium signed out (`page.mjs`). It needs `web/node_modules` (clone it or `npm ci`, never a symlink) and Chromium
+(`npx playwright install chromium` in `web/`).
+
+```sh
+python3 tools/roadmap-e2e/drive_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
+  --scratch <empty folder> --database-prefix wm_drive_<yours>_ --suite-seconds 7200
+```
+
+The ports are 18088 (backend), 18092 (AI), 18094 (provider), 18093 (AI internal) and 18091 (the phone's origin), set with
+`--ports` in that order, then 18095 (`--control-port`) and 15173 (`--web-port`). Once it prints `serving`, `<scratch>/suite.json`
+(mode 0600) holds the suites' variables, each passed prefixed `TEST_RUNNER_`; a suite skips without them:
+
+- `WM_ROADMAP_E2E_SERVER` and `WM_COACH_E2E_SERVER`: the phone's origin.
+- `WM_ROADMAP_E2E_SENTRY`: the DSN `http://ios@127.0.0.1:18091/42`, whose envelopes the origin keeps.
+- `WM_ROADMAP_E2E_CONTROL`: the control listener. The cases that begin there skip without it, *requires
+  tools/roadmap-e2e/drive_stack.py*; the sharing suite's first case also runs on the isolated backend above, and the
+  Coach suite's first three on `room_stack.py`.
+- `WM_ROADMAP_E2E_WEB`: the web app's origin.
+- `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER`: session files of two accounts, the owner's holding
+  `WM_ROADMAP_E2E_ROADMAP`, *E2E Plan*, which a browser planted with *Learn to sail*'s steps.
+- `WM_COACH_E2E_SESSION` and `WM_COACH_E2E_EMAIL`: the Coach suite's account, with *Learn to sail* and its two
+  conversations seeded.
+
+Run a suite on a simulator of your own, the tests built (`build-for-testing`) into your own DerivedData:
+
+```sh
+env $(python3 -c 'import json, sys; print(" ".join("TEST_RUNNER_" + k + "=" + v for k, v in json.load(open(sys.argv[1])).items()))' <scratch>/suite.json) \
+  perl -e 'alarm shift; exec @ARGV' 3600 xcodebuild test-without-building \
+  -xctestrun <DerivedData>/Build/Products/Windmill_iphonesimulator27.1-arm64.xctestrun -destination id=<your simulator> \
+  -only-testing:WindmillUITests/RoadmapSyncIntegrationFlowTests -test-timeouts-enabled YES -default-test-execution-time-allowance 600
+```
+
+The phone launches with `-telemetry -sentry-dsn $WM_ROADMAP_E2E_SENTRY`, so its events land in the stack's `events`
+table and its reports at the origin. A case can take the phone's connection away (every request to the origin closed
+unanswered and every socket ended, so the phone meets a server that does not answer, not *Offline*), give it back, and
+answer a route 500 a number of times. When a case ends, the stack waits for the phone's events and reports to stop, then
+writes `<scratch>/cases/<test>/` (`-2`, `-3` for a rerun): `events.json`, the phone's events (`props->>'platform'='ios'`);
+`writes.log`, the server's `write {…}` lines; `requests.log`, the origin's; `sentry.json`, the Sentry events that
+arrived; `leaks.json`; and `browser.log` and `page.png`. The case fails where an event or report holds a title, step text or
+id it wrote, or an event its steps emit did not arrive.
+
+The sharing suite's first case makes the owner's roadmap public in Share, copies its link, exports it and waits for
+*Backed up*; signed in as the reader, it makes a roadmap, forks the owner's row from *Planted in Public* and opens the copy
+once it has arrived by sync; its events are `roadmap_verb`, `roadmap_export`, `roadmap_gallery`, `fork_attempt` and
+`fork_claim` with mode browse. On the isolated backend above it reads `WM_ROADMAP_E2E_SERVER`, the session files
+`WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER` (minted like the gym's `signed` identity) and `WM_ROADMAP_E2E_ROADMAP`,
+a roadmap planted for the owner through MCP (`roadmap_create_tree`, then `roadmap_import_subgraph` with steps, links and
+`progress`).
+
+Beside the suites, the sharing case's export lands in the app's temporary folder (`xcrun simctl get_app_container
+<simulator> works.windmill.app data`, then `tmp/roadmap-e2e.md`) and goes through the web's importer in Node
+(`parsePlan`, `plantedRoadmap` and `ReplicaBirth.creation`). `curl http://127.0.0.1:18091/t/<id>` with no credential
+answers the share route, a page that sends a browser to the web app's `/#/t/<id>`; the case of a roadmap made public on
+the phone opens the web app's `/t/<id>` in Chromium and finds the roadmap's title and steps there.
+
+Stop the stack with TERM (or INT or HUP), or let `--suite-seconds` pass: it removes its session files, stops its processes
+and drops its databases, and prints `served` with what it found in its logs. A stack killed with SIGKILL leaves them: stop
+its listeners by port and `dropdb -h /tmp` each `wm_drive_<yours>_` database.
 
 ## What the server saw
 
