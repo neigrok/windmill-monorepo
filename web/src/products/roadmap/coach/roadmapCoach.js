@@ -7,7 +7,7 @@ import { lengthIn } from '../../../../../packages/api-contract/sync/reference/co
 import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
 import { preparePicture } from '../../../platform/agent/pictures.js';
 import { browserRuntime } from '../../../platform/agent/runtime.js';
-import { HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
+import { HostRefused, HostUnavailable, TurnRunner } from '../../../platform/agent/turn.js';
 import { AiClient } from '../../../platform/ai/client.js';
 import { installationOf } from '../../../platform/ai/installation.js';
 import { HttpAiTransport } from '../../../platform/ai/wire.js';
@@ -443,9 +443,10 @@ export class RoadmapCoach {
     this.publish({ fault: 'no-answer' });
   }
 
-  // A store that failed; a write refused because the seat changed under it is no failure.
+  // A store that failed; a write refused because the seat changed under it is no failure, and a refusal of the turn's own
+  // record is the host's, which reported it.
   storageFault(error) {
-    if (!(error instanceof HostUnavailable)) this.tells.fault('storage', error);
+    if (!(error instanceof HostUnavailable) && !(error instanceof HostRefused)) this.tells.fault('storage', error);
   }
 
   // Coach engine §5: Stop takes effect before the next round or the next call; the round in flight is read to its end.

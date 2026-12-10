@@ -430,6 +430,30 @@ test('an end the record refuses, and its failed after it, lets go of the turn: i
       reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'too-large' }]] });
 });
 
+test('a turn whose opening throws after its records opened is taken back; a refusal of that taking back is reported once, by the host, and never also as storage', async (t) => {
+  const { a, tree } = await sailing(t);
+  const { coach, told } = coachOver(a, playedAi([]));
+  coach.enterRoom(await openRoom(t, a, tree));
+  const broken = new TypeError('the roadmap could not be read');
+  const open = coach.host.open.bind(coach.host);
+  coach.host.open = async (input) => {
+    coach.host.next.tools.context = () => { throw broken; };
+    return open(input);
+  };
+  const seated = coach.host.records.bind(coach.host);
+  coach.host.records = (binding) => {
+    const records = seated(binding);
+    const act = records.act.bind(records);
+    records.act = (action) => (action instanceof WithdrawTurn ? Promise.resolve({ kind: 'refused', refusal: { kind: 'other', refused: { code: 'stale' } } }) : act(action));
+    return records;
+  };
+  await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await settle(coach);
+  assert.deepEqual({ fault: coach.getSnapshot().fault, reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    fault: 'no-answer', reports: [['TypeError', 'agent-host', { operation: 'agent-host' }],
+      ['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
+});
+
 test('the earlier conversation a turn carries: its last 24 turns, oldest first, within 24,000 bytes, without the turn\'s own messages and without a turn taken back', async (t) => {
   const { a, tree } = await sailing(t);
   let thread = null;
