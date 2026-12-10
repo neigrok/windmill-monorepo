@@ -254,6 +254,50 @@ import SyncTesting
     ])
   }
 
+  // Roadmap on the sync engine §6: the person writes the guide while the account's other phone deletes the roadmap. Once
+  // the delete reaches the phone the sheet stays with the words and the guide it last read; Save is refused, the phone
+  // holding the delete, and the draft stays until Cancel asks once and Discard lets it go, and the sheet with it.
+  @Test func aGuideSheetHoldingWordsStaysWhenItsRoadmapIsDeletedElsewhere() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(guide: RoadmapFixture.Guides.sail, on: engine, runner, memory)
+    let other = engine.device()
+    engine.sync()
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    model.roomOpened()
+    await shows(model, guide: RoadmapFixture.Guides.sail, on: engine)
+    model.openGuide()
+    let sheet = try #require(model.guide)
+    sheet.edit(via: .edit)
+    sheet.type("Sundays only.")
+
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
+      Issue.record("the other phone did not delete Learn to sail")
+      return
+    }
+    engine.sync()
+    for _ in 0..<100 where model.shown != nil {
+      await engine.settleViews()
+      model.observe()
+    }
+    #expect(model.shown == nil && model.guide === sheet)
+    #expect((sheet.draft?.text, sheet.text) == ("Sundays only.", RoadmapFixture.Guides.sail))
+
+    sheet.save()
+    #expect(model.guide === sheet && sheet.draft?.text == "Sundays only." && model.band == nil)
+    sheet.cancel()
+    #expect(sheet.asksDiscard)
+    sheet.discard()
+    #expect(model.guide == nil)
+    #expect(told(telemetry) == [
+      "roadmap_room_opened ", "roadmap_guide above=none door=menu step=open view=board", "roadmap_guide step=edit via=edit",
+      "roadmap_write_refused refusal=roadmapGone write=guide", "roadmap_guide length=1-500 outcome=failed reason=refused step=save",
+      "roadmap_guide step=discard",
+    ])
+  }
+
   // A NUL typed or pasted is not kept, as the web's draft keeps none: Save never offers a draft the domain would refuse.
   @Test func aNulIsNotKeptSoSaveWritesWhatItOffers() async throws {
     let (engine, runner, memory, suite) = phone()

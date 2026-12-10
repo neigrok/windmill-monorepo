@@ -460,19 +460,18 @@ final class RoadmapModel {
   let boardFrames: BoardFrames
   // A step that goes while its page, its note or its History is open, deleted here or by another device, takes the stack
   // back to the Board, and so does the roadmap whose Activity is open no longer being the open one, or the last roadmap
-  // going while All Roadmaps is open. The form closes once its roadmap is not the open one, or the step it edits is gone,
-  // and a selected step that is gone is selected no longer. A note open on its screen follows what the phone's copy now
-  // holds of it, and the Board's reading what the room shows. The Guide sheet closes once its roadmap is not the open one,
-  // and its draft follows the guide the copy holds.
+  // going while All Roadmaps is open. The form and the Guide sheet follow the copy: once their roadmap is not the open
+  // one, or the step the form edits is gone, one holding the person's words stays on what it last read and one holding
+  // none closes. A selected step that is gone is selected no longer. A note open on its screen follows what the phone's
+  // copy now holds of it, and the Board's reading what the room shows.
   private(set) var phase = Phase.unread {
     didSet {
-      if let draft, draft.open == nil { self.draft = nil }
-      if let guide, guide.open == nil { self.guide = nil }
+      draft?.follow()
+      guide?.follow()
       if share?.gone == true { share = nil }
       share?.follow()
       if let selected, shown?.step(selected) == nil { self.selected = nil }
       note?.follow()
-      guide?.follow()
       if let shown { reading.read(shown, shown: view(of: shown)) }
       if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0.key) != nil } }
       activities = [:]
