@@ -165,6 +165,8 @@ import XCTest
     XCTAssertNil(try stack.read().roadmaps.first { $0.step("Sail with an instructor") != nil }, "nothing reached the server while away")
     try stack.back()
     stack.kick(app)
+    // The phone's push can trail the pulls it makes as it comes to the front, so the read-back waits for the server to hold it.
+    stack.wait("the applied proposal reaches the server") { $0.roadmaps.contains { $0.step("Sail with an instructor") != nil } }
     XCTAssertTrue(try stack.coach(readBack: true), "a second browser reads the proposal applied by sync")
     try stack.end(words: ["Learn to sail", "Sail with an instructor", "Plan a supervised sail"],
                   events: ["roadmap_proposal_review_opened", "roadmap_proposal_decided"])
