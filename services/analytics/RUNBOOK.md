@@ -575,18 +575,16 @@ again to read the events recorded since. Sending, it reached at most 14,725,120 
 compose runs it, against a fake AI door and a fake Bot API, that read the AI source each minute, opened a critical alert
 and sent it, took an Acknowledge press and a repeated one, edited the message, and resolved the alert three readings
 later with its edit and quiet message. Making the daily report, it reached at most 11,124,736 bytes (10.6 MiB), the
-process's own high-water mark 10,660 kB, in a container run as compose runs it, under the 64 MiB limit, that read a
-UTC day of 15,455 AI samples, eleven series a minute with a 35-minute gap, with their reading instants, a week of counts
-and three alerts, made the report and sent it after an alert. All four were measured on Docker Desktop,
-`linux/arm64`; the VPS runs `linux/amd64`. An evaluation loads only the history its source's rules read back to their
-longest lookback. With the
-shipped rules, that is the AI source's last 11 minutes of readings, the fuse's minute and the 10 minutes before the
-source goes stale, at most 18 samples a reading: the four pool metrics of each of four pools and the two fuses' flags.
-For the backend it is one row for each day-counted metric and subject of each day that closed in the last day, the
-refund's window. The service holds at most seven database sessions at once,
-counted from the code: the lock's; the AI source loop's on its own database; the backend source loop's, on its own
-database or its reader's on the backend's, one at a time; the sender's; the Telegram poller's; retention's; and the
-report's clock's; one answer of the AI door,
+process's own high-water mark 10,660 kB, in a container run as compose runs it, under the 64 MiB limit, that read a UTC
+day of 15,455 AI samples, eleven series a minute with a 35-minute gap, with their reading instants, a week of counts and
+three alerts, made the report and sent it after an alert. All four were measured on Docker Desktop, `linux/arm64`; the
+VPS runs `linux/amd64`. An evaluation loads only the history its source's rules read back to their longest lookback.
+With the shipped rules, that is the AI source's last 11 minutes of readings, the fuse's minute and the 10 minutes before
+the source goes stale, at most 18 samples a reading: the four pool metrics of each of four pools and the two fuses'
+flags. For the backend it is one row for each day-counted metric and subject of each day that closed in the last day,
+the refund's window. The service holds at most seven database sessions at once, counted from the code: the lock's; the
+AI source loop's on its own database; the backend source loop's, on its own database or its reader's on the backend's,
+one at a time; the sender's; the Telegram poller's; retention's; and the report's clock's; one answer of the AI door,
 which it refuses past 4 MiB; one Telegram call and one long poll; and Sentry's queue, which holds at most 30 envelopes
 and drops the next while each send gives up after 2 s. The limit leaves 4.5 times the highest peak for what that queue
 holds while Sentry is slow and for an answer near 4 MiB; the measurements read answers under 1 KB. Reaching the limit

@@ -98,20 +98,19 @@ holding a deadline two ticks ahead, then, while the lock is held and every regis
 bound, checks in `ok` to the Sentry Cron Monitor `analytics-cycle`. Each bound is the longest stretch the loop can go
 without progress, and counts `CONNECT_DEADLINE`, 10 s, wherever the loop connects; each loop's `bound` says its stretch
 beside the code. Fenced work is bounded as a whole by 2 s for each loop that fences and 2 s more, 12 s with both
-readers, the poller, the report's clock and the sender. With all five running, the lock loop is registered with a
-bound of 17 s, the 5 s between proofs and a proof behind that fenced work; the sender with 140 s, a minute's wait, then
-at a take of the lock the retiring of alerts and the read of whether the chat was told, and a message's record, fenced
-work each, its loads of alerts and of reports on a session of its own (10 s to connect and two 2 s statements) and one
+readers, the poller, the report's clock and the sender. With all five running, the lock loop is registered with a bound
+of 17 s, the 5 s between proofs and a proof behind that fenced work; the sender with 140 s, a minute's wait, then at a
+take of the lock the retiring of alerts and the read of whether the chat was told, and a message's record, fenced work
+each, its loads of alerts and of reports on a session of its own (10 s to connect and two 2 s statements) and one
 message's two calls of at most 15 s each; the Telegram poller with 92 s, a poll's 80 s deadline and its fenced commit,
-its backoff after a failed poll
-making progress each minute; the report's clock with 90 s, a minute's wait, a 10 s connect, its four 2 s reads
-(whether the zone is one it takes, the clock, whether its report is kept and what it reads) and its fenced commit, its
-backoff after failed makes making progress each minute; retention with 100 s, a minute's wait, a 10 s connect and its
-pass's 30 s. A loop past its bound turns the
-check-in into a `cycle.stalled` line naming it. `analytics health`, the image's `HEALTHCHECK`, answers `ready` while the
-file's deadline is ahead and exits 1 with `not ready` otherwise. So the container is healthy once it has migrated and
-while the cycle loop ticks, whether it holds the lock or waits for it: waiting is how a second process is meant to
-behave, and the Cron Monitor is what says that no process acts. The service opens no listener of any kind (spec INV-1).
+its backoff after a failed poll making progress each minute; the report's clock with 90 s, a minute's wait, a 10 s
+connect, its four 2 s reads (whether the zone is one it takes, the clock, whether its report is kept and what it reads)
+and its fenced commit, its backoff after failed makes making progress each minute; retention with 100 s, a minute's
+wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the check-in into a `cycle.stalled` line naming
+it. `analytics health`, the image's `HEALTHCHECK`, answers `ready` while the file's deadline is ahead and exits 1 with
+`not ready` otherwise. So the container is healthy once it has migrated and while the cycle loop ticks, whether it holds
+the lock or waits for it: waiting is how a second process is meant to behave, and the Cron Monitor is what says that no
+process acts. The service opens no listener of any kind (spec INV-1).
 
 ### The AI source
 
@@ -581,10 +580,8 @@ zone_unknown` alone. No line carries the zone.
 `NotCounted` or `NotRead`; `Week` for the seven days' sum and how many were counted; `AiMoney::unread`, the time the AI
 source was stale in the UTC day its money covers, which the fuses' paused time and the background hour's peak may have
 missed; the alert lines and stale `Stretch`es, each list cut at its bound and the rest counted. A source not configured
-has
-every number `NotRead` and no stale stretch; one configured with no reading by the build has every number `NotRead`
+has every number `NotRead` and no stale stretch; one configured with no reading by the build has every number `NotRead`
 too, and is stale the whole date. Migration `0006_reports` adds `reports`, one row a kind and period: when it was built,
-its numbers as JSON
-(`storage::reports::Numbers`, every label from a closed set and every field known, or the row is undecodable), the
-parts the sink took and when, and how it finished, `sent`, `spared` or `undecodable`. Reports are kept for as long as
-the service runs.
+its numbers as JSON (`storage::reports::Numbers`, every label from a closed set and every field known, or the row is
+undecodable), the parts the sink took and when, and how it finished, `sent`, `spared` or `undecodable`. Reports are kept
+for as long as the service runs.

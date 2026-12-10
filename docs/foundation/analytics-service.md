@@ -495,11 +495,10 @@ rendered as an alert renders it, and every instant is UTC with its date, `2026-1
   `REPORT_STALE_SHOWN`, then `and N more stale`; or `Stale: none`.
 
 - **INV-6.** A number from a source whose last reading lies more than its `STALE_AFTER` before the instant the number
-  stands for, the UTC day's end for a day's number and the build for one of now, says `(last read <instant>)`. A
-  number with no reading says `not read`, as does every number of a source not configured, or configured and not read
-  once by the build; a day the backend has not counted says `not counted`; the seven days' sum says `from K days` when
-  it misses any. A report never shows a stale
-  value as current.
+  stands for, the UTC day's end for a day's number and the build for one of now, says `(last read <instant>)`. A number
+  with no reading says `not read`, as does every number of a source not configured, or configured and not read once by
+  the build; a day the backend has not counted says `not counted`; the seven days' sum says `from K days` when it misses
+  any. A report never shows a stale value as current.
 
 **Sending.** The sender sends a report after the alerts of the same pass (§6.2), quietly and with no button. A report
 longer than one Telegram message is split between sections, never inside one: a part holds at most 4,000 of the
@@ -686,25 +685,23 @@ The service follows AGENTS.md, Observability.
   `telegram.update` (accepted or ignored). Each carries `product: analytics` and its door: `poll`, `clock`
   or `telegram`. A reading, an evaluation or a retention pass begun under a lock since lost says
   `dropped`.
-- A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the
-  backend answered. A failure of the service's own database writes its line with its door and duration:
-  `store.connect`; `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset`,
-  `history`, `told`, `report` for what the report's clock reads, or `reports` for the sender's, which holds back no
-  alert), or a load of alerts
-  or reports that left out rows it cannot read (`partial`, cause `decode`, how many);
-  `store.record`, a fenced write that failed, a read inside its transaction included, whose outcome is
-  `unknown` when it was cut off and may have landed; `store.migrate`, `store.lock` and `store.retain`,
-  whose door is `clock`. A reading's line, written in place of an `ok` one, carries its source.
+- A failed backend reading's cause is `timeout`, `connect`, `decode`, or the five-character SQLSTATE the backend
+  answered. A failure of the service's own database writes its line with its door and duration: `store.connect`;
+  `store.read`, a load that failed, with `what` it loaded (`counts`, `alerts`, `offset`, `history`, `told`, `report` for
+  what the report's clock reads, or `reports` for the sender's, which holds back no alert), or a load of alerts or
+  reports that left out rows it cannot read (`partial`, cause `decode`, how many); `store.record`, a fenced write that
+  failed, a read inside its transaction included, whose outcome is `unknown` when it was cut off and may have landed;
+  `store.migrate`, `store.lock` and `store.retain`, whose door is `clock`. A reading's line, written in place of an `ok`
+  one, carries its source.
 - `telegram.poll` says which call of a poll failed (`get_updates` or `delete_webhook`) and its cause.
-- Reported to Sentry under a static name, at once for a cause not reported before, then at most once an
-  hour for each name, label and cause while it lasts, the label being a source, a door or a scope: a
-  source that cannot be read (`source.read`, with its cause, never the driver's message), its own
-  database (`store.*`, tagged with its door, and a load's `what`), a sink refusing (`sink.telegram`, whose
-  scope is `sink`, `message` or `poll`; a `message` line says the alert, kind and severity, the kind
-  `connected` alone, or a report's kind, period and part), messages left unsent (`sink.unsent`, §6.2, keyed by its name
-  alone, its cause a tag), a zone the report's clock does not take
-  (`report.make`, cause `zone_unknown`), a rules file that does not load
-  (`config.load`, tagged with its rule, id, field and line, §5.1).
+- Reported to Sentry under a static name, at once for a cause not reported before, then at most once an hour for each
+  name, label and cause while it lasts, the label being a source, a door or a scope: a source that cannot be read
+  (`source.read`, with its cause, never the driver's message), its own database (`store.*`, tagged with its door, and a
+  load's `what`), a sink refusing (`sink.telegram`, whose scope is `sink`, `message` or `poll`; a `message` line says
+  the alert, kind and severity, the kind `connected` alone, or a report's kind, period and part), messages left unsent
+  (`sink.unsent`, §6.2, keyed by its name alone, its cause a tag), a zone the report's clock does not take
+  (`report.make`, cause `zone_unknown`), a rules file that does not load (`config.load`, tagged with its rule, id, field
+  and line, §5.1).
 - The service checks in to the Sentry Cron Monitor `analytics-cycle` once a minute, and only when every
   loop has made progress within its own bound: the longest stretch it can go without progress, counting
   `CONNECT_DEADLINE` wherever it connects. A source's loop is bound by its read interval, the longest its
