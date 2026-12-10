@@ -5,14 +5,15 @@
 // calls and receipts (§9, INV-5).
 
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { HostUnavailable } from '../../../platform/agent/turn.js';
+import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
 import { JsonSchema } from '../../../platform/domain-kit/abilities.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { AbilityCodes } from '../domain/abilities/answers.js';
 import { StandingRoadmaps } from '../domain/abilities/standing.js';
-import { CoachMessage, CoachPicture, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, MintProposal, WithdrawTurn } from '../domain/conversation.js';
+import { CoachMessage, CoachPicture, CoachPictureRow, CoachProposal, CoachThread, Conversation, EndTurn, FailTurn, MintProposal, WithdrawTurn }
+  from '../domain/conversation.js';
 import { Roadmap } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { BeginRound, CoachCall, CoachReceipt, ForgetRunningTurn, RecordWriteFate, RecoverMark, RunningMark, StreamTurnText, turnsStillWritten, writersOwn }
@@ -30,8 +31,8 @@ const UNOFFERED = 'unoffered';
 const STEP_FIELDS = Object.freeze(['description', 'label', 'links']);
 
 // A refusal of the turn's own record that is neither its record gone nor its turn ended: a fault of this browser's turn,
-// which the engine reports once, with this error, and ends `host-fault`.
-export class TurnRecordRefused extends Error {
+// which the host reports once a turn and the engine ends `host-fault`.
+export class TurnRecordRefused extends HostRefused {
   constructor(code) { super(`the turn's record refused its own write: ${code}`); this.name = 'TurnRecordRefused'; this.code = code; }
 }
 
@@ -118,6 +119,7 @@ export class RoadmapTurn {
     this.committedText = '';
     this.committedAt = Number.NEGATIVE_INFINITY;
     this.trailing = null;
+    this.refusalTold = false;
     // Resolved once the engine holds the turn's lock and has taken this lease, or the run ended without it.
     this.held = new Promise((resolve) => { this.hold = resolve; });
   }
@@ -154,7 +156,7 @@ export class RoadmapTurnHost {
 
   // One act of the turn's records under its seat. A refusal of the turn's own record is no outcome of any call: gone, a
   // conversation deleted elsewhere took it, and its mark is let go of; final, its writer or a sign-out ended it already;
-  // anything else is this browser's fault.
+  // anything else is this browser's fault, told once a turn however many of its writes the record refuses.
   async run(lease, action) {
     const records = this.records(lease.binding);
     const outcome = await records.act(action);
@@ -166,7 +168,10 @@ export class RoadmapTurnHost {
     }
     const code = refusal.kind === 'other' ? refusal.refused.code : refusal.kind;
     if (code === 'turn-final') throw new HostUnavailable('ended');
-    throw new TurnRecordRefused(code);
+    const refused = new TurnRecordRefused(code);
+    if (!lease.refusalTold) this.telemetry.fault('refusal', refused);
+    lease.refusalTold = true;
+    throw refused;
   }
 
   async open(input) {
@@ -370,19 +375,39 @@ export class RoadmapTurnHost {
     throw new HostUnavailable('gone');
   }
 
-  // Coach engine §5 step 5: the end, in one write that clears the mark, with the facts the turn kept. A code is recorded
-  // in the registry's pattern, its underscores as hyphens.
+  // Coach engine §5 step 5: the end, in one write that clears the mark, with the facts the turn kept, or `failed`
+  // `host-fault` where the record refused it. A code is recorded in the registry's pattern, its underscores as hyphens. It
+  // answers that end, with the text and `truncated` the record holds.
   async end(lease, end) {
     this.stopTrailing(lease);
     try {
-      await this.run(lease, new EndTurn(lease.turn.coach, { state: end.state, text: end.text, truncated: end.truncated,
+      const took = await this.settle(lease, new EndTurn(lease.turn.coach, { state: end.state, text: end.text, truncated: end.truncated,
         refusal: end.code === null ? null : end.code.replaceAll('_', '-'),
         calls: lease.calls?.map((call) => call.json) ?? null, receipts: lease.receipts?.map((receipt) => receipt.json) ?? null }));
-      this.lastEnd = end;
+      const held = this.records(lease.binding).read(RoadmapScopes.account, (read) => read.repository(CoachMessage).find(lease.turn.coach, 'drawn'));
+      if (held === null) throw new HostUnavailable('gone');
+      this.lastEnd = { state: held.state, text: held.text, truncated: held.truncated, code: took ? end.code : 'host-fault' };
+      return this.lastEnd;
     } finally {
       if (this.current === lease) this.current = null;
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
     }
+  }
+
+  // An end the record refused still ends the turn: `FailTurn`, its state alone, with the mark cleared. Where the record
+  // refuses even that, the mark lets go of the turn, for another device's sweep to end, and the turn is the host's no
+  // more. It answers whether the record took the end itself.
+  async settle(lease, end) {
+    for (const action of [end, new FailTurn(lease.turn.coach)]) {
+      try {
+        await this.run(lease, action);
+        return action === end;
+      } catch (error) {
+        if (!(error instanceof TurnRecordRefused)) throw error;
+      }
+    }
+    await this.records(lease.binding).act(new ForgetRunningTurn(lease.turn.coach));
+    throw new HostUnavailable('let-go');
   }
 
   // A turn refused before its answer began never happened: its records go, held as any roadmap delete is.
@@ -390,10 +415,8 @@ export class RoadmapTurnHost {
     this.stopTrailing(lease);
     lease.withdrawn = true;
     try {
-      const records = this.records(lease.binding);
-      const outcome = await records.act(new WithdrawTurn(lease.turn));
-      if (outcome.kind === 'refused') throw new TurnRecordRefused(outcome.refusal.kind);
-      lease.threadStands = records.read(RoadmapScopes.account, (read) => read.repository(CoachThread).find(lease.turn.thread, 'drawn') !== null);
+      await this.run(lease, new WithdrawTurn(lease.turn));
+      lease.threadStands = this.records(lease.binding).read(RoadmapScopes.account, (read) => read.repository(CoachThread).find(lease.turn.thread, 'drawn') !== null);
     } finally {
       if (this.current === lease) this.current = null;
       if (this.live?.message.equals(lease.turn.coach)) this.answering(null);
