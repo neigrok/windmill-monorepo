@@ -546,8 +546,8 @@ final class RoadmapModel {
   let reading: BoardReading
   // The steps chosen while the Board selects several.
   var selection: BoardSelection?
-  // The Kinds sheet stands open, from where it was raised.
-  var kindsDoor: KindsDoor?
+  // The Kinds sheet stands open, over the roadmap it was raised on.
+  var kinds: KindsSheet?
   // The kinds removed that the phone's copy is still read with, each by the gesture of its delete: the sheet lets a row
   // go as its delete is written, as the system's edit mode asks, and the copy follows a moment later. A read without the
   // kind ends it, and so does the delete's Undo, which may come before that read.
@@ -690,7 +690,7 @@ final class RoadmapModel {
   // conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
   var raisesSheet: Bool {
     newRoadmap != nil || share != nil || landed.listOpen || links?.cover != nil || coach.map { $0.sheet || $0.reviewing != nil } == true
-      || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kindsDoor != nil || $0.guide != nil || $0.exporting != nil }
+      || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kinds != nil || $0.guide != nil || $0.exporting != nil }
   }
 
   // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
@@ -833,7 +833,7 @@ final class RoadmapModel {
       selected = nil
       reading.forget()
       selection = nil
-      kindsDoor = nil
+      kinds = nil
     }
     phase = .open(open)
     if !again { root.landed.keep(Set(root.rooms.compactMap { $0.shown?.id })) }

@@ -95,7 +95,7 @@ struct RoadmapStepForm: View {
             }.fontWeight(.semibold).disabled(!draft.commits).accessibilityIdentifier("roadmap-form-commit")
           }
         }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kindsDoor == .form, inSheet: true) {
+        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds?.door == .form, inSheet: true) {
           if draft.isNew, let coach = roadmap.coach, coach.form === draft, !coach.sheet {
             VStack(alignment: .leading, spacing: RoomSpace.related) {
               if let words = coachWords(coach) { CoachWordsSlot(words: words) { coach.sheet = true; draft.answer = nil } }
@@ -109,7 +109,9 @@ struct RoadmapStepForm: View {
             addingLink = false
           }
         }
-        .sheet(isPresented: Binding(get: { roadmap.kindsDoor == .form }, set: { if !$0 { roadmap.closeKinds() } })) { RoadmapKinds(roadmap: roadmap) }
+        .sheet(item: Binding(get: { roadmap.kinds?.door == .form ? roadmap.kinds : nil }, set: { if $0 == nil { roadmap.closeKinds() } })) {
+          RoadmapKinds(sheet: $0)
+        }
         .sheet(isPresented: Binding(get: { roadmap.coach.map { $0.form === draft && $0.sheet } ?? false }, set: { if !$0 { roadmap.coach?.sheet = false } })) {
           if let coach = roadmap.coach { CoachSheet(coach: coach, roadmap: roadmap).environment(app) }
         }

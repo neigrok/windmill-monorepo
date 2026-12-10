@@ -154,7 +154,8 @@ shown or another roadmap opens, telling words not yet told as it closes, and sta
 the Board and popped), the steps chosen while the Board selects several (`selection`, a `BoardSelection`, which
 `startSelecting(_:from:)` makes and `endSelecting(via:)` lets go, and which goes once another roadmap opens), and what the
 Board measures of itself (`boardFrames`, a `BoardFrames`). `viewBranch(of:)` returns to the Board staying in a step's
-branch. The model also holds whether the Kinds sheet stands open and from where (`kindsDoor`). The open roadmap reads its
+branch. The model also holds the Kinds sheet while it stands open (`kinds`, a `KindsSheet`: where it was raised and the roadmap it
+was raised over). The open roadmap reads its
 legend once (`OpenRoadmap.legend`, a `RoadmapLegend`), which the step form's Kind list, the Kinds sheet, the Board's filter
 and Recolor all show.
 
@@ -667,9 +668,11 @@ back what those fields held just before and the sentence (`undoFill`); a hand ed
 band, Coach's words stand over the composer until the next send or the first hand edit, words past three lines raise the
 conversation over the form (`CoachWordsSlot`), and *Create* waits while a turn runs. Nothing is written until *Create*.
 
-`Kinds/` is a roadmap's kinds. `Kinds/RoadmapLegend.swift` is the legend the open roadmap reads once. `Kinds/KindActs.swift`
-is the Kinds sheet's acts, each one act of the domain through the door, on an entry by its subject as the legend holds it
-when the act is made, so a kind a step has come to wear is not removed: Add Kind ends the band standing over the sheet
+`Kinds/` is a roadmap's kinds. `Kinds/RoadmapLegend.swift` is the legend the open roadmap reads once. `Kinds/KindsSheet.swift`
+is the Kinds sheet and its acts, each one act of the domain through the door, written only while the roadmap the sheet was
+raised over is the open one, since a genesis kind or a hue is the same subject on every roadmap, so a sheet the room has left
+(a delete on another device opens the next roadmap) writes to none; each acts on an entry by its subject as the legend holds
+it when the act is made, so a kind a step has come to wear is not removed: Add Kind ends the band standing over the sheet
 and makes a kind at once, unnamed, on the first hue no entry has (`CreateKind`); a name and a description, each held to the domain's 24 and 80 characters, are written as their field
 leaves them (`ChangeKind`), and a hue no kind names that is given one becomes a kind wearing it (`CreateKind`); a free hue
 chosen recolors the kind and every step that wears it (`RecolourKind`, the server's command, predicted on the phone), or
