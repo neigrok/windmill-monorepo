@@ -210,23 +210,23 @@ struct DeleteAccountScreen: View {
 
   // 35a: the subscription that deleting the account does not cancel, with its store's page under the sentence.
   func planFact(_ plan: DeletionPlanFact) -> some View {
-    Label {
-      VStack(alignment: .leading, spacing: 0) {
-        if let sentence = plan.sentence { Text(sentence).font(ShellType.subheadline).foregroundStyle(ShellPalette.ink) }
-        if let store = plan.manageStore {
-          Button("Manage subscription") {
-            Task {
-              await StoreKitActions.manageSubscriptions(store: store, manageURL: plan.manageURL, subscription: model.subscription, openURL: openURL)
-              await model.subscription.refresh()
-            }
+    VStack(alignment: .listRowSeparatorLeading, spacing: 0) {
+      if let sentence = plan.sentence { fact("creditcard", Text(sentence)) }
+      if let store = plan.manageStore {
+        Button {
+          Task {
+            await StoreKitActions.manageSubscriptions(store: store, manageURL: plan.manageURL, subscription: model.subscription, openURL: openURL)
+            await model.subscription.refresh()
           }
-          .buttonStyle(.borderless).font(ShellType.secondaryAction).foregroundStyle(deleting ? ShellPalette.inkFaint : ShellPalette.brand)
-          .frame(minHeight: RoomSpace.minimumTarget).disabled(deleting)
-          .accessibilityIdentifier("delete-account-manage-subscription")
+        } label: {
+          Text("Manage subscription").multilineTextAlignment(.leading).frame(minHeight: RoomSpace.minimumTarget)
         }
+        .buttonStyle(.borderless).font(ShellType.secondaryAction).foregroundStyle(deleting ? ShellPalette.inkFaint : ShellPalette.brand)
+        .disabled(deleting)
+        .accessibilityIdentifier("delete-account-manage-subscription")
       }
-    } icon: { Image(systemName: "creditcard").font(ShellType.subheadline).foregroundStyle(ShellPalette.ink) }
-      .listRowBackground(ShellPalette.card)
+    }
+    .listRowBackground(ShellPalette.card)
   }
 
   func deleted(_ closingOn: Date) -> some View {

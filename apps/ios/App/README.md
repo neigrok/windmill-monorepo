@@ -1680,9 +1680,10 @@ and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAP
 suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
 `<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
 what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
-tests, so set it on the simulator before each run:
+tests, so boot the simulator and set its language before each run:
 
 ```sh
+xcrun simctl bootstatus "$SIMULATOR_ID" -b
 xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLanguages -array de
 xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLocale de_DE
 xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \

@@ -144,8 +144,7 @@ enum PlanPagePresentation: Equatable {
     }
   }
 
-  // 33a′–33g: the lines under the status title. A sandbox purchase says first that no money is taken, and a sentence that
-  // names Apple is said of an App Store subscription alone.
+  // 33a′–33g: the lines under the status title. A sentence that names Apple is said of an App Store subscription alone.
   var statusLines: [String] {
     func billed(by store: String, sandbox: Bool, apple sentence: String? = nil) -> [String] {
       [sandbox ? String(localized: "Test purchase. No money is taken.") : nil, store == SubscriptionWire.appStore ? sentence : nil]
@@ -245,9 +244,7 @@ enum BuySheetPresentation: Equatable {
   }
 }
 
-// 35a: Delete account's first fact, about a subscription that deleting the account does not cancel (subscriptions.md
-// §6.4): the sentence, which names Apple and so is said of an App Store subscription alone, and the store whose page
-// cancels it. A sandbox subscription has none, since no money is taken.
+// 35a: Delete account's first fact (subscriptions §6.4): what deleting the account does not cancel, and the store that does.
 struct DeletionPlanFact: Equatable {
   let sentence: String?
   let manageStore: String?
@@ -329,8 +326,7 @@ enum StoreKitActions {
   }
 }
 
-// 31a–31j, 32a–32c: Buy and restore Windmill One in the App Store. The offer stays under every state but the purchase's
-// end (31f, 32c), which takes the sheet; the bottom band says where the purchase stands and holds its action.
+// 31a–31j, 32a–32c: Buy and restore Windmill One in the App Store.
 struct WindmillOneBuySheet: View {
   @Bindable var subscription: SubscriptionModel
   @State private var recordedBuyShown = false
@@ -410,7 +406,7 @@ struct WindmillOneBuySheet: View {
     }
   }
 
-  // What Windmill One adds and what stays free without it. The allowance row waits for the offer the server names.
+  // The offer stays under every state but 31f and 32c. Its allowance row waits for the offer the server names.
   private var offer: some View {
     let rows = [
       subscription.subscription?.offer.map { Text("\(PlanFormat.money($0.aiAllowance)) of AI each month for Coach and Talk") },
@@ -422,6 +418,7 @@ struct WindmillOneBuySheet: View {
       Text("More of Windmill’s AI")
         .font(.title2.weight(.semibold))
         .foregroundStyle(ShellPalette.ink)
+        .fixedSize(horizontal: false, vertical: true)
         .accessibilityAddTraits(.isHeader)
         .accessibilityIdentifier("buy-sheet-heading")
       VStack(alignment: .leading, spacing: 0) {
@@ -435,6 +432,7 @@ struct WindmillOneBuySheet: View {
             .padding(.vertical, 14)
         }
       }
+      .fixedSize(horizontal: false, vertical: true)
       .background(ShellPalette.card, in: .card)
       Spacer(minLength: 0)
     }
@@ -453,12 +451,14 @@ struct WindmillOneBuySheet: View {
         Text(title)
           .font(ShellType.title)
           .foregroundStyle(ShellPalette.ink)
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier(identifier)
       }
       if let sentence = presentation.sentence {
         Text(sentence)
           .font(ShellType.body)
           .foregroundStyle(ShellPalette.inkDim)
+          .fixedSize(horizontal: false, vertical: true)
       }
       Spacer(minLength: RoomSpace.panel)
     }
@@ -466,8 +466,7 @@ struct WindmillOneBuySheet: View {
     .frame(maxWidth: .infinity)
   }
 
-  // The bottom band, top to bottom: the price with its renewal line, the state's label and sentence beside the control
-  // they speak of, the action, then the links.
+  // The price with its renewal line, the state's label and sentence beside the control they speak of, the action, the links.
   private var band: some View {
     VStack(spacing: RoomSpace.related) {
       switch presentation {
@@ -530,6 +529,7 @@ struct WindmillOneBuySheet: View {
       }
     }
     .multilineTextAlignment(.center)
+    .fixedSize(horizontal: false, vertical: true)
     .frame(maxWidth: .infinity)
   }
 
@@ -611,7 +611,7 @@ struct WindmillOneBuySheet: View {
       .accessibilityIdentifier("buy-sheet-outcome-done")
   }
 
-  // The state's label with its sentence under it. An outcome that holds the band leads with its symbol and a heavier label.
+  // The state's label with its sentence under it; an outcome that holds the band leads with its symbol.
   private func status(symbol: String? = nil, identifier: String) -> some View {
     VStack(spacing: RoomSpace.small) {
       if let symbol {
@@ -959,6 +959,7 @@ struct PlanScreen: View {
         Text(title)
           .font(.title.weight(.bold))
           .foregroundStyle(ShellPalette.ink)
+          .fixedSize(horizontal: false, vertical: true)
           .accessibilityIdentifier("plan-status-title")
         if sandbox {
           Text("Sandbox")
@@ -974,6 +975,7 @@ struct PlanScreen: View {
         Text(line)
           .font(ShellType.subheadline)
           .foregroundStyle(ShellPalette.inkDim)
+          .fixedSize(horizontal: false, vertical: true)
       }
     }
     .textCase(nil)

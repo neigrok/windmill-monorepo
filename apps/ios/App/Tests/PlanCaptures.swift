@@ -13,8 +13,7 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
-// Every state of the buy sheet, the Plan page and Delete account's subscription fact, drawn in the language the tests run
-// in over a played store and service, as `<state>.png` in the folder WM_PLAN_CAPTURE names. README: Design captures.
+// Every state of the buy sheet, the Plan page and Delete account's subscription fact, as PNGs. README: Design captures.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE"] != nil, "the Windmill One captures run under WM_PLAN_CAPTURE=<folder>"))
 @MainActor struct PlanCaptures {
   private nonisolated struct PlayedStore: SubscriptionStore {
@@ -94,8 +93,7 @@ import SyncTesting
     try #require(condition(), "\(what) within 5 s")
   }
 
-  // WM_PLAN_CAPTURE_LOOK picks the look: dark when unset, daylight, or ax5, the largest text size, drawn on the phone's
-  // screen and again as `-ax5-whole` on a window tall enough to show what that size scrolls to.
+  // WM_PLAN_CAPTURE_LOOK picks the look: dark when unset, daylight, or ax5, which also draws a window tall enough to hold the scroll.
   private func capture(_ state: String, until ready: () -> Bool = { true }, @ViewBuilder screen: () -> some View) async throws {
     let environment = ProcessInfo.processInfo.environment
     let folder = URL(fileURLWithPath: try #require(environment["WM_PLAN_CAPTURE"])), look = environment["WM_PLAN_CAPTURE_LOOK"] ?? "dark"
