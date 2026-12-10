@@ -42,16 +42,15 @@ runs it on the Coach engine with roadmap's profile and host over the room's stan
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
 left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Every room but the demo's
 draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
-the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
+the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the head's ✦, a row of the head's ⋯, ⌘K and a step's page, with the conversation, a
 photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
 browser asks on its installation credential (§11). The direct writes of one turn stand there as one band, whose Undo
 takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
 (`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
 the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
 of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as the room mounts on a seat. Coach is the
-roadmap's one AI (§12). What a person
-sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
-is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
+roadmap's one AI (§12). What a person sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this
+document says how it is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `roadmap-coach`.
 
 **Scope:** Coach in the roadmap room, on the web and on the iPhone: the turn that runs on the
