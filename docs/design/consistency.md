@@ -2729,6 +2729,10 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   pages give a control on a phone. With scripts off all four header buttons show at once (Sign in, Start your tree, My
   account, My trees), because only a script stamps `data-auth`. Fix them in the template, or as each page moves to
   the Instrument look.
+- **C · Pricing board words.** Under With Windmill’s AI the pricing page names Coach in Roadmap beside Coach in Gym,
+  its signed-out row reads *Signed out, in a phone app or in Roadmap on the web*, and a used amount pauses the AI until
+  it resets or, signed out, until you sign in (`web/public/pricing.html`). Compare the Marketing file's C · Pricing
+  board (`284:2508`) with those words and redraw what differs.
 - **The static pages report nothing.** The pages in `web/public/` load no error reporting. On the pricing page a failed
   `/instrument.css` leaves the text in the browser's default face with the header unlaid, a failed `/appearance.js` leaves
   no switch and a failed `/events.js` tells nothing, and none of it reaches Sentry. Give the static pages a failure

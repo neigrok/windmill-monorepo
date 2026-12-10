@@ -150,8 +150,8 @@ browser with no account; Coach, notes and share links need a free account. Its s
 
 1. **Three equal columns:** by hand, free · with your own AI, free here · with Windmill's AI, $0.50
    of AI a month on a free account.
-2. **Counted in dollars, at the provider's price.** The amounts: $0.25 once, signed out in the phone
-   app; $0.50 each calendar month on a free account; $7 each paid month with Windmill One. Free AI also
+2. **Counted in dollars, at the provider's price.** The amounts: $0.25 once, signed out in a phone
+   app or in Roadmap on the web; $0.50 each calendar month on a free account; $7 each paid month with Windmill One. Free AI also
    draws on one shared pool, named without its size.
 3. **Windmill One.** $12 a month, "Not on sale yet." beside the price in plain text. Where the $12
    goes, as a bar in three parts: the AI you use, $7.00 · store and payment fees, about $1.80 ·
