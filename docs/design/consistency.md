@@ -1234,6 +1234,17 @@ words centred beneath in balanced lines.
   proposal is out of date only where one of those moved: a rename stays good after the step's description changed
   elsewhere. To draw or rule: the rule reworded to say "any step, field or link it changes", or a ruling that any
   change to a step it touches makes it out of date.
+- **Roadmap Coach · how the web says a step now follows something else.** The design's Rules · Proposals says that a
+  prerequisite deleted elsewhere is replaced by that step's own prerequisites, and that one quiet band says how,
+  *Sail with an instructor synced · it now follows Leave the dock*, with *Show* (Roadmap · iOS 10.2 to 10.4). The read
+  through the deleted step holds on every device and on the server, for every edit, Coach's or not
+  (`web/test/products/roadmap/room/ReplicaReading.landing.test.js`). The web says it as its approved flow 48 draws
+  ([journeys 48–52](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1412-1531)): one quiet line under the
+  step's card on the Board and on its page, *Read the wind was removed. This now follows Leave the dock.*, said once,
+  with no band, no *Show* and nothing on the Graph. The line is said only where the server took the delete before the
+  link ([Roadmap on the sync engine](../foundation/roadmap-on-the-engine.md) §6); a link that reached the server first
+  is said nowhere. To rule: the band with *Show* is the iPhone's and the rule names flow 48's line for the web, or the
+  band is drawn for the web.
 - **Roadmap Coach · the Windmill One button on the web.** Design ruling 8 draws the button in the "allowance used"
   notice, opening the store sheet (05.6). The owner ruled on 2026-11-15 (Roadmap Coach R-12) that the web shows no
   such button while Windmill One cannot be bought there: the notice says the allowance is used up and when it
