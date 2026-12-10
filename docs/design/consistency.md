@@ -742,10 +742,13 @@ words centred beneath in balanced lines.
   the right, like the landing boards; the product renders radially (0k). The glimpse is an
   illustration, not a layout specimen; if it is ever drawn from the product, draw it from a live
   screenshot.
-- **9g · Where each product lives.** The iOS app tags Journal and Gym *In this app* and Roadmap
-  *On the web* (`Onboarding.swift`); Android tags Roadmap and Journal *On the web* and Gym
-  *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide whether Android's tags name the
-  iPhone.
+- **9g · Where each product lives.** The iOS app tags Roadmap, Journal and Gym *In this app*
+  (`Onboarding.swift`), but the boards R2 · Roadmap · Dark and Light
+  ([`586:9063`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9063),
+  [`586:9142`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=586-9142)) still draw its tag
+  *On the web*: for the designer, redraw it *In this app*, as R3 and R4 draw theirs. Android tags Roadmap
+  and Journal *On the web* and Gym *In this app* (`gym/src/main/res/values/onboarding.xml`). Decide
+  whether Android's tags name the iPhone.
 - **9h · The text leads at accessibility sizes.** iOS puts the text block first at the
   accessibility sizes, with the picture after it at 260 pt, so a page opens on its title and body.
   At the standard sizes the picture keeps the lead at one size on all four pages, the size the

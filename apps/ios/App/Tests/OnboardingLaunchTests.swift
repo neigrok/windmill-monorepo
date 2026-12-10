@@ -127,12 +127,12 @@ import SyncAPI
     #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)
   }
 
-  // A tag wears what it says, whichever page it stands on: In this app takes the brand, On the web the neutral capsule.
+  // Every room's page says the room is in this app, and its tag wears the brand.
   @Test func locationsAreTheCurrentIPhoneTruthTable() {
     let locations = OnboardingPage.allCases.map(\.location)
-    #expect(locations.map { $0.map { String(localized: $0.label) } } == [nil, "On the web", "In this app", "In this app"])
+    #expect(locations.map { $0.map { String(localized: $0.label) } } == [nil, "In this app", "In this app", "In this app"])
     #expect(locations.compactMap { $0.map { [$0.ink, $0.ground, $0.edge] } } == [
-      [ShellPalette.inkDim, ShellPalette.raised, ShellPalette.lineStrong],
+      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
       [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
       [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
     ])

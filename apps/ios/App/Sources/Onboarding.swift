@@ -13,7 +13,7 @@ nonisolated enum OnboardingPage: Int, CaseIterable {
      "End the day with a line or a page, in your own words.",
      "Two taps a set, and next time your numbers are already there."][rawValue]
   }
-  var location: Location? { [nil, .web, .app, .app][rawValue] }
+  var location: Location? { [nil, .app, .app, .app][rawValue] }
   // A square stained-glass picture whose inscribed circle is the picture, and what it shows as VoiceOver reads it.
   var picture: String { ["onboarding/golden-hour", "onboarding/dusk", "onboarding/deep-night", "onboarding/dawn"][rawValue] }
   var scene: LocalizedStringResource {
