@@ -22,7 +22,7 @@ The scale is **eight owner hours a week**. Eight hours is a ceiling on the owner
 | | Today | Source |
 |---|---|---|
 | The web | Roadmap, Journal and Gym run at windmill.works. All three work signed out; in Gym, Coach, notes and share links need a free account. | [Product strategy](../PRODUCT_LOG.md) · [Web rules](../../web/CLAUDE.md) |
-| iPhone | A TestFlight beta carries Journal and Gym. There is no App Store listing and no release date. Roadmap on the iPhone and live Talk are release requirements, not things to show yet. | [Launch contract](#launch-contract) |
+| iPhone | A TestFlight beta carries Roadmap, Journal and Gym. There is no App Store listing and no release date. Roadmap on the iPhone and live Talk are release requirements, not things to show yet. | [Launch contract](#launch-contract) |
 | Android | Gym only, as a signed APK a person installs by hand. It is not on Google Play. | [Access checks](reports/01-store-readiness.md) |
 | Windmill One | It cannot be bought on any surface. The pricing page names $12 a month and says nothing is on sale yet. | [Paid line](../../AGENTS.md) · [Pricing page](../../web/public/pricing.html) |
 | A person's own assistant | It connects to Roadmap and Gym. Journal has no such door. | [The idea](../design/communication.md#the-idea) · [Connect](https://windmill.works/connect.html) |
@@ -46,7 +46,7 @@ The [iOS release tree](https://windmill.works/app/roadmap#/app/t_4549f1f8cc783f1
 
 **There is no launch date.** Derive a realistic release window from those dependencies. The web as a device runs alongside; Android, Google Play and Paddle do not gate this release. Marketing does not narrow the release scope to make an announcement date. A scope change belongs to the owner.
 
-The available iOS beta carries Journal and Gym; that is not evidence that the planned three-room launch is available. Verify the exact build and storefront before promising native Roadmap, live Talk, the new Coach or a purchase. Hosted AI is metered by [the AI service](../foundation/ai-service.md). Do not turn today's allowances into a promise: its tier table can change an amount at once. The contract above describes launch requirements, not completed work.
+The available iOS beta carries Roadmap, Journal and Gym; that is not evidence that the planned three-room launch is available. Verify the exact build and storefront before promising native Roadmap, live Talk, the new Coach or a purchase. Hosted AI is metered by [the AI service](../foundation/ai-service.md). Do not turn today's allowances into a promise: its tier table can change an amount at once. The contract above describes launch requirements, not completed work.
 
 | Readiness stage | Owner and evidence |
 |---|---|

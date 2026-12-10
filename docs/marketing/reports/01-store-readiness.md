@@ -1,7 +1,7 @@
 # 01 · From beta access to a verified App Store install
 
 **Before recruitment.** The founder checks the invitation before recruiting ten lifters. The available iOS
-TestFlight app carries Gym and Journal. The signed Android APK carries Gym. The 20-builder Ship v1
+TestFlight app carries Roadmap, Gym and Journal. The signed Android APK carries Gym. The 20-builder Ship v1
 pilot uses Roadmap on the web. Record actual intake dates before starting either pilot; prepare the public iPhone release alongside them.
 [Product roles](../../PRODUCT_LOG.md) · [Gym cohort](08-gym-demand-cohort.md) · [Ship v1 pilot](11-roadmap-seed-trees.md)
 
