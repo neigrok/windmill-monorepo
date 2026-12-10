@@ -17,96 +17,21 @@ import SyncTesting
 @testable import Windmill
 
 @Suite @MainActor struct AppModelTests {
-  // A build with the Roadmap room lists it third and reopens it at launch; one without it opens the journal instead.
-  @Test func theRoadmapRoomExistsOnlyWhereTheBuildCarriesIt() throws {
+  // Where to start?'s Roadmap window opens the room and reports the choice, and a launch after it reopens the room.
+  @Test func theRoadmapWindowOpensTheRoomAndALaunchReopensIt() throws {
     let suite = "roadmap-room-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
-    let carried = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]),
                                  directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.roadmap-tests.\(UUID())")
-    let model = try AppModel(runner: carried.runner, preferences: preferences, runtime: carried, telemetry: telemetry)
-    #expect(model.roadmap != nil && model.rooms == [.journal, .gym, .roadmap] && model.welcome)
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime, telemetry: telemetry)
+    #expect(model.roadmap != nil && model.welcome)
     model.openRoom(.roadmap)
     #expect(model.selectedRoom == .roadmap && !model.welcome && preferences.string(forKey: "lastRoom") == "roadmap")
     model.switchRoom(.gym); model.switchRoom(.roadmap)
     let rooms = telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")" } }
     #expect(rooms == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap"])
-    #expect(try AppModel(runner: carried.runner, preferences: preferences, runtime: carried).selectedRoom == .roadmap)
-
-    let bare = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: Bundle(for: TelemetryRecorder.self)),
-                              directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.roadmap-tests.\(UUID())")
-    let without = try AppModel(runner: bare.runner, preferences: preferences, runtime: bare)
-    #expect(without.roadmap == nil && without.rooms == [.journal, .gym] && without.selectedRoom == .journal)
-  }
-
-  // Where to start?'s Roadmap window opens the room where the build carries it; elsewhere it stays on the screen, opens the roadmap on the web at the server's origin or windmill.works, and reports a refusal by the system.
-  @Test func theRoadmapWindowOpensTheRoomOrTheRoadmapOnTheWeb() throws {
-    let opened = Mutex<[String]>([])
-    func web(_ accepted: Bool) -> (URL, @escaping (Bool) -> Void) -> Void {
-      { url, answer in opened.withLock { $0.append(url.absoluteString) }; answer(accepted) }
-    }
-    func model(_ arguments: [String], bundle: Bundle, telemetry: TelemetryRecorder) throws -> AppModel {
-      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"] + arguments, bundle: bundle),
-                                   directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.start-tests.\(UUID())")
-      return try AppModel(runner: runtime.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime, telemetry: telemetry)
-    }
-    func told(_ telemetry: TelemetryRecorder) -> [String] {
-      telemetry.entries.withLock { $0.filter { ["first_run_choice", "client_error"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["operation"] ?? "")" } }
-    }
-    let carriedTelemetry = TelemetryRecorder(), bareTelemetry = TelemetryRecorder(), localTelemetry = TelemetryRecorder()
-    let carried = try model([], bundle: .main, telemetry: carriedTelemetry)
-    carried.openFromStart(.roadmap, web: web(true))
-    #expect(carried.selectedRoom == .roadmap && !carried.welcome && opened.withLock { $0 } == [])
-    #expect(told(carriedTelemetry) == ["first_run_choice open_roadmap"])
-
-    let bare = try model([], bundle: Bundle(for: TelemetryRecorder.self), telemetry: bareTelemetry)
-    bare.openFromStart(.roadmap, web: web(true))
-    #expect(bare.welcome && bare.selectedRoom == .journal && opened.withLock { $0 } == ["https://windmill.works/roadmap"])
-    #expect(told(bareTelemetry) == ["first_run_choice open_roadmap_web"])
-    bare.scenePhaseChanged(.active)
-    bare.openFromStart(.roadmap, web: web(false))
-    #expect(bare.welcome && told(bareTelemetry) == ["first_run_choice open_roadmap_web", "first_run_choice open_roadmap_web", "client_error open_roadmap_web"])
-    #expect(bareTelemetry.failures.withLock { $0.map { "\($0.name) \($0.properties)" } } == ["open_roadmap_web [\"failure_kind\": \"unexpected\"]"])
-    bare.openFromStart(.gym, web: web(true))
-    #expect(!bare.welcome && bare.selectedRoom == .gym)
-
-    let local = try model(["-server", "http://127.0.0.1:8089"], bundle: Bundle(for: TelemetryRecorder.self), telemetry: localTelemetry)
-    local.openFromStart(.roadmap, web: web(true))
-    #expect(opened.withLock { $0 } == ["https://windmill.works/roadmap", "https://windmill.works/roadmap", "http://127.0.0.1:8089/roadmap"])
-    #expect(TelemetryPrivacy.properties(["screen": "welcome", "action": "open_roadmap_web", "operation": "open_roadmap_web", "failure_kind": "unexpected",
-                                         "url": "https://windmill.works/roadmap"]) ==
-            ["screen": .label("welcome"), "action": .label("open_roadmap_web"), "operation": .label("open_roadmap_web"), "failure_kind": .label("unexpected")])
-  }
-
-  // From a tap on the Roadmap window that opens the roadmap on the web until the phone is away to the browser, further taps on the window ask for nothing and record nothing: before the system's answer, after it accepts and while the scene turns inactive. A double tap is one choice and one open. A failure is reported only for an open that was asked for and refused, and after one the window asks again.
-  @Test func theRoadmapWindowAsksForOneOpenOnTheWebAtATime() throws {
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: Bundle(for: TelemetryRecorder.self)),
-                                 directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.start-tests.\(UUID())")
-    let telemetry = TelemetryRecorder()
-    let model = try AppModel(runner: runtime.runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime, telemetry: telemetry)
-    var answers: [(Bool) -> Void] = []
-    func told() -> [String] {
-      telemetry.entries.withLock { $0.filter { ["first_run_choice", "client_error"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["operation"] ?? "")" } }
-    }
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    #expect(answers.count == 1 && told() == ["first_run_choice open_roadmap_web"])
-    answers[0](true)
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    model.scenePhaseChanged(.inactive)
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    #expect(answers.count == 1 && told() == ["first_run_choice open_roadmap_web"] && telemetry.failures.withLock { $0.isEmpty })
-
-    model.scenePhaseChanged(.background); model.scenePhaseChanged(.inactive); model.scenePhaseChanged(.active)
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    #expect(answers.count == 2 && told() == ["first_run_choice open_roadmap_web", "first_run_choice open_roadmap_web"])
-    answers[1](false)
-    #expect(told() == ["first_run_choice open_roadmap_web", "first_run_choice open_roadmap_web", "client_error open_roadmap_web"])
-    #expect(telemetry.failures.withLock { $0.map { "\($0.name) \($0.properties)" } } == ["open_roadmap_web [\"failure_kind\": \"unexpected\"]"])
-
-    model.openFromStart(.roadmap) { _, answer in answers.append(answer) }
-    #expect(answers.count == 3 && model.welcome)
+    #expect(try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime).selectedRoom == .roadmap)
   }
 
   @Test func ordinaryBackupPreservesAnUnfinishedAdoption() async throws {

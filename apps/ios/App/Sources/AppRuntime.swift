@@ -79,8 +79,6 @@ struct AppSettings {
   let modelServer: Bool
   let appleFixture: String?
   let appleEnabled: Bool
-  // The Roadmap room, its menu row and its sync scopes exist where WM_ROADMAP_ROOM_ENABLED is YES, as every build sets it.
-  let roadmapRoom: Bool
   // Roadmap Coach in the room exists where the room does, the build carries it (WM_ROADMAP_COACH_ENABLED, Debug alone) and a
   // simulator's launch says `-roadmap-coach on`: shown to no one until Roadmap Coach opens (roadmap-ios.md §8).
   let roadmapCoach: Bool
@@ -126,15 +124,11 @@ struct AppSettings {
     #endif
     telemetryInfo = info
     appleEnabled = modelServer || (baseURL != nil && bundle.object(forInfoDictionaryKey: "WMAppleSignInEnabled") as? String == "YES")
-    roadmapRoom = bundle.object(forInfoDictionaryKey: "WMRoadmapRoomEnabled") as? String == "YES"
-    roadmapCoach = roadmapRoom && coachAsked && bundle.object(forInfoDictionaryKey: "WMRoadmapCoachEnabled") as? String == "YES"
+    roadmapCoach = coachAsked && bundle.object(forInfoDictionaryKey: "WMRoadmapCoachEnabled") as? String == "YES"
   }
 
-  // The registry composes every product; the engine subscribes gym's and journal's scopes, and roadmap's where its room exists.
-  var engineConfig: EngineConfig {
-    let scopes = [Gym.scope, Journal.scope] + (roadmapRoom ? [Roadmap.scope] : [])
-    return EngineConfig(appVersion: "0.2.0", surface: .ios, carried: Set(scopes.compactMap { SyncSchema.registry.product(of: $0) }))
-  }
+  // The engine subscribes every product the registry lists for the iPhone: gym's, journal's and roadmap's scopes.
+  var engineConfig: EngineConfig { EngineConfig(appVersion: "0.2.0", surface: .ios) }
 
   // You's How you sign in footer: what Apple opens, said only where this build offers Apple.
   func signInFooter(_ methods: [SignInMethod]) -> String? {
