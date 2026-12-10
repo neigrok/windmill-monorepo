@@ -220,6 +220,7 @@ export const AbilityRefusals = Object.freeze({
   invalidArguments: 'invalid-arguments',
   refused: 'refused',
   loadFloor: 'load-floor',
+  loadBound: 'load-bound',
   resultTooLarge: 'result-too-large',
   volume: 'coach-turn-volume',
 });

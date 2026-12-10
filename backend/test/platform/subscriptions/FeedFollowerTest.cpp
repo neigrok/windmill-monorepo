@@ -266,7 +266,7 @@ TEST(pg_subscription_follow_a_consumer_that_fails_rolls_the_page_back_and_the_pa
 
   // A consumer after the copy that writes through the page: it sees the copy's write of the same entry in the page's
   // transaction, and fails once at seq 3.
-  struct Funding : FeedEntryConsumer {
+  struct Later : FeedEntryConsumer {
     std::vector<std::string> seen;
     bool failed = false;
     void consume(PageTxn& txn, const FeedEntry& entry) override {
@@ -277,12 +277,12 @@ TEST(pg_subscription_follow_a_consumer_that_fails_rolls_the_page_back_and_the_pa
         row = rows.empty() ? "none" : rows[0][0].as<std::string>();
       }
       seen.push_back(std::to_string(entry.seq) + ":" + row);
-      if (entry.seq == 3 && !std::exchange(failed, true)) throw std::runtime_error("PRIVATE_FUNDING_DETAIL");
+      if (entry.seq == 3 && !std::exchange(failed, true)) throw std::runtime_error("PRIVATE_CONSUMER_DETAIL");
     }
-  } funding;
+  } later;
   Reports reports;
   FollowLines lines;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {funding}}, reports};
+  FeedFollower follower{feed, copy, {later}, reports};
 
   CHECK_EQ(nameOf(follower.follow()), std::string("failed"));
   CHECK_EQ(copyAsText(), std::string("cursor -/0\n"));
@@ -291,7 +291,7 @@ TEST(pg_subscription_follow_a_consumer_that_fails_rolls_the_page_back_and_the_pa
       "cursor c09a3ab3-2732-4415-ba88-825ff868cf13/6\n"
       "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61 seq=3 production=1799056800000 sandbox=-\n"
       "9387ec65-ab17-4b8c-b145-fd0d622966db seq=6 production=1799236800000 sandbox=-\n"));
-  CHECK_EQ(funding.seen, (std::vector<std::string>{"1:1", "2:2", "3:3", "1:1", "2:2", "3:3", "4:-", "5:-", "6:6"}));
+  CHECK_EQ(later.seen, (std::vector<std::string>{"1:1", "2:2", "3:3", "1:1", "2:2", "3:3", "4:-", "5:-", "6:6"}));
   CHECK_EQ(lines.taken(), (std::vector<std::string>{"failed/error platform background", "ok/info platform background"}));
   CHECK_EQ(feed.reads(), (std::vector<std::pair<Seq, int>>{{0, 500}, {0, 500}}));
 }
@@ -412,78 +412,6 @@ TEST(pg_subscription_follow_reach_returns_once_the_copy_holds_the_seq_and_gives_
   follower.stop();
   CHECK_EQ(copyAsText(), std::string(
       "cursor c09a3ab3-2732-4415-ba88-825ff868cf13/13\n"
-      "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61 seq=3 production=1799056800000 sandbox=-\n"
-      "9387ec65-ab17-4b8c-b145-fd0d622966db seq=7 production=1799236800000 sandbox=-\n"
-      "c806aea4-76c0-4868-acbc-3aa7db2b8dd0 seq=13 production=- sandbox=1796742600000\n"));
-}
-
-TEST(pg_subscription_follow_side_consumers_take_the_page_after_its_own_consumers_before_it_commits_and_know_a_rebuild) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
-  freshCopy();
-  FakeFeed feed;
-  feed.serve({"from_zero", "claimed_then_sandbox"});
-  PgEntitlementCopy copy{pgTestPool()};
-
-  std::vector<std::string> order;
-  struct Records : FeedEntryConsumer {
-    std::vector<std::string>& order;
-    explicit Records(std::vector<std::string>& order) : order(order) {}
-    void consume(PageTxn&, const FeedEntry& entry) override { order.push_back("page:" + std::to_string(entry.seq)); }
-  } records{order};
-  // As funding does: the page's entries whole, each in a short transaction of its own, which sees the copy as last
-  // committed, never the page's own writes; it fails once at seq 7.
-  struct Funding : FeedPageSideConsumer {
-    std::vector<std::string>& order;
-    std::vector<std::string> seen;
-    bool failed = false;
-    explicit Funding(std::vector<std::string>& order) : order(order) {}
-    void consume(const PageTxn& page, const std::vector<FeedEntry>& entries) override {
-      for (const FeedEntry& entry : entries) {
-        order.push_back("side:" + std::to_string(entry.seq));
-        std::string row = "-";
-        if (entry.accountId) {
-          PgLease lease{*pgTestPool()};
-          pqxx::read_transaction own{*lease};
-          const pqxx::result rows = own.exec("SELECT seq FROM account_entitlements WHERE account_id = $1::uuid",
-                                             pqxx::params{entry.accountId->str()});
-          row = rows.empty() ? "none" : rows[0][0].as<std::string>();
-        }
-        seen.push_back(std::to_string(entry.seq) + " " + row + " " + (page.rebuilding() ? "rebuild " : "page ") +
-                       page.target().epoch.substr(0, 8) + "/" + std::to_string(page.target().seq));
-        if (entry.seq == 7 && !std::exchange(failed, true)) throw std::runtime_error("PRIVATE_FUNDING_DETAIL");
-      }
-    }
-  } funding{order};
-  Reports reports;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {records}, .beside = {funding}}, reports};
-
-  CHECK_EQ(nameOf(follower.follow()), std::string("applied"));
-  CHECK_EQ(order, (std::vector<std::string>{"page:1", "page:2", "page:3", "page:4", "page:5", "page:6",
-                                            "side:1", "side:2", "side:3", "side:4", "side:5", "side:6"}));
-  CHECK_EQ(nameOf(follower.follow()), std::string("failed"));
-  CHECK_EQ(copyAsText(), std::string(
-      "cursor c09a3ab3-2732-4415-ba88-825ff868cf13/6\n"
-      "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61 seq=3 production=1799056800000 sandbox=-\n"
-      "9387ec65-ab17-4b8c-b145-fd0d622966db seq=6 production=1799236800000 sandbox=-\n"));
-  CHECK_EQ(nameOf(follower.follow()), std::string("applied"));
-
-  // Restored whole at 13 under a new epoch: the rebuild tells every consumer so, and the old copy still answers them.
-  feed.serve(13, restored("caught_up", 13));
-  feed.serve(0, restored("from_zero", 13));
-  feed.serve(6, restored("claimed_then_sandbox", 13));
-  CHECK_EQ(nameOf(follower.follow()), std::string("rebuilt"));
-  CHECK_EQ(funding.seen, (std::vector<std::string>{
-      "1 none page c09a3ab3/6", "2 none page c09a3ab3/6", "3 none page c09a3ab3/6", "4 - page c09a3ab3/6",
-      "5 - page c09a3ab3/6", "6 none page c09a3ab3/6",
-      "7 6 page c09a3ab3/13",
-      "7 6 page c09a3ab3/13", "9 none page c09a3ab3/13", "10 none page c09a3ab3/13", "11 none page c09a3ab3/13",
-      "12 none page c09a3ab3/13", "13 none page c09a3ab3/13",
-      "1 3 rebuild 2dd74022/13", "2 3 rebuild 2dd74022/13", "3 3 rebuild 2dd74022/13", "4 - rebuild 2dd74022/13",
-      "5 - rebuild 2dd74022/13", "6 7 rebuild 2dd74022/13", "7 7 rebuild 2dd74022/13", "9 13 rebuild 2dd74022/13",
-      "10 13 rebuild 2dd74022/13", "11 13 rebuild 2dd74022/13", "12 13 rebuild 2dd74022/13",
-      "13 13 rebuild 2dd74022/13"}));
-  CHECK_EQ(copyAsText(), std::string(
-      "cursor 2dd74022-4cb9-42f8-8746-0a186269b54e/13\n"
       "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61 seq=3 production=1799056800000 sandbox=-\n"
       "9387ec65-ab17-4b8c-b145-fd0d622966db seq=7 production=1799236800000 sandbox=-\n"
       "c806aea4-76c0-4868-acbc-3aa7db2b8dd0 seq=13 production=- sandbox=1796742600000\n"));
@@ -634,7 +562,7 @@ TEST(pg_subscription_follow_a_word_the_contract_does_not_name_yet_reaches_the_co
   } further;
   Reports reports;
   FollowLines lines;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {further}}, reports};
+  FeedFollower follower{feed, copy, {further}, reports};
   CHECK_EQ(nameOf(follower.follow()), std::string("applied"));
   // The unknown event at 6 is the last to name 9387ec65: the copy took its entitlement all the same.
   CHECK_EQ(copyAsText(), std::string(

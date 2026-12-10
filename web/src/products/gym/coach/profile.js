@@ -4,6 +4,7 @@ import refusals from '../../../../../packages/api-contract/gym/coach/refusals.js
 import catalogFile from '../../../../../packages/api-contract/gym/catalog-3.json' with { type: 'json' };
 import { Catalog } from '../../../platform/domain-kit/abilities.js';
 import { AbilityRefusals } from '../domain/coach/conversation.js';
+import { COACH_USE } from './use.js';
 
 // The words Coach's model reads in a turn: the contract's own files (packages/api-contract/gym/coach/README.md), which
 // every app ships as they are.
@@ -20,8 +21,8 @@ const GROUPS = Object.freeze([
 // Appendix A and the groups the gate allows once. The engine builds the first content around what the host gives it,
 // so the words of history and context are put together here, as the server puts them together.
 export class GymProfile {
-  static name = 'gym.coach';
-  static version = 1;
+  static name = COACH_USE.name;
+  static version = COACH_USE.version;
 
   constructor(catalog = new Catalog(catalogFile), words = COACH_WORDS) {
     this.catalog = catalog;

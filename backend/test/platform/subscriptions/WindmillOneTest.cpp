@@ -34,7 +34,7 @@ TEST(the_paid_line_opens_the_stores_its_variable_names_in_d1_order_and_keeps_an_
   std::vector<std::string> lines;
   for (const char* typed : {"", " , ", "app_store", " play_store ,app_store, app_store", "play_store,paddle,app_store",
                             "paddle", "appstore", "App_Store", "app_store,google_play", "play_store;app_store"})
-    lines.push_back(stores(PaidLine{typed, 0}));
+    lines.push_back(stores(PaidLine{typed}));
   CHECK(lines == (std::vector<std::string>{"[]", "[]", "[app_store]", "[app_store,play_store]",
                                            "[app_store,play_store] unknown", "[] unknown", "[] unknown", "[] unknown",
                                            "[app_store] unknown", "[] unknown"}));
@@ -44,7 +44,7 @@ TEST(the_paid_line_opens_the_stores_its_variable_names_in_d1_order_and_keeps_an_
 // subscription that has not ended, or while a claim the service recorded has not reached the copy; otherwise every store
 // configuration opens, with the offer beside them.
 TEST(a_subscription_response_offers_the_open_stores_only_to_an_account_with_nothing_live) {
-  const PaidLine open{"app_store", 7'000'000'000};
+  const PaidLine open{"app_store"};
   const EntitlementResponse never{entitlementExample("never_subscribed")};
   const EntitlementResponse onHold{entitlementExample("on_hold")};
   const EntitlementResponse expired{entitlementExample("expired")};
@@ -60,21 +60,12 @@ TEST(a_subscription_response_offers_the_open_stores_only_to_an_account_with_noth
            std::string(R"(windmillOne=true purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
   CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, onHold, later}, open}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
-  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, expired, later}, PaidLine{"", 7'000'000'000}}.body),
+  CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, expired, later}, PaidLine{""}}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
   CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, std::nullopt, later, true}, open}.body),
            std::string("windmillOne=false purchasable=[] offer=null manage=null"));
   CHECK_EQ(offered(SubscriptionResponse{Standing{false, false, expired, later, true}, open}.body),
            std::string(R"(windmillOne=false purchasable=[] offer=null manage={"store":"app_store","url":"https://apps.apple.com/account/subscriptions"})"));
-}
-
-TEST(a_subscription_response_writes_the_offer_in_usd_minor_units_keeping_any_digit_past_them) {
-  const EntitlementResponse never{entitlementExample("never_subscribed")};
-  std::vector<std::string> amounts;
-  for (const long long nanos : {7'000'000'000LL, 7'500'000'000LL, 7'005'000'000LL, 12'345'678'901LL})
-    amounts.push_back(SubscriptionResponse{Standing{false, false, never, 0}, PaidLine{"app_store", nanos}}
-                          .body["offer"]["aiAllowance"]["amount"].asString());
-  CHECK(amounts == (std::vector<std::string>{"7.00", "7.50", "7.005", "12.345678901"}));
 }
 
 // A word the contract does not name yet reads as live, so no account is offered a second subscription beside one the
@@ -84,6 +75,6 @@ TEST(a_subscription_response_reads_an_unknown_state_as_live_and_links_only_a_sto
   entitlement["production"]["governing"]["state"] = "suspended";
   entitlement["production"]["governing"]["store"] = "play_store";
   const Json::Value body = SubscriptionResponse{
-      Standing{false, false, EntitlementResponse{entitlement}, 1'806'667'200'000}, PaidLine{"app_store,play_store", 1}}.body;
+      Standing{false, false, EntitlementResponse{entitlement}, 1'806'667'200'000}, PaidLine{"app_store,play_store"}}.body;
   CHECK_EQ(offered(body), std::string("windmillOne=false purchasable=[] offer=null manage=null"));
 }

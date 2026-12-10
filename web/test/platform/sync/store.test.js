@@ -528,13 +528,27 @@ test('an aborted upgrade fails as store-upgrade and leaves the older store whole
   } finally { store.close(); }
 });
 
-test('a writer slice doubles while under half the slice, fits the aim past it, and never shrinks below its start', () => {
+test('a writer slice takes what fits half the slice at the dearest row of its last four steps, at most twice its last size and never below its start', () => {
   const slice = new WriterSlice(64);
-  const sizes = [[64, 2], [128, 0], [256, 6.25], [512, 50], [256, 100], [64, 400], [0, 400]].map(([taken, heldMs]) => {
+  const steps = [[64, 2], [128, 0], [256, 6.25], [400, 50], [100, 5], [100, 5], [100, 5], [100, 5], [64, 400], [0, 400]];
+  const sizes = steps.map(([taken, heldMs]) => {
     slice.record(taken, heldMs);
     return slice.size;
   });
-  assert.deepEqual(sizes, [128, 256, 512, 128, 64, 64, 64]);
-  for (let step = 0; step < 12; step++) slice.record(slice.size, 1);
-  assert.equal(slice.size, 4096);
+  assert.deepEqual(sizes, [128, 256, 400, 100, 100, 100, 100, 200, 64, 64]);
+  const cheap = Array.from({ length: 10 }, () => {
+    slice.record(slice.size, 1);
+    return slice.size;
+  });
+  assert.deepEqual(cheap, [64, 64, 64, 128, 256, 512, 800, 1600, 3200, 4096]);
+});
+
+test('a writer slice learns nothing from a step of fewer rows than its start, such as a small pull between two large ones', () => {
+  const slice = new WriterSlice(64);
+  const steps = [[64, 0.5], [128, 1], [256, 2], [3, 8], [512, 4], [1024, 8]];
+  const sizes = steps.map(([taken, heldMs]) => {
+    slice.record(taken, heldMs);
+    return slice.size;
+  });
+  assert.deepEqual(sizes, [128, 256, 512, 512, 1024, 1600]);
 });

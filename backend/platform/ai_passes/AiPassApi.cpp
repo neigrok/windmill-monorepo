@@ -58,23 +58,22 @@ void AiPassApi::sign(const drogon::HttpRequestPtr& request, std::function<void(c
     if (caller.credential.fails() || (!account && !installationToken)) { refuse(drogon::k401Unauthorized, "unauthenticated"); return; }
     std::optional<AiInstallationPrincipal> installation;
     if (installationToken) {
-      if (!installations_) { refuse(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable"); return; }
       installation = installations_->authenticate(*installationToken);
       if (!installation) { refuse(drogon::k401Unauthorized, "invalid_installation"); return; }
     }
-    AiBudgetPrincipal principal;
+    AiPassPrincipal principal;
     std::optional<std::string> boundInstallation;
     if (account) {
-      principal = entitlements_->aiPrincipalFor(account->id, account->email.value);
+      principal = AiPassPrincipal::account(account->id, entitlements_->accessOf(account->id, account->email.value));
       if (installation && installation->boundAccount() == account->id.str()) boundInstallation = installation->id();
     } else {
       if (installation->boundAccount()) { refuse(drogon::k409Conflict, "device_bound"); return; }
       if (!installations_->anonymousEnabled()) { refuse(drogon::k503ServiceUnavailable, "anonymous_ai_unavailable"); return; }
-      principal = {{AiBudgetSubjectKind::Device, installation->id()}, AiBudgetTier::Anonymous};
+      principal = AiPassPrincipal::installation(installation->id());
     }
     const std::string kind = account ? "account" : "installation";
-    if (observation) observation->metadata(passMetadata, {{"principal", kind}, {"plan", account && principal.tier == AiBudgetTier::WindmillOne ? "one" : "none"}});
-    if (!limiter_->allow(kind + ":" + principal.subject.id)) { refuse(drogon::k429TooManyRequests, "rate_limited"); return; }
+    if (observation) observation->metadata(passMetadata, {{"principal", kind}, {"plan", principal.windmillOne ? "one" : "none"}});
+    if (!limiter_->allow(kind + ":" + principal.id)) { refuse(drogon::k429TooManyRequests, "rate_limited"); return; }
     if (!account) {
       const auto address = aiInstallationClientAddress(request->headerOccurrences(), request->peerAddr().toIp(), proxy_);
       if (!address) { refuse(drogon::k400BadRequest, "invalid_request"); return; }

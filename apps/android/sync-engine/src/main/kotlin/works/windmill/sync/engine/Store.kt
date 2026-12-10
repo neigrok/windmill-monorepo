@@ -4,8 +4,12 @@ import works.windmill.sync.core.*
 
 internal interface EngineStore : AutoCloseable {
     fun metadata(): Json
+    // The whole device as `value` holds it, what the store holds besides it gone.
     fun metadata(value: Json)
+    // The device as a transaction left it, written over the device it started from, which the store holds: only what changed need be written.
+    fun metadata(change: DeviceChange)
     fun row(replica: String, scope: ScopeRef, key: RecordKey): Row?
+    // A set's rows, and those whose `field` references `value`, in key order.
     fun rows(replica: String, scope: ScopeRef, type: String? = null): List<Row>
     fun matching(replica: String, scope: ScopeRef, type: String, field: String, value: RecordID): List<Row>
     fun scopes(replica: String): Set<ScopeRef>
@@ -57,6 +61,7 @@ internal class MemoryStore(private val registry: Registry, input: Json) : Engine
     }
     override fun metadata(): Json { check(!closed); return metadata }
     override fun metadata(value: Json) { check(!closed); metadata = value }
+    override fun metadata(change: DeviceChange) = metadata(change.after.json())
     private fun set(replica: String, scope: ScopeRef, staging: Boolean = false, create: Boolean = false): Rows? {
         check(!closed)
         val key = SetKey(replica, scope, staging)

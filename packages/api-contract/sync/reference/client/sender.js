@@ -21,28 +21,31 @@ import { effectsOf, mergePredictions } from './projections.js';
 // §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
 // orphan awaiting its result (sent, or returned to ready), that carry the born of a joined prediction
 // (§7.7) until a pull covers its scope, or touch a record an earlier held-back entry touches, by a
-// delta, a guard or a prediction.
-function heldBack(replica, registry) {
+// delta, a guard or a prediction. Each ready entry comes in commit order with its verdict, which reads only the
+// entries before it, so a reader that has its answer stops walking the outbox.
+function* readyEntries(replica, registry) {
   const sources = new Dependents(registry);
   const touched = new Set();
-  const back = new Set();
   const unknown = new Set(replica.entries().flatMap((entry) => joinedPredictions(registry, entry))
     .map(({ scope, delta }) => `${scopedKey(scope, delta.t, delta.id)}|${delta.born}`));
   const carriesUnknown = (entry) => effectsOf(entry).some(({ scope, d }) => d.some((delta) => [delta.born, delta.life?.[1]]
     .some((stamp) => stamp !== undefined && unknown.has(`${scopedKey(scope, delta.t, delta.id)}|${stamp}`))));
   for (const entry of replica.entries()) {
+    let back = false;
     if (entry.state === 'ready') {
       const records = [...effectsOf(entry).flatMap(({ scope, d }) => d.map((target) => scopedKey(scope, target.t, target.id))),
         ...(entry.intent.guard ?? []).map((guard) => scopedKey(entry.scope, guard.t, guard.id))];
-      if (sources.of(entry).any || carriesUnknown(entry) || records.some((record) => touched.has(record))) {
-        back.add(entry);
-        for (const record of records) touched.add(record);
-      }
+      back = sources.of(entry).any || carriesUnknown(entry) || records.some((record) => touched.has(record));
+      if (back) for (const record of records) touched.add(record);
+      yield { entry, back };
     }
     const awaiting = entry.orphanOf !== undefined && (entry.state === 'sent' || entry.state === 'ready');
-    if (entry.state === 'held' || back.has(entry) || awaiting) sources.absorbEntry(entry);
+    if (entry.state === 'held' || back || awaiting) sources.absorbEntry(entry);
   }
-  return back;
+}
+
+function heldBack(replica, registry) {
+  return new Set([...readyEntries(replica, registry)].filter(({ back }) => back).map(({ entry }) => entry));
 }
 
 // §7.4 whether a push would carry anything now, read without changing the replica: a sent entry to send again, or a
@@ -50,10 +53,9 @@ function heldBack(replica, registry) {
 // bind yet. A sender with nothing to send asks the server nothing, and waits for a kick.
 export function hasWorkToSend(replica, registry) {
   if (replica.entries().some((entry) => entry.state === 'sent')) return true;
-  const back = heldBack(replica, registry);
-  for (const entry of replica.entries().filter((candidate) => candidate.state === 'ready')) {
+  for (const { entry, back } of readyEntries(replica, registry)) {
     if (waitsAtBarrier(replica, entry)) return false;
-    if (!back.has(entry)) return true;
+    if (!back) return true;
     if (entry.intent.cmd !== undefined) return false;
   }
   return false;

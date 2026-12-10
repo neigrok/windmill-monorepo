@@ -2,8 +2,9 @@
 
 #include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
-#include "platform/adapters/json/AiBudgetJson.h"
+#include "platform/ai_service/AiTiers.h"
 #include "platform/application/WriteObservation.h"
+
 namespace wm {
 namespace {
 
@@ -29,10 +30,22 @@ drogon::HttpResponsePtr privateResponse(const drogon::HttpResponsePtr& response)
   return response;
 }
 
-Json::Value installationBody(const AiInstallationPrincipal& principal, const AiBudgetView& allowance) {
+Json::Value installationBody(bool bound, const AiInstallationAllowance& quoted) {
   Json::Value body(Json::objectValue);
-  body["bound"] = principal.boundAccount().has_value();
-  body["allowance"] = aiAllowanceJson(allowance);
+  body["bound"] = bound;
+  // Released builds decode this field, and it goes when none does.
+  Json::Value& allowance = body["allowance"];
+  allowance["code"] = std::string(quoted.code);
+  allowance["currency"] = "USD";
+  allowance["period"] = std::string(quoted.period);
+  allowance["tier"] = std::string(quoted.tier);
+  allowance["configured"] = true;
+  allowance["limit"] = formatAiUsd(quoted.amountNanos);
+  allowance["used"] = formatAiUsd(0);
+  allowance["reserved"] = formatAiUsd(0);
+  allowance["remaining"] = formatAiUsd(quoted.amountNanos);
+  allowance["resetsAtMs"] = quoted.resetsAtMs ? Json::Value(Json::Int64(*quoted.resetsAtMs)) : Json::Value();
+  allowance["budgetResetsAtMs"] = Json::Value();
   return body;
 }
 
@@ -55,10 +68,8 @@ std::optional<std::string> aiInstallationClientAddress(const sync::HeaderOccurre
 }
 
 AiInstallationApi::AiInstallationApi(std::shared_ptr<AiInstallations> installations, std::shared_ptr<AuthService> auth,
-                                     std::shared_ptr<Entitlements> entitlements, std::shared_ptr<FailureReporter> failures,
-                                     AiInstallationProxy proxy)
-    : installations_(std::move(installations)), auth_(std::move(auth)), entitlements_(std::move(entitlements)),
-      failures_(std::move(failures)), proxy_(proxy) {}
+                                     std::shared_ptr<FailureReporter> failures, AiInstallationProxy proxy)
+    : installations_(std::move(installations)), auth_(std::move(auth)), failures_(std::move(failures)), proxy_(proxy) {}
 
 AiInstallationAccess AiInstallationApi::resolve(const drogon::HttpRequestPtr& request, bool requireAccount,
                                                bool requireInstallation) const {
@@ -78,42 +89,9 @@ AiInstallationAccess AiInstallationApi::resolve(const drogon::HttpRequestPtr& re
     }
     installationToken = trimHeader(value);
   }
-  if (!installations_) {
-    result.refusal = "anonymous_ai_unavailable";
-    return result;
-  }
   if (!installationToken && !requireInstallation) return result;
   if (installationToken) result.installation = installations_->authenticate(*installationToken);
   if (!result.installation) result.refusal = "invalid_installation";
-  return result;
-}
-
-AiPrincipalAccess AiInstallationApi::principal(const drogon::HttpRequestPtr& request) const {
-  AiPrincipalAccess result;
-  const SentCaller caller = SentCaller::of(request, *auth_);
-  if (caller.credential.fails()) {
-    result.refusal = "unauthenticated";
-    return result;
-  }
-  result.account = caller.user;
-  if (result.account) return result;
-  bool installationSent = false;
-  for (const auto& [name, value] : request->headerOccurrences())
-    installationSent = installationSent || headerName(name) == "x-windmill-installation";
-  if (!installationSent) {
-    result.refusal = "unauthenticated";
-    return result;
-  }
-  const AiInstallationAccess access = resolve(request, false, true);
-  if (!access.refusal.empty()) {
-    result.refusal = access.refusal;
-    return result;
-  }
-  if (access.installation->boundAccount()) {
-    result.refusal = "device_bound";
-    return result;
-  }
-  result.installation = access.installation;
   return result;
 }
 
@@ -130,7 +108,7 @@ void AiInstallationApi::issue(const drogon::HttpRequestPtr& request,
   try {
     const auto access = resolve(request, false, false);
     if (!access.refusal.empty()) {
-      refuse(access.refusal == "anonymous_ai_unavailable" ? drogon::k503ServiceUnavailable : drogon::k401Unauthorized, access.refusal);
+      refuse(drogon::k401Unauthorized, access.refusal);
       return;
     }
     if (!installations_->anonymousEnabled()) {
@@ -155,7 +133,7 @@ void AiInstallationApi::issue(const drogon::HttpRequestPtr& request,
       refuse(drogon::k429TooManyRequests, std::string(aiInstallationCodeName(issued.code)));
       return;
     }
-    auto body = installationBody(*issued.principal, installations_->allowance(*issued.principal));
+    auto body = installationBody(false, installations_->allowance(*issued.principal));
     body["credential"] = issued.credential;
     auto response = jsonResponse(body);
     response->setStatusCode(drogon::k201Created);
@@ -174,11 +152,11 @@ void AiInstallationApi::current(const drogon::HttpRequestPtr& request,
     const auto access = resolve(request);
     if (!access.refusal.empty()) {
       observation.skip();
-      reply(privateResponse(error(access.refusal == "anonymous_ai_unavailable" ? drogon::k503ServiceUnavailable : drogon::k401Unauthorized,
-                                  "Anonymous AI access is unavailable.", access.refusal.c_str())));
+      reply(privateResponse(error(drogon::k401Unauthorized, "Anonymous AI access is unavailable.", access.refusal.c_str())));
       return;
     }
-    const auto body = installationBody(*access.installation, installations_->allowance(*access.installation));
+    const auto& installation = *access.installation;
+    const auto body = installationBody(installation.boundAccount().has_value(), installations_->allowance(installation));
     observation.skip();
     reply(privateResponse(jsonResponse(body)));
   } catch (...) {
@@ -195,7 +173,7 @@ void AiInstallationApi::bind(const drogon::HttpRequestPtr& request,
   try {
     const auto access = resolve(request, true);
     if (!access.refusal.empty()) {
-      refuse(access.refusal == "anonymous_ai_unavailable" ? drogon::k503ServiceUnavailable : drogon::k401Unauthorized, access.refusal);
+      refuse(drogon::k401Unauthorized, access.refusal);
       return;
     }
     if (!emptyObject(request)) {
@@ -203,13 +181,11 @@ void AiInstallationApi::bind(const drogon::HttpRequestPtr& request,
       return;
     }
     const auto code = installations_->bind(*access.installation, access.account->id);
-    if (code != AiBudgetCode::Ok && code != AiBudgetCode::Replay) {
-      refuse(drogon::k409Conflict, code == AiBudgetCode::Conflict ? "installation_bound" : std::string(aiBudgetCodeName(code)));
+    if (code != AiInstallationCode::Ok && code != AiInstallationCode::Replay) {
+      refuse(drogon::k409Conflict, std::string(aiInstallationCodeName(code)));
       return;
     }
-    auto body = installationBody(*access.installation, entitlements_->aiAllowanceView(access.account->id, access.account->email.value));
-    body["bound"] = true;
-    reply(privateResponse(jsonResponse(body)));
+    reply(privateResponse(jsonResponse(installationBody(true, installations_->accountAllowance()))));
   } catch (...) {
     reportCurrentUnknownWriteFailure();
     reply(privateResponse(error(drogon::k503ServiceUnavailable, "Anonymous AI access could not be linked.", "ai_accounting_unavailable")));

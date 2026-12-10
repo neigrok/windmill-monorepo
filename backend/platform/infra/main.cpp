@@ -3,18 +3,11 @@
 #include "platform/adapters/oidc/AppleOAuthClient.h"
 #include "platform/adapters/oidc/GoogleOAuthClient.h"
 #include "platform/adapters/postgres/PgAccountFootprint.h"
-#include "platform/application/AiBudgetAlerts.h"
-#include "platform/application/AiBudgetHoldSweep.h"
 #include "platform/ai_installations/AiInstallationApi.h"
 #include "platform/ai_passes/AiPassApi.h"
 #include "platform/ai_service/AiGrantsClient.h"
 #include "platform/ai_service/AiServiceClient.h"
 #include "platform/ai_installations/PgAiInstallations.h"
-#include "products/gym/onboarding/PgOnboardingRepository.h"
-#include "products/gym/onboarding/OnboardingService.h"
-#include "products/gym/coach/AnthropicCoachModel.h"
-#include "products/gym/coach/CoachWords.h"
-#include "products/gym/coach/TurnService.h"
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/email/ResendClient.h"
 #include "platform/adapters/email/ResendEmailSender.h"
@@ -41,11 +34,6 @@
 #include "products/roadmap/adapters/mcp/RoadmapResources.h"
 #include "products/roadmap/adapters/mcp/RoadmapDoorTools.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
-#include "platform/adapters/amplitude/AmplitudeUsageSink.h"
-#include "platform/adapters/postgres/PgAiUsageRepository.h"
-#include "platform/adapters/postgres/PgAiBudgetRepository.h"
-#include "platform/adapters/llm/AiCallBudget.h"
-#include "platform/adapters/http/AiAllowanceApi.h"
 #include "platform/adapters/postgres/PgEventRepository.h"
 #include "platform/adapters/postgres/PgFeedbackRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
@@ -64,7 +52,6 @@
 #include "platform/application/AuthService.h"
 #include "platform/application/Entitlements.h"
 #include "platform/application/LiveSessions.h"
-#include "platform/domain/AiFuse.h"
 #include "platform/domain/MailArming.h"
 #include "products/roadmap/application/DoorForks.h"
 #include "platform/application/McpKeyService.h"
@@ -76,7 +63,6 @@
 #include "products/roadmap/application/RoadmapDoor.h"
 #include "products/roadmap/routes.h"
 #include "products/journal/adapters/email/ResendNudgeSender.h"
-#include "platform/adapters/llm/AnthropicClient.h"
 #include "products/journal/adapters/llm/AiServiceCurator.h"
 #include "products/journal/adapters/llm/UnconfiguredModels.h"
 #include "products/journal/adapters/llm/AiServiceSegmenter.h"
@@ -104,7 +90,6 @@
 #include "platform/subscriptions/FeedFollower.h"
 #include "platform/subscriptions/GrantRecorder.h"
 #include "platform/subscriptions/GrantSweep.h"
-#include "platform/subscriptions/PeriodFunding.h"
 #include "platform/subscriptions/PgEntitlementCopy.h"
 #include "platform/subscriptions/PgLifecycleEvents.h"
 #include "platform/subscriptions/PgOwedUnbinds.h"
@@ -430,38 +415,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // verbatim, so the two stay indistinguishable.
   const char* webRootEnv = std::getenv("WINDMILL_WEB_ROOT");
 
-  // The spend ledger the ceilings read back; the Amplitude mirror below is only the eyes.
-  auto aiUsageRepo = std::make_shared<PgAiUsageRepository>(pool);
-  const char* aiAllowanceFlag = std::getenv("AI_ALLOWANCES_ENABLED");
-  const std::string aiAllowanceMode = aiAllowanceFlag ? aiAllowanceFlag : "false";
-  if (aiAllowanceMode != "true" && aiAllowanceMode != "1" && aiAllowanceMode != "false" &&
-      aiAllowanceMode != "0" && !aiAllowanceMode.empty())
-    throw std::runtime_error("AI_ALLOWANCES_ENABLED must be true or false");
-  AiBudgetLimits aiLimits;
-  std::shared_ptr<PgAiBudgetRepository> aiBudgetRepo;
-  std::shared_ptr<AiBudgetService> aiBudgets;
-  if (aiAllowanceMode == "true" || aiAllowanceMode == "1") {
-    const auto readUsd = [](const char* name, long long fallback) -> long long {
-      const char* value = std::getenv(name);
-      if (!value || !*value) return fallback;
-      const auto parsed = parseAiUsd(value);
-      if (!parsed) throw std::runtime_error(std::string("invalid USD configuration: ") + name);
-      return *parsed;
-    };
-    aiLimits.anonymousLifetimeNanos = readUsd("AI_ANONYMOUS_LIFETIME_USD", aiLimits.anonymousLifetimeNanos);
-    aiLimits.loggedInMonthlyNanos = readUsd("AI_LOGGED_IN_MONTHLY_USD", aiLimits.loggedInMonthlyNanos);
-    aiLimits.paidPeriodNanos = readUsd("AI_ONE_PERIOD_USD", aiLimits.paidPeriodNanos);
-    aiLimits.freeMonthlyNanos = readUsd("AI_FREE_MONTHLY_USD", aiLimits.freeMonthlyNanos);
-    aiLimits.freeDailyNanos = readUsd("AI_FREE_DAILY_USD", aiLimits.freeDailyNanos);
-    if (!aiLimits.valid()) throw std::runtime_error("invalid AI allowance configuration");
-    aiBudgetRepo = std::make_shared<PgAiBudgetRepository>(pool);
-    aiBudgets = std::make_shared<AiBudgetService>(*aiBudgetRepo, [aiLimits] { return aiLimits; },
-                                                 [systemClock] { return systemClock->nowMs(); });
-  }
-  // One in-process trailing-hour ceiling over every vendor call; holds no database, so it still
-  // bounds spend when Postgres is down.
-  auto aiFuse = std::make_shared<AiFuse>(kHourlyFuseNanos);
-
   // Every paid feature gates through this one seam, which reads Windmill One from the backend's own copy of each
   // account's entitlement whether or not the follower below runs (docs/foundation/subscriptions.md §6.1). Each list is
   // comma-separated addresses: WINDMILL_OWNER_EMAILS hold Windmill One, and WINDMILL_SANDBOX_EMAILS's sandbox purchases
@@ -470,9 +423,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const char* ownerEmailsEnv = std::getenv("WINDMILL_OWNER_EMAILS");
   const char* sandboxEmailsEnv = std::getenv("WINDMILL_SANDBOX_EMAILS");
   auto entitlements = std::make_shared<Entitlements>(
-      *entitlementCopy, *systemClock, *aiUsageRepo,
-      Allowlists{EmailList{ownerEmailsEnv ? ownerEmailsEnv : ""}, EmailList{sandboxEmailsEnv ? sandboxEmailsEnv : ""}},
-      aiBudgets);
+      *entitlementCopy, *systemClock,
+      Allowlists{EmailList{ownerEmailsEnv ? ownerEmailsEnv : ""}, EmailList{sandboxEmailsEnv ? sandboxEmailsEnv : ""}});
 
   // An empty SENTRY_DSN leaves a no-op client.
   auto serverErrors = std::make_shared<PgServerErrorRepository>(pool);
@@ -506,37 +458,16 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // on, comma-separated. Unset closes it on every store. A name the backend does not know stays closed and is reported
   // once, never refusing to start: a typo in a variable must not take the whole backend down at the next deploy.
   const char* purchasableStoresEnv = std::getenv("SUBSCRIPTIONS_PURCHASABLE_STORES");
-  const subscriptions::PaidLine paidLine{purchasableStoresEnv ? purchasableStoresEnv : "", aiLimits.paidPeriodNanos};
+  const subscriptions::PaidLine paidLine{purchasableStoresEnv ? purchasableStoresEnv : ""};
   if (paidLine.namesUnknownStore) {
     LOG_ERROR << "subscriptions: SUBSCRIPTIONS_PURCHASABLE_STORES names a store the paid line cannot open; it stays closed";
     sentry->report("config", "subscription.paid_line", "unknown_store");
   }
 
-  std::shared_ptr<AiBudgetAlerts> aiBudgetAlerts;
-  if (aiBudgets) {
-    const char* alertEmailEnv = std::getenv("AI_ALLOWANCE_ALERT_EMAIL");
-    const auto alertEmail = parseEmail(alertEmailEnv ? alertEmailEnv : "");
-    if (!alertEmail || !entitlements->isOwner(alertEmail->value))
-      throw std::runtime_error("AI_ALLOWANCE_ALERT_EMAIL must name a configured Windmill owner");
-    if (!resendKey || !*resendKey)
-      throw std::runtime_error("RESEND_API_KEY is required for AI allowance alerts");
-    aiBudgetAlerts = std::make_shared<AiBudgetAlerts>(aiBudgets, emailSender, systemClock, *alertEmail);
-    lifetime.watch(aiBudgetAlerts, aiBudgets, aiBudgetRepo, emailSender, resendClient, systemClock);
-    aiBudgetAlerts->start();
-    auto aiBudgetHoldSweep = std::make_shared<AiBudgetHoldSweep>(aiBudgets);
-    lifetime.watch(aiBudgetHoldSweep, aiBudgets, aiBudgetRepo, systemClock);
-    aiBudgetHoldSweep->start();
-  }
-
-  std::shared_ptr<AiCallBudget> aiCallBudget;
-  if (aiBudgets) aiCallBudget = std::make_shared<AiCallBudget>(aiBudgets, *entitlements, *authRepo, *sentry);
-  auto aiAllowanceApi = std::make_shared<AiAllowanceApi>(authService, entitlements, sentry);
   const char* installationModeEnv = std::getenv("AI_INSTALLATIONS_ENABLED");
   const std::string installationMode = installationModeEnv ? installationModeEnv : "false";
   if (installationMode != "true" && installationMode != "1" && installationMode != "false" && installationMode != "0" && !installationMode.empty())
     throw std::runtime_error("AI_INSTALLATIONS_ENABLED must be true or false");
-  std::shared_ptr<PgAiInstallations> aiInstallationRepo;
-  std::shared_ptr<AiInstallations> aiInstallations;
   const char* installationProxyEnv = std::getenv("AI_INSTALLATION_PROXY_MODE");
   const std::string installationProxyMode = installationProxyEnv ? installationProxyEnv : "direct";
   if (installationProxyMode != "direct" && installationProxyMode != "cloudflare")
@@ -546,7 +477,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   std::optional<std::string> installationNetworkKey;
   AiInstallationPolicy installationPolicy;
   if (installationMode == "true" || installationMode == "1") {
-    if (!aiBudgets) throw std::runtime_error("AI installations require enabled AI allowances");
     const char* networkKey = std::getenv("AI_INSTALLATION_IP_HMAC_KEY");
     if (secureCookies && installationProxy != AiInstallationProxy::Cloudflare)
       throw std::runtime_error("HTTPS AI installations require Cloudflare proxy mode");
@@ -562,18 +492,16 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     installationPolicy.issuesPerDay = readLimit("AI_INSTALLATION_ISSUES_PER_DAY", installationPolicy.issuesPerDay);
     installationPolicy.generationsPerHour = readLimit("AI_INSTALLATION_GENERATIONS_PER_HOUR", installationPolicy.generationsPerHour);
   }
-  if (aiBudgets) {
-    aiInstallationRepo = std::make_shared<PgAiInstallations>(pool);
-    aiInstallations = std::make_shared<AiInstallations>(*aiInstallationRepo, aiBudgets, *tokens, *systemClock,
-                                                       std::move(installationNetworkKey), installationPolicy);
-    lifetime.watch(aiInstallations, aiInstallationRepo, aiBudgets, aiBudgetRepo, tokens, systemClock);
-    aiInstallations->start();
-  }
-  auto aiInstallationApi = std::make_shared<AiInstallationApi>(aiInstallations, authService, entitlements, sentry, installationProxy);
+  auto aiInstallationRepo = std::make_shared<PgAiInstallations>(pool);
+  auto aiInstallations = std::make_shared<AiInstallations>(*aiInstallationRepo, *tokens, *systemClock,
+                                                           std::move(installationNetworkKey), installationPolicy);
+  lifetime.watch(aiInstallations, aiInstallationRepo, tokens, systemClock);
+  aiInstallations->start();
+  auto aiInstallationApi = std::make_shared<AiInstallationApi>(aiInstallations, authService, sentry, installationProxy);
   auto aiInstallationWorkers = std::make_shared<WorkerPool>("ai-installation-http", 2, 16,
                                                            std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
   lifetime.onStop([aiInstallationWorkers] { aiInstallationWorkers->stopAndJoin(); }, aiInstallationApi, authService,
-                  aiInstallations, entitlements, sentry);
+                  aiInstallations, sentry);
 
   // The backend's pass issuer, for the pass door (POST /v1/ai/passes) and for the backend's own background calls to the
   // AI service. Without AI_PASS_PRIVATE_SEED there is neither.
@@ -596,8 +524,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     lifetime.onStop([aiPassWorkers] { aiPassWorkers->stopAndJoin(); }, aiPassApi, authService, aiInstallations,
                     entitlements, systemClock, sentry);
   }
-
-  lifetime.onStop([] {}, aiCallBudget, aiBudgets, aiBudgetRepo, entitlements, authRepo, sentry);
 
   auto productsCatalog = sync::productCatalog();
   // Roadmap's read models (the activity, the progress, the share page, the gallery and reminders' readiness) read the
@@ -633,10 +559,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto amplitude = std::make_shared<AmplitudeClient>(
       amplitudeKey ? amplitudeKey : "",
       (amplitudeHost && *amplitudeHost) ? amplitudeHost : "api2.amplitude.com", sentry);  // set-but-empty → default
-  // What every LLM adapter is handed: the ledger, written first, mirrored to Amplitude.
   lifetime.watch(amplitude, eventRepo);
-  std::shared_ptr<UsageSink> aiSpendSink =
-      std::make_shared<AmplitudeUsageSink>(aiUsageRepo, amplitude);
 
   auto eventsApi = std::make_shared<EventsApi>(eventRepo, authService, amplitude, sentry);
 
@@ -671,18 +594,12 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // door's forwarding (§5.3). Off while the service's address is unset.
   std::optional<subscriptions::ClaimForwarding> claimForwarding;
   if (subscriptionService) {
-    // Paid periods fund the AI allowance (§6.3): a copy followed without the ledger would pass periods it never funds.
-    if (!aiBudgets) {
-      std::fprintf(stderr, "refusing to start: SUBSCRIPTIONS_INTERNAL_URL needs AI_ALLOWANCES_ENABLED=true\n");
-      return 1;
-    }
     auto lifecycleEvents = std::make_shared<subscriptions::PgLifecycleEvents>(*eventRepo, *amplitude);
-    auto periodFunding = std::make_shared<subscriptions::PeriodFunding>(*aiBudgets, aiLimits.paidPeriodNanos);
     auto feedFollower = std::make_shared<subscriptions::FeedFollower>(
         *subscriptionService, *entitlementCopy,
-        subscriptions::FurtherConsumers{.inPage = {*lifecycleEvents, *grantRecorder}, .beside = {*periodFunding}}, *sentry);
-    lifetime.watch(feedFollower, subscriptionService, entitlementCopy, lifecycleEvents, eventRepo, amplitude, periodFunding,
-                   aiBudgets, aiBudgetRepo, grantRecorder, periodGrants, sentry);
+        std::vector<std::reference_wrapper<subscriptions::FeedEntryConsumer>>{*lifecycleEvents, *grantRecorder}, *sentry);
+    lifetime.watch(feedFollower, subscriptionService, entitlementCopy, lifecycleEvents, eventRepo, amplitude, grantRecorder,
+                   periodGrants, sentry);
     feedFollower->start();
     unbindSweep->start();
     // A device's App Store claim, forwarded to the service and answered once the follower brings the copy to it (§5.3).
@@ -765,35 +682,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto gymTools = std::make_shared<gym::GymTools>(*gymTrainingService, *gymDoor, *gymCatalog,
                                                   *gymProgram, *gymNotes,
                                                   *gymBodyweight, appBaseUrl);
-
-  // The words Coach's model reads parse here, so a malformed contract file stops the start rather than a turn.
-  gym::coach::CoachWords::shipped();
-
-  // The phone Coach's turn wire and anonymous onboarding run on ANTHROPIC_API_KEY, at COACH_ANTHROPIC_BASE_URL when
-  // set, under the platform's fuse, sink and budget.
-  const char* anthropicKey = std::getenv("ANTHROPIC_API_KEY");
-  const std::string coachBaseUrl = std::getenv("COACH_ANTHROPIC_BASE_URL") ? std::getenv("COACH_ANTHROPIC_BASE_URL") : kAnthropicBaseUrl;
-  auto gymCoachModel = std::make_shared<gym::coach::AnthropicCoachModel>(anthropicKey ? anthropicKey : "", coachBaseUrl,
-                                                                         sentry, aiFuse, aiSpendSink, aiCallBudget);
-  auto gymTurns = std::make_shared<gym::coach::TurnService>(gymCoachModel, gym::coach::gymCatalogs(), *gymTools, *gymDoor,
-                                                            *entitlements, aiInstallations, *systemClock,
-                                                            gym::coach::coachMaxOutputTokens(std::getenv("COACH_MAX_OUTPUT_TOKENS")), sentry);
-  gymTurns->start();
-  lifetime.onStop([gymTurns] { gymTurns->stop(); }, gymCoachModel, gymTools, gymTrainingService, gymLog, gymProgram,
-                  gymCatalog, gymNotes, gymBodyweight, gymDoor, entitlements, entitlementCopy, aiUsageRepo, aiInstallations,
-                  tokens, systemClock, sentry, aiFuse, aiSpendSink, aiCallBudget);
-
-  std::shared_ptr<gym::OnboardingService> gymOnboarding;
-  if (aiInstallations) {
-    auto repository = std::make_shared<gym::PgOnboardingRepository>(pool);
-    auto messages = std::make_shared<AnthropicClient>(anthropicKey ? anthropicKey : "", coachBaseUrl);
-    auto model = std::make_shared<gym::AnthropicOnboarding>(messages, aiCallBudget, aiSpendSink, sentry);
-    gymOnboarding = std::make_shared<gym::OnboardingService>(repository, model, gymCatalog, aiInstallations,
-                                                            *tokens, *systemClock, sentry);
-    lifetime.watch(gymOnboarding, repository, model, messages, gymCatalog, aiInstallations, tokens, systemClock,
-                   sentry, aiCallBudget, aiSpendSink);
-    gymOnboarding->startRetention();
-  }
 
   // Every product's module behind one host, filtered by the grant the credential carries. A
   // duplicate tool name across two products refuses to boot.
@@ -984,11 +872,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   routes.registerHandler("/v1/ai/installations/current", installationHandler(&AiInstallationApi::current), {drogon::Get});
   routes.registerWriteHandler("ai.installation.bind", "/v1/ai/installations/bind",
       installationHandler(&AiInstallationApi::bind), {drogon::Post});
-  routes.registerHandler(
-      "/v1/ai/allowance",
-      [aiAllowanceApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        aiAllowanceApi->get(req, std::move(cb));
-      }, {drogon::Get});
+  // The backend keeps no AI allowance: a device reads its own from the AI service.
+  routes.retire(drogon::Get, "/v1/ai/allowance");
 
   routes.registerHandler(
       "/v1/subscription",
@@ -1280,9 +1165,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                        .preferences = gymPreferences,
                        .bodyweight = gymBodyweight,
                        .authService = authService,
-                       .appBaseUrl = appBaseUrl,
-                       .onShutdown = [&lifetime](std::function<void()> stop) { lifetime.onStop(std::move(stop)); },
-                       .onboarding = gymOnboarding, .installations = aiInstallationApi, .turns = gymTurns, .failures = sentry};
+                       .appBaseUrl = appBaseUrl};
   gym::registerRoutes(app, gymDeps);
 
   const auto& syncRegistry = syncCatalog->registry();
@@ -1352,7 +1235,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
 int main() {
   using namespace wm;
-  // libcurl's process-wide state, set up once before any thread can start a transfer (AnthropicStream, AiServiceClient):
+  // libcurl's process-wide state, set up once before any thread can start a transfer (AiServiceClient):
   // the libcurl the image carries does not set it up safely from two threads at once.
   if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
     std::fprintf(stderr, "refusing to start: libcurl could not be initialised\n");

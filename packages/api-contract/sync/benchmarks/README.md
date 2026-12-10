@@ -48,36 +48,6 @@ first request to its durable completion, queue excluded), the writer telemetry t
 (`writer`, at most 100 events a minute), and individual model-server request times. The server,
 browser and profile directory close on completion or failure.
 
-## Browser budgets
-
-The browser engine's budgets at roadmap's size, which the engine meets before roadmap's registry is
-pinned ([roadmap-on-the-engine.md §10](../../../../docs/foundation/roadmap-on-the-engine.md), "Size").
-The reference machine is an Apple M3 Pro Mac running the harness's Chromium (HeadlessChrome 145)
-with `--storage disk`. A figure is the median of three runs on an otherwise quiet machine; the
-model server's time in the report is the load check. Every write transaction other than a commit
-holds the writer at most `WRITER_SLICE_MS` (25 ms, [engine.md §2.5](../../../../docs/foundation/engine.md)),
-as `transactions` reports it; adopting a signed-out queue at sign-in is one §7.10 transaction and the
-exception.
-
-| Case | Phase | Budget | a4670ed74 |
-|---|---|---|---|
-| large | one gesture | 50 ms | 22.8 ms |
-| large | open and first read | 250 ms | 202 ms |
-| large | sign-in (returning) | 50 ms | 10.5 ms |
-| large | first pull | 2.5 s | 2.20 s |
-| many | one gesture | 25 ms | 9.5 ms |
-| many | open and first read | 50 ms | 39.5 ms |
-| many | sign-in (returning) | 50 ms | 15.9 ms |
-| many | first pull | 1 s | 369 ms |
-| pending | one gesture | 100 ms | 37.1 ms |
-| pending | open and first read | 250 ms | 203 ms |
-| pending | sign-in (adoption of 10,002 entries) | 1 s | 503 ms |
-| pending | first pull | 250 ms | 54.5 ms |
-
-At a4670ed74 the largest writer hold of a transaction other than a commit was 25.7 ms in the large
-first pull (one chunk of 473 over the three runs; each run's p99 at most 18.7 ms), 12.6 ms in the
-many first pull and 21.4 ms in the pending case, whose adoption held the writer 412–461 ms.
-
 ## Swift
 
 From `apps/ios/Sync`, with the installed Xcode selected:
@@ -91,9 +61,11 @@ xcrun swift test -c release -Xswiftc -enable-testing --disable-sandbox \
 ```
 
 This uses the real SQLite store in WAL/FULL mode and `SyncEngine` step mode, with an in-process model
-server on system clocks. No sender drains the queue. The report has separate open/read measurements.
+server on system clocks. No sender drains the queue. The report has separate open/read measurements,
+and every transaction's writer hold by phase (the `writer` lines, with their samples).
 `pendingAdoptionPlan` also measures the pure lifecycle plan over the common queue, with exact adopted
 entry and batch-write assertions; database persistence is excluded from that separate diagnostic.
+`SYNC_ROADMAP_SCALE_SCENARIO` selects one case.
 
 ## Android kernel
 
@@ -103,14 +75,16 @@ From `apps/android`, with the configured JDK and Android SDK available:
 SYNC_ROADMAP_SCALE_FIXTURES=/tmp/windmill-scale/fixtures \
 SYNC_BENCH_REPORT=/tmp/windmill-scale/kotlin.jsonl SYNC_BENCH_SOURCE_HEAD="$(git rev-parse HEAD)" \
 ./gradlew --no-daemon --max-workers=2 --project-cache-dir /tmp/windmill-scale/gradle \
-  :sync-engine:testDebugUnitTest --tests works.windmill.sync.engine.RoadmapScaleBenchmarks
+  :sync-engine:testDebugUnitTest --tests works.windmill.sync.engine.RoadmapScaleBenchmarks --rerun
 ```
 
 The harness uses disk `AndroidSqlite` in WAL/FULL mode with Robolectric's NATIVE SQLite implementation
 at SDK 35. It measures actual `SyncRuntime.signIn`, and steps the engine's pull request/application
 paths against the Kotlin model server. It does not measure a physical Android device or ART. Returning
 account sign-in completes before its asynchronous hello; the report distinguishes this from anonymous
-adoption, which waits for hello. `SYNC_ROADMAP_SCALE_SCENARIO` selects one case.
+adoption, which waits for hello. The report has every transaction's writer hold by phase (`writer`)
+and the model server's own time by phase (`serverMs`). `SYNC_ROADMAP_SCALE_SCENARIO` selects one
+case; Gradle does not see the environment, so `--rerun` runs the test again.
 
 ## C++ server over Postgres
 
@@ -130,3 +104,135 @@ Fixture loading is excluded. Large/many cases pull all seeded product/tree/overl
 one tag update. The pending case pulls the empty product, then admits its governing create and first
 three-row tree intent. The remaining pending queue is not uploaded. HTTP/TLS, client reopen, client
 read and client adoption are not server equivalents and are not included in those numbers.
+
+## Budgets and figures
+
+The budgets each engine meets at roadmap's size
+([roadmap-on-the-engine.md §10](../../../../docs/foundation/roadmap-on-the-engine.md), "Size"). A person
+sees the same phases on each device, so Swift and the Android kernel share the browser's budgets, case
+by case. The reference machine is an Apple M3 Pro Mac. A figure is the median of three runs of the
+commands above, each started with the 1-minute load average below 4. A client's first pull includes its
+harness's in-process model server; where the report gives that server's time apart, it stands beside
+the figure, and the client is judged on the rest, since the server has its own budget. **Over** marks
+a figure past its budget.
+
+Every write transaction other than a commit holds the writer at most `WRITER_SLICE_MS` (25 ms,
+[engine.md §2.5](../../../../docs/foundation/engine.md)); adopting a signed-out queue at sign-in is one
+§7.10 transaction and the exception. On Android the runtime holds the engine lock for a whole pull
+response (§2.5); the kernel harness steps the pull itself, so its pull holds are each chunk's, reported
+and not judged. A holds table gives, for a case's transactions other than commits over its three runs,
+their count, the median of the runs' p50 and p99, the largest hold, and how many passed 25 ms, in bold
+where that breaks the rule; a transaction it leaves out held the writer under 7 ms.
+
+### Browser
+
+The harness's Chromium (HeadlessChrome 145) with `--storage disk`.
+
+| Case | Phase | Budget | 8d4056408 |
+|---|---|---|---|
+| large | one gesture | 50 ms | 20.6 ms |
+| large | open and first read | 250 ms | 222 ms |
+| large | sign-in (returning) | 50 ms | 3.6 ms |
+| large | first pull | 2.5 s | 1.82 s (model server 256 ms) |
+| many | one gesture | 25 ms | 15.9 ms |
+| many | open and first read | 50 ms | 40.4 ms |
+| many | sign-in (returning) | 50 ms | 27.1 ms |
+| many | first pull | 1 s | 440 ms (model server 11 ms) |
+| pending | one gesture | 100 ms | 36.1 ms |
+| pending | open and first read | 250 ms | 247 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 477 ms |
+| pending | first pull | 250 ms | 50.4 ms |
+
+| Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
+|---|---|---|---|---|---|---|
+| large | first pull | 372 | 11.1 ms | 14.5 ms | 19.5 ms | 0 |
+| many | first pull | 162 | 3.4 ms | 10.2 ms | 10.6 ms | 0 |
+| pending | sign-in | 6 | 13.6 ms | 407 ms | 416 ms | 3, each the adoption |
+| pending | start after adoption | 3 | 21.3 ms | 21.3 ms | 21.4 ms | 0 |
+| pending | first pull | 9 | 12.4 ms | 14.3 ms | 14.5 ms | 0 |
+
+### Swift
+
+A release build with Swift 6.4 on macOS 27.
+
+| Case | Phase | Budget | a63081595 |
+|---|---|---|---|
+| large | one gesture | 50 ms | 1.0 ms |
+| large | open and first read | 250 ms | 117 ms |
+| large | sign-in (returning) | 50 ms | 0.6 ms |
+| large | first pull | 2.5 s | 1.30 s |
+| many | one gesture | 25 ms | 1.8 ms |
+| many | open and first read | 50 ms | 5.1 ms |
+| many | sign-in (returning) | 50 ms | 2.8 ms |
+| many | first pull | 1 s | 351 ms |
+| pending | one gesture | 100 ms | 2.8 ms |
+| pending | open and first read | 250 ms | 232 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 585 ms |
+| pending | first pull | 250 ms | 6.0 ms |
+
+The pure adoption plan over the same queue (`pendingAdoptionPlan`) takes 194 ms.
+
+| Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
+|---|---|---|---|---|---|---|
+| large | first pull | 255 | 11.8 ms | 20.6 ms | 22.9 ms | 0 |
+| many | first pull | 270 | 0.9 ms | 11.4 ms | 11.4 ms | 0 |
+| pending | sign-in | 12 | 0.1 ms | 584 ms | 589 ms | 3, each the adoption |
+
+Where the time goes: the pending case's first read decodes the 10,000 queued entries that write its
+tree once and folds the 30,000 records they write into its tag and link views, and its sign-in is the
+adoption, one transaction over the whole queue. A first pull applies the whole pages of an answer that
+fit the writer slice together, in a transaction that reads the subscription set once, so the many
+case loads the product scope's 500 boards once for many pages rather than once a page.
+
+### Android kernel
+
+JDK 21 with Robolectric's native SQLite on macOS 27, not ART.
+
+| Case | Phase | Budget | ef611a3fc |
+|---|---|---|---|
+| large | one gesture | 50 ms | 8.3 ms |
+| large | open and first read | 250 ms | 150 ms |
+| large | sign-in (returning) | 50 ms | 0.5 ms |
+| large | first pull | 2.5 s | 2.59 s (model server 461 ms) |
+| many | one gesture | 25 ms | 2.0 ms |
+| many | open and first read | 50 ms | 5.7 ms |
+| many | sign-in (returning) | 50 ms | 3.8 ms |
+| many | first pull | 1 s | 547 ms (model server 33 ms) |
+| pending | one gesture | 100 ms | 45.3 ms |
+| pending | open and first read | 250 ms | 185 ms |
+| pending | sign-in (adoption of 10,002 entries) | 1 s | 610 ms |
+| pending | first pull | 250 ms | 44.6 ms |
+
+| Case | Transactions | Count | p50 | p99 | Largest | Over 25 ms |
+|---|---|---|---|---|---|---|
+| large | first pull, pull | 548 | 11.7 ms | 20.4 ms | 38.9 ms | 3, not judged |
+| many | first pull, pull | 6,119 | 0.2 ms | 0.6 ms | 11.7 ms | 0 |
+| pending | sign-in, lifecycle | 6 | 5.3 ms | 602 ms | 621 ms | 3, each the adoption |
+| pending | first pull, subscription | 6 | 7.0 ms | 12.2 ms | 12.3 ms | 0 |
+
+Where the time goes: a transaction changes a copy of the device and the store writes the outbox
+entries it changed, so a write over the 10,002 queued entries pays for the ones it touches; the
+adoption rewrites all of them. The large first pull is its 178–185 page transactions of about 11.7 ms each, each
+row read, hashed and written with its references. In the pending case the open reads and parses the
+whole outbox, about 110 ms, and the first read groups its 30,000 pending records and sorts them,
+about 75 ms. The large read is the tree's 30,000 rows read and decoded in SQLite's key order.
+
+### Server
+
+A `Release` build over Postgres 14 on the same Mac. For each case the server's own time for the whole
+first pull is at most half the client's first-pull budget, and one hello and one admitted push each at
+most 50 ms.
+
+| Case | Measure | Budget | 8d4056408 |
+|---|---|---|---|
+| large | first pull: 4 requests, 30,001 rows | 1.25 s | 937 ms |
+| large | hello | 50 ms | 0.5 ms |
+| large | admitted push | 50 ms | 8.4 ms |
+| many | first pull: 16 requests, 1,001 scopes | 500 ms | 404 ms |
+| many | hello | 50 ms | 0.4 ms |
+| many | admitted push | 50 ms | 1.9 ms |
+| pending | first pull: the empty product | 125 ms | 0.4 ms |
+| pending | hello | 50 ms | 0.5 ms |
+| pending | admitted push, the longer of two | 50 ms | 2.7 ms |
+
+The slowest single request is a page of the large first pull, 6,211 to 9,552 rows, at 280–309 ms.

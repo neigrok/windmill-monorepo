@@ -29,13 +29,15 @@ internal class Entry(var json: Json) {
     private var decodedPredictions: Decoded<List<Projection>>? = null
     private var decodedEffects: Decoded<List<ScopedDeltas>>? = null
     private var decodedActive: Decoded<List<ScopedDeltas>>? = null
+    private var decodedOrder: Decoded<Long>? = null
     private fun <T> Decoded<T>?.of(source: Json, decode: (Json) -> T): Decoded<T> =
         this?.takeIf { it.source === source } ?: Decoded(source, decode(source))
     val id get() = json.member("localId").str()
     val gestureId get() = json.member("gestureId").str()
     val scope get() = ScopeRef(json.member("scope"))
     val stamp get() = Stamp(json.member("stamp").str())
-    val order get() = json.member("commitOrder").long()
+    // Every read of the outbox sorts it by this.
+    val order: Long get() = decodedOrder.of(json) { it.member("commitOrder").long() }.also { decodedOrder = it }.value
     // The inverse request whose slot this entry is (§7.3 Undo of an act), or null.
     val inverseOf: String? get() = json["inverseOf"]?.str()
     var state: String
@@ -85,6 +87,11 @@ internal class Entry(var json: Json) {
     }
     val deltas: List<Delta> get() = effects.flatMap { it.deltas }
     fun activeDeltas(scope: ScopeRef): List<Delta> = active.filter { it.scope == scope }.flatMap { it.deltas }
+    // An entry a transaction changes apart from this one, which keeps what this one decoded: the JSON it decoded is the same.
+    fun copy(): Entry = Entry(json).also { copy ->
+        copy.decodedIntent = decodedIntent; copy.decodedPredict = decodedPredict; copy.decodedPredictions = decodedPredictions
+        copy.decodedEffects = decodedEffects; copy.decodedActive = decodedActive; copy.decodedOrder = decodedOrder
+    }
     // One projection a scope after a remap gives two the same scope: their deltas join, and the scope is covered only when both were.
     fun mergePredictions() {
         val groups = predictions?.groupBy { it.scope } ?: return
@@ -96,6 +103,8 @@ internal class Entry(var json: Json) {
 }
 
 internal data class OutboxDelta(val entry: Entry, val delta: Delta)
+// What a view of one record joins: its stored row, null where the store holds none, and the outbox deltas that draw on it, in commit order.
+internal data class RecordSources(val key: RecordKey, val row: Row?, val outbox: List<OutboxDelta>)
 
 // engine.md §7.6: a stored notice as a reader reads it: each part of its wire type, in a scope of a product the registry declares.
 // Stored notices come from older builds and other devices, so one that does not decode hides only itself: every read passes over
@@ -148,7 +157,18 @@ internal class ReplicaState(input: Json) {
         notices.any { notice -> (notice["id"] as? Json.Str)?.value?.removePrefix("notice:")?.substringBeforeLast('/') == gestureId } ||
         journal.any { it.actId == gestureId } || inverses.any { it.requestId == gestureId || it.inverseActId == gestureId } ||
         cancellations.any { it.inverseActId == gestureId }
-    fun copy() = ReplicaState(json())
+    // This replica as `ReplicaState(json())` reads it, for a transaction to change while this one stays as the store holds it: its lists
+    // and maps in the order its JSON gives them, each entry with what it decoded, and every JSON value shared, since none ever changes.
+    fun copy(): ReplicaState = ReplicaState(Json.objectOf("meta" to meta)).also { copy ->
+        copy.outbox += entries().map(Entry::copy)
+        copy.notices += notices
+        for ((values, copied) in listOf(cursors to copy.cursors, known to copy.known, spent to copy.spent, staging to copy.staging, device to copy.device)) {
+            values.entries.sortedBy { it.key }.forEach { (key, value) -> copied[key] = value }
+        }
+        copy.journal += journal.sortedWith { a, b -> compareBytes(a.actId, b.actId) }.map { ReversibleAct(it.json) }
+        copy.inverses += inverses.sortedWith { a, b -> compareBytes(a.requestId, b.requestId) }.map { InverseRequest(it.json) }
+        copy.cancellations += cancellations.sortedWith { a, b -> compareBytes(a.inverseActId, b.inverseActId) }.map { CancellationReceipt(it.json) }
+    }
     fun json(): Json = Json.Obj(buildList {
         add("meta" to meta)
         if (outbox.isNotEmpty()) add("outbox" to Json.Arr(entries().map { it.json }))
@@ -184,13 +204,74 @@ internal class DeviceState(input: Json) {
     val replicas = input.items("replicas").map(::ReplicaState).toMutableList()
     fun current(): ReplicaState = replicas.firstOrNull { it.id == active }
         ?: throw IllegalStateException("no-active-replica")
-    fun copy() = DeviceState(json())
+    // This device as `DeviceState(json())` reads it, its replicas copied as `ReplicaState.copy` copies them: a transaction changes the copy, and
+    // one that fails leaves this device as the store holds it.
+    fun copy(): DeviceState = DeviceState(Json.objectOf("meta" to meta, "active" to (active?.let(Json::of) ?: Json.Null))).also { copy ->
+        copy.replicas += replicas.sortedWith { a, b -> compareBytes(a.id, b.id) }.map(ReplicaState::copy)
+    }
     fun json(): Json = Json.Obj(buildList {
         if (meta.obj().isNotEmpty()) add("meta" to meta)
         add("active" to (active?.let(Json::of) ?: Json.Null))
         add("replicas" to Json.Arr(replicas.sortedWith { a, b -> compareBytes(a.id, b.id) }.map { it.json() }))
     })
     fun carriesGesture(id: String) = replicas.any { it.carriesGesture(id) }
+}
+
+// A member of a replica's part that a transaction changed, keyed in its part: as it was, null where it was absent, and as it is, null where it went.
+internal class Changed<T>(val previous: T?, val next: T?)
+
+// What one transaction changed of a replica against `previous`, the replica it started from, part by part as `ReplicaState.json()` gives
+// them; one it did not start with changed whole. Its JSON changed exactly where a part did. A value that stayed is the very instance it was,
+// so only what the transaction replaced is compared by its JCS.
+internal class ReplicaChange(val previous: ReplicaState?, val replica: ReplicaState) {
+    val meta = previous?.meta != replica.meta
+    // The entries themselves, so what each decoded is read again by the store and by what the write publishes. An outbox holding the very
+    // entries it held, in their order, is unchanged: most transactions leave it so, and that is told without keying it.
+    val outbox = if (previous != null && previous.outbox.size == replica.outbox.size && previous.outbox.indices.all { previous.outbox[it].json === replica.outbox[it].json })
+        emptyMap() else changed(previous?.entries().orEmpty().associateBy { it.id }, replica.entries().associateBy { it.id }) { it.json }
+    val notices = previous?.notices != replica.notices
+    val cursors = changed(previous?.cursors.orEmpty(), replica.cursors)
+    val known = changed(previous?.known.orEmpty(), replica.known)
+    val spent = changed(previous?.spent.orEmpty(), replica.spent)
+    val staging = changed(previous?.staging.orEmpty(), replica.staging)
+    val device = changed(previous?.device.orEmpty(), replica.device)
+    val journal = changed(previous?.journal.orEmpty().associate { it.actId to it.json }, replica.journal.associate { it.actId to it.json })
+    val inverses = changed(previous?.inverses.orEmpty().associate { it.requestId to it.json }, replica.inverses.associate { it.requestId to it.json })
+    val cancellations = changed(previous?.cancellations.orEmpty().associate { it.inverseActId to it.json },
+        replica.cancellations.associate { it.inverseActId to it.json })
+    val isEmpty: Boolean get() = !meta && !notices &&
+        listOf(outbox, cursors, known, spent, staging, device, journal, inverses, cancellations).all { it.isEmpty() }
+
+    companion object {
+        // The members of a part whose JSON differs, in the order `next` holds them, then those it no longer holds.
+        fun changed(previous: Map<String, Json>, next: Map<String, Json>): Map<String, Changed<Json>> = changed(previous, next) { it }
+        fun <T> changed(previous: Map<String, T>, next: Map<String, T>, json: (T) -> Json): Map<String, Changed<T>> = buildMap {
+            for ((key, value) in next) previous[key].let { was -> if (was == null || json(was) != json(value)) put(key, Changed(was, value)) }
+            for ((key, value) in previous) if (key !in next) put(key, Changed(value, null))
+        }
+    }
+}
+
+// What one transaction changed of the device against `before`, the device it started from: the store writes these parts alone. Its replicas
+// are paired by id, in the order `DeviceState.json()` gives them; a replica no longer found by its id, as a re-identified one, left, and its
+// new id is one the transaction did not start with.
+internal class DeviceChange(val before: DeviceState, val after: DeviceState) {
+    val meta = before.meta != after.meta
+    val active = before.active != after.active
+    val replicas = after.replicas.sortedWith { a, b -> compareBytes(a.id, b.id) }.map { replica ->
+        ReplicaChange(before.replicas.firstOrNull { it.id == replica.id }, replica)
+    }
+    val left = before.replicas.filter { replica -> after.replicas.none { it.id == replica.id } }
+    val isEmpty: Boolean get() = !meta && !active && left.isEmpty() && replicas.all { it.isEmpty }
+    // Every outbox entry whose JSON changed, as it was and as it is: one a replica holds changed already, and one that left a replica and
+    // joined another whole did not.
+    fun entries(): List<Entry> {
+        val changes = replicas.flatMap { it.outbox.values }
+        val gone = (left.flatMap { it.outbox } + changes.filter { it.next == null }.mapNotNull { it.previous }).associateBy { it.id }
+        val added = changes.filter { it.previous == null }.mapNotNull { it.next }.associateBy { it.id }
+        val moved = (gone.keys + added.keys).filter { gone[it]?.json != added[it]?.json }.flatMap { listOfNotNull(gone[it], added[it]) }
+        return changes.filter { it.previous != null && it.next != null }.flatMap { listOf(it.previous!!, it.next!!) } + moved
+    }
 }
 
 internal fun freshReplica(id: String, account: String? = null) = ReplicaState(Json.objectOf("meta" to Json.Obj(buildList {

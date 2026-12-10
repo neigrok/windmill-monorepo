@@ -89,10 +89,11 @@ extension JSON {
     public var count: Int { members.count }
     public var isEmpty: Bool { members.isEmpty }
 
+    // A member found by its key's bytes, a key of another length passed over before they are compared.
     public subscript(key: String) -> JSON? {
-      get { members.first { $0.key.utf8.elementsEqual(key.utf8) }?.value }
+      get { members.first { $0.key.utf8.count == key.utf8.count && $0.key.utf8.elementsEqual(key.utf8) }?.value }
       set {
-        members.removeAll { $0.key.utf8.elementsEqual(key.utf8) }
+        members.removeAll { $0.key.utf8.count == key.utf8.count && $0.key.utf8.elementsEqual(key.utf8) }
         guard let newValue else { return }
         let at = members.firstIndex { key.utf16.lexicographicallyPrecedes($0.key.utf16) } ?? members.endIndex
         members.insert((key: key, value: newValue), at: at)
@@ -189,8 +190,9 @@ extension JSON {
     }
   }
 
+  static let hex = Array("0123456789abcdef".utf8)
+
   static func writeString(_ text: String, into bytes: inout [UInt8]) {
-    let hex = Array("0123456789abcdef".utf8)
     bytes.append(UInt8(ascii: "\""))
     for byte in text.utf8 {
       switch byte {
@@ -201,7 +203,7 @@ extension JSON {
       case 0x0A: bytes += [UInt8(ascii: "\\"), UInt8(ascii: "n")]
       case 0x0C: bytes += [UInt8(ascii: "\\"), UInt8(ascii: "f")]
       case 0x0D: bytes += [UInt8(ascii: "\\"), UInt8(ascii: "r")]
-      case 0x00..<0x20: bytes += Array("\\u00".utf8) + [hex[Int(byte >> 4)], hex[Int(byte & 0x0F)]]
+      case 0x00..<0x20: bytes += Array("\\u00".utf8) + [JSON.hex[Int(byte >> 4)], JSON.hex[Int(byte & 0x0F)]]
       default: bytes.append(byte)
       }
     }
@@ -303,7 +305,23 @@ struct JSONParser {
   mutating func string() throws(JSONError) -> String {
     let start = index
     index += 1
-    var text: [UInt8] = []
+    // A string with no escape is its bytes as they stand, which need no UTF-8 check while they are ASCII; one with an
+    // escape or a control byte reads on byte by byte.
+    var end = index
+    var ascii = true
+    while end < bytes.count, bytes[end] != UInt8(ascii: "\""), bytes[end] != UInt8(ascii: "\\"), bytes[end] >= 0x20 {
+      ascii = ascii && bytes[end] < 0x80
+      end += 1
+    }
+    if end < bytes.count, bytes[end] == UInt8(ascii: "\"") {
+      let text = bytes[index..<end]
+      index = end + 1
+      if ascii { return text.withUnsafeBufferPointer { String(decoding: $0, as: UTF8.self) } }
+      guard let valid = String(validating: text, as: UTF8.self) else { throw .syntax("a string is not UTF-8", offset: start) }
+      return valid
+    }
+    var text = Array(bytes[index..<end])
+    index = end
     while let byte = peek() {
       index += 1
       switch byte {
@@ -410,7 +428,7 @@ struct JSONParser {
   }
 
   mutating func skipWhitespace() {
-    while let byte = peek(), [0x20, 0x09, 0x0A, 0x0D].contains(byte) { index += 1 }
+    while let byte = peek(), byte == 0x20 || byte == 0x09 || byte == 0x0A || byte == 0x0D { index += 1 }
   }
 
   func peek() -> UInt8? {

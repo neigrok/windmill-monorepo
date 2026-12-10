@@ -14,8 +14,7 @@ the deploy passes from the repository's secrets (§10.2); it sends no report yet
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
 (`t_2d20dd6eb45e8c76`). Until it is built, the services that hold business state report it
 themselves: the AI service sends its shared pools' threshold crossings to Sentry
-([AI service](ai-service.md) §5.7, R-2), and the backend's own AI ledger, while it has callers,
-emails its allowance alerts to the owner ([USD AI allowances](../../backend/AI_ALLOWANCES.md)).
+([AI service](ai-service.md) §5.7, R-2).
 
 **Scope:** One service watches Windmill's business parameters. It reads the other services, keeps a
 history of what it read, raises an alert when a business rule says something needs the owner, and
@@ -242,7 +241,7 @@ the web (recorded as `gym_action`), a routine saved on the web, and every write 
 - **Who is paying** is read from the backend: its copy of the subscription feed. `one.paying` counts
   accounts with production access; it is not `Entitlements::hasWindmillOne`, which also answers for
   owners and allowlisted sandbox accounts.
-- **The AI money** is read from the AI service, never from the backend's own ledger.
+- **The AI money** is read from the AI service, the only AI ledger.
 - **What people paid** (price and currency) is held only by the subscription service. No report shows
   revenue until the paid line opens; then a reader of the subscription feed is added, with a token the
   subscription service grants for `GET /internal/v1/feed` alone, on the `internal-doors` network.

@@ -107,6 +107,46 @@ inline void seed(const UserId& account, const Json::Value& given) {
   txn->commit();
 }
 
+// A live record as the engine stores it, each field under one old stamp, for `seed`: a row no door wrote.
+inline Json::Value storedRow(const std::string& type, const std::string& id, const Json::Value& fields) {
+  const std::string stamp = "1000:0:r_aaaaaaaaaaaa";
+  Json::Value row(Json::objectValue);
+  row["t"] = type;
+  row["id"] = id;
+  row["seq"] = 1;
+  row["born"] = stamp;
+  row["life"].append("alive");
+  row["life"].append(stamp);
+  row["f"] = Json::Value(Json::objectValue);
+  for (const std::string& field : fields.getMemberNames()) {
+    row["f"][field].append(fields[field]);
+    row["f"][field].append(stamp);
+  }
+  return row;
+}
+
+// A finished workout and a set of one as `storedRow` writes them, whatever load the set holds.
+inline Json::Value storedWorkout(const std::string& id, std::uint64_t startedAtMs, std::uint64_t finishedAtMs) {
+  Json::Value fields(Json::objectValue);
+  fields["startedAt"] = Json::UInt64(startedAtMs);
+  fields["finishedAt"] = Json::UInt64(finishedAtMs);
+  fields["closedBy"] = "finish";
+  return storedRow("session", id, fields);
+}
+
+inline Json::Value storedSet(const std::string& id, const std::string& session, const std::string& exercise, int setNumber,
+                             double weightKg, int reps, std::uint64_t completedAtMs) {
+  Json::Value fields(Json::objectValue);
+  fields["sessionId"] = session;
+  fields["exerciseId"] = exercise;
+  fields["setNumber"] = setNumber;
+  fields["weightKg"] = weightKg;
+  fields["reps"] = reps;
+  fields["note"] = "";
+  fields["completedAt"] = Json::UInt64(completedAtMs);
+  return storedRow("set", id, fields);
+}
+
 // What one insight save stored, by the save's own id, read from the receipt the door wrote: it survives a later edit and
 // deletion of the note.
 inline std::optional<Note> noteSaved(const UserId& user, const NoteId& id) {

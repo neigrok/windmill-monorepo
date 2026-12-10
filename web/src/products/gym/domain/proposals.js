@@ -96,6 +96,14 @@ export class RoutineChange {
     return this.kind === 'retargeted' && !sameJson(this.before?.json.sets ?? null, this.after?.json.sets ?? null);
   }
 
+  // The load bound on every line that sets new targets, in change order then set order.
+  /** @param {readonly RoutineChange[]} changes @param {Path} path */
+  static bounded(changes, path) {
+    changes.forEach((change, index) => {
+      if (change.setsNewTargets) SetTarget.bounded(change.after?.sets ?? [], path.plus(index).plus('after').plus('sets'));
+    });
+  }
+
   // The editor's load floor on every line that sets new targets, in change order then set order; a movement the catalogue
   // lacks has no floor here.
   /** @param {readonly RoutineChange[]} changes @param {Catalogue} catalogue @param {Path} path */
@@ -322,6 +330,7 @@ export function ProposeRoutine({ id, routineId, name, entries, summary, removing
         return { kind: 'refuse', refusal: GymRefusals.ofRefused(new Refused('unknown-exercise', id.ref, null, 'predicted')) };
       }
       const changes = RoutineChange.between(base.entries, proposed);
+      RoutineChange.bounded(changes, new Path('changes'));
       RoutineChange.floored(changes, loaded.catalogue, new Path('changes'));
       if (!removing && base.name === proposedName && sameJson(base.entries.map((entry) => entry.json), proposed.map((entry) => entry.json))) {
         return { kind: 'unchanged' };
@@ -448,6 +457,7 @@ export function ApplyProposal(id) {
       if (proposal.state === 'applied') return Decision.unchanged(null);
       const command = { name: 'gym.applyProposal', args: { proposalId: id.json }, specs: [] };
       if (proposal.state === 'superseded') return Decision.write(Plan.running(command), null);
+      RoutineChange.bounded(proposal.changes, new Path('changes'));
       RoutineChange.floored(proposal.changes, catalogue, new Path('changes'));
       const change = proposal.intent === 'remove' ? Prediction.remove(proposal.routineId)
         : Prediction.update(proposal.routineId, { name: proposal.proposedName, entries: proposal.document.map((entry) => entry.json) });

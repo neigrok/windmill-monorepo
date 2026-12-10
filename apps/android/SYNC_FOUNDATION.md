@@ -23,10 +23,15 @@ independent entries are isolated. No coroutine owner exception is used.
 The engine has normalized device, stable replica-handle, row-set, row/reference, spent, cursor,
 known-scope, outbox/touch, notice and device-row storage. Staging swaps and forgetting/purging
 release row sets atomically; deletion follows in bounded transactions. A fair lock serializes
-writes. Each pull chunk rechecks its replica, subscription/known scope and requested cursor inside the
-transaction. Pull chunks, settling slices and push result batches adapt to measured writer time,
-including metadata persistence and commit. The crash hook stops after a durable transaction,
-before publication; a body failure still rolls back. Corpus crash budgets use deterministic slices.
+writes. A transaction changes a structural copy of the device. When the copy differs, the store
+rewrites the device row, every replica row and every staging row set's payload, writes the outbox,
+touch, notice, journal, inverse, cancellation, cursor, known-scope, spent and device rows that
+changed, and reconciles staged rows with what the database holds. A failure before the commit leaves
+the device it started from; one after keeps what it committed. Each pull chunk rechecks its replica,
+subscription/known scope and requested cursor inside the transaction. Pull chunks, settling slices
+and push result batches adapt to measured writer time, including metadata persistence and commit.
+The crash hook stops after a durable transaction, before publication; a body failure still rolls
+back. Corpus crash budgets use deterministic slices.
 Deleting the last device key removes its empty product map, matching journal vectors and SQLite.
 
 Records views expose loading/loaded states, retain their last snapshot on a same-account read failure,
@@ -45,7 +50,9 @@ declared fields only. A restore built at Reserve or Materialize names only decla
 older build already bound is sent as bound, and admission's `invalid` settles its slot skipped.
 
 The release timer retries a store failure on its own backoff ladder, never sooner than a second, and
-preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
+preserves cancellation. A live worker that cannot read its seat waits out its backoff, which no wake
+cuts short, before it reads the seat again, and waits even when the backoff drew no time.
+Removal predictions stamp life dead, retain a minted/derived record's born,
 and carry no born for keyed records. Seven deterministic public-path regressions cover the queued
 partial-refresh/sign-out race, clearing snapshots when the new account's read fails, three failed
 release transactions followed by a real push, shutdown during release backoff, and ActionRunner
@@ -122,9 +129,9 @@ lifecycle/cancel and shutdown expose injected hooks. Diagnostic/testing historie
 1024 entries. Delivery may drop events on overflow/shutdown. The app supplies Sentry/event adapters
 through `Telemetry`.
 
-## A1 gate baseline
+## A1 gates
 
-The following counts record the foundation commit. Re-run
+Each gate below names what it runs and what must hold. Re-run
 [the app verification loop](README.md#local-verification) for current results.
 
 Run from `apps/android`, with `ANDROID_HOME` pointing to the SDK:
@@ -137,21 +144,21 @@ export ANDROID_SENTRY_DSN=https://local-check@telemetry.invalid/1
 python3 tools/schema_gen.py --check
 ```
 
-| Gate | Verified result |
+| Gate | What it runs and what must hold |
 |---|---|
-| Full build | `./gradlew --max-workers=4 build`: green; 474 tasks. App/platform/gym debug+release assembly and normal lint pass. |
-| Client corpus | 52/52 files, 792/792 cases, 0 unclaimed. All seven protocol transcripts generate requests through Engine, use actual model replies, and compare client returns and final devices/ended/server state. JSONL transcripts each count once. |
-| Server corpus | 27 server-role files / 760 cases, plus 7 protocol transcripts. |
-| Kit corpus | 12/12 files, 475/475 cases, 0 unclaimed. Gym domain corpus: 12/12 files, 492 cases. |
-| API and engine | API 13/13; engine 156/156 per debug/release variant, 0 skips/errors/failures. Includes native SQLite on SDK26/27/28/29/35 and transport/runtime failure paths. |
-| Kit and model units | Kit 24/24; kit-testing 508/508; gym-domain 63/63; model-server 5/5. |
-| Test execution | Sync-testing: 1494/1494 ordinary tests + 258/258 mandatory-property tests, 0 skips/errors/failures. App: 40/40 and platform: 108/108 per variant; gym: 1102 tests per variant, the 13 live-wire tests skipped without their environment, 0 failures. |
-| Properties | P1/P3/P4/P5/P6/P7/P8: 128 distinct seeds each. P1: 147456 law assertions; P3: compares drawn after each result and pull; P4: 32768 admissions; P5: 32768 order assertions; P6: 32768 digest assertions; P7: 16384 merges / 43582 token-occurrence checks; P8: frozen-server-clock recovery under holds, undo, retire, keyed carriers, orphans, later writes, epochs and 409. |
-| Network replay | 128 seeds × 128 steps / 130425 entries checked; all 56 events produced. Five seeds × 128 steps × 2 runs pass deterministic equality. Thirty 60×60 coverage surveys (first seeds 1,1001,…,29001) pass with 0 misses; minimum mean producing seeds: 22.533333333333335 (floor 10). |
-| Journal replay | 60 seeds × 160 steps: 9600 steps, 4829 replica / 4771 server origins; 8 journal paths plus 4 failure events. 118 rollbacks, 136 committed crashes, 109 unauthorized replies, 624 lost replies. Thirty 60×160 coverage surveys pass with 0 misses; minimum mean producing seeds: 46.96666666666667 (a typed claim that keeps a spoken page spoken). Deterministic replay passes. |
-| Layering | Root suite 6/6, kit suite 4/4; 5 deterministic modules / 602 compiled classes / 0 findings. 13 projects / 9 JVM modules; 12 rejected model attacks each. Root owner attacks: 59 denied / 5 allowed; kit: 60 denied / 5 allowed. JVM engine artifact: 221 classes / 0 Android references. |
-| Schema | `--check`: 3 files / 0 stale; generator tests 9/9. |
-| Independent oracle | JCS: 4096 random finite IEEE-754 patterns + 24 integer/format boundaries / 0 differences; patterns: 13 accepted / 31 rejected / 6 whole values. Six subprocess tests cover stalled I/O, bounded draining, limits, exit, crash and startup failure. |
+| Full build | `./gradlew --max-workers=4 build`: app, platform and gym debug and release assembly, normal lint, and every module's `check`. |
+| Client corpus | Every client corpus file is claimed: 0 unclaimed. Every protocol transcript generates requests through Engine, uses actual model replies, and compares client returns and final devices/ended/server state. |
+| Server corpus | The model server runs every server-role file and protocol transcript, 0 failures. |
+| Kit corpus | Every kit corpus file is claimed: 0 unclaimed. Every gym domain corpus file is claimed: the gym domain suite runs it, another suite reads it, or it is named not applicable. Every vector the suite runs passes. |
+| API and engine | API tests, and engine tests per debug/release variant: 0 failures, the opt-in scale benchmark skipped without its fixtures. They include native SQLite on SDK 26/27/28/29/35 and transport/runtime failure paths. |
+| Kit and model units | Kit, kit-testing, gym-domain and model-server tests: 0 failures. |
+| Test execution | Sync-testing's ordinary and mandatory-property tests: 0 skips, 0 failures. App and platform tests per variant: 0 failures. Gym tests per variant: the live-wire tests skipped without their environment, 0 failures. |
+| Properties | P1/P3/P4/P5/P6/P7/P8: 128 distinct seeds each. P1 asserts laws; P3 compares drawn rows after each result and pull; P4 checks admissions; P5 order; P6 digests; P7 merges and token occurrences; P8 frozen-server-clock recovery under holds, undo, retire, keyed carriers, orphans, later writes, epochs and 409. |
+| Network replay | 128 seeds × 128 steps check every entry and produce every coverage event. Five seeds × 128 steps × 2 runs pass deterministic equality. Thirty 60×60 coverage surveys (first seeds 1,1001,…,29001) pass with 0 misses, each event produced by at least 10 of a survey's seeds on average. |
+| Journal replay | 60 seeds × 160 steps from replica and server origins produce every journal path and every failure event: rollback, process death, unauthorized reply and lost reply. Thirty 60×160 coverage surveys pass with 0 misses, each event produced by at least 10 of a survey's seeds on average. Deterministic replay passes. |
+| Layering | Root and kit suites: every deterministic module's compiled classes, 0 findings. The project model rejects every model attack, and every owner attack fixture is denied except the allowed ones. JVM engine artifact: 0 Android references. |
+| Schema | `--check`: 0 stale files; its generator tests pass. |
+| Independent oracle | JCS: 4096 random finite IEEE-754 patterns plus integer/format boundaries, 0 differences. Portable patterns are accepted, refused and matched as whole values. Subprocess tests cover stalled I/O, bounded draining, limits, exit, crash and startup failure. |
 
 The shipping Coach continuation test awaits its asynchronous answer becoming visible before
 checking the retained conversation/request identity. Compose idleness does not track the store's
@@ -198,8 +205,8 @@ no CMake or Docker target owns these modules.
 A2 implements product lifecycle, transport/token/fork-guard/telemetry composition and UI. Its
 installed-app evidence and limits are recorded separately. Nightly replay
 against the real backend/Postgres remains unwired; its CI workflow is outside this territory.
-Physical power loss and Android writer latency were not verified in the A1 gate. Hosted Linux CI
-was not run because pushing is forbidden. Native Robolectric SQLite
+Physical power loss and Android writer latency were not verified in the A1 gate. Android CI runs
+the gates on hosted Linux for every pull request and every merge to main. Native Robolectric SQLite
 and MockWebServer cover transactional failure,
 close/reopen, cancelled requests, stalled output, bounded queues and shutdown. Coroutine deadlines
 require cooperative suspension; synchronous commit bodies cannot be preempted.

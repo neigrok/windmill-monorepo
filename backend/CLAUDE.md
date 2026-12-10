@@ -6,23 +6,21 @@ One C++20 modular-monolith binary serving every product. Brand-wide rules live i
 ## Layering
 
 `platform/` is the product-neutral half — auth, oauth, billing, the MCP engine, the sync engine, email,
-telemetry, access, the HTTP host, the AI usage meter (`domain/AiUsage`, `domain/AiFuse`,
-`ports/AiUsageRepository`) and durable USD admission (`domain/AiBudget`, `application/AiBudgetService`,
-`ports/AiBudgetRepository`). The durable mode owns free daily/monthly pools, lifetime devices,
-funded subscription/owner periods, permanent device binding, concurrency and threshold alerts.
-`platform/ai_installations/` holds server-issued anonymous Coach credentials and network admission.
+telemetry, access and the HTTP host. The backend keeps no AI allowance and calls no model provider: the AI service
+(`services/ai`) is the only ledger and the only provider caller.
+`platform/ai_installations/` holds server-issued anonymous Coach credentials, their network admission and the one
+account each installation is bound to for good.
 `platform/ai_passes/` holds the optional Ed25519 issuer and `POST /v1/ai/passes`; it reads identity and entitlement facts without funding a grant,
 and signs the backend's own server pass, which the door never issues. `platform/ai_service/` is the backend's client of the
 AI service's text door (`AiText`, `AiServiceClient`): an account's background work under a server pass, which Journal
 Echoes' two model calls use ([echoes-on-ai-service.md](../docs/foundation/echoes-on-ai-service.md)); and of its grants
-door under the funding secret (`AiGrants.h`, `AiGrantsClient`). Every other hosted AI
-call the backend makes debits its individual allowance in that mode; [AI_ALLOWANCES.md](AI_ALLOWANCES.md) defines its
-rollout switch and unsupported edges.
+door under the funding secret (`AiGrants.h`, `AiGrantsClient`); `AiTiers.h` holds the tier amounts the backend quotes
+to devices, which `test/deploy/ai_infrastructure_test.py` keeps equal to the service's tier table.
 `platform/subscriptions/` follows the Windmill One subscription service's feed into `account_entitlements`, the
 backend's own copy of every account's entitlement ([subscriptions.md](../docs/foundation/subscriptions.md) §6.1): the
 feed's vocabulary and cursor (`Feed.h`), the copy and the seam each entry passes through (`EntitlementCopy.h`), the
 worker (`FeedFollower`), the Postgres copy, the recorder of the feed's lifecycle events into the `/v1/events` store
-(`PgLifecycleEvents`, §10), the AI allowance each paid period funds (`PeriodFunding`, §6.3) and the grant it owes the
+(`PgLifecycleEvents`, §10) and the grant each paid period owes the
 AI service ([ai-service.md](../docs/foundation/ai-service.md) I-7): the row and its rules (`PeriodGrants.h`), recorded
 in the page (`GrantRecorder`, `PgPeriodGrants`) and brought to the service's grants door until it takes it
 (`GrantSweep`), which only reports what waits while `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` are unset, one alone refusing to start; an
@@ -37,9 +35,8 @@ tried once an erasure commits (`PgOwedUnbinds`, the share `main.cpp` hands `PgAu
 the service takes it (`AccountUnbinds.h`, `UnbindSweep`). Both sweeps are instances of one sweep of what the backend
 owes another service (`OwedSweep.h`), which holds an attempt's line, its failure and its windowed report and paces a
 delivery still owed by `domain/Owed.h`; each supplies what is due, how one is delivered and its words. The follower and the unbind sweep are off while
-`SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are unset, and then a claim answers 503; the server
-refuses to start with them set and `AI_ALLOWANCES_ENABLED` off; the copy is read and a deleted account's unbind
-recorded either way.
+`SUBSCRIPTIONS_INTERNAL_URL` and `SUBSCRIPTIONS_INTERNAL_TOKEN` are unset, and then a claim answers 503; the copy is
+read and a deleted account's unbind recorded either way.
 
 `products/<p>/` is one product each (roadmap, journal, gym, and the sync engine's test-only probe),
 with four shared layers: `domain/` (pure), `application/` (services over
@@ -117,11 +114,10 @@ their own (its `README.md`). `platform/infra/SyncProducts` seals the three into 
 `windmill_server` serves it at `/v1/sync/hello`, `push`, `pull` and `/v1/sync/live`. The engine is the only writer of
 gym, journal and roadmap client data.
 Every gym write the server makes for a lifter — the MCP gym
-tools, `POST /v1/gym/sessions/import`, the lazy close of a workout walked away from,
-and the `interrupted` a dropped phone Coach turn leaves — goes through `GymDoor`, the one `GymWriteDoor`, as a server-origin intent; it builds its own
-admission stack and four-thread worker pool beside the engine's. `GymTools` and the import handler take
-the door directly; `TrainingService` uses it for stale closes and `coach::TurnService` for a dropped turn's
-message. Catalog, program, notes, settings and weigh-in reads use repository ports directly. The gym repositories
+tools, `POST /v1/gym/sessions/import` and the lazy close of a workout walked away from — goes through `GymDoor`,
+the one `GymWriteDoor`, as a server-origin intent; it builds its own admission stack and four-thread worker pool
+beside the engine's. `GymTools` and the import handler take the door directly; `TrainingService` uses it for stale
+closes. Catalog, program, notes, settings and weigh-in reads use repository ports directly. The gym repositories
 only read, but for shares. Every roadmap write the server makes for a person — the MCP
 roadmap tools (`RoadmapDoorTools`), `POST /v1/trees/{id}/fork` and the fork at sign-up (`DoorForks`)
 — is a call of `RoadmapDoor`, on the engine's store and clock, its intents built under their scope's lock; MCP's roadmap

@@ -254,22 +254,7 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
            std::string("not-a-root"));
 }
 
-TEST(write_http_coach_turn_refusals_log_their_codes_and_a_vendor_failure_stays_an_issue) {
-  const std::string open = "gym.coach.turn.open";
-  for (const char* code : {"coach-busy", "anonymous_ai_unavailable", "concurrency_exhausted", "free_day_exhausted",
-                           "free_month_exhausted", "funding_required", "debt_outstanding"})
-    CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", code), open), std::string(code));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "coach-turn-order"), "gym.coach.turn.results"),
-           std::string("coach-turn-order"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "coach-turn-stopped"), open), std::string("coach-turn-stopped"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k426UpgradeRequired, "private", "coach-update-required"), open),
-           std::string("coach-update-required"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "coach-vendor-error"), open), std::string("failed"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "ai_accounting_unavailable"), open), std::string("failed"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "coach-busy"), "gym.write"), std::string("failed"));
-}
-
-TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issues) {
+TEST(write_http_installation_refusals_keep_their_codes_without_issues) {
   HttpWriteCapture capture;
   installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
   struct Refusal {
@@ -278,20 +263,10 @@ TEST(write_http_ai_allowance_and_funding_refusals_keep_their_codes_without_issue
     drogon::HttpStatusCode status = drogon::k503ServiceUnavailable;
   };
   std::vector<Refusal> refusals{
-      {"platform.GET.v1.ai.allowance", "ai_allowance_disabled"},
       {"ai.installation.issue", "anonymous_ai_unavailable"},
-      {"ai.installation.bind", "anonymous_ai_unavailable"},
-      {"platform.GET.v1.ai.installations.current", "anonymous_ai_unavailable"},
-      {"gym.coach.onboarding.start", "anonymous_ai_unavailable"},
       {"ai.installation.issue", "installation_rate_limited", drogon::k429TooManyRequests},
       {"ai.installation.bind", "installation_bound", drogon::k409Conflict},
-      {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized},
-      {"gym.coach.turn.open", "subject_exhausted", drogon::k429TooManyRequests}};
-  for (const auto* operation : {"gym.coach.turn.open"})
-    for (const auto* code : {"free_month_exhausted", "free_day_exhausted", "subject_exhausted",
-                             "debt_outstanding", "concurrency_exhausted", "funding_required", "device_bound",
-                             "unconfigured", "unsupported_ai_pricing", "device_verification_required"})
-      refusals.push_back({operation, code});
+      {"ai.installation.issue", "invalid_installation", drogon::k401Unauthorized}};
   for (const auto& refusal : refusals) {
     auto request = drogon::HttpRequest::newHttpRequest();
     beginWriteRequest(request, {"/v1/test/refusal", refusal.operation, "platform", "rest", {drogon::Post}});
@@ -316,10 +291,12 @@ TEST(write_http_accounting_and_unknown_server_failures_still_create_one_issue) {
     drogon::HttpStatusCode status = drogon::k503ServiceUnavailable;
   };
   std::vector<Failure> failures{
-      {"platform.POST.v1.unrelated", "free_day_exhausted"},
+      {"platform.POST.v1.unrelated", "anonymous_ai_unavailable"},
+      {"ai.installation.bind", "anonymous_ai_unavailable"},
+      {"platform.GET.v1.ai.installations.current", "anonymous_ai_unavailable"},
       {"platform.POST.v1.unrelated", "subscriptions_unavailable"},
-      {"gym.coach.turn.open", "free_day_exhausted", drogon::k500InternalServerError}};
-  for (const auto* operation : {"gym.coach.turn.open", "platform.GET.v1.ai.allowance"})
+      {"ai.installation.bind", "anonymous_ai_unavailable", drogon::k500InternalServerError}};
+  for (const auto* operation : {"ai.installation.bind"})
     for (const auto* code : {"ai_accounting_unavailable", "PRIVATE UNKNOWN CODE", ""})
       failures.push_back({operation, code});
   for (const auto& failure : failures) {
@@ -531,7 +508,7 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
   CHECK(gymGuard.find("WriteRoutes routes_;") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerHandler(") != std::string::npos);
   CHECK(gymGuard.find("routes_.registerWriteHandler(") != std::string::npos);
-  CHECK(writes >= 63);
+  CHECK(writes >= 59);
   std::cout << "observability route inventory: " << writes << " registered write routes\n";
   const std::string main = sourceText(backend / "platform/infra/main.cpp");
   for (const char* path : {"/v1/auth/google/start", "/v1/auth/google/callback", "/oauth/authorize"}) {
@@ -549,9 +526,7 @@ TEST(main_sets_the_socket_message_limit_from_the_live_channels_constant) {
 
 TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_the_journals_old_talk) {
   auto& app = drogon::app();
-  gym::GymDeps gymDeps{};
-  gymDeps.onShutdown = [](std::function<void()> stop) { stop(); };
-  gym::registerRoutes(app, gymDeps);
+  gym::registerRoutes(app, gym::GymDeps{});
   journal::registerRoutes(app, journal::JournalDeps{});
 
   std::map<std::string, std::set<std::pair<std::string, std::string>>> registered;
@@ -572,7 +547,7 @@ TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_th
     if ((*match)[3].str() != "Retire") continue;
     CHECK(ledger.emplace((*match)[1].str(), (*match)[2].str()).second);
   }
-  CHECK_EQ(registered["gym"].size(), std::size_t{28});
+  CHECK_EQ(registered["gym"].size(), std::size_t{34});
   CHECK_EQ(registered["gym"], ledger);
 }
 

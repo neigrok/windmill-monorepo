@@ -34,26 +34,35 @@ data class TrainingState(val drawn: List<Session>, val stored: List<Session>, va
         .filter { it.id != excluding && SessionRules.crosses(start, finish, it) }.minWithOrNull(compareBy({ it.startedAt }, { it.id }))
 }
 
-// An action through which a person enters loads now. It decides as the log decides a replay of the same facts, then
-// holds the loads the person entered to their movements' floors. `recorded` is that replay, for facts already recorded.
+// The sets a write enters, each at its load's path, beside the state that holds the sets recorded before it.
+data class EnteredSets(val state: TrainingState, val sets: List<Pair<TrainingSet, Path>>)
+
+// An action through which a person enters loads now. It decides as the log decides a replay of the same facts, which
+// holds every load it enters to the bound, then holds the loads the person entered to their movements' floors.
+// `recorded` is that replay, for facts already recorded.
 interface EntersLoads<L, T> : Action<L, T, GymRefusal> {
-    fun decideRecorded(loaded: L, ids: IDSource): Decision<T, GymRefusal>
-    fun floored(loaded: L)
+    fun decideChecks(loaded: L, ids: IDSource): Decision<T, GymRefusal>
+    fun entered(loaded: L): EnteredSets
     override fun decide(loaded: L, ids: IDSource): Decision<T, GymRefusal> {
-        val decision = decideRecorded(loaded, ids)
-        if (decision is Decision.Write) floored(loaded)
+        val decision = decideReplay(loaded, ids)
+        if (decision is Decision.Write) entered(loaded).let { (state, sets) -> sets.forEach { (set, at) -> SetRules.floored(set, state.sets, state.catalogue, at) } }
+        return decision
+    }
+    fun decideReplay(loaded: L, ids: IDSource): Decision<T, GymRefusal> {
+        val decision = decideChecks(loaded, ids)
+        if (decision is Decision.Write) entered(loaded).let { (state, sets) -> sets.forEach { (set, at) -> SetRules.bounded(set, state.sets, at) } }
         return decision
     }
     val recorded: Recorded<L, T> get() = Recorded(this)
 }
 
-// Facts already recorded, on this phone signed out or by an older build, replayed onto the log: the action's checks and
-// its write, never the floor, which guards only a load a person enters now.
+// Facts already recorded, on this phone signed out or by an older build, replayed onto the log: the action's checks, the
+// load bound and its write, never the floor, which guards only a load a person enters now.
 class Recorded<L, T>(val action: EntersLoads<L, T>) : Action<L, T, GymRefusal> {
     override val scope get() = action.scope
     override val refusals get() = action.refusals
     override fun load(read: Reader): L = action.load(read)
-    override fun decide(loaded: L, ids: IDSource): Decision<T, GymRefusal> = action.decideRecorded(loaded, ids)
+    override fun decide(loaded: L, ids: IDSource): Decision<T, GymRefusal> = action.decideReplay(loaded, ids)
 }
 
 // A client's start never joins another device's open workout: the account refuses it `session-open` (engine A.2 `gym.start`).
@@ -106,8 +115,8 @@ class AppendSet(val value: TrainingSet) : EntersLoads<TrainingState, Id<Training
     override val scope = TrainingSet.scope
     override val refusals = GymRefusal
     override fun load(read: Reader) = TrainingState(read)
-    override fun floored(loaded: TrainingState) = SetRules.floored(value, loaded.sets, loaded.catalogue, Path("weightKg"))
-    override fun decideRecorded(loaded: TrainingState, ids: IDSource): Decision<Id<TrainingSet>, GymRefusal> {
+    override fun entered(loaded: TrainingState) = EnteredSets(loaded, listOf(value to Path("weightKg")))
+    override fun decideChecks(loaded: TrainingState, ids: IDSource): Decision<Id<TrainingSet>, GymRefusal> {
         val valid = Valid(value, TrainingSet, at = loaded.moment)
         val session = loaded.session(value.sessionId)?.takeIf { loaded.drawn.any { drawn -> drawn.id == value.sessionId } }
             ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, value.sessionId.ref, path = Refused.Path.predicted)))
@@ -148,8 +157,8 @@ class CorrectSet(val value: TrainingSet) : EntersLoads<TrainingState, Unit> {
     override val scope = TrainingSet.scope
     override val refusals = GymRefusal
     override fun load(read: Reader) = TrainingState(read)
-    override fun floored(loaded: TrainingState) = SetRules.floored(value, loaded.sets, loaded.catalogue, Path("weightKg"))
-    override fun decideRecorded(loaded: TrainingState, ids: IDSource): Decision<Unit, GymRefusal> {
+    override fun entered(loaded: TrainingState) = EnteredSets(loaded, listOf(value to Path("weightKg")))
+    override fun decideChecks(loaded: TrainingState, ids: IDSource): Decision<Unit, GymRefusal> {
         val old = loaded.sets.firstOrNull { it.id == value.id && loaded.drawnSets.any { drawn -> drawn.id == value.id } } ?: return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.unknownRecord, value.id.ref, path = Refused.Path.predicted)))
         if (old.sessionId != value.sessionId || old.exerciseId != value.exerciseId || old.completedAt != value.completedAt || old.setNumber != value.setNumber)
             throw Violation("set.identity", Path("id"), Violation.Reason.Custom("immutable"))
@@ -187,9 +196,7 @@ class ImportSession(val id: Id<Session>, val startedAt: Instant, val finishedAt:
     override val scope = Session.scope
     override val refusals = GymRefusal
     override fun load(read: Reader) = Loaded(TrainingState(read), routineId?.let { read.repository(Routine).find(it, ViewMode.drawn) })
-    override fun floored(loaded: Loaded) = sets.forEachIndexed { at, set ->
-        SetRules.floored(set.value(id), loaded.state.sets, loaded.state.catalogue, Path("sets") + at + "weightKg")
-    }
+    override fun entered(loaded: Loaded) = EnteredSets(loaded.state, sets.mapIndexed { at, set -> set.value(id) to Path("sets") + at + "weightKg" })
     // The import's own checks, before the log: the window's instants, the count and identities of its sets, their
     // place inside the window, then each set's values.
     fun refusal(at: Moment): GymRefusal? {
@@ -200,7 +207,7 @@ class ImportSession(val id: Id<Session>, val startedAt: Instant, val finishedAt:
         for (set in sets) Valid(set.value(id), TrainingSet, at = at)
         return null
     }
-    override fun decideRecorded(loaded: Loaded, ids: IDSource): Decision<Id<Session>, GymRefusal> {
+    override fun decideChecks(loaded: Loaded, ids: IDSource): Decision<Id<Session>, GymRefusal> {
         refusal(loaded.state.moment)?.let { return Decision.Refuse(it) }
         val checked = sets.map { set -> Valid(set.value(id), TrainingSet, at = loaded.state.moment).value }
         val routine = loaded.routine
@@ -228,10 +235,8 @@ class CorrectSession(val id: Id<Session>, val requestId: String, val startedAt: 
     override val scope = Session.scope
     override val refusals = GymRefusal
     override fun load(read: Reader) = TrainingState(read)
-    override fun floored(loaded: TrainingState) = sets.forEachIndexed { at, set ->
-        SetRules.floored(set.value(id), loaded.sets, loaded.catalogue, Path("sets") + at + "weightKg")
-    }
-    override fun decideRecorded(loaded: TrainingState, ids: IDSource): Decision<Unit, GymRefusal> {
+    override fun entered(loaded: TrainingState) = EnteredSets(loaded, sets.mapIndexed { at, set -> set.value(id) to Path("sets") + at + "weightKg" })
+    override fun decideChecks(loaded: TrainingState, ids: IDSource): Decision<Unit, GymRefusal> {
         val session = loaded.session(id)
         if (!requestId.matches(Regex("^[A-Za-z0-9_-]{8,64}$"))) throw Violation("session.requestId", Path("requestId"), Violation.Reason.Custom("invalid"))
         SessionRules.instant(startedAt, "session.startedAt", Path("startedAt"))

@@ -1106,7 +1106,7 @@ struct JoinedPredictions {
 
   // The scopes that hold an acknowledged command's joined predictions, which the puller pulls each alone.
   func waiting(in replica: LoadedReplica) -> Set<ScopeRef> {
-    Set(replica.loadedEntries.flatMap { of($0.entry).map(\.scope) })
+    Set(replica.ackedEntries.flatMap { of($0).map(\.scope) })
   }
 
   // Each joined prediction of `command`, while its projection is uncovered.

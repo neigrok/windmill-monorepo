@@ -3,6 +3,7 @@
 #include "platform/ai_passes/AiPasses.h"
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/ai_installations/AiInstallationApi.h"
+#include "platform/application/Entitlements.h"
 #include "platform/adapters/http/RateLimiter.h"
 #include <set>
 

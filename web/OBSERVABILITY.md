@@ -25,8 +25,9 @@ Only a deployed build reports as `environment: production`. `scripts/test.mjs` d
 Sentry, though a branch that predates that rule can still report from CI as `development`: read production's failures under
 `environment:production`.
 
-Gym load validation accepts finite normalized values without a fixed kg cap; explicit zero remains
-distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
+Gym load validation accepts finite normalized values; a load a write enters past ±2,000 kg is a domain refusal
+(`set.loadBound`, `routine.loadBound`) with its bounded `refused` outcome, never a technical failure, and a load stored
+past it stands until a write changes it. Explicit zero remains distinct from an absent target. An unrepresentable derived metric is unavailable data, rendered in
 existing unavailable slots, and creates no technical failure or event. Existing set, target, fix and
 import actions retain their bounded outcome events and storage/transport failure reporters. Fresh
 sender hellos use the existing sync diagnostics. Loads, numeric buffers, metric values and raw
@@ -380,10 +381,10 @@ each decision on a proposal's card in Coach or in the routines review, by the pa
 `outcome: decided` once the log took it, or `failed` with `reason` once the log refused it: `replaced`, `workout-changed`,
 `workout-moved` (a movement logged since, also the log's `plan-logged`), `workout-finished` (also the log's `session-finished`
 for a change that reached it after the workout finished, the decision folded into that refusal), `routine-changed`, `settled`
-(decided on another device first), `invalid` (a load under a movement's floor), `gone` (the proposal or its workout deleted)
+(decided on another device first), `invalid` (a load past the load bound or under a movement's floor), `gone` (the proposal or its workout deleted)
 or `other`. A decision that finds the proposal standing as asked writes nothing and is `decided` at once, unless another
 page's decision on it waits on the log and tells it. One this copy's rules refuse is told at once: `refused` for a value
-they hold invalid, such as a load under a movement's floor, `failed` with its `reason` otherwise; one that broke is `failed`
+they hold invalid, such as a load past the load bound or under a movement's floor, `failed` with its `reason` otherwise; one that broke is `failed`
 with no reason; and a routine's decision the log has not answered in 15 s is told `stalled` once besides. A reload, a remount or another tab tells nothing of a
 decision, and a page that closes before the log answers tells nothing of it either. A workout proposal's decision that fails
 unexpectedly reports `gym-workout-proposal-apply` or `gym-workout-proposal-dismiss` with the error's stack frames; a refusal,
@@ -749,7 +750,7 @@ function. A report's `route` is a family (`#/app`, `#/settings`), never an addre
 | `auth-seat-will-change` | A product's hook before the seat changes (`sync.seatWillChange`, before a sign-in binds the device and before a sign-out finishes) threw (`outcome: failed`, its stack frames) or outlasted its five seconds (`outcome: timeout`), tagged `product`, the route table's id. Never a record, a count or an account | The seat changes without it: the next product's hook runs, then the sign-in or the sign-out; a write the late hook makes afterwards is refused by the binding it was issued under and writes nothing (gym's one act, `not-writable`) |
 | `auth-product-words` | A product's hook into an account-change question threw, tagged `question`: `adoption` (`adoptionAnswer`, the product's own answer to a sign-in question), `signin` (`signInWords`, `signInWork` or `adoptionCount`, the sign-in question's words or its count of the product's records), `signout` (`signOutWords`), `step` (the words' `onStep`, a step of the question told to the product), `begin` (`signOutBegins`, what the product does as a sign-out begins, before the engine sends what the device holds), `forget` (`signOutForgets`, the device rows the product's finished sign-out takes) or `notice` (`signOutNotice`, the product's line on what signing out discards from this tab). Stack frames only: never the product's words, a count or an account | The shell asks as it would of a product that says nothing: the person answers the sign-in question, in the shell's words with the engine's count, and the sign-out question in the next product's words or the shell's, without that product's line or its step event, so signing in and out go on |
 | `subscription.read` | The subscription read (`GET /v1/subscription`), kind `billing`, under the tag `reason`: `server` for a 5xx, `shape` for a 200 that is not a SubscriptionResponse. A request lost and a 4xx report nothing | The page reads as holding no Windmill One and Settings Plan shows *Plan unavailable* with Retry until the next read |
-| `allowance.read` | The AI allowance read (`GET /v1/ai/allowance`), kind `billing`, under the tag `reason`: `server` for a 5xx other than `503 ai_allowance_disabled`, `shape` for a 200 that does not match the allowance contract. `503 ai_allowance_disabled`, a request lost and a 4xx report nothing | Settings AI allowance hides on `ai_allowance_disabled` and shows *Allowance unavailable* with Retry on other failures, never `$0` |
+| `allowance.read` | The AI allowance read (the AI service's `GET /v1/allowance`, through the platform AI client under a pass for the AI use the registry names, gym Coach's), kind `billing`, tagged `reason`, the door the read reached, and `status`, the status that door answered where it answered one. `pass`: the pass door (`POST /v1/ai/passes`) answered a 200 holding no pass, a refusal the client names a defect, or a 5xx with no refusal the client knows. `answer`: the AI service answered a 200 that is not an `AllowanceResponse`, a refusal the client names a defect (`invalid_request` and the rest), a 5xx with no refusal the client knows, or a redirect. Nothing reports for a pass door that is absent (404), a refusal either door explains (`unauthenticated`, `unavailable`, `rate_limited`, `busy`, `paused`, `accounting_unavailable` and the rest), or a request lost | Settings AI allowance hides where this Windmill runs no AI (no product names an AI use, or the pass door is absent) and shows *Allowance unavailable* with Retry on other failures, never `$0` |
 | `account-profile-save` | Account's name save (`PATCH /v1/me`) answered a 5xx; kind `account`, tag `status`, as Settings and Connect (below) says of each `account-*` | *Couldn't save just now — try again.* in the Name row, the name staying as typed |
 | `account-key-mint` | An API key's create (`POST /v1/mcp-keys`) answered a 5xx, on Settings or Connect, each under its own route | *Couldn't create a key just now — try again.* under the key's form |
 | `account-key-revoke` | An API key's revoke (`DELETE /v1/mcp-keys/{id}`) answered a 5xx | The key stays, and its confirm stays open saying *Couldn't revoke {name} just now. Try again.* |
@@ -811,10 +812,11 @@ No telemetry includes seat keys, call IDs, credentials, headers, prompts, questi
 
 ## Plan and AI allowance
 
-Settings reads the shared `GET /v1/subscription` state from `EntitlementsProvider` and reads `GET /v1/ai/allowance`
-independently. Both re-read on window focus. Unexpected read failures report to Sentry under the static operations
-`subscription.read` and `allowance.read` (above). User-visible steps emit allowlisted, bounded labels through
-`track` (`POST /v1/events`); no amount, date, email, transaction id or subscription id enters any event or report.
+Settings reads the shared `GET /v1/subscription` state from `EntitlementsProvider` and reads the AI service's
+`GET /v1/allowance` independently, under a new pass each read. Both re-read on window focus. Unexpected read failures
+report to Sentry under the static operations `subscription.read` and `allowance.read` (above). User-visible steps emit
+allowlisted, bounded labels through `track` (`POST /v1/events`); no amount, date, email, transaction id or subscription
+id enters any event or report.
 
 | Step | Event | Allowlisted props |
 |---|---|---|

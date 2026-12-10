@@ -22,8 +22,11 @@ import SyncTesting
     let id = gym.runner.mint(Session.self), exercise = SeedExercises.all.first!
     let set = ImportedSet(id: gym.runner.mint(TrainingSet.self), exerciseId: exercise.id, weightKg: kg, reps: reps,
                           completedAt: Instant(ms: start.ms + 600_000))
-    let outcome = try #require(gym.run(ImportSession(id: id, startedAt: start, finishedAt: Instant(ms: start.ms + 2_000_000), sets: [set])))
+    // Only a build released before the load bound stored a load past it: such a set is stored as that build left it.
+    let past = abs(kg) > LoadBound.maxKg
+    let outcome = try #require(gym.run(ImportSession(id: id, startedAt: start, finishedAt: Instant(ms: start.ms + 2_000_000), sets: past ? [] : [set])))
     #expect(outcome.refusal == nil)
+    if past { #expect(gym.run(StorePastBound(set: set.value(session: id)))?.refusal == nil) }
     return try #require(gym.sessions.first { $0.id == id })
   }
 

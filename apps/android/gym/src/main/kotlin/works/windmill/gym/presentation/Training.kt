@@ -3,12 +3,14 @@ package works.windmill.gym.presentation
 import works.windmill.gym.R
 import works.windmill.platform.i18n.Words
 import java.security.SecureRandom
+import kotlin.math.abs
 import kotlin.math.floor
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import works.windmill.domain.kit.Id
 import works.windmill.domain.kit.Instant as DomainInstant
 import works.windmill.gym.domain.sync.Exercise as DomainExercise
+import works.windmill.gym.domain.sync.LoadBound
 import works.windmill.gym.domain.sync.RoutineEntry as DomainRoutineEntry
 import works.windmill.gym.domain.sync.Session as DomainSession
 import works.windmill.gym.domain.sync.SetTarget as DomainSetTarget
@@ -407,8 +409,9 @@ object Ids {
     }
 }
 
+// What Log set offers: a load inside the bound once rounded to the cent, as the log holds it, and reps a person performs.
 object LoggedSetLimits {
     const val maxReps = 99
     fun permits(weightKg: Double, reps: Int): Boolean =
-        weightKg.isFinite() && reps in 1..maxReps
+        weightKg.isFinite() && abs(Ladder.round(weightKg)) <= LoadBound.maxKg && reps in 1..maxReps
 }

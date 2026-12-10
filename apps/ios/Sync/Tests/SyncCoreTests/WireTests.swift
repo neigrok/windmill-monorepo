@@ -13,6 +13,25 @@ struct WireTests {
     #expect(ScopeRef.overlay("t\u{E9}") != .overlay("te\u{301}"))
   }
 
+  // A reference's text is one of four forms, each name one or more printable ASCII bytes with no slash; "self/overlay"
+  // alone is the product named overlay.
+  @Test func aReferenceTextIsOneOfFourForms() {
+    let texts = [
+      "self/probe", "tree/b_1", "self/overlay/b_1", "device/probe", "self/overlay", "self/", "tree/", "self/overlay/", "tree/a/b",
+      "self/overlay/a/b", "/probe", "probe", "devices/probe", "tree/t\u{E9}", "",
+    ]
+    let kinds = texts.map { text -> String? in
+      switch (try? ScopeRef(text))?.kind {
+      case .product(let name)?: "product \(name)"
+      case .tree(let tree)?: "tree \(tree)"
+      case .overlay(let tree)?: "overlay \(tree)"
+      case .device(let product)?: "device \(product)"
+      case nil: nil
+      }
+    }
+    #expect(kinds == ["product probe", "tree b_1", "overlay b_1", "device probe", "product overlay", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil])
+  }
+
   // A reference the wire cannot carry (not printable ASCII, or with an empty part) names no scope of the registry.
   @Test func aReferenceTheWireCannotCarryNamesNoScopeKind() throws {
     let probe = try Corpus.probeRegistry()

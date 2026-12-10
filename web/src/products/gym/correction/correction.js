@@ -14,17 +14,14 @@ export function readSetFields(fields) {
   const weightKg = parseDecimal(fields.weightKg);
   if (!Number.isFinite(weightKg)) return { field: 'weightKg', reason: t('gym.correction.notNumber') };
   const reps = Number(fields.reps);
+  // A load is read here only as a number; the save's action holds it to the load floor and the load bound.
   try {
-    SetRules.weightKg.apply(weightKg, new Path('weightKg'));
     if (!/^\d+$/.test(fields.reps.trim())) return { field: 'reps', reason: t('gym.correction.repsRange') };
     SetRules.reps.apply(reps, new Path('reps'));
     SetRules.note.apply(fields.note, new Path('note'));
   } catch (error) {
     if (!(error instanceof Violation)) throw error;
     const field = error.path.text;
-    if (field === 'weightKg') {
-      return { field, reason: t('gym.correction.notNumber') };
-    }
     if (field === 'reps') return { field, reason: t('gym.correction.repsRange') };
     return { field, reason: error.reason.kind === 'nul' ? t('gym.correction.noteCharacter') : t('gym.correction.noteBytes') };
   }

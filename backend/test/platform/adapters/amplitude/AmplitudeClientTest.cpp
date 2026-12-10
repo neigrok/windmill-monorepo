@@ -44,13 +44,13 @@ TEST(amplitude_native_events_keep_the_platform_identity_outcome_and_stable_dedup
   CHECK_EQ(amplitudeEvents("session-123", UserId{"user-123"}, events), payload);
 }
 
-TEST(amplitude_server_spend_does_not_acquire_a_client_platform) {
+TEST(amplitude_a_server_event_does_not_acquire_a_client_platform) {
   const Json::Value payload = amplitudeEvents(
-      "server", UserId{"user-123"}, {{"ai_spend", 1000, R"({"product":"gym"})"}}, "ask-1/0");
+      "server", UserId{"user-123"}, {{"subscription_renewed", 1000, R"({"store":"app_store"})"}}, "period-1");
 
   CHECK_EQ(dump(payload), std::string(
-      R"([{"device_id":"server","event_properties":{"product":"gym"},"event_type":"ai_spend",)"
-      R"("insert_id":"server:ask-1/0:1000:ai_spend:0","time":1000,"user_id":"user-123"}])"));
+      R"([{"device_id":"server","event_properties":{"store":"app_store"},"event_type":"subscription_renewed",)"
+      R"("insert_id":"server:period-1:1000:subscription_renewed:0","time":1000,"user_id":"user-123"}])"));
 }
 
 TEST(amplitude_event_ids_survive_a_retry_in_a_different_batch) {

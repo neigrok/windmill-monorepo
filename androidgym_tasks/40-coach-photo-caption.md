@@ -37,7 +37,7 @@
   - The line shows only while a photo is attached.
 - Board text in the field: *My program, 3 days a week*. The greeting stays above (no message sent yet).
 - On 01.4 the system keyboard is up and replaces the navigation bar. The composer rides above the IME (`imePadding`).
-- Signed out, the photo is sent inline to the onboarding route. Signed in, it is uploaded as today. The photo limits are set in 38.
+- Signed in or out, the photo travels with the turn ([gym Coach on the AI service](../docs/foundation/gym-coach-on-ai-service.md) §4.1). The photo limits are set in 38.
 
 **Out of scope:** the composer pill and Send / Stop (28), the picker's own drawing (system UI), transport (38).
 

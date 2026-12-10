@@ -46,8 +46,6 @@ public:
 
   std::vector<LogRow> log(const UserId& user, const LogCursor& cursor);
   std::optional<SessionDetail> detail(const UserId& user, const SessionId& session);
-  // Settled first, so a session walked away from yesterday answers as the closed thing it is.
-  std::optional<Session> openSession(const UserId& user);
   LastTimeOutcome lastTime(const UserId& user, const ExerciseId& exercise);
   // Which set is "last" is the store's ordering, the same one lastTime states.
   std::vector<LastSet> lastSets(const UserId& user);

@@ -93,6 +93,42 @@ class LoggerManagementTests {
         } finally { scope.cancel(); room.close() }
     }
 
+    // A set the log's rules refuse at Log set says the rule's words and reports the refusal, never an unsafe workout.
+    @Test
+    fun aSetTheRulesRefuseAtLogSetSaysWhyAndReportsLogSetRefused() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        val failures = mutableListOf<String>()
+        val events = mutableListOf<Pair<String, Map<String, String>>>()
+        val said = mutableListOf<String>()
+        val telemetry = object : Telemetry {
+            override fun event(name: String, properties: Map<String, String>) { events += name to properties }
+            override fun failure(operation: String, error: Throwable, properties: Map<String, String>) { failures += operation }
+        }
+        val room = EngineRoomFixture(temporary.newFolder(), scope, telemetry = telemetry)
+        try {
+            runBlocking {
+                room.select("owner")
+                room.pull(EngineRoomFixture.server())
+                room.startExternalWorkout()
+                room.store.workout.choose("back-squat")
+                room.store.workout.editRack(-10.0, 5)
+            }
+            compose.setContent { CompositionLocalProvider(LocalTelemetry provides telemetry) {
+                LoggerBinding(room.store).let { LoggerScreen(it, it, { line -> if (line != null) said += line }, {}) }
+            } }
+            compose.runOnIdle { events.clear(); said.clear() }
+            compose.onNodeWithText("Log set").performClick()
+            compose.waitUntil(10_000) { compose.runOnIdle { said.isNotEmpty() } }
+            compose.runOnIdle {
+                assertEquals(listOf("Load, 0 or more."), said)
+                assertEquals(emptyList<String>(), failures)
+                assertEquals(listOf("gym_action" to mapOf("screen" to "workout", "action" to "log_set", "outcome" to "refused")), events)
+                assertEquals(null, room.store.workout.workoutRefusal)
+                assertEquals(emptyList<String>(), room.store.workout.sets.map { it.id })
+            }
+        } finally { scope.cancel(); room.close() }
+    }
+
     @Test
     fun reusedAssemblyWindowRoutesNativeBackThroughPickerCancelThenClosesAssembly() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)

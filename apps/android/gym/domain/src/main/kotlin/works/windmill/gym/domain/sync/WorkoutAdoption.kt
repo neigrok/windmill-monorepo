@@ -34,10 +34,13 @@ class SignedOutWorkout(session: Session, sets: List<TrainingSet>) {
         return GymRefusal.predicted(Gym.Codes.sessionOverlap, session.id.ref, Json.objectOf("sessionId" to crossed.id.json))
     }
 
-    // The loads a person changed in this copy since `saved` meet their movements' floors; a load the copy recorded stands.
-    fun floorRefusal(saved: SignedOutWorkout?, catalogue: Catalogue): GymRefusal? {
-        try { sets.forEachIndexed { at, set -> SetRules.floored(set, saved?.sets.orEmpty(), catalogue, Path("sets") + at + "weightKg") } }
-        catch (violation: Violation) { return GymRefusal.Invalid(violation) }
+    // The loads a retry of this copy enters: each lies within the bound, as the replay that adopts the copy holds every set
+    // it writes, and a load the person changed since `saved` meets its movement's floor, where a load the copy recorded stands.
+    fun loadRefusal(saved: SignedOutWorkout?, catalogue: Catalogue): GymRefusal? {
+        try {
+            sets.forEachIndexed { at, set -> SetRules.bounded(set, emptyList(), Path("sets") + at + "weightKg") }
+            sets.forEachIndexed { at, set -> SetRules.floored(set, saved?.sets.orEmpty(), catalogue, Path("sets") + at + "weightKg") }
+        } catch (violation: Violation) { return GymRefusal.Invalid(violation) }
         return null
     }
 
@@ -143,9 +146,11 @@ object SavedSets {
 }
 
 // `prepare` turns a signed-out workout into one import, or a start, before the replica changes hands; a start an older
-// build queued joining is replaced by one that does not. `keep` imports the saved copy as finished at its last set;
-// `restart` resubmits an open one's start with every set it holds, in one plan, or refuses the whole retry. Both replay what the copy recorded and take a revised copy,
-// whose changed loads meet their floors and which replaces the saved one only when the retry is queued.
+// build queued joining is replaced by one that does not. A load the copy recorded past the bound stands in the import,
+// whose refusal by the account leaves the copy saved for `keep`. `keep` imports the saved copy as finished at its last set;
+// `restart` resubmits an open one's start with every set it holds, in one plan, or refuses the whole retry. Both replay
+// what the copy recorded and take a revised copy, whose loads lie within the bound, whose changed loads meet their floors
+// and which replaces the saved one only when the retry is queued.
 class AdoptWorkout(val id: Id<Session>, val mode: Mode, val revised: SignedOutWorkout? = null) : Action<AdoptWorkout.Loaded, Unit, GymRefusal> {
     enum class Mode { prepare, keep, restart }
     data class Loaded(val anonymous: Boolean, val commands: List<QueuedCommand>, val backup: List<SignedOutWorkout>,
@@ -189,7 +194,7 @@ class AdoptWorkout(val id: Id<Session>, val mode: Mode, val revised: SignedOutWo
                     return Decision.Refuse(GymRefusal.predicted(Gym.Codes.sessionOpen, id.ref))
                 if (loaded.confirmed) return Decision.Refuse(GymRefusal.Taken(id.ref, Refused.Path.predicted))
                 val imported = loaded.imported ?: return Decision.Unchanged(Unit)
-                workout.floorRefusal(loaded.backup.firstOrNull { it.session.id == id }, imported.state.catalogue)?.let { return Decision.Refuse(it) }
+                workout.loadRefusal(loaded.backup.firstOrNull { it.session.id == id }, imported.state.catalogue)?.let { return Decision.Refuse(it) }
                 val decision = if (mode == Mode.restart) restart(workout, imported.state) else {
                     workout.importRefusal(imported.state.moment, imported.state.stored, imported.state.catalogue)?.let { return Decision.Refuse(it) }
                     workout.importAction.recorded.decision(imported, ids)

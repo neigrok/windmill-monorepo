@@ -474,6 +474,8 @@ public struct PullPage: Sendable, Hashable {
 
 public struct RowsPage: Sendable, Hashable {
   public let rows: [Row]
+  // Each row's hash (§6.12), taken as the page is made, so the transactions that apply its chunks hash none of its rows (§2.5).
+  public let rowDigests: [ScopeDigest]
   public let cursor: String
   public let more: Bool
   public let seq: Int64
@@ -481,6 +483,7 @@ public struct RowsPage: Sendable, Hashable {
 
   public init(rows: [Row], cursor: String, more: Bool, seq: Int64, digest: ScopeDigest) {
     self.rows = rows
+    rowDigests = rows.map(\.digest)
     self.cursor = cursor
     self.more = more
     self.seq = seq

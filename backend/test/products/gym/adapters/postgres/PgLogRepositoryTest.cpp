@@ -359,7 +359,8 @@ TEST(pg_gym_a_late_set_continues_a_stale_close_and_never_a_finish) {
   started(h, h.user, "ses_pg000001", t1);
   logged(h, h.user, "ses_pg000001", bench("set_pg000001", 82.5, t1 + 1'000));
   h.clock.now = t1 + 1'000 + kAutoCloseMs;
-  CHECK_EQ(h.training.openSession(h.user), std::optional<Session>());
+  h.training.statistics(h.user);
+  CHECK_EQ(h.repo.log.open(h.user), std::optional<Session>());
   CHECK_EQ(h.repo.log.session(h.user, SessionId{"ses_pg000001"}),
            std::optional<Session>(Session{SessionId{"ses_pg000001"}, h.user, t1, t1 + 1'000, std::nullopt,
                                           std::nullopt, ClosedBy::stale}));
@@ -494,11 +495,13 @@ TEST(pg_gym_log_says_which_row_closed_itself) {
   started(h, h.user, "ses_pg000002", t1 + 10'000'000);
   logged(h, h.user, "ses_pg000002", squat("set_pg000004", 90, 5, t1 + 10'060'000));
   h.clock.now = t1 + 10'060'000 + kAutoCloseMs;
-  REQUIRE(!h.training.openSession(h.user));
+  h.training.statistics(h.user);
+  REQUIRE(!h.repo.log.open(h.user));
   // Abandoned holding no set at all: the same rule ends it at its own start.
   started(h, h.user, "ses_pg000004", t1 + 30'000'000);
   h.clock.now = t1 + 30'000'000 + kAutoCloseMs;
-  REQUIRE(!h.training.openSession(h.user));
+  h.training.statistics(h.user);
+  REQUIRE(!h.repo.log.open(h.user));
   // One set in and still running — started LAST, because only one session is ever open.
   started(h, h.user, "ses_pg000003", t1 + 20'000'000);
   logged(h, h.user, "ses_pg000003", squat("set_pg000005", 60, 10, t1 + 20'060'000));
@@ -1712,20 +1715,22 @@ TEST(pg_gym_session_volume_folds_canonical_raw_facts_without_numeric_rescue) {
       {{{"bench-press", .1, 3}}, .1 * 3},
       {{{"bench-press", 1e16, 1}, {"bench-press", 1, 1}, {"bench-press", 1, 1}}, 1e16},
       {{}, 0.0}};
+  // Loads past ±2,000 kg are stored as a workout logged before the bound holds them, past every door.
   std::map<SessionId, std::optional<double>> expected;
+  Json::Value records(Json::arrayValue);
   for (std::size_t i = 0; i < examples.size(); ++i) {
     const std::string session = "ses_volume" + std::to_string(i);
     const auto at = now - 100000 + i * 10000;
-    std::vector<SetWrite> sets;
-    for (std::size_t remaining = examples[i].sets.size(); remaining > 0; --remaining) {
-      const std::size_t j = remaining - 1;
+    records.append(storedWorkout(session, at, at + 5000));
+    const std::size_t count = examples[i].sets.size();
+    for (std::size_t j = 0; j < count; ++j) {
       const auto& [movement, load, reps] = examples[i].sets[j];
-      sets.push_back(lift("set_volume" + std::to_string(i) + std::to_string(j), movement,
-          load, reps, at + 1000 + examples[i].sets.size() - j));
+      records.append(storedSet("set_volume" + std::to_string(i) + std::to_string(j), session, movement, static_cast<int>(count - j),
+                               load, reps, at + 1000 + count - j));
     }
-    imported(h, h.user, session, at, at + 5000, std::move(sets));
     expected.emplace(SessionId{session}, examples[i].expected);
   }
+  seed(h.user, records);
   const auto rows = pageOf(h, page(now + 1, 50));
   REQUIRE_EQ(rows.size(), examples.size());
   for (const auto& row : rows) CHECK_EQ(row.tonnageKg, expected.at(row.session.id));

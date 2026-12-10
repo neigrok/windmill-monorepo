@@ -123,7 +123,7 @@ TEST(pg_subscription_lifecycle_the_fixture_ledger_records_each_lifecycle_event_o
   PgLifecycleEvents lifecycle{events, amplitude};
   Reports reports;
   RecordLines lines;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
 
   while (follower.follow() == FollowStep::applied) {}
 
@@ -204,7 +204,7 @@ TEST(pg_subscription_lifecycle_a_page_read_again_records_and_forwards_nothing_tw
   } later;
   Reports reports;
   RecordLines lines;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle, later}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle, later}, reports};
 
   CHECK_EQ(follower.follow(), FollowStep::failed);
   CHECK_EQ(recordedEvents(), std::string());
@@ -247,7 +247,7 @@ TEST(pg_subscription_lifecycle_a_restored_ledger_rebuilds_the_copy_and_records_n
   AmplitudeBatches amplitude;
   PgLifecycleEvents lifecycle{events, amplitude};
   Reports reports;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
   while (follower.follow() == FollowStep::applied) {}
   const std::string followed = recordedEvents();
   REQUIRE_EQ(amplitude.sent.size(), std::size_t{10});
@@ -289,7 +289,7 @@ TEST(pg_subscription_lifecycle_an_event_retention_or_erasure_took_is_not_recorde
   AmplitudeBatches amplitude;
   PgLifecycleEvents lifecycle{events, amplitude};
   Reports reports;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
   for (int read = 0; read < 3; ++read) CHECK_EQ(follower.follow(), FollowStep::applied);
   REQUIRE_EQ(amplitude.sent.size(), std::size_t{7});
 
@@ -346,7 +346,7 @@ TEST(pg_subscription_lifecycle_records_only_the_allowlist_and_unknown_words_as_u
   AmplitudeBatches amplitude;
   PgLifecycleEvents lifecycle{events, amplitude};
   Reports reports;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
 
   CHECK_EQ(follower.follow(), FollowStep::applied);
   CHECK_EQ(recordedEvents(), std::string(
@@ -369,7 +369,7 @@ TEST(pg_subscription_lifecycle_a_page_and_the_final_erasure_of_its_account_both_
   AmplitudeBatches amplitude;
   PgLifecycleEvents lifecycle{events, amplitude};
   Reports reports;
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
   REQUIRE_EQ(follower.follow(), FollowStep::applied);
   {
     PgLease lease{*pgTestPool()};
@@ -478,7 +478,7 @@ TEST(pg_subscription_lifecycle_unreachable_amplitude_resends_with_identical_payl
   {
     AmplitudeClient unreachable{"test-key", deadUrl, reports, AmplitudeTiming{1, 0.01, 1.0}};
     PgLifecycleEvents lifecycle{events, unreachable};
-    FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, *reports};
+    FeedFollower follower{feed, copy, {lifecycle}, *reports};
     REQUIRE_EQ(follower.follow(), FollowStep::applied);
     // Wait until both initial forwards finish failing against the closed port.
     for (int wait = 0; wait < 100 && reports->count() < 2; ++wait)
@@ -533,7 +533,7 @@ TEST(pg_subscription_lifecycle_lost_response_after_amplitude_ingested_resends_sa
   wm::test::StubAmplitude server{{"", "", wm::test::StubAmplitude::reply(200), wm::test::StubAmplitude::reply(200)}};
   AmplitudeClient amplitude{"test-key", server.url(), reports, AmplitudeTiming{1, 0.01, 2.0}};
   PgLifecycleEvents lifecycle{events, amplitude};
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, *reports};
+  FeedFollower follower{feed, copy, {lifecycle}, *reports};
 
   REQUIRE_EQ(follower.follow(), FollowStep::applied);
   REQUIRE(server.waitForCount(2));
@@ -576,7 +576,7 @@ TEST(pg_subscription_lifecycle_erasure_deletes_unforwarded_events_and_prevents_r
   Reports reports;
   FakeFeed feed;
   feed.serve({"from_zero"});
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
 
   REQUIRE_EQ(follower.follow(), FollowStep::applied);
   CHECK_EQ(countForwarded(false), 2);
@@ -627,7 +627,7 @@ TEST(pg_subscription_lifecycle_4xx_rejected_row_backs_off_in_postgres_without_bl
   Reports reports;
   FakeFeed feed;
   feed.serve({"from_zero"});
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
   REQUIRE_EQ(follower.follow(), FollowStep::applied);
   CHECK_EQ(countForwarded(false), 2);
 
@@ -706,7 +706,7 @@ TEST(pg_subscription_lifecycle_mark_forwarded_lock_timeout_fails_fast_logs_error
   Reports reports;
   FakeFeed feed;
   feed.serve({"from_zero"});
-  FeedFollower follower{feed, copy, FurtherConsumers{.inPage = {lifecycle}}, reports};
+  FeedFollower follower{feed, copy, {lifecycle}, reports};
   REQUIRE_EQ(follower.follow(), FollowStep::applied);
 
   CHECK(lockingForwarder.markElapsed < std::chrono::seconds(2));

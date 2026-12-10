@@ -325,14 +325,11 @@ for the canonical Coach-led flow, indexed in [the flow index](../index.md). Colo
 [`ios/ios-redesign.md`](ios/ios-redesign.md) §2.
 
 - **6u · USD allowance drawings.** Canonical Coach onboarding (`1081:565`) uses the $0.05 lifetime
-  installation allowance; the policy is $0.25 (`AI_ANONYMOUS_LIFETIME_USD`). Account · Usage · Proposal still
-  needs the current policy, which `backend/AI_ALLOWANCES.md` states in USD. Replace remaining drawing question/credit
-  figures with server-backed USD and period labels. Customer usage drawings must show
-  held/uncertain usage, free daily-pool pauses, individual exhaustion, request-capacity refusals
-  and concurrency. A hold whose cost is never confirmed is released at zero 10 minutes after its call
-  began, so a concurrency refusal is never permanent. The backend's sentence is "Your earlier AI
-  requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after
-  it began." Anonymous lifetime allowance has no reset; One billing periods can cross a
+  installation allowance; the policy is $0.25 (the `anonymous` row of `services/ai/config/tiers.toml`). Account ·
+  Usage · Proposal still needs the current policy, which the AI service's tier table states in USD
+  ([AI service](../foundation/ai-service.md) §3). Replace remaining drawing question/credit figures with server-backed
+  USD and period labels. Customer usage drawings must show the AI service's refusals (its §6.3): free daily-pool
+  pauses, individual exhaustion, request-capacity refusals and concurrency. Anonymous lifetime allowance has no reset; One billing periods can cross a
   calendar boundary. All hosted AI but Journal Echoes, which the AI service's own background budgets pay for,
   consumes the individual budget. Signing in binds the device and includes its current-month anonymous spend in
   free usage. Server-issued installation credentials are implemented; customer USD screens remain unbuilt.
@@ -2587,6 +2584,14 @@ Android. It and the product differ in these places.
   workouts · proposes changes* on both phones (Android 09.3 `1254:39148`), but Android's copy omits
   *saves notes* (`presentation/ConnectedLog.kt:61`), and its head names *Claude, Cursor or Codex* where both
   phones now say *Your log, read by ChatGPT or Claude.* (`presentation/ConnectedLog.kt:10`).
+
+- **A load past the bound reads *Check weightKg.* (Android build).** Every surface refuses a load a write enters
+  past ±2,000 kg (`set.loadBound`, `routine.loadBound`). Android words that refusal from the violation's path, so Fix
+  set, a routine's targets, a proposal's decision and the fix editor say *Check weightKg.*, the wire's field name
+  (`store/EngineTraining.kt:1107`, `gym_store_check_field` in `res/values/strings_store.xml:26`). The web says *The log
+  wouldn’t take this change as written.* (`gym.errors.refused`) and the iPhone *Check the values and try again.*;
+  the floor beside it reads *Load, 0 or more.* on Android. Word the bound's refusal in the person's language on every
+  phone (2h / 2w / 5k below).
 
 - **2h / 2w / 5k · Refusals.** Set one wording rule for invalid numeric entry, byte-limit errors
   and failed session deletion. A refusal must identify the affected act, retain the user's input

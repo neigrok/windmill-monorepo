@@ -161,7 +161,7 @@ browser with no account; Coach, notes and share links need a free account. Its s
 The split names no store: its middle part is "store and payment fees". The page promises nothing
 about refunds: it says the store you buy from takes the payment and handles cancelling and refunds.
 Echoes do not draw on a person's AI amount, and the page says so
-([AI allowances](../../backend/AI_ALLOWANCES.md)). No other page gives a price.
+([AI service](../foundation/ai-service.md#3-tiers), background work). No other page gives a price.
 
 ### Support `/support`
 

@@ -123,6 +123,11 @@ struct VolumePart {
 
 std::optional<double> totalVolume(std::vector<VolumePart> parts);
 
+// A.2's load bound: every door refuses a load a write enters past ±2,000 kg at the cent grid, `load-bound`, as the
+// binding refuses it on /v1/sync. No constructor holds it, so a row stored past the bound reads.
+constexpr double kMaxLoadKg = 2000;
+bool withinLoadBound(double weightKg);
+
 // A missing rep target is `max`; a missing load is last time's set of the same number. Explicit zero
 // is a load. Loads normalize to the cent grid at construction.
 struct SetTarget {

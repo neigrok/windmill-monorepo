@@ -1,6 +1,8 @@
 import Foundation
+import Agent
 import StoreKit
 import SyncEngine
+import WindmillPlatform
 
 nonisolated struct StoreProduct: Equatable, Sendable {
   nonisolated enum PeriodUnit: String, Equatable, Sendable {
@@ -235,21 +237,11 @@ nonisolated struct NoopSubscriptionStore: SubscriptionStore {
 
 nonisolated protocol SubscriptionTransport: Sendable {
   func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse
-  func fetchAllowance(token: SessionToken) async throws -> AiAllowance
   func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome
-}
-
-extension SubscriptionTransport {
-  nonisolated func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
-    throw SubscriptionTransportError.unconfigured
-  }
 }
 
 nonisolated struct UnconfiguredSubscriptionTransport: SubscriptionTransport {
   func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse {
-    throw SubscriptionTransportError.unconfigured
-  }
-  func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
     throw SubscriptionTransportError.unconfigured
   }
   func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
@@ -302,19 +294,6 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
     catch { throw SubscriptionTransportError.decode }
   }
 
-  func fetchAllowance(token: SessionToken) async throws -> AiAllowance {
-    var request = URLRequest(url: baseURL.appending(path: "v1/ai/allowance"))
-    request.httpMethod = "GET"
-    request.setValue("application/json", forHTTPHeaderField: "Accept")
-    request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
-    request.setValue("Bearer " + token.value, forHTTPHeaderField: "Authorization")
-    let (data, status) = try await perform(request, session: readSession)
-    if status == 401 { throw SubscriptionTransportError.unauthorized }
-    guard status == 200 else { throw SubscriptionTransportError.http(status: status) }
-    do { return try JSONDecoder().decode(AiAllowance.self, from: data) }
-    catch { throw SubscriptionTransportError.decode }
-  }
-
   func claimAppStoreTransaction(_ claim: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
     guard claim.signedTransaction.utf8.count <= SubscriptionWire.maxSignedTransactionBytes else {
       throw SubscriptionTransportError.encode
@@ -364,6 +343,99 @@ nonisolated final class HTTPSubscriptionTransport: SubscriptionTransport, Sendab
       throw SubscriptionTransportError.transport
     } catch {
       throw SubscriptionTransportError.transport
+    }
+  }
+}
+
+// The account's AI allowance as the AI service answers it (AI service §6.3), read through the app's AI client under a
+// pass for `use`: the service answers the account's allowance whatever use names the pass. Each read is a client of its
+// own, so its pass is new and states the plan the account holds now. Each failure is told under the door the read last
+// reached, with the status it answered: what the client could not read, and an answer of 5xx that carries no refusal it
+// knows (`proxy-5xx`), are filed under `subscription.read`; a refusal either door explains and a lost connection are
+// `api_request_failed` metrics alone; a pass door that is absent, where this Windmill runs no AI, says nothing.
+@MainActor final class AiAllowanceReader {
+  let transport: any AiTransport
+  let use: AiUse
+  let telemetry: any EventTelemetry
+
+  init(transport: any AiTransport, use: AiUse, telemetry: any EventTelemetry) {
+    self.transport = transport
+    self.use = use
+    self.telemetry = telemetry
+  }
+
+  func allowance(account: String, token: SessionToken) async throws -> AiAllowance {
+    let doors = Doors(transport)
+    let diagnostics = Diagnostics(telemetry, doors: doors)
+    let client = ServiceAiClient(transport: doors, clock: AiSystemClock(), diagnostics: diagnostics,
+                                 credentials: { _ in AiCredentials(session: token.value) })
+    let start = ContinuousClock.now
+    do {
+      let answer = try await client.allowance(for: use, seat: Agent.Seat(kind: .bound, key: account))
+      guard let allowance = AiAllowance(service: answer) else {
+        client.invalidAnswer()
+        throw AiFailure(source: .wire, code: "invalid-answer")
+      }
+      return allowance
+    } catch let failure as AiFailure {
+      guard !diagnostics.filed, !(failure.source == .pass && failure.code == "not-found") else { throw failure }
+      if failure.code == nil, let status = doors.status, status >= 500 {
+        telemetry.failure("subscription.read", kind: "proxy-5xx", properties: doors.properties)
+        throw failure
+      }
+      var properties = doors.properties
+      properties["operation"] = "subscription.read"
+      properties["failure_kind"] = switch failure.code {
+      case nil: "offline"
+      case "unauthenticated", "rate_limited": "http"
+      default: "refusal"
+      }
+      telemetry.event("api_request_failed", properties: properties, durationMs: Int64(start.duration(to: .now) / .milliseconds(1)))
+      throw failure
+    }
+  }
+
+  // The transport as this read reaches it: the door of the last request sent, the pass door or the AI service's allowance,
+  // and the status it answered, none while it has not.
+  final class Doors: AiTransport {
+    let base: any AiTransport
+    private(set) var pass = false
+    private(set) var status: Int?
+
+    init(_ base: any AiTransport) { self.base = base }
+
+    func send(_ request: AiRequest) async throws -> AiResponse {
+      pass = request.path == "/v1/ai/passes"
+      status = nil
+      let response = try await base.send(request)
+      status = response.status
+      return response
+    }
+
+    func cancel() { base.cancel() }
+
+    // The door as telemetry names it, with the status it answered.
+    var properties: [String: String] {
+      var door = pass ? ["method": "POST", "route": "/v1/ai"] : ["method": "GET", "route": "/v1/allowance"]
+      if let status { door["status"] = String(status) }
+      return door
+    }
+  }
+
+  // The AI client's reports of what it could not read, filed under the allowance read's operation and the door it reached.
+  final class Diagnostics: AiDiagnostics {
+    let telemetry: any EventTelemetry
+    let doors: Doors
+    private(set) var filed = false
+
+    init(_ telemetry: any EventTelemetry, doors: Doors) {
+      self.telemetry = telemetry
+      self.doors = doors
+    }
+
+    func failure(operation: String, kind: String) {
+      filed = true
+      telemetry.failure("subscription.read", kind: kind, properties: doors.properties)
     }
   }
 }

@@ -6,10 +6,9 @@ and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Implemented in [services/ai](../../services/ai/ARCHITECTURE.md), with product integrations
-still outside the build. The C++ backend continues to hold its AI allowance ledger
-([USD AI allowances](../../backend/AI_ALLOWANCES.md)), provider keys and existing product calls.
-The service's default deployment has no pinned pass key and admits nobody. Production acceptance
+**Status:** Implemented in [services/ai](../../services/ai/ARCHITECTURE.md). It is Windmill's only AI
+ledger and the only process that calls a model provider: the C++ backend keeps no allowance and holds
+no provider key (I-8). The service's default deployment has no pinned pass key and admits nobody. Production acceptance
 and provider-billing evidence are tracked in the AI service roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `windmill-ai-service`.
 
@@ -122,10 +121,10 @@ The tier table holds its values in a section of its own:
 
 [Echoes on the AI service](echoes-on-ai-service.md) is its first caller.
 
-The amounts, the calls in flight and the anonymous row's model are the backend's policy as it stands
-([USD AI allowances](../../backend/AI_ALLOWANCES.md)); `large` is `claude-opus-5` and `medium` is
-`claude-sonnet-5`, the models the backend calls, and `small` is `claude-haiku-4-5`. The output
-ceilings, the calls a minute and `OWNER_GRANTS_MAX` are set here. (R-4)
+The table is [`services/ai/config/tiers.toml`](../../services/ai/config/tiers.toml), the one place the
+amounts are set; the backend quotes the `anonymous` and `one` amounts to devices (`AiTiers.h`), and
+`backend/test/deploy/ai_infrastructure_test.py` holds those equal to it. `large` is `claude-opus-5`,
+`medium` is `claude-sonnet-5` and `small` is `claude-haiku-4-5`. (R-4)
 
 - A class a tier serves as another is not refused: the call runs on the class served, and its answer
   says which.
@@ -402,10 +401,6 @@ These are ordered operations, not an unordered event set: Close before Fund retu
 and Reopen after Close restores the period. Replaying an operation is idempotent; reordering the
 operations of one reference can change the result, and reordering those of different references
 cannot.
-
-This is this service's rule alone. Until the backend's ledger retires (I-8), an account with two
-subscriptions at once is funded differently in the two ledgers: the backend's funds a renewal dated
-inside a running period only from that period's end, and refuses an overlap.
 
 ### §5.6 An installation that became an account
 
@@ -936,8 +931,8 @@ A live session it ends pays only for the audio it carried.
 ## §8 Providers
 
 Each provider is one adapter that turns a call into that provider's request and its answer into
-events and a usage statement. The keys are the service's alone, and once the backend's are deleted
-(I-8) no other process can reach a provider. An adapter sends a provider nothing that names a
+events and a usage statement. The keys are the service's alone, so no other process can reach a provider
+(I-8). An adapter sends a provider nothing that names a
 principal.
 
 ### §8.1 Text: Anthropic
@@ -1270,10 +1265,7 @@ designed when the service is built, one integration at a time.
 - **I-7 Funding.** When a paid period is recorded, one grant is funded for that period, beside any
   other the account holds (§5.5). When it is refunded the grant is closed, and when the refund is
   reversed it is reopened ([subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)).
-  While the backend's ledger still has a caller, a paid period funds a grant in both ledgers, so
-  nothing a subscriber has stops working and Windmill's most for one subscriber is twice the tier's
-  amount until that ledger retires (R-16); the two ledgers fund overlapping periods by their own
-  rules (§5.5). The backend's follower of the subscription feed records the grant each paid
+  The backend's follower of the subscription feed records the grant each paid
   production period owes this service in the page that reads the period, and its grant sweep calls
   the grants door (§6.5) until this service takes it: soon after that page, every minute while it is
   owed, and once a day again for each grant of a running period, so a ledger of this service restored
@@ -1287,20 +1279,17 @@ designed when the service is built, one integration at a time.
   once more, at the first backend deploy that carries the step: a schema step records that it ran,
   and the migrate log says `period_grants: N grants of running periods owed to the AI service
   again`. Its daily re-check of each running period's grant sends it again within 24 h as well. The
-  amount a period funds has one
-  home, this service's tier table: while both ledgers fund a period, a check fails the build when the
-  backend's `AI_ONE_PERIOD_USD` default differs from the `one` row's amount
-  (`backend/test/deploy/ai_infrastructure_test.py`), and the buy sheet reads the backend's value until
-  its ledger retires.
-- **I-8 Cutover.** The backend's ledger rows are not carried over: every allowance starts empty in
-  this service. The backend's ledger, its provider clients and its provider keys are deleted when
-  their last caller has moved. (R-3)
+  amount a period funds has one home, this service's tier table; the buy sheet quotes the backend's
+  copy of the `one` row's amount, which `backend/test/deploy/ai_infrastructure_test.py` holds equal to
+  it (§3).
+- **I-8 One ledger.** This service is the only ledger and the only caller of a provider: the backend
+  holds no allowance, no provider client and no provider key, and no budget here carries anything the
+  backend counted. (R-3)
 - **I-9 Erasure.** When an account is erased the backend signs no further pass for it. The ledger
   keeps the account's opaque id on its budgets, grants and bindings, as accounting, and its call
   rows until `CALL_RETENTION` ends them.
 - **I-10 Order.** Gym's Coach and roadmap's move first, on one shared engine; Talk on the iPhone and
-  Echoes follow, all before the iOS release; the web's Talk moves after it. The backend's ledger
-  retires when the web's Talk has moved. (R-17)
+  Echoes follow, all before the iOS release; the web's Talk moves after it. (R-17)
 
 ## §13 Rulings
 
@@ -1323,30 +1312,8 @@ The owner's rulings. All are settled.
 | R-13 | Whether a changed tier amount or pool limit reaches budgets that exist | It applies at once to every budget the tier table sets, an installation's lifetime budget and a pool's current period included, so a limit lowered in an emergency holds from the moment it is set. (2026-11-17) |
 | R-14 | Whether a `carry` is bound to the principal that received it | It is not. Any caller may send any sealed `carry`; none can read one, and no money is at risk. (2026-11-17) |
 | R-15 | What raises the provider-trouble alert | The share of calls that failed in a short window, not a run of failures a single success resets. (2026-11-17) |
-| R-16 | Which ledger a paid period funds while two live | Both, until the backend's ledger retires. (2026-11-17) |
+| R-16 | Which ledger a paid period funds | This service's alone: the backend keeps none (I-8). (2026-11-17, revised 2026-12-10) |
 | R-17 | The order of the moves onto this service | Coach first; Talk on the iPhone and Echoes before the iOS release; the web's Talk after it. (2026-11-15, completed 2026-11-17) |
 | R-18 | Whose budget pays for work nobody waits on | Budgets of Windmill's own: one for each account, and shared ones across all accounts, apart from the person's allowance, a grant and the free budgets. Their amounts are the tier table's: $2 an account a month, $30 a month and $3 a day across all accounts, under a $1 hourly ceiling. (2026-11-17; amounts 2026-11-23) |
 | R-19 | Whether background work shares a person's calls in flight | It does not: one background call in flight an account, counted apart, with rate counters of its own. (2026-11-17) |
 | R-20 | How a call draws on the grants in force | As one group: a reservation fills them soonest-expiring first, each giving what it has left; a call is refused only when they hold less together than its least reservation. (2026-12-05) |
-
-What this service does differently from the backend's ledger, beyond moving it:
-
-- A reservation is computed as a ceiling, from the provider's own count of the request; the backend
-  estimates from the request's size, which a caller who chooses its own prompt can outrun.
-- An uncertain call ends at once (R-1); the backend holds it until an operator acts.
-- There is no debt (R-8); the backend refuses a principal that owes until an operator reconciles it.
-- Only shared budgets raise a report (R-2); the backend emails the owner for every budget.
-- A caller chooses its output cap and floor under its tier's ceiling; the backend fixes both per
-  product.
-- Each principal has a rate, and the fuse is kept per provider and survives a restart; the backend
-  limits bursts per product and per network, and keeps one fuse in memory.
-- A repeated `callId` is matched by capability; the backend also compares the cost offered.
-- Two subscriptions of one account are each funded for their whole period and a call draws across
-  the grants in force, the soonest-expiring first (§5.5); the backend funds a renewal dated
-  inside a running period only from that period's end, and refuses an overlap.
-- Grants of different sources never conflict, as in the backend, and an account whose plan is `one`
-  with no grant in force is `free`, as [subscriptions §6.3](subscriptions.md#63-funding-the-ai-allowance)
-  says and the backend's code does not yet do.
-- A call's row is deleted after `CALL_RETENTION` (R-9), and a withdrawn call's at once.
-- Transcription is a live session on `gpt-live-transcribe`, charged by the audio the service forwards
-  (R-6); the backend transcribes nothing.

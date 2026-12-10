@@ -256,16 +256,22 @@ public enum AbilityRefusal: String, Sendable, Equatable, CaseIterable {
   case invalidArguments = "invalid-arguments"
   case refused
   case loadFloor = "load-floor"
+  case loadBound = "load-bound"
   case resultTooLarge = "result-too-large"
   case volume = "coach-turn-volume"
 
   // The gate's codes: a call refused before it was admitted mints no ordinal and holds no slot.
   public static let notAdmitted: Set<AbilityRefusal> = [.notOffered, .seatRequired, .invalidInput]
 
-  // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `refused` for any other.
+  // What a rule refused, in the server tool's word: `load-floor` for a target below its movement's floor, `load-bound`
+  // for one past the load bound, `refused` for any other.
   public init(_ refusal: GymRefusal) {
-    guard case .invalid(let violation) = refusal, violation.rule == RoutineRules.loadFloor else { self = .refused; return }
-    self = .loadFloor
+    guard case .invalid(let violation) = refusal else { self = .refused; return }
+    switch violation.rule {
+    case RoutineRules.loadFloor: self = .loadFloor
+    case RoutineRules.loadBound: self = .loadBound
+    default: self = .refused
+    }
   }
 }
 

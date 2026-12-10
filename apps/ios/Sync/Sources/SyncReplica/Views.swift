@@ -51,6 +51,19 @@ public struct ScopeView: Sendable {
   // with nothing written since, gives every record of each type it holds whole, so those types are neither loaded nor
   // folded again.
   public init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry, carrying carried: ScopeView? = nil) throws {
+    try self.init(replica, scope, mode, registry: registry, carrying: carried, folding: replica.pendingDeltas(in: scope))
+  }
+
+  // A reader's view, with §7.6 the pending entries' deltas its load found here in commit order: those the view folded, and
+  // a held entry's that a stored view leaves out. They are the read's, so no view an act carries on holds them.
+  public static func reading(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry) throws
+    -> (view: ScopeView, pending: [(entry: OutboxEntry, deltas: [Delta])]) {
+    let pending = replica.pendingDeltas(in: scope)
+    return (try ScopeView(replica, scope, mode, registry: registry, carrying: nil, folding: pending), pending)
+  }
+
+  init(_ replica: LoadedReplica, _ scope: ScopeRef, _ mode: ViewMode, registry: Registry, carrying carried: ScopeView?,
+       folding pending: [(entry: OutboxEntry, deltas: [Delta])]) throws {
     precondition(carried.map { $0.scope == scope && $0.mode == mode } ?? true, "a view carries a view of its own scope and mode")
     self.scope = scope
     self.mode = mode
@@ -61,7 +74,7 @@ public struct ScopeView: Sendable {
     self.carriedTypes = carriedTypes
     loaded = carried?.loaded.filter { carriedTypes.contains($0.key.type) } ?? [:]
     for (key, row) in coverage.loaded where !carriedTypes.contains(key.type) { loaded[key] = ViewRecord(row) }
-    for (entry, deltas) in replica.pendingDeltas(in: scope) where entry.state != .held || mode == .drawn {
+    for (entry, deltas) in pending where entry.state != .held || mode == .drawn {
       for delta in deltas where !carriedTypes.contains(delta.key.type) { try fold(delta) }
     }
   }
@@ -88,10 +101,12 @@ public struct ScopeView: Sendable {
     return loaded[key]
   }
 
-  // Every record of a type, visible or not, in record order.
+  // Every record of a type, visible or not, in record order: by id, the type being one. The sort moves positions, not
+  // records.
   public func records(ofType type: String) -> [ViewRecord] {
     coverage.unloadedReads.require(covers(type: type), .rows, "the records of \(type) were viewed but not loaded")
-    return loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }.sorted { $0.key < $1.key }
+    let records = loaded.values.filter { $0.key.type.utf8.elementsEqual(type.utf8) }
+    return records.indices.sorted { records[$0].key.id < records[$1].key.id }.map { records[$0] }
   }
 
   public var all: [ViewRecord] {

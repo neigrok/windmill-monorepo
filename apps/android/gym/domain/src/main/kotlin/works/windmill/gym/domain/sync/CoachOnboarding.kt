@@ -71,7 +71,7 @@ class ImportCoachRoutineBatch(val replica: String, val resultId: String, val fin
                 return Decision.Refuse(GymRefusal.of(Refused(RefusalCode.idTaken, routine.id.ref, path = Refused.Path.predicted)))
             if (routine.entries.any { it.exerciseId !in known })
                 return Decision.Refuse(GymRefusal.predicted(Gym.Codes.unknownExercise, routine.id.ref))
-            RoutineRules.floored(routine.entries, emptyList(), brought, loaded.catalogue, Path("routines") + index + "entries")
+            RoutineRules.heldLoads(routine.entries, emptyList(), brought, loaded.catalogue, Path("routines") + index + "entries")
             val position = firstPosition + index
             if (position > Int.MAX_VALUE)
                 throw Violation("coach.import", Path("routines"), Violation.Reason.Custom("positionExhausted"))

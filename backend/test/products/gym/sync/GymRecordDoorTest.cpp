@@ -167,6 +167,41 @@ TEST(gym_record_engine_workout_proposal_door_refuses_a_target_below_its_load_flo
   CHECK(h.failures.messages.empty());
 }
 
+// The load bound holds before admission and before every floor: a target past ±2,000 kg is refused naming its movement
+// and its set, writes nothing, and its door line names the refusal; a line a proposal keeps as its routine holds it stands.
+TEST(gym_record_engine_target_doors_refuse_a_target_past_the_load_bound_before_any_floor) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
+  doortest::Harness h;
+  auto past = routineWrite("routine_bound1", "Legs");
+  past.entries = {RoutineEntry{1, ExerciseId{"back-squat"}, {SetTarget{5, -10.0}}, std::nullopt},
+                  RoutineEntry{2, ExerciseId{"dip"}, {SetTarget{8, 20.0}, SetTarget{8, 2000.01}}, std::nullopt}};
+  REQUIRE_EQ(h.door.createRoutine(h.user, routineWrite("routine_bound2", "Press"), ProposalDoor::mcp).error, RoutineWriteError::none);
+  REQUIRE(h.door.start(h.user, SessionStart{SessionId{"session_bound1"}, h.clock.now, true, RoutineId{"routine_bound2"}}).session);
+  const ProposalWrite retarget{ProposalId{"proposal_bnd1"}, RoutineId{"routine_bound2"}, std::nullopt, "Heavier",
+      {RoutineEntry{1, ExerciseId{"bench-press"}, {SetTarget{5, -2000.01}}, std::nullopt}}, ProposalSource{ProposalDoor::mcp, "", "", std::nullopt}};
+  const WorkoutProposalWrite added{ProposalId{"wprop_bound01"}, SessionId{"session_bound1"}, "Add dips",
+      {RoutineEntry{1, ExerciseId{"dip"}, {SetTarget{8, 1e300}}, std::nullopt}}, ProposalSource{ProposalDoor::ask, "", "", std::nullopt}};
+  std::vector<std::string> lines;
+  installWriteSink([&](const WriteCompletion& completion) { lines.push_back(completion.operation + " " + completion.outcome); });
+  const RoutineWriteOutcome created = h.door.createRoutine(h.user, past, ProposalDoor::mcp);
+  const ProposalMintOutcome minted = h.door.propose(h.user, retarget);
+  const WorkoutProposalOutcome proposed = h.door.proposeWorkout(h.user, added);
+  installWriteSink({});
+
+  CHECK_EQ(created.error, RoutineWriteError::pastBound);
+  CHECK_EQ(created.pastBound, std::optional<PastBound>(PastBound{ExerciseId{"dip"}, 1, 1}));
+  CHECK_EQ(created.belowFloor, std::optional<BelowFloor>());
+  CHECK_EQ(minted.error, ProposalMintError::pastBound);
+  CHECK_EQ(minted.pastBound, std::optional<PastBound>(PastBound{ExerciseId{"bench-press"}, 0, 0}));
+  CHECK_EQ(proposed.error, WorkoutProposalError::pastBound);
+  CHECK_EQ(proposed.pastBound, std::optional<PastBound>(PastBound{ExerciseId{"dip"}, 0, 0}));
+  CHECK_EQ(lines, (std::vector<std::string>{"sync.admit ok", "gym.server_call load-bound", "sync.admit ok",
+                                            "gym.server_call load-bound", "sync.admit ok", "gym.server_call load-bound"}));
+  CHECK_EQ(h.repo.program.routine(h.user, RoutineId{"routine_bound1"}), std::optional<Routine>());
+  CHECK_EQ(h.repo.program.proposal(h.user, ProposalId{"proposal_bnd1"}), std::optional<RoutineProposal>());
+  CHECK(h.failures.messages.empty());
+}
+
 TEST(gym_record_engine_catalog_create_rounds_its_step_and_refuses_taken_and_seed_ids) {
   if (!std::getenv("WM_PG_TEST")) SKIP("set WM_PG_TEST=1 for Postgres");
   doortest::Harness h;

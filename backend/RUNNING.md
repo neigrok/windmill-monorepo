@@ -60,8 +60,9 @@ public key under the same kid in the service's `AI_PASS_KEYS`. The published tes
 vectors is accepted only in development under a `test-` kid. A production backend rejects that
 public key under every kid, and rejects every `test-` kid.
 
-The pass lasts 600,000 ms. Account claims come from `Entitlements::aiPrincipalFor` without grant
-funding. An account pass names a presented installation only when it is bound to that account.
+The pass lasts 600,000 ms. An account pass carries what `Entitlements::accessOf` holds for the account: `plan`
+`one` while it holds Windmill One and `none` otherwise, and `ownerGrant` for an owner or a sandbox subscription
+(`Standing::fundedAsOwner`). It names a presented installation only when it is bound to that account.
 
 With the seed set, `AI_SERVICE_URL` (the service's public listener, `http://127.0.0.1:8084` locally) arms journal
 echoes: their two model calls go to the service as the writer's background work, under a server pass the backend
@@ -69,11 +70,11 @@ signs for itself. Without either, echoes stay dark.
 `AI_INTERNAL_URL` (the service's internal listener, `http://127.0.0.1:8085` locally) and `AI_FUNDING_SECRET`, the
 service's own, arm the grant sweep: each paid production period the feed records is funded as a grant there
 (`subscription.grant.deliver`). Neither leaves each grant recorded owed in `period_grants`; one alone refuses to start.
-An installation alone must be unbound and anonymous admission enabled. Its pass consumes the same
-durable address bucket as legacy generations, 30/hour by default; installation issuance remains
-10/day. A separate principal token bucket allows 30 passes/minute, with burst 30. The route strictly
+An installation alone must be unbound and anonymous admission enabled. Its pass takes a slot of its
+network's durable address bucket, 30/hour by default (`AI_INSTALLATION_GENERATIONS_PER_HOUR`); installation
+issuance remains 10/day. A separate principal token bucket allows 30 passes/minute, with burst 30. The route strictly
 checks header occurrences and JSON keys; cookie sessions require an allowlisted Origin and JSON.
-Every response is `no-store`. Existing installation and Coach routes keep their contracts.
+Every response is `no-store`. Existing installation routes keep their contracts.
 
 ## 3. Build
 
@@ -218,15 +219,12 @@ A phone claims through the backend, never the internal port: the backend forward
 under the account its session names and answers from its copy once the follower has brought it there
 ([subscriptions.md](../docs/foundation/subscriptions.md) §5.3). With the service running with its key and
 Apple as above and the purchase posted without its hint, start the backend beside it in place of the
-internal claim. The follower needs the AI ledger, whose alerts need an owner and a mail key, and the test
-signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
+internal claim. The test signer signs in sandbox, so the account that claims is a sandbox tester. From `backend/`, on a database
 `db/schema.sql` built (§2):
 
 ```sh
 SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" \
-  AI_ALLOWANCES_ENABLED=true WINDMILL_OWNER_EMAILS=owner@example.com AI_ALLOWANCE_ALERT_EMAIL=owner@example.com \
-  RESEND_API_KEY=local RESEND_BASE_URL=http://127.0.0.1:8100 WINDMILL_SANDBOX_EMAILS=ios-dev@example.com \
-  WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
+  WINDMILL_SANDBOX_EMAILS=ios-dev@example.com WINDMILL_HOST=127.0.0.1 PORT=8088 ./build/windmill_server
 ```
 
 Sign `ios-dev@example.com` in with a code as [the engine server](#engine-server-for-the-ios-simulator) does,
@@ -276,7 +274,7 @@ WM_ENGINE_PORT=8088
 createdb -h /tmp "$WM_ENGINE_DB"
 export DATABASE_URL="postgresql:///$WM_ENGINE_DB?host=/tmp"
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
-RESEND_API_KEY= ANTHROPIC_API_KEY= JOURNAL_EMBEDDER_URL= \
+RESEND_API_KEY= JOURNAL_EMBEDDER_URL= \
   WINDMILL_HOST=127.0.0.1 WINDMILL_APP_URL="http://127.0.0.1:$WM_ENGINE_PORT" \
   PORT="$WM_ENGINE_PORT" ./build/windmill_server
 ```
@@ -404,8 +402,8 @@ and explicit server bindings name the same registries without duplicates. `deplo
 Caddyfile forwards every credential line as received, `deploy_stop_grace` that the time the compose
 file gives the server to stop covers the server's own deadline and exit flush, `deploy_production` runs
 `deploy/deploy-production.sh` against a modeled Docker host, `auth_differential` tests the
-authentication differential's comparator (`test/e2e/README.md`), `anonymous_coach` runs the unit
-tests of the Coach end-to-end helpers (`anonymous_coach_test.py`, `gym_http_test.py`), and
+authentication differential's comparator (`test/e2e/README.md`), `gym_http` runs the unit
+tests of the gym HTTP compatibility helper (`gym_http_test.py`), and
 `log_lifecycle` drives the log shutdown of a process that logs as a tool process does (`windmill_log_lifecycle_probe`,
 an MCP stdio loop whose one tool refuses) at stdin EOF, on a fatal signal and with stalled
 stderr. `sync_epoch` checks the restore tool's refusals and bounded logging; under `WM_PG_TEST` it also
@@ -413,11 +411,12 @@ checks committed rotation, concurrent retries, rollback and lock timeouts using 
 `server_stop` runs only under `WM_PG_TEST`: it starts `windmill_server` on a free port over
 `DATABASE_URL` and tells it to stop — with a write of roadmap's door still running, with a second request read
 behind one being served and with a sync pull a worker answers late — and checks its exit code, the deadline it exits by, what landed
-after the signal and its log. `roadmap_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
+after the signal and its log. `retired_routes` runs only under `WM_PG_TEST`: it starts `windmill_server` over
 `DATABASE_URL` and asks every route of roadmap's own sync, `/v1/socket`'s upgrade and a plain GET of it, and the
 routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
-line that names no tree, session or body, and none of the kept routes answers 410. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
+line that names no tree, session or body, and none of the kept routes answers 410. It asks the backend's AI allowance
+read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
 counts the tool prints, that they name no roadmap or account, that the tool writes nothing, and that it fails saying so
 when stdout takes nothing. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`
@@ -445,10 +444,10 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|roadmap_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes)$' -V
 ```
 
-`period_grants` follows feed pages into `period_grants` and the backend's AI ledger, drives the grant sweep through
+`period_grants` follows feed pages into `period_grants`, drives the grant sweep through
 outages, lost answers, restores and erasures in flight, and checks what `period_grants` and the AI service's ledger come
 to. Its sweep brings a model of the AI service's ledger along (`test/platform/subscriptions/PgPeriodGrantsTest.cpp`).
 Where `WM_AI_GRANTS_URL` names the internal listener of a running `windmill-ai`, it brings that service's own ledger
@@ -520,7 +519,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `roadmap_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs
@@ -542,34 +541,10 @@ node test/platform/domain/sync/reference_pattern_cases.mjs > /tmp/pattern-cases.
 WM_PATTERN_CASES=/tmp/pattern-cases.json ctest --test-dir build -R domain -V
 ```
 
-## Coach verification
+## Model calls in tests
 
-Tests and automation must not call a real LLM. Coach's committed adapter and service tests use
-deterministic model replies, SSE bytes and repository fixtures. They cover request construction,
-stream parsing, cancellation, receipts, owner isolation and retry persistence without provider
-credentials. From the repository root:
-
-```sh
-cmake --build backend/build -j4
-ctest --test-dir backend/build -R adapters --output-on-failure
-```
-
-Postgres cases additionally require `WM_PG_TEST=1`, an isolated `DATABASE_URL` and an isolated
-`WM_SYNC_DATABASE_URL` initialized with the probe schema, as described in §7. Run the suites serially.
-A local protocol fixture can exercise HTTP and proxy transport without calling a model;
-its replies do not establish actual-model quality or vision understanding.
-
-Actual-model exploration is manual and local only, when the user provides a local key. Use the
-normal local application and isolated account/data; do not turn that interaction into a test,
-scripted acceptance harness, CI job or deployment gate. Keep the key outside tracked files and
-record only the observations needed for review.
-
-Deployment verification checks image/endpoint/asset behavior without model calls. The deploy
-workflow retains normal production `ANTHROPIC_API_KEY` rendering so customer Coach requests keep
-their configured provider. Runtime stream diagnostics contain only HTTP status, numeric libcurl
-result, message-state flags, fixed parser/provider error categories and cancellation/callback flags.
-They do not retain raw bodies, prompts, thinking or credentials. An HTTP 200 can carry an SSE error;
-zero observed tokens on an interrupted call do not prove that the provider billed nothing.
+Tests and automation must not call a real LLM. The backend calls no provider; its clients of the AI service are tested
+against a loopback service that answers scripted replies (`test/platform/ai_service/`), without credentials.
 
 ## API contracts
 

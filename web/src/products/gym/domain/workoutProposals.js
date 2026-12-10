@@ -105,6 +105,7 @@ export function ProposeWorkout({ id, sessionId, entries, summary }) {
       const changed = [...stored, ...proposed].map((entry) => entry.exerciseId)
         .find((movement) => loaded.isLogged(movement) && !sameJson(entryOf(stored, movement), entryOf(proposed, movement)));
       if (changed !== undefined) return { kind: 'refuse', refusal: loggedRefusal(changed, id.ref) };
+      RoutineChange.bounded(proposal.value.changes, new Path('changes'));
       RoutineChange.floored(proposal.value.changes, loaded.catalogue, new Path('changes'));
       if (sameJson(stored.map((entry) => entry.json), proposed.map((entry) => entry.json))) return { kind: 'unchanged' };
       const plan = new Plan();
@@ -222,6 +223,7 @@ export function ApplyWorkoutProposal(id) {
       const proposal = loaded.proposal;
       precondition(proposal !== null && loaded.workout !== null, 'an applicable workout proposal exists with its workout');
       if (proposal.state === 'applied') return Decision.unchanged(null);
+      RoutineChange.bounded(proposal.changes, new Path('changes'));
       RoutineChange.floored(proposal.changes, loaded.workout.catalogue, new Path('changes'));
       const command = { name: 'gym.applyWorkoutProposal', args: { proposalId: id.json }, specs: [] };
       const settled = Prediction.update(id, { state: 'applied', settledAt: loaded.moment.now.ms });

@@ -62,7 +62,7 @@ object GymActions : EventSchema {
             "movement_switch" to setOf("ok"), "open_workout" to setOf("ok"), "open_coach" to setOf("ok"),
             "remove" to setOf("ok", "refused", "failed"), "reorder" to setOf("ok", "failed"),
             "picker_open" to setOf("ok"), "picker_cancel" to setOf("ok"), "picker_add" to setOf("ok", "refused"),
-            "fix" to setOf("ok", "refused", "failed"),
+            "fix" to setOf("ok", "refused", "failed"), "log_set" to setOf("refused"),
         ),
         "tile" to mapOf("open" to setOf("ok", "failed"), "routines" to setOf("ok", "failed")),
         "proposal" to mapOf("sign_in" to setOf("ok")),

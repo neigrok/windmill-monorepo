@@ -45,6 +45,13 @@ std::string belowFloorSentence(const BelowFloor& below) {
                             kg(below.weightKg), below.movement);
 }
 
+// A load past the load bound, named by the range a load takes and never by the value sent, which may be any number.
+constexpr const char* kLoadRange = "a load runs from -2000 to 2000 kg";
+
+std::string pastBoundSentence(const PastBound& past) {
+  return "set " + std::to_string(past.set + 1) + " of " + past.exercise.str() + " targets a load past the bound: " + kLoadRange + ".";
+}
+
 std::string typeName(const Json::Value& value) {
   if (value.isNull()) return "null";
   if (value.isBool()) return "a boolean";
@@ -115,6 +122,7 @@ ToolResult batchLog(GymWriteDoor& door, const UserId& caller, const Json::Value&
       case BatchLogError::deleted: reason = "the set was deleted; do not recreate it with another id"; break;
       case BatchLogError::payloadConflict: reason = "the id was accepted with different data; reuse the original request for retries"; break;
       case BatchLogError::idTaken: reason = "the id is already spent and cannot be used for this request"; break;
+      case BatchLogError::pastBound: reason = std::string("its load lies past the bound: ") + kLoadRange; break;
       case BatchLogError::belowFloor:
         reason = belowFloorSentence("it logs " + kg(sets[*outcome.errorIndex].weightKg) + " of " + outcome.belowFloorOf->name,
                                     *outcome.belowFloorOf);
@@ -128,8 +136,9 @@ ToolResult batchLog(GymWriteDoor& door, const UserId& caller, const Json::Value&
     if (outcome.errorIndex)
       reason = "sets[" + std::to_string(*outcome.errorIndex) + "] (" + sets[*outcome.errorIndex].id.str() + "): " + reason;
     if (!reason.ends_with('.')) reason += '.';
-    return ToolResult::failure(reason + " No changes from this batch were committed.",
-                               outcome.error == BatchLogError::belowFloor ? "load-floor" : "refused");
+    const std::string code = outcome.error == BatchLogError::pastBound ? "load-bound"
+                           : outcome.error == BatchLogError::belowFloor ? "load-floor" : "refused";
+    return ToolResult::failure(reason + " No changes from this batch were committed.", code);
   }
   Json::Value out(Json::objectValue);
   out["sessionId"] = sessionId;
@@ -475,6 +484,9 @@ ToolResult logSet(GymWriteDoor& door, const UserId& caller, const Json::Value& a
                                " minutes ahead of the log's clock, and a set cannot be completed in the future. "
                                "Nothing was logged. Send the instant the set was finished, in epoch milliseconds.",
                                "clock-ahead");
+  if (outcome.error == AppendError::pastBound)
+    return ToolResult::failure(std::string("that set's load lies past the bound: ") + kLoadRange +
+                               ". Nothing was logged. Send the load that was lifted.", "load-bound");
   if (outcome.error == AppendError::belowFloor)
     return ToolResult::failure(belowFloorSentence("that set logs " + kg(args["weightKg"].asDouble()) + " of " +
                                                   outcome.belowFloorOf->name, *outcome.belowFloorOf) +
@@ -524,6 +536,9 @@ ToolResult createRoutine(ProgramRepository& program, GymWriteDoor& door, const U
     return ToolResult::failure("an entry names a movement no catalog holds. Call list_exercises for "
                                "the ids, or create_exercise to add one, then send the whole routine "
                                "again.");
+  if (outcome.error == RoutineWriteError::pastBound)
+    return ToolResult::failure(pastBoundSentence(*outcome.pastBound) + " Nothing was saved. Send the whole routine "
+                               "again with that target inside the bound.", "load-bound");
   if (outcome.error == RoutineWriteError::belowFloor)
     return ToolResult::failure(belowFloorSentence(*outcome.belowFloor) + " Nothing was saved. Send the whole "
                                "routine again with that target at the floor or above.", "load-floor");
@@ -583,6 +598,9 @@ ToolResult mintOutcome(const ProposalMintOutcome& outcome, const std::string& ap
                                "not minted rather than minted as something the lifter could not "
                                "apply. Call list_exercises for the ids, or create_exercise to add "
                                "one, then send the whole document again.");
+  if (outcome.error == ProposalMintError::pastBound)
+    return ToolResult::failure(pastBoundSentence(*outcome.pastBound) + " Nothing was minted, so the lifter has nothing "
+                               "to apply. Send the whole document again with that target inside the bound.", "load-bound");
   if (outcome.error == ProposalMintError::belowFloor)
     return ToolResult::failure(belowFloorSentence(*outcome.belowFloor) + " Nothing was minted, so the lifter "
                                "has nothing to apply. Send the whole document again with that target at the "
@@ -642,6 +660,9 @@ ToolResult proposeWorkoutChange(GymWriteDoor& door, const UserId& caller, const 
       return ToolResult::failure("the workout cannot take that plan: an entry repeats a movement the workout plans "
                                  "once or not at all, or a target falls outside what a plan holds. Read it with "
                                  "get_session and send the whole plan again.");
+    case WorkoutProposalError::pastBound:
+      return ToolResult::failure(pastBoundSentence(*outcome.pastBound) + " Nothing was minted, and the workout keeps "
+                                 "its plan. Send the whole plan again with that target inside the bound.", "load-bound");
     case WorkoutProposalError::belowFloor:
       return ToolResult::failure(belowFloorSentence(*outcome.belowFloor) + " Nothing was minted, and the workout "
                                  "keeps its plan. Send the whole plan again with that target at the floor or above.",
@@ -772,14 +793,14 @@ std::vector<ToolRetirement> GymTools::retiredTools() const {
 std::vector<ToolDeclaration> GymTools::declareTools() const {
   std::vector<ToolDeclaration> declared;
   for (ToolDeclaration& tool : gymToolCatalog())
-    if (!phoneCoachOnly(tool.name())) declared.push_back(std::move(tool));
+    if (!coachOnly(tool.name())) declared.push_back(std::move(tool));
   return declared;
 }
 
 // Every failure names the tool it came from exactly once, here.
 ToolResult GymTools::callTool(const std::string& name, const Json::Value& arguments,
                               const ToolCaller& caller) {
-  if (phoneCoachOnly(name)) return ToolResult::failure(name + ": " + noSuchToolSentence());
+  if (coachOnly(name)) return ToolResult::failure(name + ": " + noSuchToolSentence());
   ReadReceipt oneReply;
   return callTool(name, arguments, caller,
                   ProposalSource{ProposalDoor::mcp, caller.connection.id, caller.connection.name,

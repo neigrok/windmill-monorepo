@@ -34,6 +34,13 @@ std::optional<Json::Value> strictObject(std::string_view text) {
   return value;
 }
 
+bool validSubject(std::string_view id) {
+  return !id.empty() && id.size() <= 128 && std::all_of(id.begin(), id.end(), [](unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' ||
+           c == ':' || c == '.';
+  });
+}
+
 bool validUse(const std::string& use) {
   return !use.empty() && use.size() <= 64 && use.front() >= 'a' && use.front() <= 'z' &&
       std::all_of(use.begin(), use.end(), [](unsigned char c) { return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.'; });
@@ -94,20 +101,22 @@ std::string AiPasses::refusal(const AiPassRequest& request) const {
   return {};
 }
 
-Json::Value AiPasses::claims(const AiBudgetPrincipal& principal, const std::optional<std::string>& installation,
+Json::Value AiPasses::claims(const AiPassPrincipal& principal, const std::optional<std::string>& installation,
                             const std::string& client, long long now) const {
-  if (!principal.valid() || (client != "ios" && client != "android" && client != "web") || now < 0 ||
-      now > std::numeric_limits<long long>::max() - kAiPassLifetimeMs) throw std::invalid_argument("Invalid AI pass claims");
+  const bool account = principal.kind == AiPassPrincipal::Kind::Account;
+  if (!validSubject(principal.id) || (principal.ownerGrant && !principal.windmillOne) || (!account && principal.windmillOne) ||
+      (client != "ios" && client != "android" && client != "web") || now < 0 ||
+      now > std::numeric_limits<long long>::max() - kAiPassLifetimeMs)
+    throw std::invalid_argument("Invalid AI pass claims");
   Json::Value value(Json::objectValue);
   value["aud"] = "ai";
   value["env"] = environment_;
   value["iat"] = Json::Int64(now);
   value["exp"] = Json::Int64(now + kAiPassLifetimeMs);
-  const bool account = principal.subject.kind == AiBudgetSubjectKind::Account;
-  value["sub"][account ? "account" : "installation"] = principal.subject.id;
+  value["sub"][account ? "account" : "installation"] = principal.id;
   if (account) {
-    value["plan"] = principal.tier == AiBudgetTier::WindmillOne ? "one" : "none";
-    if (principal.owner) value["ownerGrant"] = true;
+    value["plan"] = principal.windmillOne ? "one" : "none";
+    if (principal.ownerGrant) value["ownerGrant"] = true;
     if (installation) value["installation"] = *installation;
   }
   value["client"] = client;
@@ -115,7 +124,7 @@ Json::Value AiPasses::claims(const AiBudgetPrincipal& principal, const std::opti
 }
 
 std::string AiPasses::serverPass(const UserId& account, long long now) const {
-  if (!validAiBudgetId(account.str()) || now < 0 || now > std::numeric_limits<long long>::max() - kAiPassLifetimeMs)
+  if (!validSubject(account.str()) || now < 0 || now > std::numeric_limits<long long>::max() - kAiPassLifetimeMs)
     throw std::invalid_argument("Invalid AI pass claims");
   Json::Value value(Json::objectValue);
   value["aud"] = "ai";

@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 
 import { elementsOf, loadScreen, renderHook, settle, textOf } from '../../products/gym/harness.mjs';
 import { formatMoney, shortDayMonth } from '../../../src/shell/settings/format.js';
 
-const realFetch = global.fetch;
-const realWindow = globalThis.window;
-const realNavigator = globalThis.navigator;
-
-function installHost(t, allowanceHandler) {
+// The page's host: its window, the event intake, and the pass door and the AI service the meter reads, the pass door
+// answering a pass unless the test names its answer and the service answering by `allowanceHandler`.
+function installHost(t, allowanceHandler, { pass = { status: 200, body: { pass: 'played-pass', expiresIn: 600_000 } } } = {}) {
+  const realFetch = global.fetch;
+  const realWindow = globalThis.window;
+  const realNavigator = globalThis.navigator;
   t.after(() => {
     global.fetch = realFetch;
     globalThis.window = realWindow;
@@ -32,19 +34,32 @@ function installHost(t, allowanceHandler) {
     removeEventListener: (type, fn) => listeners.set(type, (listeners.get(type) ?? []).filter((each) => each !== fn)),
   };
   global.fetch = async (url, init) => {
-    if (String(url).endsWith('/v1/events')) {
+    const { pathname } = new URL(url);
+    if (pathname === '/v1/events') {
       const parsed = JSON.parse(init.body);
       for (const entry of parsed.events) events.push({ name: entry.name, props: entry.props });
       return { ok: true, status: 204 };
     }
-    assert.equal(String(url).endsWith('/v1/ai/allowance'), true);
-    return allowanceHandler();
+    if (pathname === '/v1/ai/passes') {
+      assert.deepEqual(JSON.parse(init.body), { client: 'web', use: 'gym.coach', version: 1 });
+      return { status: pass.status, json: async () => pass.body };
+    }
+    assert.equal(pathname, '/v1/allowance');
+    assert.equal(init.headers.Authorization, 'Bearer played-pass');
+    const { status, body } = await allowanceHandler();
+    return { status, json: async () => body };
   };
   return {
     events,
     flush: () => { const fn = pendingFlush; pendingFlush = null; fn?.(); },
     focus: () => (listeners.get('focus') ?? []).forEach((fn) => fn()),
   };
+}
+
+// The contract's allowance of `name`, its amounts and reset as the test gives them.
+function allowance(name, fields = {}) {
+  const fixtures = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/ai/wire/fixtures.json', import.meta.url)));
+  return { ...fixtures.allowances[name], ...fields };
 }
 
 // The section as drawn, its own parts opened; the tools' and the keys' groups, which read their own servers, left as they are.
@@ -57,12 +72,8 @@ function expand(node) {
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
 
-test('AI & connections draws no meter on 503 ai_allowance_disabled, and its purpose names only the tools', async (t) => {
-  installHost(t, async () => ({
-    ok: false,
-    status: 503,
-    json: async () => ({ error: 'AI allowances are not enabled.', code: 'ai_allowance_disabled' }),
-  }));
+test('AI & connections draws no meter where this Windmill runs no AI, and its purpose names only the tools', async (t) => {
+  installHost(t, async () => assert.fail('the allowance is not asked'), { pass: { status: 404, body: null } });
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
   const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' } } });
   assert.equal(textOf(expand(view.tree)).includes('Checking…'), true);
@@ -78,27 +89,8 @@ test('the allowance shows unavailable + Retry on error (never $0) and emits plan
   let attempt = 0;
   const host = installHost(t, async () => {
     attempt += 1;
-    if (attempt === 1) {
-      return { ok: false, status: 503, json: async () => ({ code: 'ai_accounting_unavailable' }) };
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        currency: 'USD',
-        period: 'billing_period',
-        tier: 'windmill_one',
-        configured: true,
-        code: 'ok',
-        limit: '7.000000000',
-        used: '2.400000000',
-        reserved: '0.000000000',
-        remaining: '4.600000000',
-        resetsAtMs: 1798970400000,
-        budgetResetsAtMs: null,
-        status: 'available',
-      }),
-    };
+    if (attempt === 1) return { status: 503, body: { code: 'accounting_unavailable', allowance: null } };
+    return { status: 200, body: allowance('one_subscription', { used: '2.4', reserved: '0', remaining: '4.6', resetsAt: 1798970400000 }) };
   });
 
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
@@ -133,28 +125,12 @@ test('the allowance shows unavailable + Retry on error (never $0) and emits plan
 });
 
 test('the allowance shows its Resets date for free calendar month, handles $0 with no danger color, and refreshes on focus', async (t) => {
-  let remaining = '0.000000000';
+  let remaining = '0';
   let calls = 0;
   const host = installHost(t, async () => {
     calls += 1;
-    return {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        currency: 'USD',
-        period: 'calendar_month_utc',
-        tier: 'logged_in',
-        configured: true,
-        code: remaining === '0.000000000' ? 'subject_exhausted' : 'ok',
-        limit: '0.500000000',
-        used: '0.500000000',
-        reserved: '0.000000000',
-        remaining,
-        resetsAtMs: 1793491200000,
-        budgetResetsAtMs: 1793491200000,
-        status: remaining === '0.000000000' ? 'allowance_exhausted' : 'available',
-      }),
-    };
+    const spent = remaining === '0';
+    return { status: 200, body: allowance(spent ? 'subject_exhausted' : 'free', { used: spent ? '0.5' : '0', reserved: '0', remaining, resetsAt: 1793491200000 }) };
   });
 
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
@@ -170,7 +146,7 @@ test('the allowance shows its Resets date for free calendar month, handles $0 wi
   const hasDanger = elementsOf(zeroDom).some((el) => /danger|failed/.test(`${el.props?.className ?? ''} ${JSON.stringify(el.props?.style ?? {})}`));
   assert.equal(hasDanger, false);
 
-  remaining = '0.500000000';
+  remaining = '0.5';
   host.focus();
   await settle();
   assert.equal(calls, 2);
@@ -184,51 +160,20 @@ test('the allowance resets to checking and refetches when the signed-in account 
   const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
   const authContext = { user: { id: 'account-A' } };
   const view = renderHook(t, () => AiSection(), { context: authContext });
+  await settle();
 
-  resolvers[0]({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      currency: 'USD',
-      period: 'billing_period',
-      tier: 'windmill_one',
-      configured: true,
-      code: 'ok',
-      limit: '7.000000000',
-      used: '0.000000000',
-      reserved: '0.000000000',
-      remaining: '7.000000000',
-      resetsAtMs: 1798970400000,
-      budgetResetsAtMs: null,
-      status: 'available',
-    }),
-  });
+  resolvers[0]({ status: 200, body: allowance('one_subscription', { used: '0', reserved: '0', remaining: '7' }) });
   await settle();
   assert.equal(textOf(expand(view.tree)).includes(`${formatMoney(7, 'USD')} left of ${formatMoney(7, 'USD')}`), true);
 
   authContext.user = { id: 'account-B' };
   view.redraw();
   assert.equal(textOf(expand(view.tree)).includes('Checking…'), true);
+  await settle();
   assert.equal(resolvers.length, 2);
+  assert.equal(textOf(expand(view.tree)).includes('Checking…'), true);
 
-  resolvers[1]({
-    ok: true,
-    status: 200,
-    json: async () => ({
-      currency: 'USD',
-      period: 'calendar_month_utc',
-      tier: 'logged_in',
-      configured: true,
-      code: 'ok',
-      limit: '0.500000000',
-      used: '0.000000000',
-      reserved: '0.000000000',
-      remaining: '0.500000000',
-      resetsAtMs: 1793491200000,
-      budgetResetsAtMs: null,
-      status: 'available',
-    }),
-  });
+  resolvers[1]({ status: 200, body: allowance('free', { used: '0', reserved: '0', remaining: '0.5' }) });
   await settle();
   assert.equal(textOf(expand(view.tree)).includes(`${formatMoney(0.5, 'USD')} left of ${formatMoney(0.5, 'USD')}`), true);
   view.unmount();

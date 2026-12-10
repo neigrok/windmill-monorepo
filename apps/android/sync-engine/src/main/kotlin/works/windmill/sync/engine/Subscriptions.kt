@@ -11,9 +11,9 @@ internal fun Engine.subscriptionsOf(replica: ReplicaState, products: List<String
     if (governing != null) {
         val scope = registry.scopeOfType(governing.name, ScopeRef.product(products.firstOrNull() ?: "gym"))
         if (scope in scopes) {
-            val ids = keys(replica, scope!!, governing.name).filter { key ->
-                listOf(ViewMode.drawn, ViewMode.stored).any { view(replica, scope, key, it)?.life?.isAlive == true }
-            }.mapNotNull { it.id.string }.sorted()
+            val ids = sources(replica, scope!!, governing.name).filter { record ->
+                listOf(ViewMode.drawn, ViewMode.stored).any { view(record, it)?.life?.isAlive == true }
+            }.mapNotNull { it.key.id.string }.sorted()
             ids.forEach { scopes.add(ScopeRef.tree(it)); scopes.add(ScopeRef.overlay(it)) }
         }
     }

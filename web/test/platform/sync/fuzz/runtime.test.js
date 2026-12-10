@@ -86,9 +86,9 @@ for (let seed = 1; seed <= 20; seed++) {
       let announced = next.activeReplica();
       next.onEvent((event) => { assert.equal(event.previous, announced, `seed ${seed}: duplicate or skipped active event`); announced = event.replica; });
       const original = next.write.bind(next);
-      next.write = async (operation, change, scopes) => {
+      next.write = async (operation, change, scopes, options) => {
         let context;
-        const result = await original(operation, (device, ctx) => { context = ctx; return change(device, ctx); }, scopes);
+        const result = await original(operation, (device, ctx) => { context = ctx; return change(device, ctx); }, scopes, options);
         for (const entry of context.ended) { assert.ok(!ended.has(entry.localId), `seed ${seed}: gesture ended twice`); ended.add(entry.localId); }
         assert.equal(announced, next.activeReplica(), `seed ${seed}: missing active event`);
         return result;

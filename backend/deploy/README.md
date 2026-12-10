@@ -173,8 +173,8 @@ must be public.
   committed default in `deploy/docker-compose.yml`, and refuses on the same guard if both come back
   empty — an empty allow-list would make Caddy 403 the whole site.
   Success also requires the running server's image reference and content ID to match the pinned
-  image, a hello advertising that image's exact schema/minimum, and the PID 1 allowance mode and
-  Coach output cap to match resolved Compose configuration. Readiness is retried up to 30 times;
+  image, a hello advertising that image's exact schema/minimum, and PID 1's
+  `AI_INSTALLATIONS_ENABLED` and `AI_INSTALLATION_PROXY_MODE` to match resolved Compose configuration. Readiness is retried up to 30 times;
   each probe has a timeout. The excluded boundary schema and every previously supported schema
   removed by the cutoff must return `426 upgrade-required` at hello, push, pull and WebSocket
   upgrade. The runtime receipt names the checks that passed. Last, the `subscriptions-db` one-shot must
@@ -212,10 +212,15 @@ must be public.
   selected image's own `db/schema.sql`.
   A lower minimum is a compatibility change too and requires exact manual acknowledgement. That
   acknowledgement does not make old binaries safe for data written under newer rules.
-- **Rollback floor**: the oldest image that is safe to run is `c0b57e16f`, the first commit whose
-  server serves roadmap on the sync engine: `roadmap-engine.floor` on the host names it, and the deploy
-  refuses an image that does not descend from it, since an older image ignores roadmap's switch
-  ([below](#roadmaps-switch-onto-the-sync-engine)). It descends from the two floors before it: the
+- **Rollback floor**: the oldest image that is safe to run is `35d3d8c70` (`backend · the AI ledger and its
+  provider clients are gone`), the first commit whose server neither requires `AI_ALLOWANCES_ENABLED`, which the
+  run no longer renders, nor reads bindings from `ai_budget_device_accounts`, which the schema renamed
+  `ai_installation_accounts`: an older image refuses to start on the rendered `.env`, and would read every
+  installation as unbound. `IMAGE_FLOOR` in `deploy.yml` names it, and the run refuses an `image_tag` that does
+  not descend from it before anything reaches the host. It descends from `c0b57e16f`, the first commit whose server
+  serves roadmap on the sync engine, which `roadmap-engine.floor` on the host names and the deploy checks too, since
+  an older image ignores roadmap's switch ([below](#roadmaps-switch-onto-the-sync-engine)). That one descends from
+  the two floors before it: the
   commit `backend · purge the retired gym and journal cutover copies`, below which an image's schema
   recreates retired cutover storage its binary depends on, and `0255cb907`, below which an image
   writes `tree_nodes`' `pos_x`, `pos_y` and `pos_hlc` on every tree save, columns no image's schema
@@ -283,7 +288,7 @@ The infrastructure check asserts this ordering. The container may hold 1280 MiB;
 happens when the service reaches it, is in [the AI runbook](../../services/ai/RUNBOOK.md#memory-limit). The deploy waits for graceful replacement and then
 for ledger-backed health. `/health` is readiness of the process and ledger; it does not contact a
 provider. The optional `AI_ANTHROPIC_KEY` reaches only this container. `AI_OPENAI_KEY` is rendered from the
-repository secret `OPENAI_API_KEY`; the backend holds no OpenAI key. The optional repository secret
+repository secret `OPENAI_API_KEY`; the backend holds no provider key. The optional repository secret
 `AI_READER_SECRET` opens the internal listener's budgets door and nothing else
 ([ai-service.md](../../docs/foundation/ai-service.md) §6.5) and reaches this container and the analytics service, which
 reads that door with it ([The analytics service](#the-analytics-service)); empty, it opens nothing. The render refuses one that is
@@ -585,8 +590,8 @@ the grace that container was created with, so a changed value holds from the dep
 ## Coordinated client cutoff
 
 The repository registry is schema 16 / minimum 16. Every schema in that interval carries explicit gym
-`other`, finite normalized loads without a fixed kg cap, nullable derived metrics and sets with neither a kind nor an
-RPE.
+`other`, finite normalized loads with no registry kg cap (gym's binding holds a write to ±2,000 kg), nullable derived
+metrics and sets with neither a kind nor an RPE.
 
 - **Production.** Its hello advertises schema 16 / minimum 16 and answers schema 15 `426 upgrade-required`.
   - [Deploy to VPS 46619235928](https://github.com/neigrok/windmill-monorepo/actions/runs/46619235928) moved it from
@@ -1162,13 +1167,6 @@ read again or a rebuild after a restore records none twice. Windmill One and `GE
 copy whether or not the follower runs, so an account the feed has not reached holds Windmill One only through
 `WINDMILL_OWNER_EMAILS`.
 
-Each paid production period the feed records funds that account's AI allowance for the period, and a refund
-closes it (§6.3), so the follower needs the AI ledger: with both set and `AI_ALLOWANCES_ENABLED` off the
-server refuses to start, since a cursor moved past a period never funds it. A paid period left unfunded,
-because another account holds it or nothing of it is left beside the grants the account holds, writes a
-`subscription.fund` (or, for a reopen, `subscription.refund`) `conflict` line and files a Sentry warning of
-that name; the page still applies.
-
 The same pages record the grant each paid production period owes the AI service into `period_grants`
 ([ai-service.md](../../docs/foundation/ai-service.md) I-7), and the grant sweep brings the service's grants door to
 each one until the service takes it: soon after the page, then every minute while it is owed, with a wait that
@@ -1194,10 +1192,9 @@ share). With
 sweep's lock held by another session, files an Issue `unattempted` with the count of grants owed past five minutes,
 then hourly. An erasure keeps the account's rows without it until the service has taken each one's Close.
 
-While both ledgers fund a paid period, the GitHub variable `AI_ONE_PERIOD_USD`, if set, must equal the AI service's
-`one` amount in `services/ai/config/tiers.toml`: the checks hold every default in the repository to it
-(`test/deploy/ai_infrastructure_test.py`), and the live variable is the one place none of them reads. Where the
-grants stand:
+The amount a paid period funds is the AI service's `one` amount in `services/ai/config/tiers.toml`; the backend
+quotes it on the buy sheet from `platform/ai_service/AiTiers.h`, which `test/deploy/ai_infrastructure_test.py`
+holds equal to it. Where the grants stand:
 
 ```sh
 docker compose exec db psql -U windmill windmill -c \
@@ -1286,17 +1283,17 @@ web deploy first** — the backend comes up either way, but the embedder's mount
 
 ## Anonymous Coach access
 
-`AI_INSTALLATIONS_ENABLED=true` enables server-issued installation credentials for Gym Coach
-onboarding. It requires `AI_ALLOWANCES_ENABLED=true` and the GitHub secret
+`AI_INSTALLATIONS_ENABLED=true` enables server-issued installation credentials, which a signed-out
+device presents for its Coach passes (`POST /v1/ai/passes`). It requires the GitHub secret
 `AI_INSTALLATION_IP_HMAC_KEY` containing at least 32 random bytes. The deployment renderer refuses
-an enabled installation mode without those prerequisites. Configure the optional
+an enabled installation mode without it. Configure the optional
 `AI_INSTALLATION_ISSUES_PER_DAY` and `AI_INSTALLATION_GENERATIONS_PER_HOUR` variables to override
-10 new installation credentials per UTC day and 30 new generations per UTC hour per network.
+10 new installation credentials per UTC day and 30 signed-out passes per UTC hour per network.
 
-Setting `AI_INSTALLATIONS_ENABLED=false` stops new credentials and anonymous generation. Keep
-`AI_ALLOWANCES_ENABLED=true` to retain existing credential authentication, allowance reads, account
-binding and saved preview recovery; these operations do not require the network secret. Signed-in
-Coach can therefore finish binding a retained installation after anonymous access is turned off.
+Setting `AI_INSTALLATIONS_ENABLED=false` stops new credentials and signed-out passes. Existing credentials
+still authenticate, read their installation and bind to the account that signs in on them; these operations do not
+require the network secret. A device that signs in can therefore still bind its installation after anonymous access
+is turned off.
 
 Production Compose fixes `AI_INSTALLATION_PROXY_MODE=cloudflare`. Keep the server port private,
 keep the Cloudflare gate first on both Caddy hosts and maintain the Cloudflare firewall allowlist.
@@ -1305,7 +1302,7 @@ back to an unlimited bucket. IPv6 network budgets aggregate /64 prefixes. Local 
 the socket peer and rejects forwarded identity headers.
 
 The deploy receipt verifies the running process's installation flag and proxy mode alongside
-its image, allowance flag, output cap and schema readiness. Enabled mode also checks that a
+its image and schema readiness. Enabled mode also checks that a
 network key is present in the running process, without printing or comparing its secret value.
 Key rotation changes active network buckets; installation credentials and lifetime balances do
 not change. Keep the key stable during ordinary deployment. Resetting or losing an installation

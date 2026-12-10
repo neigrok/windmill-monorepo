@@ -130,9 +130,11 @@ internal fun Engine.checkDigest(replica: ReplicaState, scope: ScopeRef, received
         else record.with("cursor" to Json.Null, "mismatchReset" to Json.of(true))
     }
 }
-internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: List<Row>, staging: Boolean) {
+// Each row with its hash, which its caller takes before the chunk's transaction (§2.5); the stored row a row replaces is hashed here.
+internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: List<Row>, hashes: List<ScopeDigest>, staging: Boolean) {
+    require(rows.size == hashes.size)
     var digest = ScopeDigest(if (staging) replica.staging.getValue(scope.text).member("digest").str() else replica.cursorOf(scope).member("digest").str())
-    for (row in rows) {
+    for ((row, hash) in rows.zip(hashes)) {
         val previous = if (staging) store.stagingRow(replica.id, scope, row.key) else store.row(replica.id, scope, row.key)
         if (previous != null && row.seq < previous.seq) continue
         val type = registry.type(row.key.type)
@@ -145,11 +147,11 @@ internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: Li
             }
             governed.forEach { replica.known[it.text] = Json.of("gone"); replica.forgetJournalScope(it, ended); endScopeProjections(replica, it) }
             if (staging) { store.removeStaging(replica.id, scope, row.key) } else store.remove(replica.id, scope, row.key)
-            digest = digest.replacing(previous?.json, null)
+            digest -= ScopeDigest.row(previous?.json)
         } else {
             governed.filter { replica.known[it.text] == Json.of("not-found") }.forEach { replica.known.remove(it.text) }
             if (staging) { store.putStaging(replica.id, scope, row) } else store.put(replica.id, scope, row)
-            digest = digest.replacing(previous?.json, row.json)
+            digest = digest - ScopeDigest.row(previous?.json) + hash
         }
         changedRows.add(scope to row.key)
     }
@@ -157,7 +159,7 @@ internal fun Engine.receiveRows(replica: ReplicaState, scope: ScopeRef, rows: Li
     else replica.cursors[scope.text] = replica.cursorOf(scope).with("digest" to Json.of(digest.hex))
     observe(replica, rows.flatMap { it.stamps }); raiseAdmittedHigh(replica, rows.flatMap { it.stamps })
 }
-internal fun Engine.applyChunk(replica: ReplicaState, requested: Json, page: Json, rows: List<Row>, first: Boolean) {
+internal fun Engine.applyChunk(replica: ReplicaState, requested: Json, page: Json, rows: List<Row>, hashes: List<ScopeDigest>, first: Boolean) {
     val scope = ScopeRef(page.member("scope"))
     val booting = requested === Json.Null || WireCursor.decode(requested.str()).mode == "boot"
     if (first && requested === Json.Null && store.hasRows(replica.id, scope)) {
@@ -165,7 +167,7 @@ internal fun Engine.applyChunk(replica: ReplicaState, requested: Json, page: Jso
         replica.staging[scope.text] = Json.objectOf("digest" to Json.of(ScopeDigest.ZERO.hex))
     }
     replica.cursors[scope.text] = replica.cursorOf(scope)
-    receiveRows(replica, scope, rows, booting && scope.text in replica.staging)
+    receiveRows(replica, scope, rows, hashes, booting && scope.text in replica.staging)
     replica.cursors[scope.text] = replica.cursorOf(scope).with("behind" to Json.of(true))
 }
 internal fun Engine.finishPage(replica: ReplicaState, requested: Json, page: Json, count: Int, appVersion: String): Boolean {
@@ -229,6 +231,7 @@ fun Engine.onPullResponse(request: Json, response: SyncResponse, timing: Request
                 val size = slicing?.chunkRows ?: writerSlices.chunkRows(scope)
                 val to = minOf(rows.size, from + size)
                 val chunk = rows.subList(from, to)
+                val hashes = chunk.map { ScopeDigest.row(it.json) }
                 var started = 0L
                 val applied = write(EngineOperation.pull) { replica ->
                     if (device.active != pulledFor || scope.text in replica.known || selectedScopes?.let { scope !in it } == true) {
@@ -238,7 +241,7 @@ fun Engine.onPullResponse(request: Json, response: SyncResponse, timing: Request
                         outcome = "stale"; return@write null
                     }
                     started = System.nanoTime()
-                    applyChunk(replica, requested, page, chunk, from == 0)
+                    applyChunk(replica, requested, page, chunk, hashes, from == 0)
                     val finish = to == rows.size && finishPage(replica, requested, page, slicing?.settle ?: writerSlices.settleEntries, appVersion)
                     finish
                 }
@@ -286,7 +289,8 @@ fun Engine.onFrame(frame: Json, appVersion: String = "1", replicaID: String = ac
     if (!inline) return@write "pull"
     val page = Json.objectOf("scope" to Json.of(scope.text), "kind" to Json.of("rows"), "rows" to frame.member("rows"),
         "cursor" to Json.of(WireCursor(frame.member("epoch").str(), "live", frame.member("seq").long()).text), "more" to Json.of(false), "seq" to frame.member("seq"), "digest" to frame.member("digest"))
-    applyChunk(replica, record.member("cursor"), page, page.member("rows").arr().map(::Row), true)
+    val rows = page.member("rows").arr().map(::Row)
+    applyChunk(replica, record.member("cursor"), page, rows, rows.map { ScopeDigest.row(it.json) }, true)
     finishPage(replica, record.member("cursor"), page, Int.MAX_VALUE, appVersion)
     "applied"
 }

@@ -1170,6 +1170,8 @@ TEST(gym_import_that_cannot_be_read_is_400_with_the_sentence_that_says_why) {
   outside["sets"][0]["completedAt"] = Json::Value::UInt64(1'699'996'400'001);
   Json::Value unknownExercise = good;
   unknownExercise["sets"][0]["exerciseId"] = "no-such-lift";
+  Json::Value pastBound = good;
+  pastBound["sets"][0]["weightKg"] = 2000.01;
 
   CHECK_EQ(refusal(unknownField),
            std::string(R"({"error":"unknown import field \"joinOpenSession\". An import takes: id, startedAt, )"
@@ -1188,6 +1190,8 @@ TEST(gym_import_that_cannot_be_read_is_400_with_the_sentence_that_says_why) {
            std::string(R"({"error":"sets[0] (set_import01): completedAt must be within the workout interval"})"));
   CHECK_EQ(refusal(unknownExercise),
            std::string(R"({"code":"unknown-exercise","error":"sets[0] (set_import01): no such exercise"})"));
+  CHECK_EQ(refusal(pastBound),
+           std::string(R"({"code":"load-bound","error":"sets[0] (set_import01): weightKg must be from -2000 to 2000 kg"})"));
   Json::Value tooMany = importBody("ses_import01", 1'699'992'800'000, 1'699'996'400'000, {});
   for (int i = 0; i < 201; ++i)
     tooMany["sets"].append(setBody("set_many" + std::to_string(1000 + i), "bench-press", 60, 1'699'993'400'000));

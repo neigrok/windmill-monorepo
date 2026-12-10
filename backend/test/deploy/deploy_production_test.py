@@ -57,8 +57,6 @@ def server_config(environment=".env", state=None):
     if (state or {}).get("composeIgnoresSwitch"):
         switch = {}
     return {"image": env.get("SERVER_IMAGE", "ghcr.io/neigrok/windmill-monorepo:" + env.get("BACKEND_TAG", "latest")), "environment": {
-        "AI_ALLOWANCES_ENABLED": env.get("AI_ALLOWANCES_ENABLED", "false"),
-        "COACH_MAX_OUTPUT_TOKENS": env.get("COACH_MAX_OUTPUT_TOKENS", "2000"),
         "AI_INSTALLATIONS_ENABLED": env.get("AI_INSTALLATIONS_ENABLED", "false"),
         "AI_INSTALLATION_PROXY_MODE": env.get("AI_INSTALLATION_PROXY_MODE", "cloudflare"),
         "AI_INSTALLATION_IP_HMAC_KEY": env.get("AI_INSTALLATION_IP_HMAC_KEY", ""),
@@ -1188,21 +1186,9 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(None, "FAIL required host command unavailable: docker compose\n",
                                               [["compose", "version"]])
 
-    def test_enabled_allowances_and_custom_cap_match_the_running_process_after_readiness(self):
-        with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nCOACH_MAX_OUTPUT_TOKENS=1536\n")
-        self.state(healthFailures=1, healthResponses=["302"])
-        result = self.deploy()
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, PROVISIONED + "\n" + DEPLOYED, ""))
-        self.assertEqual(sum(command[1:6] == ["exec", "-T", "server", "curl", "--silent"]
-                             for command in self.state()["commands"]), 8)
-        self.assertFalse(any(command[-1] == "installation-key-present" for command in self.state()["commands"]))
-        self.assertEqual(list(self.temporary.iterdir()), [])
-
     def test_enabled_installations_require_a_private_key_and_prove_the_running_mode(self):
         with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
+            out.write("AI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
                          (0, PROVISIONED + "\n" + DEPLOYED, ""))
@@ -1211,7 +1197,7 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_enabled_installations_refuse_a_missing_running_key_without_logging_the_configured_key(self):
         with (self.work / "rendered.env").open("a") as out:
-            out.write("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
+            out.write("AI_INSTALLATIONS_ENABLED=true\nAI_INSTALLATION_IP_HMAC_KEY=" + "private_key_canary" * 4 + "\n")
         self.state(serverEnvironment={"AI_INSTALLATION_IP_HMAC_KEY": ""})
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
@@ -1220,7 +1206,7 @@ class DeployProductionTest(unittest.TestCase):
 
     def test_anonymous_ai_refuses_missing_key_or_wrong_proxy_without_disclosing_configuration(self):
         for fields, failure in [
-            ("AI_ALLOWANCES_ENABLED=true\nAI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires allowances and an installation network key"),
+            ("AI_INSTALLATIONS_ENABLED=true\n", "anonymous AI requires an installation network key"),
             ("AI_INSTALLATION_PROXY_MODE=direct\n", "invalid intended installation configuration")]:
             with self.subTest(fields=fields):
                 self.upload_candidate()
@@ -1357,8 +1343,6 @@ class DeployProductionTest(unittest.TestCase):
         for state, failure in [
             ({"serverImage": "PRIVATE_DEPLOY_SECRET"}, "running server image differs from intended image"),
             ({"serverImageId": "sha256:old"}, "running server image differs from intended image"),
-            ({"serverEnvironment": {"AI_ALLOWANCES_ENABLED": "true"}}, "running server AI_ALLOWANCES_ENABLED differs from intended configuration"),
-            ({"serverEnvironment": {"COACH_MAX_OUTPUT_TOKENS": "8000"}}, "running server COACH_MAX_OUTPUT_TOKENS differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATIONS_ENABLED": "true"}}, "running server AI_INSTALLATIONS_ENABLED differs from intended configuration"),
             ({"serverEnvironment": {"AI_INSTALLATION_PROXY_MODE": "direct"}}, "running server AI_INSTALLATION_PROXY_MODE differs from intended configuration"),
             ({"unhealthy": True}, "running server did not advertise the candidate sync compatibility")]:
@@ -1793,12 +1777,15 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertIn("on:\n  workflow_dispatch:\n\npermissions:", backup)
         self.assertIn("group: deploy-vps\n  cancel-in-progress: false", backup)
 
-    def test_workflow_requires_an_image_commit_reachable_from_main(self):
+    def test_workflow_requires_an_image_commit_reachable_from_main_and_no_older_than_the_rollback_floor(self):
         workflow = SCRIPT.parents[2] / ".github/workflows/deploy.yml"
         text = workflow.read_text()
         start = text.index('          if [[ ! "$IMAGE_TAG"')
         end = text.index("          python3 - <<'PY'", start)
         guard = textwrap.dedent(text[start:end])
+        floor = re.search(r"^          IMAGE_FLOOR: ([a-f0-9]{40})$", text, re.MULTILINE).group(1)
+        readme = (SCRIPT.parent / "README.md").read_text()
+        self.assertIn(f"- **Rollback floor**: the oldest image that is safe to run is `{floor[:9]}`", readme)
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         root = Path(directory.name) / "repository"
@@ -1809,18 +1796,24 @@ class DeployWorkflowTest(unittest.TestCase):
             return subprocess.run(["git", *arguments], cwd=root, env=environment, check=True,
                                   capture_output=True, text=True).stdout.strip()
         git("init", "-b", "main")
-        git("commit", "--allow-empty", "-m", "main")
-        main = git("rev-parse", "HEAD")
+        commits = []
+        for name in ("below the floor", "the floor", "main"):
+            git("commit", "--allow-empty", "-m", name)
+            commits.append(git("rev-parse", "HEAD"))
+        below, floor, main = commits
         git("update-ref", "refs/remotes/origin/main", main)
         git("switch", "-c", "unreleased")
         git("commit", "--allow-empty", "-m", "unreleased")
         other = git("rev-parse", "HEAD")
-        for image, code, error in (
-                (main, 0, ""), (other, 1, "Refusing deploy: the selected image commit must be reachable from origin/main.\n"),
-                ("latest", 1, "Refusing deploy: image_tag must be a full commit SHA.\n")):
-            result = subprocess.run(["bash", "-euc", guard], cwd=root,
-                                    env={**environment, "IMAGE_TAG": image}, capture_output=True, text=True)
-            self.assertEqual((result.returncode, result.stdout, result.stderr), (code, "", error))
+        older = (1, "Refusing deploy: the selected image is older than the rollback floor this branch deploys over.\n")
+        for image, image_floor, outcome in (
+                (main, floor, (0, "")), (floor, floor, (0, "")), (below, floor, older), (main, "f" * 40, older),
+                (other, floor, (1, "Refusing deploy: the selected image commit must be reachable from origin/main.\n")),
+                ("latest", floor, (1, "Refusing deploy: image_tag must be a full commit SHA.\n"))):
+            with self.subTest(image=image, floor=image_floor):
+                result = subprocess.run(["bash", "-euc", guard], cwd=root, capture_output=True, text=True,
+                                        env={**environment, "IMAGE_TAG": image, "IMAGE_FLOOR": image_floor})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
     def test_the_render_names_the_commit_with_each_units_inputs_and_leaves_the_release_to_the_backends_commit(self):
         root = SCRIPT.parents[2]
@@ -1883,7 +1876,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
                    "services/analytics/crates/service/src/main.rs",
                    "packages/api-contract/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
-                   "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog.json",
+                   "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
                    "packages/api-contract/roadmap-addresses.json", "packages/api-contract/subscriptions/feed.json",
                    "packages/api-contract/ai/wire/call.json", "packages/api-contract/domain-kit/vector.json",
                    "web/src/main.js", ".github/workflows/backend.yml", ".github/workflows/deploy.yml",
@@ -1908,7 +1901,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/embedder/server.js", {"BACKEND"}),
             ("packages/api-contract/sync/gym.registry.json", {"BACKEND"}),
             ("packages/api-contract/sync/corpus/case.json", {"BACKEND"}),
-            ("packages/api-contract/gym/catalog.json", {"BACKEND"}),
+            ("packages/api-contract/gym/catalog-3.json", {"BACKEND"}),
             ("packages/api-contract/roadmap-addresses.json", {"BACKEND"}),
             ("packages/api-contract/subscriptions/feed.json", {"BACKEND"}),
             (".github/workflows/backend.yml", {"BACKEND", "SUBSCRIPTIONS", "AI", "ANALYTICS"}),
@@ -2215,7 +2208,7 @@ class DeployWorkflowTest(unittest.TestCase):
         root = SCRIPT.parents[2]
         workflow = (root / ".github/workflows/backend.yml").read_text()
         probes = [line for line in workflow.splitlines() if "curl " in line and "/v1/sync/hello" in line]
-        self.assertEqual(len(probes), 3)
+        self.assertEqual(len(probes), 2)
         versions = [int(re.search(r"Sync-Schema: (\d+)", line).group(1)) for line in probes]
         registries = [json.loads(path.read_text()) for path in (root / "packages/api-contract/sync").glob("*.registry.json")]
         minimum = max(registry["minVersion"] for registry in registries)

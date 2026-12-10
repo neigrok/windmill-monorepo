@@ -1,6 +1,7 @@
 package works.windmill.sync.engine
 
 import java.security.SecureRandom
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlinx.coroutines.channels.BufferOverflow
@@ -97,7 +98,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     }
     private fun publishStatus() {
         if (closed) return
-        version++; changes.tryEmit(Invalidation(version, emptySet(), operation = EngineOperation.sync,
+        version++; publish(Invalidation(version, emptySet(), operation = EngineOperation.sync,
             replica = device.current().id, account = device.current().account))
     }
     internal val observation by lazy { ObservationHub(this) }
@@ -140,6 +141,12 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     internal data class Invalidation(val version: Long, val records: Set<Pair<ScopeRef, RecordKey>>, val full: Boolean = false, val scopes: Set<ScopeRef> = emptySet(), val firstPullScopes: Set<ScopeRef> = emptySet(), val operation: EngineOperation = EngineOperation.commit,
         val replica: String? = null, val account: String? = null)
     internal val changes = MutableSharedFlow<Invalidation>(replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    // Hear each change under the lock, as the write that made it turns durable and before any collector of `changes` can, so what a change starts over lands as it is made. A listener must not block; one that throws is filed as `sync`, and the change still reaches the next listener and the collectors, its write durable.
+    internal val changeListeners = CopyOnWriteArrayList<(Invalidation) -> Unit>()
+    private fun publish(change: Invalidation) {
+        for (listener in changeListeners) try { listener(change) } catch (_: Exception) { report(EngineOperation.sync, EngineOutcome.failure) }
+        changes.tryEmit(change)
+    }
     // A null closes the collectors. A collector hears what commits after it subscribes; §7.12 holds no change for one that was not there.
     private val replicaChanges = MutableSharedFlow<ActiveReplicaChange?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
     private val replicaRebinds = MutableSharedFlow<String?>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -184,12 +191,11 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                 device = device.copy()
                 writing = true
                 var durable = false
-                var deviceChanged = false
+                lateinit var change: DeviceChange
                 try {
                     val result = store.transaction { body(device.current()).also {
-                        val next = device.json()
-                        deviceChanged = next != before.json()
-                        if (deviceChanged) store.metadata(next)
+                        change = DeviceChange(before, device)
+                        if (!change.isEmpty) store.metadata(change)
                     } }
                     durable = true
                     crashCountdown?.let { left ->
@@ -197,18 +203,15 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                         if (left == 1) throw EngineCrash()
                     }
                     activeNow = device.active
-                    val previous = before.replicas.flatMap { it.outbox }.associate { it.id to it.json }
-                    val current = device.replicas.flatMap { it.outbox }.associate { it.id to it.json }
-                    val modified = (previous.keys + current.keys).filter { previous[it] != current[it] }
-                        .flatMap { id -> listOfNotNull(previous[id], current[id]) }.map(::Entry)
+                    val modified = change.entries()
                     val activeChanged = before.active != device.active
                     val oldCursors = before.replicas.firstOrNull { it.id == before.active }?.cursors.orEmpty()
                     val newCursors = device.current().cursors
                     val cursorScopes = (oldCursors.keys + newCursors.keys).filter { oldCursors[it] != newCursors[it] }.map(::ScopeRef).toSet()
-                    val changed = deviceChanged || changedRows.isNotEmpty() || changedScopes.isNotEmpty() || scopesBefore != selectedScopes || openedBefore != openedScopes
+                    val changed = !change.isEmpty || changedRows.isNotEmpty() || changedScopes.isNotEmpty() || scopesBefore != selectedScopes || openedBefore != openedScopes
                     if (changed) {
                         version++
-                        changes.tryEmit(Invalidation(version, modified.flatMap { entry -> entry.effects.flatMap { effect -> effect.deltas.map { effect.scope to it.key } } }.toSet() + changedRows,
+                        publish(Invalidation(version, modified.flatMap { entry -> entry.effects.flatMap { effect -> effect.deltas.map { effect.scope to it.key } } }.toSet() + changedRows,
                             activeChanged || operation == EngineOperation.lifecycle || operation == EngineOperation.subscription, scopes = changedScopes.toSet(), firstPullScopes = cursorScopes, operation = operation,
                             replica = device.current().id, account = device.current().account))
                     }
@@ -226,14 +229,17 @@ class Engine internal constructor(val registry: Registry, internal val store: En
                 } catch (failure: Throwable) {
                     // The transaction is durable. Reopening its snapshot must see it, even when the process dies before publication.
                     if (failure is EngineCrash && durable) throw failure
-                    device = before
-                    actor = actorBefore
-                    selectedScopes = scopesBefore
-                    openedScopes = openedBefore
-                    seats = seatsBefore
-                    while (events.size > eventsBefore) events.removeAt(events.lastIndex)
-                    while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
-                    while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
+                    // Memory stays what the store holds: a failure after the commit keeps what it committed, one before returns to the device it started from.
+                    if (!durable) {
+                        device = before
+                        actor = actorBefore
+                        selectedScopes = scopesBefore
+                        openedScopes = openedBefore
+                        seats = seatsBefore
+                        while (events.size > eventsBefore) events.removeAt(events.lastIndex)
+                        while (diagnostics.size > diagnosticsBefore) diagnostics.removeAt(diagnostics.lastIndex)
+                        while (ended.size > endedBefore) ended.removeAt(ended.lastIndex)
+                    }
                     if (failure is StoreFailure) throw fileFailure(CommitFailure(CommitFailure.Kind.storeFailure, "transaction"), EngineOperation.storage, "store-failure")
                     if (failure is ReplicaChanged) telemetry.offer(operation, EngineOutcome.refused, CommitFailure.Kind.notWritable.wire)
                     else if (failure is ProductHookFailure) fileFailure(failure, EngineOperation.hook)
@@ -364,23 +370,37 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     }.catch { failure ->
         if (failure !is CommitFailure || failure.kind != CommitFailure.Kind.notWritable || lock.withLock { !closed }) throw failure
     }
-    // The outbox deltas a scope's records draw, by record, in commit order: a view over many records
-    // indexes the outbox once instead of walking it for each record.
-    internal fun outboxDeltas(replica: ReplicaState, scope: ScopeRef): Map<RecordKey, List<OutboxDelta>> =
-        replica.entries().flatMap { entry -> entry.activeDeltas(scope).map { OutboxDelta(entry, it) } }.groupBy { it.delta.key }
     internal fun outboxDeltas(replica: ReplicaState, scope: ScopeRef, key: RecordKey): List<OutboxDelta> =
         replica.entries().flatMap { entry -> entry.activeDeltas(scope).filter { it.key == key }.map { OutboxDelta(entry, it) } }
+    internal fun sources(replica: ReplicaState, scope: ScopeRef, key: RecordKey) = RecordSources(key, store.row(replica.id, scope, key), outboxDeltas(replica, scope, key))
+    // A scope's records, those of `type` given one, in key order, each with what its views join: one read of the stored rows and one pass
+    // over the outbox, its deltas grouped by record. With `field` and `id`, the stored records are those whose `field` references `id`, and
+    // the outbox gives every record of `type`, which a view of the reference filters: a record only the outbox names there may hold a row
+    // that points elsewhere, so that row is read by its key, as a view of one record reads it.
+    internal fun sources(replica: ReplicaState, scope: ScopeRef, type: String? = null, field: String? = null, id: RecordID? = null): List<RecordSources> {
+        val matching = if (type != null && field != null && id != null) store.matching(replica.id, scope, type, field, id) else null
+        val rows = matching ?: store.rows(replica.id, scope, type)
+        // A record by its type and its id's JCS, taken once: what groups its deltas, finds its row and orders it as RecordKey orders.
+        val outbox = LinkedHashMap<Pair<String, String>, MutableList<OutboxDelta>>()
+        for (entry in replica.entries()) for (delta in entry.activeDeltas(scope)) if (type == null || delta.key.type == type)
+            outbox.getOrPut(delta.key.type to delta.key.id.text) { mutableListOf() }.add(OutboxDelta(entry, delta))
+        if (outbox.isEmpty()) return rows.map { RecordSources(it.key, it, emptyList()) }
+        val records = rows.map { row -> (row.key.type to row.key.id.text).let { name -> name to RecordSources(row.key, row, outbox.remove(name).orEmpty()) } } +
+            outbox.map { (name, deltas) -> deltas.first().delta.key.let { key -> name to RecordSources(key, matching?.let { store.row(replica.id, scope, key) }, deltas) } }
+        return records.sortedWith { (a, _), (b, _) -> if (a.first == b.first) compareBytes(a.second, b.second) else compareBytes(a.first, b.first) }.map { it.second }
+    }
+    internal fun view(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet()) =
+        view(sources(replica, scope, key), mode, gone)
     // A pending delta draws with only the fields and texts its type declares (§7.6): one a write queued under another registry holds is never
     // drawn, so it never meets the one a confirmed row keeps.
-    internal fun view(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet(),
-        outbox: List<OutboxDelta> = outboxDeltas(replica, scope, key)): Record? {
-        val row = store.row(replica.id, scope, key)
+    internal fun view(record: RecordSources, mode: ViewMode, gone: Set<Delta> = emptySet()): Record? {
+        val (key, row) = record
         var lattice = row?.lattice ?: Lattice()
         val texts = row?.texts?.mapValues { TextValueState(it.value.text, it.value.merged, false) }?.toMutableMap() ?: mutableMapOf()
         val serials = row?.serials?.toMutableMap() ?: mutableMapOf()
         var exists = row != null
         var pending = false; var held = false
-        for ((entry, written) in outbox) {
+        for ((entry, written) in record.outbox) {
             if (written in gone) continue
             held = held || entry.state == "held"
             if (entry.state == "held" && mode == ViewMode.stored) continue
@@ -395,16 +415,13 @@ class Engine internal constructor(val registry: Registry, internal val store: En
             texts.mapValues { TextValue(it.value.text, it.value.merged, it.value.pending) }, serials, row?.rc, row?.ru,
             isVisible(registry.type(key.type), lattice, texts), pending, held)
     }
-    internal fun latticeView(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet(),
-        outbox: List<OutboxDelta> = outboxDeltas(replica, scope, key)): Lattice? {
-        var lattice = store.row(replica.id, scope, key)?.lattice
-        for ((entry, delta) in outbox) if ((mode == ViewMode.drawn || entry.state != "held") && delta !in gone)
-            lattice = Join.record(registry.type(key.type), lattice ?: Lattice(), delta.declaredIn(registry).lattice)
+    internal fun latticeView(replica: ReplicaState, scope: ScopeRef, key: RecordKey, mode: ViewMode, gone: Set<Delta> = emptySet()) =
+        latticeView(sources(replica, scope, key), mode, gone)
+    internal fun latticeView(record: RecordSources, mode: ViewMode, gone: Set<Delta> = emptySet()): Lattice? {
+        var lattice = record.row?.lattice
+        for ((entry, delta) in record.outbox) if ((mode == ViewMode.drawn || entry.state != "held") && delta !in gone)
+            lattice = Join.record(registry.type(record.key.type), lattice ?: Lattice(), delta.declaredIn(registry).lattice)
         return lattice
-    }
-    internal fun keys(replica: ReplicaState, scope: ScopeRef, type: String, field: String? = null, id: RecordID? = null): Set<RecordKey> {
-        val rows = if (field != null && id != null) store.matching(replica.id, scope, type, field, id) else store.rows(replica.id, scope, type)
-        return rows.map { it.key }.toSet() + replica.entries().flatMap { it.activeDeltas(scope) }.filter { it.key.type == type }.map { it.key }
     }
     // `minted` holds the identities already drawn in its scope, which an act's reservations share across its readers.
     internal inner class Reader(private val replicaState: ReplicaState, private val scope: ScopeRef, override val now: Long,
@@ -433,9 +450,7 @@ class Engine internal constructor(val registry: Registry, internal val store: En
         fun list(type: String, mode: ViewMode, field: String? = null, id: RecordID? = null): List<Record> = checked {
             lives(type)
             if (field != null && registry.type(type)?.fields?.get(field)?.ref == null) throw CommitFailure.malformed("reference-field")
-            val outbox = outboxDeltas(replicaState, scope)
-            keys(replicaState, scope, type, field, id).sorted().mapNotNull { view(replicaState, scope, it, mode, outbox = outbox[it].orEmpty()) }
-                .filter { it.isVisible && (field == null || it.values[field] == id?.json) }
+            sources(replicaState, scope, type, field, id).mapNotNull { view(it, mode) }.filter { it.isVisible && (field == null || it.values[field] == id?.json) }
         }
         override fun confirmed(type: String, id: RecordID): Record? = checked {
             lives(type)
@@ -483,19 +498,17 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     }
     // A scope's records as a view shows them, by key: each in its view form (the lattice with its stamps, texts as their text, serials)
     // beside the record a reader sees.
-    internal fun viewRecords(replica: ReplicaState, scope: ScopeRef, mode: ViewMode): Map<RecordKey, Pair<Json, Record>> {
-        val allKeys = store.rows(replica.id, scope).map { it.key }.toSet() + replica.entries().flatMap { it.activeDeltas(scope) }.map { it.key }
-        val outbox = outboxDeltas(replica, scope)
-        return allKeys.sorted().mapNotNull { key ->
-            val record = view(replica, scope, key, mode, outbox = outbox[key].orEmpty()) ?: return@mapNotNull null
-            val lattice = latticeView(replica, scope, key, mode, outbox = outbox[key].orEmpty()) ?: Lattice()
+    internal fun viewRecords(replica: ReplicaState, scope: ScopeRef, mode: ViewMode): Map<RecordKey, Pair<Json, Record>> =
+        sources(replica, scope).mapNotNull { sources ->
+            val key = sources.key
+            val record = view(sources, mode) ?: return@mapNotNull null
+            val lattice = latticeView(sources, mode) ?: Lattice()
             key to (Json.Obj(buildList {
                 add("t" to Json.of(key.type)); add("id" to key.id.json); addAll(lattice.json.obj().toList())
                 if (record.texts.isNotEmpty()) add("x" to Json.Obj(record.texts.map { it.key to Json.of(it.value.text) }))
                 if (record.serials.isNotEmpty()) add("v" to Json.Obj(record.serials.toList()))
             }) to record)
         }.toMap()
-    }
     fun sweepReleased(limit: Int = 128): Boolean = write(EngineOperation.storage) { store.sweepReleased(limit) }
     fun ended(): List<Json> = lock.withLock { ended.toList() }
     fun failNextCommit() = lock.withLock { (store as? MemoryStore ?: error("memory-store-required")).failNextCommit = true }

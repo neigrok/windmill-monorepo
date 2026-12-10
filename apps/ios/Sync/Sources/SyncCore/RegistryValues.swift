@@ -104,9 +104,11 @@ extension Registry {
   // registry holds never meets the one a confirmed row keeps. A type the registry does not declare draws as written.
   public func declared(_ delta: Delta) -> Delta {
     guard let definition = type(delta.key.type) else { return delta }
+    let undeclared = { (name: String) in definition.field(name) == nil }
+    guard delta.lattice.fields.keys.contains(where: undeclared) || delta.texts.keys.contains(where: undeclared) else { return delta }
     var drawn = delta
-    drawn.lattice.fields = delta.lattice.fields.filter { definition.field($0.key) != nil }
-    drawn.texts = delta.texts.filter { definition.field($0.key) != nil }
+    drawn.lattice.fields = delta.lattice.fields.filter { !undeclared($0.key) }
+    drawn.texts = delta.texts.filter { !undeclared($0.key) }
     return drawn
   }
 

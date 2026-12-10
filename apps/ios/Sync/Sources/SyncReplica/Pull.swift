@@ -29,6 +29,20 @@ public enum PullStep: Sendable, Hashable {
   case page(PullPage, requested: String?, chunk: PageChunk)
 }
 
+// What a step of a pull answer did in its transaction: a page's outcome, nil for a chunk before its page's last and for a
+// step that is no page; whether entries the page's cursor covers are left to settle; and the scopes it leaves to pull.
+public struct AppliedStep: Sendable, Hashable {
+  public let outcome: PageOutcome?
+  public let unsettled: Bool
+  public let next: [ScopeRef]
+
+  public init(outcome: PageOutcome?, unsettled: Bool, next: [ScopeRef] = []) {
+    self.outcome = outcome
+    self.unsettled = unsettled
+    self.next = next
+  }
+}
+
 // §7.5 step 2 the rows of a page one transaction applies, in page order, the last settling `settles`; a whole page is one.
 public struct PageChunk: Sendable, Hashable {
   public let rows: Range<Int>
@@ -59,9 +73,12 @@ public struct PageChunk: Sendable, Hashable {
   }
 }
 
-// §7.5 steps 1–2 a pull answer's transactions in order: the sample, then a 401's pause or a 200's epoch and pages, each chunk cut as taken.
+// §7.5 steps 1–2 a pull answer's transactions in order: the sample, then a 401's pause or a 200's epoch and pages, each chunk cut as
+// taken, and the whole pages that fit the writer slice joining a page's last chunk.
 public struct PullSteps: Sendable {
   enum Part: Sendable {
+    // A step taken as it is, in a transaction of its own: a sample, a pause or an epoch, or a page chunk of a transaction
+    // that failed.
     case step(PullStep)
     // A page whose rows from `row` on are not yet taken.
     case page(PullPage, requested: String?, row: Int)
@@ -81,6 +98,40 @@ public struct PullSteps: Sendable {
       if chunk.isLast { parts.removeFirst() } else { parts[0] = .page(page, requested: requested, row: chunk.rows.upperBound) }
       return .page(page, requested: requested, chunk: chunk)
     }
+  }
+
+  // The next transaction: a step taken as it is alone; a page's next chunk as `next` cuts it; and after a page's last chunk
+  // the whole pages that follow, as many as `sizes` gives pages that join one, while their rows and the chunk's fill the
+  // transaction no more than one chunk of each scope's rows would.
+  public mutating func nextTransaction(sizes: WriterSlices, settles: Int) -> [PullStep]? {
+    let joinable = if case .page? = parts.first { true } else { false }
+    guard let first = next(sizes: sizes, settles: settles) else { return nil }
+    guard joinable, case .page(let page, _, let chunk) = first, chunk.isLast else { return [first] }
+    let fill = { (chunk: PageChunk, scope: ScopeRef) in Double(chunk.rows.count) / Double(sizes.size(.chunk(scope))) }
+    var steps = [first]
+    var filled = fill(chunk, page.scope)
+    while steps.count - 1 < sizes.size(.pages), case .page(let page, let requested, let row)? = parts.first {
+      let whole = PageChunk(of: page, from: row, size: .max, settles: settles)
+      let filling = filled + fill(whole, page.scope)
+      guard filling <= 1 else { break }
+      parts.removeFirst()
+      steps.append(.page(page, requested: requested, chunk: whole))
+      filled = filling
+    }
+    return steps
+  }
+
+  // The steps a transaction left unapplied, taken again next, in their order.
+  public mutating func putBack(_ steps: some Collection<PullStep>) {
+    parts.insert(contentsOf: steps.map { step in
+      guard case .page(let page, let requested, let chunk) = step else { return Part.step(step) }
+      return Part.page(page, requested: requested, row: chunk.rows.lowerBound)
+    }, at: 0)
+  }
+
+  // The steps of a transaction that failed, taken again next in their order, each in a transaction of its own.
+  public mutating func retryApart(_ steps: [PullStep]) {
+    parts.insert(contentsOf: steps.map(Part.step), at: 0)
   }
 
   // A chunk of `scope`'s page failed its check, so nothing more of the page applies (§7.5 step 2).
@@ -141,6 +192,22 @@ public struct PageApplier: Sendable {
                     waiting: waiting)
   }
 
+  // What a plan of `scopes` reads: each tree and overlay scope's governing record, whose entries say whether it waits.
+  public func reads(planning scopes: [ScopeRef]) -> [ScopeRef: RowSelection] {
+    var reads: [ScopeRef: RowSelection] = [:]
+    for governing in scopes.compactMap(registry.governingRecord(of:)) {
+      reads[governing.scope, default: RowSelection()].keys.insert(governing.key)
+    }
+    return reads
+  }
+
+  // What a plan reads of the outbox beside the entries its reads touch: for scopes pulled apart, the acked entries, whose
+  // joined predictions say which scopes go alone.
+  public func entries(planning joined: JoinedPull) -> EntrySelection {
+    guard case .apart = joined else { return EntrySelection() }
+    return EntrySelection(acked: true)
+  }
+
   // §7.9: a subscribed scope is pulled, and followed live, unless the replica knows it gone or not found, or it waits
   // for its governing record's create.
   public func pulls(_ scope: ScopeRef, in replica: LoadedReplica) -> Bool {
@@ -169,8 +236,8 @@ public struct PageApplier: Sendable {
   // §7.5: what a page's transaction leaves to pull at once. Its own scope after a stale or reset page, after the last
   // chunk of a page short of its head or whose digest check reset the cursor, and after a not-found ignored while the
   // governing create waits; and the tree and overlay scopes an alive governing row of its chunk brought back (§7.9).
-  // `outcome` is nil for a chunk before the last; `before` is the replica as the chunk found it.
-  public func next(after page: PullPage, chunk: PageChunk, _ outcome: PageOutcome?, from before: LoadedReplica,
+  // `outcome` is nil for a chunk before the last; `knownBefore` is what the replica knew of scopes as the chunk found it.
+  public func next(after page: PullPage, chunk: PageChunk, _ outcome: PageOutcome?, knownBefore: [ScopeRef: KnownKind],
                    in replica: LoadedReplica) -> [ScopeRef] {
     switch outcome {
     case .stale?, .reset?: return [page.scope]
@@ -179,29 +246,29 @@ public struct PageApplier: Sendable {
     case .applied?, nil:
       guard case .rows(let rows) = page.body else { return [] }
       let again = outcome == .applied && (rows.more || replica.cursors[page.scope]?.cursor == nil)
-      return (again ? [page.scope] : []) + rejoins(Array(rows.rows[chunk.rows]), in: before)
+      return (again ? [page.scope] : []) + rejoins(Array(rows.rows[chunk.rows]), known: knownBefore)
     }
   }
 
   // What a frame leaves to pull: its own scope when it was not admitted, its digest check reset the cursor, or it was a
   // not-found ignored while the governing create waits; and the scopes an alive governing row of an applied change
   // brought back.
-  public func next(after frame: LiveFrame, _ outcome: FrameOutcome, from before: LoadedReplica, in replica: LoadedReplica) -> [ScopeRef] {
+  public func next(after frame: LiveFrame, _ outcome: FrameOutcome, knownBefore: [ScopeRef: KnownKind], in replica: LoadedReplica) -> [ScopeRef] {
     switch (outcome, frame) {
     case (.pull, .change(let change)): return [change.scope]
     case (.ignored, .notFound(let scope, _)): return awaitsGoverningCreate(scope, in: replica) ? [scope] : []
     case (.applied, .change(let change)):
       let again = replica.cursors[change.scope]?.cursor == nil
-      return (again ? [change.scope] : []) + rejoins(change.rows ?? [], in: before)
+      return (again ? [change.scope] : []) + rejoins(change.rows ?? [], known: knownBefore)
     default: return []
     }
   }
 
-  // §7.9: the tree and overlay scopes the replica knows not found whose governing record `rows` holds alive. The answer
-  // that recorded each is stale (a restore, then a create re-sent after it), so the rows delete the record, and the
-  // scopes rejoin the subscription set.
-  public func rejoins(_ rows: [Row], in replica: LoadedReplica) -> [ScopeRef] {
-    rows.filter(\.isAlive).flatMap(governed).filter { replica.known[$0] == .notFound }
+  // §7.9: the tree and overlay scopes `known` holds not found whose governing record `rows` holds alive. The answer that
+  // recorded each is stale (a restore, then a create re-sent after it), so the rows delete the record, and the scopes
+  // rejoin the subscription set.
+  public func rejoins(_ rows: [Row], known: [ScopeRef: KnownKind]) -> [ScopeRef] {
+    rows.filter(\.isAlive).flatMap(governed).filter { known[$0] == .notFound }
   }
 
   // The tree and overlay scopes a row of the governing type governs; none for any other row.
@@ -273,7 +340,7 @@ public struct PageApplier: Sendable {
         return EntrySelection(scopes: ends(of: step))
       }
       return EntrySelection(
-        covered: CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast), scopes: ends(of: step))
+        covered: [CoveredEntries(scope: page.scope, epoch: cursor.epoch, cleanSeq: cleanSeq, limit: chunk.settles.onePast)], scopes: ends(of: step))
     }
   }
 
@@ -286,7 +353,7 @@ public struct PageApplier: Sendable {
   // What of the outbox a frame reads (§7.5 step 3): a change what it settles and one more, the entries of the scopes it ends, never every entry.
   public func entries(of frame: LiveFrame, settling count: Int) -> EntrySelection {
     guard case .change(let change) = frame else { return EntrySelection(scopes: ends(of: frame)) }
-    return EntrySelection(covered: CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast),
+    return EntrySelection(covered: [CoveredEntries(scope: change.scope, epoch: change.epoch, cleanSeq: change.seq, limit: count.onePast)],
                           scopes: ends(of: frame))
   }
 
@@ -298,7 +365,7 @@ public struct PageApplier: Sendable {
   // What a settling slice of `scope` reads: the first `count` entries its stored cursor covers, and one more.
   public func entries(settling scope: ScopeRef, count: Int, in replica: LoadedReplica) -> EntrySelection {
     guard let cleanSeq = replica.cursors[scope]?.cleanSeq, let epoch = replica.meta.serverEpoch else { return EntrySelection() }
-    return EntrySelection(covered: CoveredEntries(scope: scope, epoch: epoch, cleanSeq: cleanSeq, limit: count.onePast))
+    return EntrySelection(covered: [CoveredEntries(scope: scope, epoch: epoch, cleanSeq: cleanSeq, limit: count.onePast)])
   }
 
   public func reads(of frame: LiveFrame) -> [ScopeRef: RowSelection] {
@@ -401,8 +468,8 @@ public struct PageApplier: Sendable {
       return (.notFound, false)
     case .rows(let rows):
       guard let cursor = Cursor(decoding: rows.cursor) else { throw JSONError.shape("the page cursor \(rows.cursor) does not decode") }
-      try applyChunk(Array(rows.rows[chunk.rows]), of: scope, first: chunk.isFirst, requestedUnder: requested, record: &record,
-                     to: &replica)
+      try applyChunk(rows.rows[chunk.rows], hashed: rows.rowDigests[chunk.rows], of: scope, first: chunk.isFirst, requestedUnder: requested,
+                     record: &record, to: &replica)
       guard chunk.isLast else {
         replica.apply(.putCursor(scope, record))
         return (nil, false)
@@ -413,16 +480,20 @@ public struct PageApplier: Sendable {
     }
   }
 
-  // A chunk's rows into staging or the confirmed rows, `behind` until the last; a null-cursor page's first chunk restages.
-  func applyChunk(_ rows: [Row], of scope: ScopeRef, first: Bool, requestedUnder requested: String?, record: inout CursorRecord,
-                  to replica: inout LoadedReplica) throws {
+  // A chunk's rows, each with its hash, into staging or the confirmed rows, `behind` until the last; a null-cursor page's first
+  // chunk restages.
+  func applyChunk(_ rows: ArraySlice<Row>, hashed hashes: ArraySlice<ScopeDigest>, of scope: ScopeRef, first: Bool,
+                  requestedUnder requested: String?, record: inout CursorRecord, to replica: inout LoadedReplica) throws {
+    precondition(rows.count == hashes.count, "each row of a chunk comes with its hash")
     record.behind = true
     replica.apply(.putCursor(scope, record))
     if first && requested == nil && !replica.rows(scope).isEmpty { replica.apply(.beginStaging(scope)) }
     let booting = requested == nil || requested.flatMap(Cursor.init(decoding:))?.mode == .boot
     let staged = booting && replica.staging[scope] != nil
     var digest = staged ? replica.staging[scope]!.digest : record.digest
-    for row in rows { digest = try receive(row, into: scope, staged: staged, digest: digest, in: &replica) }
+    for (row, hash) in zip(rows, hashes) {
+      digest = try receive(row, hashed: hash, into: scope, staged: staged, digest: digest, in: &replica)
+    }
     if staged { replica.apply(.stagingDigest(scope, digest)) } else { record.digest = digest }
     let stamps = rows.flatMap(\.stamps)
     replica.update { meta in
@@ -456,8 +527,10 @@ public struct PageApplier: Sendable {
 
   // A row replaces the stored one by seq (§3.4); a dead row deletes it, a dead derived row adds a spent id, and a dead
   // governing record makes its tree and overlay known gone, which §7.1 step 2 refuses, and ends them for the outbox. An
-  // alive governing record deletes a not-found record of either (`rejoins`). The target's digest after the row.
-  func receive(_ row: Row, into scope: ScopeRef, staged: Bool, digest: ScopeDigest, in replica: inout LoadedReplica) throws -> ScopeDigest {
+  // alive governing record deletes a not-found record of either (`rejoins`). The target's digest after the row, whose own hash
+  // `hash` is; the stored row it replaces is hashed here.
+  func receive(_ row: Row, hashed hash: ScopeDigest, into scope: ScopeRef, staged: Bool, digest: ScopeDigest,
+               in replica: inout LoadedReplica) throws -> ScopeDigest {
     let previous = staged ? replica.staging[scope]!.rows.row(row.key) : replica.rows(scope).row(row.key)
     if let previous, row.seq < previous.seq { return digest }
     guard row.isAlive else {
@@ -471,11 +544,11 @@ public struct PageApplier: Sendable {
         try replica.endProjections(in: governed)
       }
       if previous != nil { replica.apply(staged ? .deleteStagedRow(scope, row.key) : .deleteRow(scope, row.key)) }
-      return digest.replacing(previous?.json, with: nil)
+      return digest - ScopeDigest(row: previous?.json)
     }
-    for rejoined in rejoins([row], in: replica) { replica.apply(.deleteKnown(rejoined)) }
+    for rejoined in rejoins([row], known: replica.known) { replica.apply(.deleteKnown(rejoined)) }
     replica.apply(staged ? .putStagedRow(scope, row) : .putRow(scope, row))
-    return digest.replacing(previous?.json, with: row.json)
+    return digest - ScopeDigest(row: previous?.json) + hash
   }
 
   // §7.5 step 4: a match clears mismatchReset; a first mismatch resets the scope; a second stops checks at this app

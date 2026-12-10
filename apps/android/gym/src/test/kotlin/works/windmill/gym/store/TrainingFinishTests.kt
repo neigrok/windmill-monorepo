@@ -21,7 +21,15 @@ import works.windmill.gym.spelled
 import works.windmill.gym.presentation.*
 import works.windmill.gym.net.FakeGymRest
 import works.windmill.platform.telemetry.Telemetry
+import works.windmill.sync.api.Change
+import works.windmill.sync.api.CommitOutcome
+import works.windmill.sync.api.Gesture
+import works.windmill.sync.api.NewID
+import works.windmill.sync.api.RecordID
+import works.windmill.sync.core.Json
+import works.windmill.sync.core.ScopeRef
 import works.windmill.sync.engine.*
+import works.windmill.sync.schema.Gym
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -45,6 +53,48 @@ class TrainingFinishTests {
             assertTrue("$closed", closed is FinishOutcome.Closed)
             assertEquals(last.completedAtMs, (closed as FinishOutcome.Closed).session.finishedAtMs)
             assertEquals(last.completedAtMs, room.training.session(closed.session.id)!!.session.finishedAtMs)
+        }
+    }
+
+    // A signed-out workout holding a set an older build stored past the load bound is kept at sign-in, finished or open: the
+    // sign-in goes through, nothing reports a failure, and each such set waits on this phone to be fixed.
+    @Test fun aSignedOutSetPastTheBoundIsKeptAtSignInAndNothingFails() = runTest {
+        val failures = mutableListOf<String>()
+        val events = mutableListOf<Pair<String, Map<String, String>>>()
+        val telemetry = object : Telemetry {
+            override fun event(name: String, properties: Map<String, String>) { events += name to properties }
+            override fun failure(operation: String, error: Throwable, properties: Map<String, String>) { failures += operation }
+        }
+        EngineRoomFixture(tmp.newFolder(), backgroundScope, telemetry = telemetry).use { room ->
+            fun storePastBound(id: String, sessionId: String, weightKg: Double) = assertTrue(room.engine.commit(ScopeRef(Gym.scope), Gesture(listOf(
+                Change.create(Gym.Types.set, NewID.Given(RecordID(id)), mapOf("sessionId" to Json.of(sessionId), "exerciseId" to Json.of("bench-press"),
+                    "weightKg" to Json.of(weightKg), "reps" to Json.of(5), "note" to Json.of(""), "completedAt" to Json.of(room.now - 1)))))) is CommitOutcome.Committed)
+            room.select(null)
+            val finished = room.startExternalWorkout().id
+            room.store.workout.choose("bench-press")
+            room.store.workout.logSet(80.0, 5)
+            room.now += 1_000
+            storePastBound("setPastBound01", finished, 2000.01)
+            room.store.refreshEngine()
+            room.now += 60_000
+            assertTrue(room.store.workout.finish() is FinishOutcome.Closed)
+            room.now += 60_000
+            val open = room.startExternalWorkout().id
+            room.now += 1_000
+            storePastBound("setPastBound02", open, -1e300)
+            room.store.refreshEngine()
+            room.store.prepareEngineTransition()
+
+            assertTrue(room.training.prepareAdoption(telemetry))
+            assertTrue(room.engine.signIn("alice", mapOf("gym" to false)).member("complete").bool())
+            room.selected = "alice"
+            room.store.connect(room.account())
+            room.training.reconcileImports()
+
+            assertEquals(emptyList<String>(), failures)
+            val kept = room.training.imports.refusals().flatMap { refusal -> refusal.sets.map { it.id } } +
+                room.training.imports.operations().map { it.entry.set.id }
+            assertTrue("$kept", kept.containsAll(listOf("setPastBound01", "setPastBound02")))
         }
     }
 

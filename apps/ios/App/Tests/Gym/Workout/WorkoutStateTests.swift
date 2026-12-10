@@ -14,6 +14,35 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
+// A start an older build queued: it names no `joinOpenSession`, so the server would join it to a workout already open.
+struct OlderBuildStart: Action {
+  struct Command: ServerCommand {
+    static let name = Gym.Commands.start
+    static let specs: [any ValueSpec] = []
+    let args: [String: JSON]
+  }
+  let id: ID<Session>
+  let at: Instant
+  var scope: ScopeRef { Gym.scope }
+  func load(_ read: Reader) throws -> Moment { read.moment }
+  func decide(_ moment: Moment, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    .write(try Plan(running: Command(args: ["id": id.json, "startedAt": .of(at)]),
+                    predicting: [.create(Session.self, id, Session(id: id, startedAt: at).fields)]))
+  }
+}
+
+// A set an older build stored past the load bound, written as that build wrote it: no rule of this build stands in its way.
+struct StorePastBound: Action {
+  let set: TrainingSet
+  var scope: ScopeRef { Gym.scope }
+  func load(_ read: Reader) throws -> Moment { read.moment }
+  func decide(_ moment: Moment, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    var plan = Plan()
+    plan.create(try Valid(set, at: moment))
+    return .write(plan)
+  }
+}
+
 @Suite(.serialized) @MainActor struct WorkoutStateTests {
   let start = Instant(ms: 1_790_424_000_000)
   var first: ID<Exercise> { ID("workout-squat") }
@@ -201,6 +230,56 @@ import SyncTesting
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_workout_adjusted" }.map(\.properties) } == [
       ["screen": "workout", "field": "weight", "outcome": "ok"], ["screen": "workout", "field": "reps", "outcome": "ok"],
       ["screen": "workout", "field": "weight", "outcome": "refused"]])
+  }
+
+  // The rack filled from a set an older build stored past the load bound, or moved past it, is refused at Log set in the
+  // log's words and told as a refusal: the workout stays open to the next set, and a load inside the bound logs.
+  @Test func aLoadPastTheBoundAtLogSetIsRefusedAndTheWorkoutLogsTheNextSet() throws {
+    let recorder = TelemetryRecorder(), (_, gym) = try fixture(telemetry: recorder), workout = try begin(gym)
+    let session = try #require(workout.session)
+    #expect(gym.run(StorePastBound(set: value(gym, session: session, weight: 1e300, reps: 8, at: Instant(ms: start.ms + 1_000))))?.refusal == nil)
+    workout.reconcile()
+    #expect(workout.weightKg == 1e300)
+    recorder.entries.withLock { $0.removeAll() }
+    #expect(!workout.logSet() && workout.message == "Check the values and try again.")
+    workout.weightKg = 2000.01
+    #expect(!workout.logSet() && workout.message == "Check the values and try again.")
+    workout.weightKg = 2000
+    #expect(workout.logSet() && workout.message == nil)
+    #expect(workout.sets.map(\.weightKg) == [1e300, 2000])
+    #expect(recorder.failures.withLock { $0.isEmpty })
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_action" }.map(\.properties) }.prefix(2) == [
+      ["screen": "gym", "outcome": "refused"], ["screen": "gym", "outcome": "refused"]])
+  }
+
+  // An older build's signed-out workout, open under the start that build queued and holding a set it stored past the load
+  // bound, reaches the sign-in. Preparing it supersedes that start with one that does not join and saves the copy whole to
+  // `rack:adoption`; the sets the old start took with it are recorded again, but for the one past the bound, which the copy
+  // alone keeps for the person to fix. The seat changes, and nothing is reported.
+  @Test func aSignInSavesAnOlderBuildsOpenCopyWithASetPastTheBoundAndChangesTheSeat() async throws {
+    let recorder = TelemetryRecorder(), (harness, gym) = try fixture(telemetry: recorder)
+    let open = gym.runner.mint(Session.self), startedAt = Instant(ms: start.ms - 60_000)
+    #expect(gym.run(OlderBuildStart(id: open, at: startedAt))?.refusal == nil)
+    let kept = TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: open, exerciseId: first, weightKg: 80, reps: 5,
+                           completedAt: Instant(ms: start.ms - 30_000))
+    let past = TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: open, exerciseId: first, weightKg: 2000.01, reps: 5,
+                           completedAt: Instant(ms: start.ms - 20_000))
+    #expect(gym.run(AppendSet(kept))?.refusal == nil)
+    #expect(gym.run(StorePastBound(set: past))?.refusal == nil)
+    let binding = GymBinding(); binding.gym = gym
+
+    try await binding.seatWillChange()
+    await binding.seatChangeFinished()
+
+    #expect(try gym.runner.read(Gym.scope) { try $0.device("rack:adoption")?[open.description] } != nil)
+    let saved = try gym.runner.read(Gym.scope) { try SignedOutWorkout.read($0) }
+    #expect(saved.map(\.session.id) == [open] && saved.allSatisfy(\.session.isOpen))
+    #expect(Set(saved.flatMap(\.sets).map(\.id)) == [kept.id, past.id])
+    #expect(try harness.drawn(TrainingSet.self).map(\.id) == [kept.id])
+    let commands = try gym.runner.read(Gym.scope) { try $0.commands() }
+    #expect(commands.map(\.command.name) == [Gym.Commands.start] && commands.first?.command.args["joinOpenSession"] == false)
+    #expect(!gym.accountTransition)
+    #expect(recorder.failures.withLock { $0.isEmpty })
   }
 
   @Test func hidingAndRestoringWorkoutIsDurableAndKeepsItsSets() throws {

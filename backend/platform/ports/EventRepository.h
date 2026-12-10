@@ -20,9 +20,10 @@ struct FunnelEvent {
   std::string id;
 };
 
-// What only the server records, never a client: the subscription follower's lifecycle events (§10) and the AI spend
-// mirror, and the device keys they are told under. The intake refuses a client event of one of these names and a batch
-// sent under one of these keys, so no client can forge a server event or take its insert_id.
+// What only the server records, never a client: the subscription follower's lifecycle events (§10), and the device keys
+// they are told under. The intake refuses a client event of one of these names and a batch sent under one of these keys,
+// so no client can forge a server event or take its insert_id.
+// `ai_spend`, told under `windmill-backend`, is reserved too: its series holds only the server's events.
 inline const std::set<std::string> kServerOriginEvents{
     "subscription_started", "subscription_renewed", "subscription_renewal_turned_off", "subscription_payment_failed",
     "subscription_expired", "subscription_revoked", "ai_spend"};

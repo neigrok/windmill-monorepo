@@ -163,8 +163,7 @@ TEST(pg_entitlement_copy_answers_windmill_one_with_the_service_down_and_lapses_b
   PgEntitlementCopy copy{pgTestPool()};
   consume(copy, "from_zero", {3});
   fake::FakeClock clock;
-  fake::FakeAiUsageRepository usage;
-  const Entitlements entitlements{copy, clock, usage};
+  const Entitlements entitlements{copy, clock};
   const UserId buyer{"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"};
 
   std::string seen;
@@ -187,8 +186,7 @@ TEST(pg_entitlement_copy_reads_access_from_the_row_s_columns_and_shows_its_body)
   consume(copy, "from_zero", {3});
   fake::FakeClock clock;
   clock.now = 1'796'378'400'000;
-  fake::FakeAiUsageRepository usage;
-  const Entitlements entitlements{copy, clock, usage};
+  const Entitlements entitlements{copy, clock};
   const UserId buyer{"3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"};
   const auto answer = [&] { return entitlements.hasWindmillOne(buyer, "follow-3f6c2a1e@example.com") ? "one\n" : "free\n"; };
 

@@ -8,6 +8,10 @@ import { t } from './i18n/entry/index.js';
 // In rail order; a product holds itself shut through `shell.status: 'pre-open'` in its route table.
 export const PRODUCTS = [roadmapRoutes, journalRoutes, gymRoutes];
 
+// The AI use Settings reads the account's allowance under: the first a product declares (`aiUse`), since the AI service
+// answers the account's allowance whatever use names the pass (AI service §6.3). With none, Settings draws no meter.
+export const ALLOWANCE_USE = PRODUCTS.find((product) => product.aiUse)?.aiUse ?? null;
+
 export function joinLabels(labels) {
   if (labels.length <= 1) return labels[0] ?? '';
   if (labels.length === 2) return t('shell.list.pair', { first: labels[0], last: labels[1] });

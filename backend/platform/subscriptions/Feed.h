@@ -48,7 +48,7 @@ struct Period {
   // An offer the contract does not name reads as none, and joins `unknownWords`.
   Period(const Json::Value& period, std::vector<UnknownWord>& unknownWords);
 
-  // Paid for and kept, a price above zero in any currency and no refund: what funds both AI ledgers (ai-service.md R-16).
+  // Paid for and kept, a price above zero in any currency and no refund: what funds an AI grant (ai-service.md R-16).
   bool paid() const;
 
   std::string id;
