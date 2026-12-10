@@ -50,7 +50,9 @@ declared fields only. A restore built at Reserve or Materialize names only decla
 older build already bound is sent as bound, and admission's `invalid` settles its slot skipped.
 
 The release timer retries a store failure on its own backoff ladder, never sooner than a second, and
-preserves cancellation. Removal predictions stamp life dead, retain a minted/derived record's born,
+preserves cancellation. A live worker that cannot read its seat waits out its backoff, which no wake
+cuts short, before it reads the seat again, and waits even when the backoff drew no time.
+Removal predictions stamp life dead, retain a minted/derived record's born,
 and carry no born for keyed records. Seven deterministic public-path regressions cover the queued
 partial-refresh/sign-out race, clearing snapshots when the new account's read fails, three failed
 release transactions followed by a real push, shutdown during release backoff, and ActionRunner

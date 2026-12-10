@@ -89,6 +89,8 @@ class SyncRuntimeTests {
         private fun resting(worker: EngineOperation) = sleeping.firstOrNull { it.worker == worker.name && it.ms == 1_000L && it.until > clock.wall }
         // Whether `worker` has ended its turn.
         fun rests(worker: EngineOperation) = resting(worker) != null
+        // Whether `worker` waits on a sleep of any length.
+        fun waits(worker: EngineOperation) = sleeping.any { it.worker == worker.name }
         // Moves the clock to the end of `worker`'s wait, once it rests, and wakes every sleep due by then.
         suspend fun turn(worker: EngineOperation) {
             clock.wall = withTimeout(2_000) {
@@ -1888,6 +1890,26 @@ class SyncRuntimeTests {
             fixture.tokens.failToken = false
             time.passSleep(1_999)
             withTimeout(2_000) { fixture.transport.opened.await() }
+            assertEquals(listOf(EngineEvent(EngineOperation.live, EngineOutcome.failure)),
+                fixture.events.filter { it.operation == EngineOperation.live })
+        }
+    }
+
+    // A seat the live worker cannot read waits even when its backoff drew no time: the worker reads the token store once a wait, never
+    // in a loop whose `lifecycle` failures would crowd every other event out of the telemetry queue.
+    @Test fun anUnreadableSeatWaitsOutABackoffThatDrewNoTime() = runBlocking {
+        val clock = Clock()
+        val time = VirtualTime(clock)
+        // Each backoff draws no time and the clock moves only when the test moves it, so the worker's wait is the shortest sleep, a millisecond.
+        Fixture(sleeper = time, draw = { 0 }, clock = clock).use { fixture ->
+            fixture.tokens.failToken = true
+            fixture.runtime.enter()
+            until { fixture.events.any { it.operation == EngineOperation.live } && time.waits(EngineOperation.live) }
+            val waited = time.begun(EngineOperation.live)
+            time.passSleep(1)
+            until { time.begun(EngineOperation.live) > waited && time.waits(EngineOperation.live) }
+            fixture.engine.report(EngineOperation.shutdown, EngineOutcome.success)
+            until { fixture.events.any { it.operation == EngineOperation.shutdown } }
             assertEquals(listOf(EngineEvent(EngineOperation.live, EngineOutcome.failure)),
                 fixture.events.filter { it.operation == EngineOperation.live })
         }

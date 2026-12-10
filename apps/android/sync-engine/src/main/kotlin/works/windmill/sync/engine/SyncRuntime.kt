@@ -278,11 +278,12 @@ class SyncRuntime(private val engine: Engine, private val transport: SyncTranspo
                     wait(liveWake, liveWait.until - mono())
                 } catch (cancelled: CancellationException) { if (!isActive) break }
                 catch (_: Exception) {
-                    // The seat could not be read (its token's storage, the replica): reported once a run, then the whole backoff, which no wake cuts short.
+                    // The seat could not be read (its token's storage, the replica): reported once a run, then the whole backoff, which no wake cuts
+                    // short, and a wait even when the backoff drew no time: the seat is never read again at once.
                     if (!faulted) engine.report(EngineOperation.live, EngineOutcome.failure)
                     faulted = true
                     liveWait.backoff(mono(), engine::draw, liveHint = true)
-                    while (isActive && liveWait.until > mono()) wait(liveWake, liveWait.until - mono())
+                    do wait(liveWake, liveWait.until - mono()) while (isActive && liveWait.until > mono())
                 }
             }
             closeLive()
