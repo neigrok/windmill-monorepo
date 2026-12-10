@@ -184,7 +184,9 @@ still writes answers in the conversation. The engine then runs the turn through 
   since the engine hands the host no such call. A receipt's `fields` are the fields whose value the write changed.
 
 Before a seat changes, `sync.signOutBegins` and `sync.seatWillChange` (`routes.js`) end the running
-turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a finished sign-out takes.
+turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a finished sign-out takes. Each first
+reads only the keys of roadmap's device rows, and loads this folder's code only where a turn's mark or a picture stands
+there, so a browser that never asked Coach loads none of it as its seat changes.
 
 ## Playing a turn in a test
 
