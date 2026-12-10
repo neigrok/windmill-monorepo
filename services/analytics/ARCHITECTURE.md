@@ -109,8 +109,9 @@ and its fenced commit, its backoff after failed makes making progress each minut
 wait, a 10 s connect and its pass's 30 s. A loop past its bound turns the check-in into a `cycle.stalled` line naming
 it. `analytics health`, the image's `HEALTHCHECK`, answers `ready` while the file's deadline is ahead and exits 1 with
 `not ready` otherwise. So the container is healthy once it has migrated and while the cycle loop ticks, whether it holds
-the lock or waits for it: waiting is how a second process is meant to behave, and the Cron Monitor is what says that no
-process acts. The service opens no listener of any kind (spec INV-1).
+the lock or waits for it: waiting is how a second process is meant to behave. A missed check-in would say that no
+process acts, but the Cron Monitor is disabled in Sentry (spec R-11), so a daily report that does not arrive says it.
+The service opens no listener of any kind (spec INV-1).
 
 ### The AI source
 

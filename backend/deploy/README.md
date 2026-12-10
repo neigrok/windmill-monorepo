@@ -413,7 +413,9 @@ the database refuses once `analytics-db` has run, with cause `28P01`.
 
 - **Healthy** means it has migrated its database and its cycle loop ticks, whether it holds the lock or waits for it
   ([services/analytics/ARCHITECTURE.md](../../services/analytics/ARCHITECTURE.md#the-cycle-and-health)). A missed
-  `analytics-cycle` check-in is what says that no process acts.
+  `analytics-cycle` check-in would say that no process acts, but the monitor is disabled in Sentry
+  ([spec](../../docs/foundation/analytics-service.md) R-11), so a daily report that does not arrive says it
+  ([runbook](../../services/analytics/RUNBOOK.md#when-the-daily-report-does-not-arrive)).
 - **DB shell**: `docker compose exec db psql -U windmill_analytics windmill_analytics`, which asks for the role's
   password, `ANALYTICS_DB_PASSWORD` in `.env`.
 - **Backup**: `gym-backup.yml` does not dump `windmill_analytics`, which holds the lock's heartbeat, the samples the
