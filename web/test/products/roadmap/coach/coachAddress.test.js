@@ -20,7 +20,7 @@ test('Coach\'s page stands on its room\'s hash with one more segment, and the ro
   ]);
 });
 
-test('the route table names the room\'s roadmap under a Coach page, whatever the switch says', () => {
+test('the route table names the room\'s roadmap under a Coach page', () => {
   assert.deepEqual([
     appTarget('#/app/t_sail/coach?step=wind').treeId,
     appTarget('#/t/t_sail/coach').treeId,

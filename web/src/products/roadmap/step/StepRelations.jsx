@@ -1,6 +1,6 @@
 // The quiet line after the step's text (P.01, P.03): Requires n · Opens n · Branch · History n, each opening in place
-// beneath the line, in the line's order, several at once; and Ask Coach at its end while Coach is on. An item with nothing
-// to show is absent; an owner's Requires stays, because it holds Edit requirements.
+// beneath the line, in the line's order, several at once; and Ask Coach at its end where the room has Coach. An item with
+// nothing to show is absent; an owner's Requires stays, because it holds Edit requirements.
 
 import React, { useId, useState } from 'react';
 import { ChevronDown, ChevronRight, CircleCheck, Circle, Lock, Sparkle } from 'lucide-react';

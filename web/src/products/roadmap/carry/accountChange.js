@@ -299,7 +299,7 @@ async function anonymousTrees(engine, stores) {
   return trees;
 }
 
-// Roadmap Coach as the seat changes (Coach engine §5, Roadmap Coach §11), where Coach is on. Whether the active replica
+// Roadmap Coach as the seat changes (Coach engine §5, Roadmap Coach §11). Whether the active replica
 // keeps a row of one of these kinds decides if Coach's own code is loaded at all: a browser that never asked Coach keeps
 // none.
 const keepsCoachRows = (engine, kinds) => Object.keys(engine.readDeviceRows('roadmap')).some((key) => kinds.some((kind) => key.startsWith(kind)));

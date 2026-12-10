@@ -34,8 +34,8 @@ const DOUBLE_PRESS_MS = 500;
 // Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
 // `onNotify(message, options)` speaks in the room's toast and `onWithdraw(leaves)` takes back the toast `leaves(toast)`
 // names. `onOpenStep(id, door)` opens another step, by its relation row (`step`) or a link in the text (`link`). `onAskCoach(id,
-// opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit began on, which
-// its first Back returns to in the roadmap's place.
+// opener)` is the room's Coach asked about this step, where the room has Coach. `cameFrom` names the page a visit began on,
+// which its first Back returns to in the roadmap's place.
 export function StepDetail({
   tree,
   completed,

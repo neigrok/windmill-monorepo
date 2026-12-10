@@ -11,7 +11,6 @@ import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
-import { COACH_ON } from './coach/coachSwitch.js';
 import { rewriteDeviceValue } from './domain/carryLedger.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
 
@@ -40,8 +39,8 @@ function landingAfterSignIn(forkedTree) {
   return `#/app/${forkedTree}`;
 }
 
-// Coach's page on a phone stands on its room's address with one more segment, and names the same roadmap: where Coach is
-// off, its address opens the room.
+// Coach's page on a phone stands on its room's address with one more segment, and names the same roadmap: in the demo,
+// which has no Coach, its address opens the room.
 export function appTarget(hash) {
   const path = roomHashOf(hash).split('?')[0];
   if (path.startsWith('#/demo')) return { treeId: DEMO_TREE_ID, birth: false, start: false, demo: true };
@@ -111,13 +110,11 @@ export const roadmapRoutes = {
     adoptionAnswer: async (engine, due) => (await accountChange()).adoptionAnswer(engine, due),
     signInWords: async (engine, due) => (await accountChange()).signInWords(engine, due),
     signOutWords: async (engine, question) => (await accountChange()).signOutWords(engine, question),
-    // Where Coach is on (coach/coachSwitch.js), a running turn ends before the seat changes, and a finished sign-out takes
-    // the rows Coach kept on the account's replica.
-    ...(COACH_ON ? {
-      signOutBegins: async (engine) => (await accountChange()).coachSignOutBegins(engine),
-      signOutForgets: async (engine) => (await accountChange()).coachSignOutForgets(engine),
-      seatWillChange: async (engine) => (await accountChange()).coachSeatWillChange(engine),
-    } : {}),
+    // Coach's running turn ends before the seat changes, and a finished sign-out takes the rows Coach kept on the
+    // account's replica.
+    signOutBegins: async (engine) => (await accountChange()).coachSignOutBegins(engine),
+    signOutForgets: async (engine) => (await accountChange()).coachSignOutForgets(engine),
+    seatWillChange: async (engine) => (await accountChange()).coachSeatWillChange(engine),
   },
   label: t('roadmap.product.name'),
   switchHash: '#/app',

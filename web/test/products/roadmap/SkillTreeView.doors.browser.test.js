@@ -64,6 +64,32 @@ for (const width of [1440, 744, 390]) {
   });
 }
 
+hostTest('Chromium: a browser that holds nothing in its storage has Coach in the room, its ✦ in the head and ⌘K opening it, for an owner signed in and signed out and for a reader; the demo has neither', async () => {
+  const visit = async (options) => {
+    const { page, errors } = await openHost({ width: 1440, shell: true, ...options });
+    try {
+      const doors = await page.getByRole('banner').locator('[data-room-action]').evaluateAll((controls) => controls.map((control) => control.dataset.roomAction));
+      await page.keyboard.press('Meta+k');
+      if (doors.includes('coach')) await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
+      else await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+      return { doors, coach: await page.locator('.st-coach').count(),
+        opened: await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened').map(({ props }) => props)), errors };
+    } finally { await page.close(); }
+  };
+  const opened = [{ entry: 'key', frame: 'docked' }];
+  assert.deepEqual({
+    signedIn: await visit({ role: 'owner' }),
+    signedOut: await visit({ role: 'owner', auth: 'ghost' }),
+    reader: await visit({ role: 'reader' }),
+    demo: await visit({ role: 'reader', demo: true }),
+  }, {
+    signedIn: { doors: ['share', 'coach', 'newStep'], coach: 1, opened, errors: [] },
+    signedOut: { doors: ['share', 'coach', 'newStep'], coach: 1, opened, errors: [] },
+    reader: { doors: ['coach', 'share', 'fork'], coach: 1, opened, errors: [] },
+    demo: { doors: ['share', 'fork'], coach: 0, opened: [], errors: [] },
+  });
+});
+
 hostTest('Chromium: the head says Share opens a dialog, and Share says whether its dialog stands open and is pressed while it does, as the ⋯ is while Activity is open', async () => {
   const { page, errors } = await openHost({ width: 1440, surface: 'tree', shell: true });
   try {

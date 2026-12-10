@@ -155,7 +155,7 @@ export function useHeadVerbs({
   }, []);
   const coachOn = coach !== null;
   const coachOpen = coach?.open === true;
-  // ✦ is Coach wherever its switch has it, an owner's after Share and a reader's before it.
+  // ✦ is Coach wherever the room has it, an owner's after Share and a reader's before it.
   useEffect(() => {
     const shareVerb = shareable && { id: 'share', label: ROADMAP_VERBS.shareRoadmap, icon: Share2, popup: 'dialog', expanded: shareOpen };
     const coachVerb = coachOn && { id: 'coach', label: t('roadmap.coach.title'), icon: Sparkle, keys: 'Meta+K', expanded: coachOpen };
