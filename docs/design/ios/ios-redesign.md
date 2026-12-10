@@ -68,7 +68,7 @@ lists what it checks). One colour stands outside them: the first run's lead rim,
 in the app's own `Resources/Assets.xcassets`.
 
 **A fade is a role.** A colour at another strength — a wash, a resting dot, a glow — is a named role
-in `Palettes.swift` (`accent-soft`, `brandWash`, `inkResting`), so its contrast is judged where it
+in `Palettes.swift` (`accent-soft`, `inkResting`, `kindled`), so its contrast is judged where it
 is defined. Nowhere else, `Sources/Theme/` included, is a colour faded: no `.opacity` or
 `withAlphaComponent` on a colour value (a role or a local alias of one), no `.mix(with:by:)`, no
 hierarchical level of a role or the tint (`role.secondary`, `.tint.secondary`, a bare `.secondary` on room text), and no constant

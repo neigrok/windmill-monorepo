@@ -56,8 +56,7 @@ nonisolated enum ShellPalette {
   static let onBrand = Color("shell/on-brand")
   static let danger = Color("shell/danger")
   static let uiBrand = UIColor(named: "shell/brand")!
-  // Faded roles: the brand's wash under a brand tag, a page control's resting dots.
-  static let brandWash = brand.opacity(0.16)
+  // A faded role: a page control's resting dots.
   static let inkResting = ink.opacity(0.28)
 }
 

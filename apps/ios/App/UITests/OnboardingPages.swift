@@ -32,7 +32,7 @@ import XCTest
     app.images.matching(identifier: "onboarding-picture").matching(NSPredicate(format: "label == %@", Self.scenes[page])).firstMatch
   }
 
-  // The page names where it lives; Skip stands on the first three, Done on every page of a replay.
+  // A room's page names its room and no place; Skip stands on the first three, Done on every page of a replay.
   func assertPage(_ page: Int, replay: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(title(page).waitForExistence(timeout: 10), file: file, line: line)
     XCTAssertTrue(app.staticTexts[Self.bodies[page]].exists, file: file, line: line)
@@ -43,7 +43,7 @@ import XCTest
     XCTAssertEqual(control.label, "Page \(page + 1) of 4", file: file, line: line)
     if page > 0 {
       XCTAssertTrue(app.staticTexts[["ROADMAP", "JOURNAL", "GYM"][page - 1]].exists, file: file, line: line)
-      XCTAssertTrue(app.staticTexts["In this app"].exists, file: file, line: line)
+      XCTAssertFalse(app.descendants(matching: .any)["onboarding-tag"].exists, file: file, line: line)
     }
     let exit = app.buttons["onboarding-exit"]
     if replay || page < 3 {

@@ -127,17 +127,6 @@ import SyncAPI
     #expect(!relaunched.welcome && relaunched.selectedRoom == .journal && relaunched.journal.room?.stance == .holding)
   }
 
-  // Every room's page says the room is in this app, and its tag wears the brand.
-  @Test func locationsAreTheCurrentIPhoneTruthTable() {
-    let locations = OnboardingPage.allCases.map(\.location)
-    #expect(locations.map { $0.map { String(localized: $0.label) } } == [nil, "In this app", "In this app", "In this app"])
-    #expect(locations.compactMap { $0.map { [$0.ink, $0.ground, $0.edge] } } == [
-      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
-      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
-      [ShellPalette.brand, ShellPalette.brandWash, ShellPalette.brand],
-    ])
-  }
-
   // A name without an imageset draws an empty roundel and reports nothing, so each page's picture and the rim are asked of
   // the app's catalog.
   @Test func theAppCarriesEveryPagesPictureAndTheRim() {
