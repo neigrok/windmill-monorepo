@@ -171,6 +171,7 @@ import SyncTesting
     try await page("plan-owner", response())
     try await page("plan-paying-twice", response(record(.active), others: [record(.active, id: "sub_2", store: "play_store")]))
     try await page("plan-sandbox", response(record(.active), environment: "sandbox"), sandbox: true)
+    try await page("plan-sandbox-grace", response(record(.grace), environment: "sandbox"), sandbox: true)
     try await page("plan-other-store", response(record(.active, store: "play_store")))
 
     let account = UUID(), bought = verified(for: account)

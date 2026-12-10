@@ -37,6 +37,11 @@ nonisolated enum PlanFormat {
     return date.formatted(.app(locale, in: timeZone).month(.abbreviated).day())
   }
 
+  // A short date that ends in its own period closes the sentence with it, so a line that ends on the date never carries two.
+  static func closing(_ line: String, on date: String) -> String {
+    date.hasSuffix(".") ? line.replacingOccurrences(of: date + ".", with: date) : line
+  }
+
   static func fullDate(_ epochMs: Int64, locale: Locale = .app, timeZone: TimeZone = .autoupdatingCurrent) -> String {
     let date = Date(timeIntervalSince1970: Double(epochMs) / 1000.0)
     return date.formatted(.app(locale, in: timeZone).month(.abbreviated).day().year())
@@ -80,19 +85,20 @@ enum PlanPagePresentation: Equatable {
   case loading
   case unavailable
   case confirming
-  case activeRenewing(renewsOn: Int64, periodEnd: Int64, nextCharge: SubscriptionMoney?, store: String, sandbox: Bool, renewalSlack: Bool)
+  case activeRenewing(renewsOn: Int64, periodEnd: Int64, nextCharge: SubscriptionMoney?, store: String, sandbox: Bool, renewalSlack: Bool, funded: Bool)
   case activeEnds(endsOn: Int64, store: String, sandbox: Bool)
-  case grace(store: String, sandbox: Bool)
-  case onHold(store: String, sandbox: Bool)
+  case grace(store: String, sandbox: Bool, funded: Bool)
+  case onHold(store: String, sandbox: Bool, accessOff: Bool)
   case paused(store: String, sandbox: Bool)
   case ended(endedOn: Int64, reason: String?, store: String, canSubscribeAgain: Bool)
   case refunded(refundedOn: Int64, canSubscribeAgain: Bool)
-  case ownerActive
+  case ownerActive(withoutSubscription: Bool)
   case free(canSubscribe: Bool)
 
   static func resolve(
     readState: SubscriptionModel.ReadState,
     activityState: SubscriptionModel.ActivityState,
+    allowance: AiAllowance?,
     canBuyAppStore: Bool,
     nowMs: Int64
   ) -> PlanPagePresentation {
@@ -106,8 +112,10 @@ enum PlanPagePresentation: Equatable {
       return .unavailable
     case .loaded(let response):
       let sandbox = response.environment == "sandbox"
+      // AI runs on the free allowance only in production, and only while the allowance does not read tier one: sandbox access is funded as the owner's is.
+      let funded = response.environment != "production" || allowance?.tier == "one"
       guard let governing = response.governing else {
-        return response.windmillOne ? .ownerActive : .free(canSubscribe: canBuyAppStore)
+        return response.windmillOne ? .ownerActive(withoutSubscription: true) : .free(canSubscribe: canBuyAppStore)
       }
       switch governing.state {
       case .active:
@@ -121,17 +129,21 @@ enum PlanPagePresentation: Equatable {
             nextCharge: governing.nextCharge,
             store: governing.store,
             sandbox: sandbox,
-            renewalSlack: renewsOn <= nowMs
+            renewalSlack: renewsOn <= nowMs,
+            funded: funded
           )
         }
         let endsOn = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
         return .activeEnds(endsOn: endsOn, store: governing.store, sandbox: sandbox)
       case .grace:
-        return .grace(store: governing.store, sandbox: sandbox)
+        return .grace(store: governing.store, sandbox: sandbox, funded: funded)
       case .onHold:
-        return .onHold(store: governing.store, sandbox: sandbox)
+        return .onHold(store: governing.store, sandbox: sandbox, accessOff: !response.windmillOne)
       case .paused:
         return .paused(store: governing.store, sandbox: sandbox)
+      // An account that holds Windmill One by itself keeps it when its subscription has ended.
+      case .expired where response.windmillOne, .revoked where response.windmillOne:
+        return .ownerActive(withoutSubscription: true)
       case .expired:
         let endedOn = governing.endedAt ?? governing.currentPeriod.end
         return .ended(endedOn: endedOn, reason: governing.endReason, store: governing.store, canSubscribeAgain: canBuyAppStore)
@@ -139,7 +151,7 @@ enum PlanPagePresentation: Equatable {
         let refundedOn = governing.endedAt ?? governing.currentPeriod.end
         return .refunded(refundedOn: refundedOn, canSubscribeAgain: canBuyAppStore)
       case .unknown:
-        return response.windmillOne ? .ownerActive : .free(canSubscribe: canBuyAppStore)
+        return response.windmillOne ? .ownerActive(withoutSubscription: false) : .free(canSubscribe: canBuyAppStore)
       }
     }
   }
@@ -155,17 +167,17 @@ enum PlanPagePresentation: Equatable {
       return []
     case .confirming:
       return [String(localized: "Windmill is still adding it to your account. You won’t pay twice.")]
-    case .activeRenewing(_, _, _, let store, let sandbox, let renewalSlack):
-      return billed(by: store, sandbox: sandbox, apple: renewalSlack
+    case .activeRenewing(_, _, _, let store, let sandbox, let renewalSlack, let funded):
+      return billed(by: store, sandbox: sandbox, apple: renewalSlack && !funded
         ? String(localized: "Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance.") : nil)
     case .activeEnds(_, let store, let sandbox):
       return billed(by: store, sandbox: sandbox, apple: String(localized: "Renewal is off, so Apple won’t charge again."))
-    case .grace(let store, let sandbox):
-      return billed(by: store, sandbox: sandbox,
-                    apple: String(localized: "Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits."))
-    case .onHold(let store, let sandbox):
-      return billed(by: store, sandbox: sandbox,
-                    apple: String(localized: "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through."))
+    case .grace(let store, let sandbox, let funded):
+      return billed(by: store, sandbox: sandbox, apple: funded
+        ? nil : String(localized: "Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits."))
+    case .onHold(let store, let sandbox, let accessOff):
+      return billed(by: store, sandbox: sandbox, apple: accessOff
+        ? String(localized: "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through.") : nil)
     case .paused(let store, let sandbox):
       return billed(by: store, sandbox: sandbox)
     case .ended(_, let reason, let store, _):
@@ -183,9 +195,9 @@ enum PlanPagePresentation: Equatable {
   // 33a, 33b: the Manage section's footer, said of an App Store subscription alone and left out during renewal slack.
   func manageFooter(locale: Locale = .app, timeZone: TimeZone = .autoupdatingCurrent) -> String? {
     switch self {
-    case .activeRenewing(_, let periodEnd, _, SubscriptionWire.appStore, _, false):
+    case .activeRenewing(_, let periodEnd, _, SubscriptionWire.appStore, _, false, _):
       let date = PlanFormat.shortDate(periodEnd, locale: locale, timeZone: timeZone)
-      return String(localized: "Cancel anytime in the App Store. Windmill One stays on until \(date).")
+      return PlanFormat.closing(String(localized: "Cancel anytime in the App Store. Windmill One stays on until \(date)."), on: date)
     case .activeEnds(_, SubscriptionWire.appStore, _):
       return String(localized: "To keep Windmill One, turn renewal back on in the App Store.")
     default:
@@ -659,6 +671,7 @@ struct PlanScreen: View {
     PlanPagePresentation.resolve(
       readState: subscription.readState,
       activityState: subscription.activityState,
+      allowance: subscription.allowance,
       canBuyAppStore: subscription.canBuyAppStore,
       nowMs: Int64(Date().timeIntervalSince1970 * 1000)
     )
@@ -679,8 +692,9 @@ struct PlanScreen: View {
 
       contentSections
 
-      // 33j: one live subscription beside the governing one makes two that pay; more are listed without the count.
+      // 33j: the live subscriptions beside the governing one, under "You’re paying twice" when two are charged real money.
       let others = subscription.liveOtherSubscriptions
+      let twice = subscription.subscription?.paysTwice == true
       if !others.isEmpty {
         Section {
           ForEach(others, id: \.subscriptionId) { record in
@@ -703,9 +717,9 @@ struct PlanScreen: View {
             }
           }
         } header: {
-          if others.count == 1 { Text("You’re paying twice").textCase(nil) } else { Text("Other subscriptions") }
+          if twice { Text("You’re paying twice").textCase(nil) } else { Text("Other subscriptions") }
         } footer: {
-          if others.count == 1 {
+          if twice {
             footer(String(localized: "Two subscriptions pay for Windmill One. Keep one and cancel the other where it’s billed."))
           }
         }
@@ -765,16 +779,16 @@ struct PlanScreen: View {
         statusHeader(symbol: "checkmark.circle", title: String(localized: "Purchase received"), sandbox: false)
       }
 
-    case .activeRenewing(let renewsOn, _, let nextCharge, let store, let sandbox, let renewalSlack):
+    case .activeRenewing(let renewsOn, _, let nextCharge, let store, let sandbox, let renewalSlack, let funded):
       Section {
         row(String(localized: "Renews"), value: renewalSlack ? String(localized: "Renewing") : PlanFormat.fullDate(renewsOn))
         if let nextCharge {
           row(String(localized: "Next charge"), value: PlanFormat.money(nextCharge))
         }
-        if renewalSlack {
+        if renewalSlack, !funded {
           row(String(localized: "AI allowance"), value: String(localized: "Free until renewed"))
-        } else if let allowance = subscription.allowance, let left = PlanFormat.allowanceLeft(allowance) {
-          row(String(localized: "AI left"), value: left)
+        } else {
+          allowanceLeft
         }
         row(String(localized: "Billed by"), value: PlanFormat.storeName(store))
       } header: {
@@ -786,9 +800,7 @@ struct PlanScreen: View {
 
     case .activeEnds(let endsOn, let store, let sandbox):
       Section {
-        if let allowance = subscription.allowance, let left = PlanFormat.allowanceLeft(allowance) {
-          row(String(localized: "AI left"), value: left)
-        }
+        allowanceLeft
         row(String(localized: "Billed by"), value: PlanFormat.storeName(store))
       } header: {
         let day = PlanFormat.shortDate(endsOn)
@@ -798,9 +810,13 @@ struct PlanScreen: View {
 
       manageSection(store: store, showRefund: store == SubscriptionWire.appStore)
 
-    case .grace(let store, let sandbox):
+    case .grace(let store, let sandbox, let funded):
       Section {
-        row(String(localized: "AI allowance"), value: String(localized: "Free until paid"))
+        if funded {
+          allowanceLeft
+        } else {
+          row(String(localized: "AI allowance"), value: String(localized: "Free until paid"))
+        }
         row(String(localized: "Billed by"), value: PlanFormat.storeName(store))
       } header: {
         statusHeader(symbol: "exclamationmark.circle", title: String(localized: "Payment problem"), sandbox: sandbox)
@@ -809,7 +825,7 @@ struct PlanScreen: View {
 
       manageSection(store: store, showRefund: false)
 
-    case .onHold(let store, let sandbox):
+    case .onHold(let store, let sandbox, _):
       Section {
         row(String(localized: "Billed by"), value: PlanFormat.storeName(store))
       } header: {
@@ -845,27 +861,32 @@ struct PlanScreen: View {
         statusHeader(symbol: "arrow.uturn.backward.circle", title: String(localized: "Refunded \(day)"), sandbox: false)
       }
 
-    case .ownerActive:
+    case .ownerActive(let withoutSubscription):
       Section {
-        if let allowance = subscription.allowance, let left = PlanFormat.allowanceLeft(allowance) {
-          row(String(localized: "AI left"), value: left)
-        }
+        allowanceLeft
       } header: {
         statusHeader(symbol: "checkmark.circle", title: String(localized: "Active"), sandbox: false)
       } footer: {
-        footer(String(localized: "This account has Windmill One without a subscription. Nothing is charged."))
+        if withoutSubscription {
+          footer(String(localized: "This account has Windmill One without a subscription. Nothing is charged."))
+        }
       }
       .listRowBackground(ShellPalette.card)
 
     case .free:
       Section {
-        if let allowance = subscription.allowance, let left = PlanFormat.allowanceLeft(allowance) {
-          row(String(localized: "AI left"), value: left)
-        }
+        allowanceLeft
       } header: {
         statusHeader(symbol: "sparkles", title: String(localized: "Free"), sandbox: false)
       }
       .listRowBackground(ShellPalette.card)
+    }
+  }
+
+  @ViewBuilder
+  private var allowanceLeft: some View {
+    if let allowance = subscription.allowance, let left = PlanFormat.allowanceLeft(allowance) {
+      row(String(localized: "AI left"), value: left)
     }
   }
 
@@ -916,7 +937,7 @@ struct PlanScreen: View {
   @ViewBuilder
   private var bottomAction: some View {
     switch presentation {
-    case .grace(let store, _), .onHold(let store, _):
+    case .grace(let store, _, _), .onHold(let store, _, _):
       let manageURL = subscription.manageURL(for: store)
       if store == SubscriptionWire.appStore || manageURL != nil {
         primaryFooter(title: String(localized: "Update payment"), identifier: "plan-update-payment") {

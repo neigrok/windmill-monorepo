@@ -68,13 +68,18 @@ transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, ke
 transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
 Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the price with
 its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
-§3.2 state (`PlanScreen`, its sentences from `PlanPagePresentation.statusLines` and `manageFooter`), Apple's Manage
+§3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
+section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
+a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
+decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
 You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
 the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
 not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
 plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
-store's subscription keeps its fields and its `Manage subscription`. Nothing about Windmill One is shown while signed out,
+store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
+URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
+is tier `one`. Nothing about Windmill One is shown while signed out,
 and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
 (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
