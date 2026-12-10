@@ -197,7 +197,7 @@ final class AppModel {
       guard runtime.settings.roadmapRoom else { return nil }
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.engine, runtime.engine.notices("roadmap"))
-      let sync = RoadmapModel.Sync(online: { engine.status.online }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
+      let sync = RoadmapModel.Sync(online: { engine.status.reachable }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
                                    binding: { _ = engine.status.account; return engine.activeBinding() })
       return RoadmapModel(records: RoadmapFixture.records(runtime), runner: runtime.roadmapRunner, phone: preferences, telemetry: telemetry,
                           wait: RoadmapFixture.wait(), graph: RoadmapFixture.graph(telemetry: telemetry), boardFrames: RoadmapFixture.boardFrames(),
@@ -613,7 +613,7 @@ final class AppModel {
     guard let roadmap, let links = roadmap.links, !editorReadOnly else { return }
     welcome = false
     switchRoom(.roadmap)
-    links.follow(ClaimedLink(url), in: roadmap)
+    links.follow(ClaimedLink(url, on: links.sources.site), in: roadmap)
   }
 
   func closeKeep() { choose("close", screen: "keep"); sheet = nil; dismissKeep() }

@@ -5,7 +5,9 @@ import SyncCore
 
 // The step form (Roadmap · iOS 05.1, 05.5, 05.6a, 05.8, 05.10, 07.6): a large sheet with its own stack over one draft. Name
 // and Description, then Kind, Requires, Opens and Roadmap, each pushed inside the sheet and bound to the draft, the links
-// the step shares, each sliding left for Delete, with Add Link raising the link form, and Delete Step on a step that may go. Cancel and Create or Save stand in the bar and are the form's only ways out: Cancel asks once
+// the step shares, each sliding left for Delete, with Add Link raising the link form, and Delete Step on a step that may go.
+// A form left holding words on a step or a roadmap deleted elsewhere offers neither Delete Step nor Edit Kinds, which act
+// on the open roadmap. Cancel and Create or Save stand in the bar and are the form's only ways out: Cancel asks once
 // on a changed draft, which a swipe down does not send away. A refusal is its section's footer in ink, announced as it
 // comes. The room's band stands at the sheet's foot, away while a field has the keyboard; in a new step's form, with Coach,
 // over Coach's composer, which fills the draft (05.9 to 05.14): Coach's words stand between them, and a long answer raises
@@ -67,7 +69,7 @@ struct RoadmapStepForm: View {
         } header: {
           Text("Links").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim).textCase(nil)
         }.listRowBackground(RoadmapPalette.card)
-        if !draft.isNew, let step = draft.open?.step(draft.step.description), step.deletes {
+        if !draft.isNew, let step = draft.standing?.step(draft.step.description), step.deletes {
           Section {
             Button("Delete Step", role: .destructive) { roadmap.askDelete(step, by: .form) }
               .modifier(DeleteQuestion(roadmap: roadmap, step: step.id, by: [.form])).accessibilityIdentifier("roadmap-form-delete")
@@ -93,7 +95,7 @@ struct RoadmapStepForm: View {
             }.fontWeight(.semibold).disabled(!draft.commits).accessibilityIdentifier("roadmap-form-commit")
           }
         }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kindsDoor == .form, inSheet: true) {
+        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds?.door == .form, inSheet: true) {
           if draft.isNew, let coach = roadmap.coach, coach.form === draft, !coach.sheet {
             VStack(alignment: .leading, spacing: RoomSpace.related) {
               if let words = coachWords(coach) { CoachWordsSlot(words: words) { coach.sheet = true; draft.answer = nil } }
@@ -107,7 +109,9 @@ struct RoadmapStepForm: View {
             addingLink = false
           }
         }
-        .sheet(isPresented: Binding(get: { roadmap.kindsDoor == .form }, set: { if !$0 { roadmap.closeKinds() } })) { RoadmapKinds(roadmap: roadmap) }
+        .sheet(item: Binding(get: { roadmap.kinds?.door == .form ? roadmap.kinds : nil }, set: { if $0 == nil { roadmap.closeKinds() } })) {
+          RoadmapKinds(sheet: $0)
+        }
         .sheet(isPresented: Binding(get: { roadmap.coach.map { $0.form === draft && $0.sheet } ?? false }, set: { if !$0 { roadmap.coach?.sheet = false } })) {
           if let coach = roadmap.coach { CoachSheet(coach: coach, roadmap: roadmap).environment(app) }
         }
@@ -205,9 +209,11 @@ struct StepKinds: View {
             .accessibilityIdentifier("roadmap-kind")
         }
       }
-      Section {
-        Button("Edit Kinds") { draft.room.openKinds(from: .form) }.foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-edit-kinds")
-      }.listRowBackground(RoadmapPalette.card)
+      if draft.standing != nil {
+        Section {
+          Button("Edit Kinds") { draft.room.openKinds(from: .form) }.foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-edit-kinds")
+        }.listRowBackground(RoadmapPalette.card)
+      }
     }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
       .background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("Kind").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)

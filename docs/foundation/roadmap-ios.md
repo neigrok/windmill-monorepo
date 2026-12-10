@@ -149,8 +149,10 @@ browser's.
 
 - The web's build ships the association file at `/.well-known/apple-app-site-association`, served
   as JSON with no redirect, and the deploy's route test checks it.
-- The app parses an address by the shared address cases (`roadmap-addresses.json`), which Swift
-  joins the web and the backend in running.
+- The app takes an address only on the origin of the site whose addresses Share hands out (the
+  app's server), scheme, host and port; any other names no roadmap. It then parses the address by
+  the shared address cases (`roadmap-addresses.json`), which Swift joins the web and the backend in
+  running.
 - The address Share hands out (§7.4) is the roadmap's share address of the same cases, `/t/<id>`
   on the site.
 - Apple's fetch of the file passes the site's edge: its CDN serves the site's file. Not known
@@ -387,7 +389,9 @@ makes it false.
   links do and offer *Listed by you*, the person's copy or Fork (§3). The foot's + held offers Paste Steps (§7.2). The shell's sign-in question names the roadmaps
   made signed out and its sign-out question counts roadmap's unconfirmed changes; neither names Coach's conversations.
   An Undo that brings
-  nothing back says so in the band. The bar's subtitle joins *Offline* to the progress while the phone has no connection;
+  nothing back says so in the band. The bar's subtitle joins *Offline* to the progress while Windmill cannot be reached,
+  the phone's network down or the server answering none of the engine's requests (`SyncStatus.reachable`), as a cover's
+  *Needs a connection* reads it;
   a change of the person's that met one made elsewhere, a step that now follows something else or one brought back, is
   told once by the band, whose *Show* opens the step's page, and by that page's footer; and the changes that could not
   land are listed in *Set Aside*, from the title menu's first row, with *Copy*, *Discard* and *Discard All*. The Graph draws the picture, pans and zooms it, selects a step and opens its page,

@@ -2,16 +2,18 @@ import Foundation
 import Observation
 import DomainKit
 import RoadmapDomain
+import SyncAPI
 import SyncCore
 
-// The step form's draft (Roadmap · iOS 05.1 to 05.8, 07.6): what a person sets of a step before Create or Save writes it,
-// as one gesture through the room's write door. A new step takes its id as the form opens; a draft of a step starts from
-// what its page shows. What the form offers is read from the open roadmap as it stands: the six kinds, the steps a list
-// may take and the ones that would close a loop, and the group the step would land in. The draft itself is the domain's
-// (`StepDraftFields`), with the loops its lists refuse, so the form and Coach's `draft_step` keep one set of rules; what a
-// name, a description, a link between steps and a link the step shares may be is the domain's too, and so is every
-// refusal of the save. In a new step's form Coach fills the draft too (05.9 to 05.12): a fill writes the fields it changed
-// onto the draft as it stands, and its Undo puts back what they held just before; nothing is written until Create.
+// The step form's draft (Roadmap · iOS 05.1 to 05.8, 07.6): what a person sets of a step before Create or Save writes
+// it, as one gesture through the room's write door. A new step takes its id as the form opens; a draft of a step starts
+// from what its page shows. What the form offers is read from the roadmap as the form last read it: the six kinds, the
+// steps a list may take and the ones that would close a loop, and the group the step would land in. The draft itself is
+// the domain's (`StepDraftFields`), with the loops its lists refuse, so the form and Coach's `draft_step` keep one set
+// of rules; what a name, a description, a link between steps and a link the step shares may be is the domain's too, and
+// so is every refusal of the save. In a new step's form Coach fills the draft too (05.9 to 05.12): a fill writes the
+// fields it changed onto the draft as it stands, and its Undo puts back what they held just before; nothing is written
+// until Create.
 @Observable @MainActor
 final class StepDraft: Identifiable {
   // A step's id as the domain's acts take it. The draft is itself identified, as the sheet it stands in asks, so inside
@@ -67,8 +69,13 @@ final class StepDraft: Identifiable {
   let step: StepID
   let isNew: Bool
   let door: Door
+  // The engine's binding the room read the roadmap under as the form opened, the only one the form stays under.
+  let seat: ActiveBinding?
   // What the step held as the form opened; a new step's holds nothing a person set.
   let base: Fields
+  // The roadmap the draft writes to, as the form last read it: the open one while it stands, and what it held once the
+  // step or the roadmap is deleted, here or by another device, which a form holding the person's words keeps offering.
+  private(set) var open: RoadmapModel.OpenRoadmap?
   private(set) var fields: Fields
   private(set) var refusal: Refusal?
   // The subtree the step owns, which the form names and changes nothing of.
@@ -91,8 +98,10 @@ final class StepDraft: Identifiable {
     self.step = step
     self.door = door
     isNew = true
+    seat = room.root.seat
     base = Fields(step: StepDraftFields(color: Self.newKind))
     fields = base
+    open = standing
   }
 
   // A step's name is edited from its label without the blanks around it, so an untouched name writes nothing.
@@ -102,18 +111,33 @@ final class StepDraft: Identifiable {
     step = StepID(RecordID(page.row.id))
     self.door = door
     isNew = false
+    seat = room.root.seat
     base = Fields(step: StepDraftFields(label: RoadmapModel.name(typed: page.row.step.label), description: page.row.step.description,
                                         color: page.row.step.color, requires: page.requires.map(\.id), opens: page.opens.map(\.id),
                                         links: page.row.step.links),
                   roadmap: page.row.opening.flatMap { $0.owned ? nil : $0.tree })
     subtree = page.row.opening.flatMap { $0.owned ? $0 : nil }
     fields = base
+    open = standing
   }
 
   // The roadmap the draft writes to, while the room has it open and, for a draft of a step, still holds the step.
-  var open: RoadmapModel.OpenRoadmap? {
+  var standing: RoadmapModel.OpenRoadmap? {
     guard case .open(let open) = room.phase, open.id == tree, isNew || open.step(step.description) != nil else { return nil }
     return open
+  }
+
+  // The room read the phone's copy anew (Roadmap on the sync engine §6). While the roadmap stands the form reads it as it
+  // is now. Once the step or the roadmap is gone, a form holding the person's words stays on what it last read, so Save
+  // brings a step deleted elsewhere back with them, and one holding none closes. Read under another binding, the account
+  // changed, the form closes whatever it holds, so no draft is written to another account.
+  func follow() {
+    guard room.root.seat == seat else {
+      room.draft = nil
+      return
+    }
+    if let standing { open = standing }
+    else if !isChanged { room.draft = nil }
   }
 
   // The name as it is written: without the blanks around it, as the web's editor takes one (`CreateStepRequest`,
@@ -327,9 +351,10 @@ final class StepDraft: Identifiable {
 
   // Create or Save: the draft's one write. Written, the form closes and the band holds its Undo; a new step's group
   // opens on the Board, which shows the step washed, clearing what of its query hides it once the phone's copy holds
-  // the step. A save the roadmap already holds closes the form too. Refused, the
-  // form stays: a loop the domain found is named in the footer by the first step chosen that closes one, and any other
-  // refusal is the door's to tell. A commit that failed leaves the form as it was.
+  // the step. A save of a step deleted elsewhere brings it back, as the band then says. A save the roadmap already holds
+  // closes the form too. Refused, the form stays: a loop the domain found is named in the footer by the first step chosen
+  // that closes one, and any other refusal is the door's to tell, a roadmap the phone holds deleted among them. A commit
+  // that failed leaves the form as it was.
   func save() {
     guard commits, let open else { return }
     let lands = self.lands?.column ?? .upNext

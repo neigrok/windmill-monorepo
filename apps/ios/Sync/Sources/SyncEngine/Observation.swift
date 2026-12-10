@@ -110,6 +110,9 @@ final class ViewHub {
   var firstLoads: Task<Void, Never>?
   // The retry of the records views' failed reads, while one is due.
   var retry: Task<Void, Never>?
+  // A run of failed records reads is under way: its first failure reported `storage_read`, and no other reports, of any
+  // view, until a read of a records view lands.
+  var readsFailing = false
   // Keyed by the product's bytes, so products that differ only by canonical equivalence are two views.
   var liveNotices: [[UInt8]: Weak<NoticesView>] = [:]
   // How many stored notices did not decode when that count was last reported.
@@ -209,9 +212,7 @@ final class ViewHub {
       keptWorkUnreadable = false
       snapshot.keptWork = kept
     case .failure(let error):
-      if !keptWorkUnreadable {
-        core.telemetry.failure("sync_kept_work", kind: Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected"))
-      }
+      if !keptWorkUnreadable { core.telemetry.failure("sync_kept_work", kind: Self.failureKind(error)) }
       keptWorkUnreadable = true
       snapshot.keptWork = shown
     }
@@ -230,14 +231,14 @@ final class ViewHub {
       let (key, owed) = (view.key, view.beginRead())
       do {
         if core.movesFirstPulls(owed), firstPulls[key.scope] == nil {
-          firstPulls[key.scope] = try await load { [core] tx in try core.firstPullComplete(tx, of: key.scope, in: tx.activeReplica()) }
+          firstPulls[key.scope] = try await readView { [core] tx in try core.firstPullComplete(tx, of: key.scope, in: tx.activeReplica()) }
         }
         switch view.refresh(of: shown, owing: owed, firstPullComplete: firstPulls[key.scope]) {
         case .none: view.land(nil)
-        case .read(let read): view.land(try await load { [core] tx in try Self.loadRecords(tx, key, read, core: core) })
+        case .read(let read): land(try await readView { [core] tx in try Self.loadRecords(tx, key, read, core: core) }, in: view)
         }
       } catch {
-        fail(view, owing: owed)
+        fail(view, owing: owed, error)
       }
     }
   }
@@ -251,9 +252,9 @@ final class ViewHub {
       while let hub = self, let view = hub.liveRecords.values.lazy.compactMap(\.view).first(where: \.awaitsFirstLoad) {
         let (key, owed, core) = (view.key, view.beginRead(), hub.core)
         do {
-          view.land(try await hub.load { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) })
+          hub.land(try await hub.readView { tx in try Self.loadRecords(tx, key, .whole(shown: nil), core: core) }, in: view)
         } catch {
-          hub.fail(view, owing: owed)
+          hub.fail(view, owing: owed, error)
         }
         core.publisher.nudge()
       }
@@ -261,11 +262,21 @@ final class ViewHub {
     }
   }
 
+  // A read for `view` landed: the view shows what it read, unless it shows it already, and a run of failed reads is over.
+  func land(_ next: RecordsView.Snapshot?, in view: RecordsView) {
+    view.land(next)
+    readsFailing = false
+  }
+
   // A read for `view` failed: it owes again what the read was to read, and waits for the retry, which is due after the
   // backoff of the reads the view failed in a row unless one is due already. At the retry every waiting view reads again,
-  // one not loaded in the lane of first loads.
-  func fail(_ view: RecordsView, owing owed: StoreChange) {
+  // one not loaded in the lane of first loads. The first failure of a run reports `storage_read` once for every view: a
+  // store that fails every read fails each view the app holds, and the reads that fail after it, of this view or another,
+  // report nothing more until a read of a records view lands.
+  func fail(_ view: RecordsView, owing owed: StoreChange, _ error: any Error) {
     view.fail(owing: owed)
+    if !readsFailing { core.telemetry.failure("storage_read", kind: Self.failureKind(error)) }
+    readsFailing = true
     guard retry == nil else { return }
     let ms = Self.retryMs[min(view.failures, Self.retryMs.count) - 1]
     retry = Task { [weak self, sleeper = core.clock.sleeper] in
@@ -326,11 +337,20 @@ final class ViewHub {
 
   // MARK: Loads
 
-  // Every read of a records view runs on the concurrent executor; a notices view, the Undo offers and the status, each
-  // a small read, load on the main actor when first asked for, and one whose read fails keeps what it shows until the
-  // next change.
+  // Every read of a records view runs on the concurrent executor, and its failure is the view's to report (`fail`); a
+  // notices view, the Undo offers and the status, each a small read, load on the main actor when first asked for, and
+  // one whose read fails reports it as the engine's storage read and keeps what it shows until the next change.
+  @concurrent nonisolated func readView<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
+    try core.store.read(read)
+  }
+
   @concurrent nonisolated func load<Value: Sendable>(_ read: @Sendable (StoreTransaction) throws -> Value) async throws -> Value {
     try core.storageRead(read)
+  }
+
+  // A failed read as a report names it, which carries no message: the store's own kinds, a row that is no JSON as decode.
+  nonisolated static func failureKind(_ error: any Error) -> String {
+    Store.failureKind(error) ?? (error is JSONError ? "decode" : "unexpected")
   }
 
   // What `read` makes of the view `key`: the snapshot to show, or nil when the view shows it already.
@@ -399,7 +419,8 @@ final class ViewHub {
     let tally = try tx.outboxTally(of: device.active)
     let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
-      upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, pendingSignIn: device.meta.pendingSignIn,
+      upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, unreachable: core.unreachable.load(ordering: .relaxed),
+      pendingSignIn: device.meta.pendingSignIn,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
     return StatusRead(snapshot: snapshot, keptWork: Result {
       try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)
@@ -411,7 +432,8 @@ final class ViewHub {
 
 // The records of one type of one scope, drawn or stored, as the store holds them after every applied change: the visible
 // ones, every one or only those whose top-level ref field names an id (ER-12), or every record the view folds, visible
-// or not. The view is `.loading` until its first load, read off the main actor, lands. A change then reads again only
+// or not. The view is `.loading` until its first load, read off the main actor, lands, and `.failed` while that load
+// fails, which is read again after a backoff until it lands. A change then reads again only
 // the records of its type it touched: a change to one the view does not list costs it one read of that record, and a
 // change that touches none of its type costs it no read, but the one read of its scope's first pull all the scope's
 // views share when the change may have moved it.
@@ -422,9 +444,11 @@ public final class RecordsView {
     let listing: Listing
   }
 
+  // A loaded view whose refresh fails keeps what it shows, and reads what it missed at the retry.
   public enum State: Sendable, Equatable {
     case loading
     case loaded(Snapshot)
+    case failed
   }
 
   // What a loaded view lists: its records in id-byte order, as the one-shot read of the same list returns them, and
@@ -502,7 +526,7 @@ public final class RecordsView {
   public var mode: ViewMode { key.listing.mode }
 
   var awaitsFirstLoad: Bool {
-    guard case .loading = state else { return false }
+    if case .loaded = state { return false }
     return !waitsForRetry
   }
 
@@ -531,13 +555,15 @@ public final class RecordsView {
     failures = 0
   }
 
-  // A read for the view failed: it owes again what the read was to read, and waits for the hub's retry.
+  // A read for the view failed: it owes again what the read was to read, and waits for the hub's retry; one with nothing
+  // loaded shows it failed.
   func fail(owing read: StoreChange) {
     var owing = read
     owing.merge(owed)
     owed = owing
     failures += 1
     waitsForRetry = true
+    if case .loading = state { state = .failed }
   }
 }
 
@@ -567,7 +593,8 @@ public final class UndoOffers {
 }
 
 // What the person may need to know about sync: who is signed in, a pause waiting for re-authentication, an upgrade the
-// server requires, the network, the unsent entries (a sent one may already have landed), and an unfinished sign-in.
+// server requires, the network and whether the server answers, the unsent entries (a sent one may already have landed),
+// and an unfinished sign-in.
 // `unansweredPushes` are the scopes of `failedPushes` whose last push got no answer the engine could read. `keptWork`
 // says a replica left by a sign-out with Keep (§7.10) still holds an entry or pending device work, which goes when its
 // account signs in here again.
@@ -578,6 +605,7 @@ public final class SyncStatus {
     var authPaused = false
     var upgradeRequired = false
     var online = true
+    var unreachable = false
     var pendingSignIn: String?
     var ready = 0
     var sent = 0
@@ -587,7 +615,7 @@ public final class SyncStatus {
 
     static func == (lhs: Snapshot, rhs: Snapshot) -> Bool {
       lhs.account.map { Array($0.utf8) } == rhs.account.map { Array($0.utf8) } && lhs.authPaused == rhs.authPaused
-        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.online == rhs.online
+        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.online == rhs.online && lhs.unreachable == rhs.unreachable
         && lhs.pendingSignIn.map { Array($0.utf8) } == rhs.pendingSignIn.map { Array($0.utf8) } && lhs.ready == rhs.ready
         && lhs.sent == rhs.sent && lhs.failedPushes == rhs.failedPushes && lhs.unansweredPushes == rhs.unansweredPushes
         && lhs.keptWork == rhs.keptWork
@@ -598,6 +626,9 @@ public final class SyncStatus {
   public private(set) var authPaused = false
   public private(set) var upgradeRequired = false
   public private(set) var online = true
+  // The server answered none of the engine's last requests: each ended with no answer, past its deadline or with a 5xx,
+  // until the server is heard again, whatever the network says. The engine asks again on a backoff while it is not.
+  public private(set) var unreachable = false
   public private(set) var pendingSignIn: String?
   public private(set) var ready = 0
   public private(set) var sent = 0
@@ -610,8 +641,11 @@ public final class SyncStatus {
     if let snapshot { apply(snapshot) }
   }
 
+  // Windmill can be reached: the network is up and the server answers.
+  public var reachable: Bool { online && !unreachable }
+
   var snapshot: Snapshot {
-    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, online: online,
+    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, online: online, unreachable: unreachable,
              pendingSignIn: pendingSignIn, ready: ready, sent: sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
              keptWork: keptWork)
   }
@@ -622,6 +656,7 @@ public final class SyncStatus {
     authPaused = next.authPaused
     upgradeRequired = next.upgradeRequired
     online = next.online
+    unreachable = next.unreachable
     pendingSignIn = next.pendingSignIn
     ready = next.ready
     sent = next.sent

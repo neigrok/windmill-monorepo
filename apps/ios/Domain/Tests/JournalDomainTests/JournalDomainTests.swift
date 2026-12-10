@@ -17,7 +17,7 @@ struct JournalDomainTests {
 
   final class Device {
     let store: Store
-    let faults: CommitFaults
+    let faults: StoreFaults
     let clock = SimClock(wallMs: JournalDomainTests.now)
     let fork = InMemoryForkGuardStore()
     let tokens = InMemoryTokenStore()
@@ -26,7 +26,7 @@ struct JournalDomainTests {
     var engine: SyncEngine!
     var runner: ActionRunner!
     init() throws {
-      let faults = CommitFaults(); self.faults = faults
+      let faults = StoreFaults(); self.faults = faults
       store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: faults.crashPoints, deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
       try restart()
     }

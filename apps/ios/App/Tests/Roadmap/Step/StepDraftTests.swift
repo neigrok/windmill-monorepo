@@ -543,8 +543,8 @@ import SyncTesting
   }
 
   // Roadmap · iOS 05.8 and 03.8: Delete Step in a step's form asks there with what the delete costs; answered, the
-  // step is held with Undo, the form is closed and the room stands on the Board. A form closes too once the step it
-  // edits is gone, or its roadmap is not the open one.
+  // step is held with Undo, the form is closed and the room stands on the Board. A form holding none of the person's
+  // words closes too once the step it edits is gone, or its roadmap is not the open one.
   @Test func deleteStepInTheFormAsksThereAndAFormLeavesWithItsStepOrItsRoadmap() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
@@ -599,6 +599,101 @@ import SyncTesting
       "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document", "roadmap_step_edit door=page step=open",
       "roadmap_board_delete step=confirm view=board", "roadmap_board_delete door=form step=held view=board", "roadmap_board_undo act=delete outcome=ok",
       "roadmap_step_edit door=page step=open", "roadmap_board_create door=foot step=open view=board", "roadmap_sheet door=menu step=switch",
+    ])
+  }
+
+  // Roadmap on the sync engine §6, INV-1: the person types in a step's form while the account's other phone deletes the
+  // step. Once the delete reaches the phone, the form stays with what was typed, offering what it last read of the
+  // roadmap, and Delete Step no more; Save brings the step back with the words, and the band says so once it lands.
+  @Test func aFormHoldingWordsStaysWhenItsStepIsDeletedElsewhereAndSaveBringsTheStepBack() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let other = engine.device()
+    engine.sync()
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    model.roomOpened()
+    model.faces = true
+    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
+    await shows(model, board: atRest, on: engine)
+    let tie = try row("Tie a bowline", in: model)
+    model.edit(try #require(model.shown?.page(of: tie.id)))
+    let draft = try #require(model.draft)
+    draft.description = "Tied with my eyes closed."
+
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    guard case .committed = try elsewhere.runAct(DeleteStep(tree: sail.tree, step: ID(RecordID(tie.id)))) else {
+      Issue.record("the other phone did not delete Tie a bowline")
+      return
+    }
+    engine.sync()
+    await shows(model, board: ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    #expect(model.draft === draft)
+    #expect((draft.description, draft.commits, draft.kinds.count, draft.open?.step(tie.id)?.name) == ("Tied with my eyes closed.", true, 6, "Tie a bowline"))
+    #expect(draft.standing == nil)
+
+    draft.save()
+    #expect(model.draft == nil && model.band?.says == .saved(step: "Tie a bowline"))
+    model.endBand()
+    engine.sync()
+    for _ in 0..<100 where model.band == nil {
+      await engine.settleViews()
+      model.observe()
+    }
+    #expect(board(model) == atRest)
+    #expect(model.shown?.tree.step(tie.id)?.description == "Tied with my eyes closed.")
+    #expect(model.band?.says.words == "Tie a bowline is back · you edited it while it was removed elsewhere")
+    #expect(told(telemetry) == [
+      "roadmap_room_opened ", "roadmap_step_edit door=page step=open",
+      "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false roadmap=false step=saved",
+    ])
+  }
+
+  // Roadmap on the sync engine §6: the person names a new step while the account's other phone deletes the roadmap. Once
+  // the delete reaches the phone the room opens the roadmap left, and the form stays with the name typed and what it last
+  // read; Save is refused, the phone holding the delete, and the form stays until Cancel asks once and Discard lets it go.
+  @Test func aNewStepFormHoldingWordsStaysWhenItsRoadmapIsDeletedElsewhere() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    guard case .committed = try runner.runAct(CreateRoadmap(title: "Harbour days", steps: ImportedSteps(steps: [ImportedStep(key: "berth", RoadmapStep.Changes(label: "Find a berth"))]))) else {
+      Issue.record("Harbour days was not planted")
+      return
+    }
+    memory.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
+    let other = engine.device()
+    engine.sync()
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    model.newStep(from: .foot)
+    let draft = try #require(model.draft)
+    draft.name = "Reef the main"
+
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
+      Issue.record("the other phone did not delete Learn to sail")
+      return
+    }
+    engine.sync()
+    await shows(model, board: ["0 of 1", "upNext: Find a berth"], on: engine)
+    #expect(model.draft === draft)
+    #expect((draft.name, draft.commits, draft.offersSteps, draft.standing == nil) == ("Reef the main", true, true, true))
+
+    draft.save()
+    #expect(model.draft === draft && draft.name == "Reef the main")
+    draft.cancel()
+    #expect(model.draft === draft && draft.asksDiscard)
+    draft.discard()
+    #expect(model.draft == nil)
+    #expect(told(telemetry) == [
+      "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_write_refused refusal=roadmapGone write=CreateNode",
+      "roadmap_board_create door=foot step=discard",
     ])
   }
 

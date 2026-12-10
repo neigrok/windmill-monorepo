@@ -77,24 +77,25 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
 
-    let practice = try #require(model.addKind())
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
     #expect(entries(model) == ["Build terracotta 3 · Things you make", "Learn olive 2 · Things you figure out", "Milestone gold 1 · Moments that matter",
                                "Brick brick 0", "Sky sky 2"])
-    let named = model.name(practice, "Practice on the water every day")
+    let named = kinds.name(practice, "Practice on the water every day")
     await reads(model, on: engine) { $0.shown?.legend.entry(named)?.name != "Brick" }
     #expect(named == practice)
-    _ = model.describe(practice, "Hours on the water")
-    _ = model.describe(practice, "Hours on the water")
+    _ = kinds.describe(practice, "Hours on the water")
+    _ = kinds.describe(practice, "Hours on the water")
     await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.description == "Hours on the water" }
     #expect(entries(model)[3] == "Practice on the water ev brick 0 · Hours on the water")
 
-    let safety = try #require(model.addKind())
+    let safety = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 6 }
     #expect(model.shown?.legend.entry(safety)?.hue == "plum" && model.shown?.legend.freeHue == nil)
-    #expect(model.addKind() == nil)
-    #expect(model.recolour(.kind("learn"), to: "brick") == .kind("learn"))
+    #expect(kinds.addKind() == nil)
+    #expect(kinds.recolour(.kind("learn"), to: "brick") == .kind("learn"))
     await engine.settleViews()
     model.observe()
     #expect(try entry("Learn", in: model).hue == "olive")
@@ -110,18 +111,19 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
     let steps = { () -> [String] in model.shown?.tree.index.nodes.map { "\($0.label) \($0.color)" } ?? [] }
 
-    #expect(model.recolour(.kind("learn"), to: "plum") == .kind("learn"))
+    #expect(kinds.recolour(.kind("learn"), to: "plum") == .kind("learn"))
     await reads(model, on: engine) { $0.shown?.legend.entry(.kind("learn"))?.hue == "plum" }
     #expect(model.band == nil)
     #expect(steps().filter { $0.hasSuffix("plum") }.sorted() == ["Sail a triangle plum", "Tie a bowline plum"])
     #expect(model.shown?.step(model.shown?.tree.index.nodes.first { $0.label == "Tie a bowline" }?.id ?? "")?.colour == "Learn")
 
-    #expect(model.recolour(.hue("sky"), to: "olive") == .hue("olive"))
+    #expect(kinds.recolour(.hue("sky"), to: "olive") == .hue("olive"))
     await reads(model, on: engine) { $0.shown?.legend.entry(.hue("olive")) != nil }
     #expect(steps().filter { $0.hasSuffix("olive") }.sorted() == ["Name the boat parts olive", "Read the wind olive"])
-    let weather = model.name(.hue("olive"), "Weather")
+    let weather = kinds.name(.hue("olive"), "Weather")
     await reads(model, on: engine) { $0.shown?.legend.entry(weather)?.name == "Weather" }
     #expect(entries(model) == ["Build terracotta 3 · Things you make", "Learn plum 2 · Things you figure out", "Milestone gold 1 · Moments that matter",
                                "Weather olive 2"])
@@ -134,13 +136,14 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let practice = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
-    _ = model.name(practice, "Practice")
+    _ = kinds.name(practice, "Practice")
     await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
 
-    #expect(!model.remove(.kind("build")) && model.band == nil)
-    #expect(model.remove(practice))
+    #expect(!kinds.remove(.kind("build")) && model.band == nil)
+    #expect(kinds.remove(practice))
     #expect(model.band?.says == .removedKind("Practice") && model.band?.undo?.held == false && model.band?.lasts == .seconds(6))
     #expect(RoadmapModel.Band.Says.removedKind("Practice").words == "Practice removed")
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 4 }
@@ -160,9 +163,10 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let practice = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-    _ = model.name(practice, "Practice")
+    _ = kinds.name(practice, "Practice")
     await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
     guard case .kind(let kind) = practice, let tree = model.shown?.id else {
       Issue.record("Practice is no kind of an open roadmap")
@@ -173,7 +177,7 @@ import SyncTesting
     let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     engine.sync()
 
-    #expect(model.remove(practice))
+    #expect(kinds.remove(practice))
     guard case .committed = try elsewhere.runAct(RecolourKind(tree: tree, kind: ID(RecordID(kind)), hue: "plum")) else {
       Issue.record("Practice was not recolored on the other phone")
       return
@@ -196,13 +200,14 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let practice = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-    _ = model.name(practice, "Practice")
+    _ = kinds.name(practice, "Practice")
     await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
-    #expect(model.remove(practice))
+    #expect(kinds.remove(practice))
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) == nil }
-    #expect(model.recolour(.kind("learn"), to: "brick") == .kind("learn"))
+    #expect(kinds.recolour(.kind("learn"), to: "brick") == .kind("learn"))
     await reads(model, on: engine) { $0.shown?.legend.entry(.kind("learn"))?.hue == "brick" }
 
     #expect(model.band?.says == .removedKind("Practice") && model.band?.undo != nil)
@@ -221,17 +226,18 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
-    let practice = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
 
-    #expect(model.remove(practice))
+    #expect(kinds.remove(practice))
     let gesture = try #require(model.band?.undo?.gesture)
     #expect(model.removedKinds == [practice: gesture])
     model.undo()
     #expect(model.removedKinds.isEmpty)
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
 
-    #expect(model.remove(practice))
+    #expect(kinds.remove(practice))
     #expect(Array(model.removedKinds.keys) == [practice])
     await reads(model, on: engine) { $0.shown?.legend.entry(practice) == nil }
     #expect(model.removedKinds.isEmpty)
@@ -243,10 +249,11 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let brick = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let brick = try #require(kinds.addKind())
     engine.sync()
     await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(model.remove(brick))
+    #expect(kinds.remove(brick))
     engine.sync()
     await reads(model, on: engine) { $0.shown?.legend.entry(brick) == nil }
 
@@ -263,9 +270,10 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let brick = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let brick = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(model.remove(brick))
+    #expect(kinds.remove(brick))
     engine.sync()
     await reads(model, on: engine) { $0.shown?.legend.entry(brick) == nil }
 
@@ -283,7 +291,8 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let brick = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let brick = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(brick)?.removable == true }
     let open = try #require(model.shown)
     let tie = try #require(open.tree.index.nodes.first { $0.label == "Tie a bowline" })
@@ -293,7 +302,7 @@ import SyncTesting
     }
     await reads(model, on: engine) { $0.shown?.legend.entry(brick)?.steps == 1 }
 
-    #expect(!model.remove(brick))
+    #expect(!kinds.remove(brick))
     #expect(model.band == nil && entries(model).contains("Brick brick 1"))
     #expect(told(telemetry).filter { $0.contains("legend=remove") }.isEmpty)
   }
@@ -304,17 +313,18 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
     let page = RoadmapKindPage.LastRead()
     var subject = RoadmapLegend.Subject.hue("sky")
     #expect(page.read(model.shown?.legend.entry(subject))?.name == "Sky")
 
-    subject = model.name(subject, "Weather")
+    subject = kinds.name(subject, "Weather")
     #expect(model.shown?.legend.entry(subject) == nil)
     #expect(page.read(model.shown?.legend.entry(subject)).map { "\($0.id) \($0.name)" } == "hue(\"sky\") Sky")
     await reads(model, on: engine) { $0.shown?.legend.entry(subject) != nil }
     #expect(page.read(model.shown?.legend.entry(subject)).map { "\($0.id) \($0.name)" } == "\(subject) Weather")
 
-    subject = model.recolour(subject, to: "plum")
+    subject = kinds.recolour(subject, to: "plum")
     #expect(page.read(model.shown?.legend.entry(subject))?.hue == "sky")
     await reads(model, on: engine) { $0.shown?.legend.entry(subject)?.hue == "plum" }
     #expect(page.read(model.shown?.legend.entry(subject))?.hue == "plum")
@@ -326,14 +336,15 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
-    let practice = try #require(model.addKind())
+    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
-    _ = model.name(practice, "Practice")
+    _ = kinds.name(practice, "Practice")
     await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
-    #expect(model.remove(practice) && model.band?.undo != nil)
+    #expect(kinds.remove(practice) && model.band?.undo != nil)
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 4 }
 
-    let added = try #require(model.addKind())
+    let added = try #require(kinds.addKind())
     #expect(model.band == nil)
     await reads(model, on: engine) { $0.shown?.legend.entry(added) != nil }
     model.undo()
@@ -350,15 +361,54 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
+    let sail = try #require(model.shown?.id)
     model.openKinds(from: .menu)
-    #expect(model.kindsDoor == .menu)
-    model.kindOpened()
+    #expect(model.kinds?.door == .menu && model.kinds?.tree == sail)
+    try #require(model.kinds).kindOpened()
     model.closeKinds()
     model.closeKinds()
     model.openKinds(from: .form)
-    #expect(model.kindsDoor == .form)
+    #expect(model.kinds?.door == .form && model.kinds?.tree == sail)
     #expect(told(telemetry).filter { $0.hasPrefix("roadmap_kinds") } == [
       "roadmap_kinds door=menu step=open", "roadmap_kinds step=kind", "roadmap_kinds step=close", "roadmap_kinds door=form step=open",
     ])
+  }
+
+  // The account's other phone deletes the roadmap the Kinds sheet stands over while a kind's page holds words not yet
+  // written: the room opens the next roadmap and the sheet goes, and the page's words, written as it leaves, reach no
+  // roadmap, though the next one has a kind of the same id.
+  @Test func aKindsPageLeftByADeleteElsewhereWritesToNoOtherRoadmap() async throws {
+    let (engine, runner, memory, suite) = phone(account: "acct-1")
+    defer { memory.removePersistentDomain(forName: suite) }
+    let harbour = try RoadmapFixture.plantLearnToSail(runner, titled: "Harbour days")
+    let sail = try RoadmapFixture.plantLearnToSail(runner)
+    let other = engine.device()
+    memory.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
+    engine.sync()
+    let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
+                             telemetry: NoopTelemetry(), wait: { _ in try await Task.sleep(for: .seconds(3_600)) })
+    model.roomOpened()
+    await reads(model, on: engine) { $0.shown?.id == sail.tree }
+    model.openKinds(from: .menu)
+    let kinds = try #require(model.kinds)
+
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
+      Issue.record("the other phone did not delete Learn to sail")
+      return
+    }
+    engine.sync()
+    await reads(model, on: engine) { $0.shown?.id == harbour.tree }
+    #expect(model.kinds == nil)
+    let harbourKinds = entries(model)
+    #expect(harbourKinds == ["Build terracotta 3 · Things you make", "Learn olive 2 · Things you figure out",
+                             "Milestone gold 1 · Moments that matter", "Sky sky 2"])
+
+    #expect(kinds.name(.kind("learn"), "Study") == .kind("learn"))
+    #expect(kinds.describe(.kind("learn"), "Hours on the water") == .kind("learn"))
+    #expect(kinds.recolour(.hue("sky"), to: "plum") == .hue("sky"))
+    await engine.settleViews()
+    model.observe()
+    #expect(model.shown?.id == harbour.tree && entries(model) == harbourKinds)
   }
 }

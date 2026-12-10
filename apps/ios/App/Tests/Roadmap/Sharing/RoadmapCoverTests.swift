@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import DomainKit
 import RoadmapDomain
@@ -15,8 +16,9 @@ import SyncTesting
 // mode, with the engine's following of a scope and the backend's sharing requests faked; and the requests themselves over
 // a session whose loader answers each status a test names.
 @Suite(.serialized) @MainActor struct RoadmapCoverTests {
-  // What a cover asks of the phone, as the fake records it.
-  final class Phone {
+  // What a cover asks of the phone, as the fake records it; the room observes whether it is online, as it does the engine's
+  // status.
+  @Observable final class Phone {
     var followed: [ScopeRef] = []
     var letGo: [ScopeRef] = []
     var online = true
@@ -44,10 +46,17 @@ import SyncTesting
     func gallery(after cursor: String?) async throws(SharingFailure) -> GalleryPage { throw .offline }
   }
 
+  // `following`: the engine follows each scope a cover follows, as the app's does, which nothing pulls until it syncs.
   func room(_ engine: SteppedEngine, _ memory: UserDefaults, phone: Phone, sharing: Sharing, telemetry: TelemetryRecorder,
-            records: RoadmapModel.Records? = nil) -> RoadmapModel {
+            records: RoadmapModel.Records? = nil, following: Bool = false) -> RoadmapModel {
     let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let sources = RoadmapCover.Sources(follow: { phone.followed.append($0); return .subscribed }, letGo: { phone.letGo.append($0) },
+    let sources = RoadmapCover.Sources(follow: { scope in
+                                         phone.followed.append(scope)
+                                         return following ? try engine.subscribe(scope) : .subscribed
+                                       }, letGo: { scope in
+                                         phone.letGo.append(scope)
+                                         if following { try engine.unsubscribe(scope) }
+                                       },
                                        online: { phone.online }, signedIn: { phone.credential != nil }, credential: { phone.credential },
                                        requests: sharing, site: URL(string: "https://windmill.works"))
     return RoadmapModel(records: records ?? { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
@@ -63,7 +72,10 @@ import SyncTesting
             UserDefaults(suiteName: suite)!, suite)
   }
 
-  func link(_ address: String) throws -> ClaimedLink { ClaimedLink(try #require(URL(string: "https://windmill.works" + address))) }
+  func link(_ address: String) throws -> ClaimedLink { try link(url: "https://windmill.works" + address) }
+
+  // A link the system hands the app, on any origin, read against the site the room's sources name.
+  func link(url: String) throws -> ClaimedLink { ClaimedLink(try #require(URL(string: url)), on: URL(string: "https://windmill.works")) }
 
   // A cover over the owner's room for a link, standing as the room's own.
   func cover(_ address: String, over owner: RoadmapModel) throws -> RoadmapCover {
@@ -148,6 +160,91 @@ import SyncTesting
     model.roomOpened()
     await settle(engine, [model]) { links.pending == nil }
     #expect(model.shown?.listed.id == sail.tree.description && links.cover == nil)
+  }
+
+  // A link is the site's only on the site's own origin: one of another host, scheme or port names no roadmap, whatever its
+  // path, so it opens All Roadmaps as any link that names none does, and raises no cover.
+  @Test func aLinkOffTheSitesOwnOriginNamesNoRoadmap() async throws {
+    let (engine, _, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    engine.sync()
+    let (phone, telemetry) = (Phone(), TelemetryRecorder())
+    let model = room(engine, memory, phone: phone, sharing: Sharing(), telemetry: telemetry)
+    let links = try #require(model.links)
+    model.roomOpened()
+    await settle(engine, [model]) { model.listArrived }
+    let other = "t_00000000000000aa"
+    for url in ["https://evil.example/t/\(other)", "http://windmill.works/t/\(other)", "https://windmill.works:8443/t/\(other)",
+                "https://windmill.works.evil.example/#/app/\(other)", "javascript:alert(1)//windmill.works/t/\(other)"] {
+      model.path = []
+      links.follow(try link(url: url), in: model)
+      #expect(model.path == [.roadmaps] && links.cover == nil, "\(url)")
+    }
+    links.follow(try link(url: "https://WINDMILL.works:443/t/\(other)"), in: model)
+    #expect(links.cover?.address == RoadmapAddress(tree: other, step: nil))
+    #expect(phone.followed == [ID<RoadmapEntry>(RecordID(other)).tree])
+    #expect(told(telemetry, ["roadmap_link_opened"]) == Array(repeating: "roadmap_link_opened address=share target=none", count: 3)
+      + Array(repeating: "roadmap_link_opened address=app target=none", count: 2) + ["roadmap_link_opened address=share mine=false target=roadmap"])
+  }
+
+  // A cover waiting for a roadmap the phone does not hold yet says it needs a connection once Windmill cannot be reached,
+  // the phone's network down or the server not answering the engine, with no read of its own to prompt it; once Windmill
+  // can be reached again it reads anew, asking again for the owner's progress whose last read failed.
+  @Test func aCoverWaitingForItsRoadmapNeedsAConnectionWhileWindmillCannotBeReachedAndReadsAgainOnceItCan() async throws {
+    let (engine, _, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    engine.sync()
+    let (phone, sharing) = (Phone(), Sharing())
+    sharing.progress = .failure(.offline)
+    let owner = room(engine, memory, phone: phone, sharing: sharing, telemetry: TelemetryRecorder(), following: true)
+    owner.roomOpened()
+    let waiting = try cover("/t/t_00000000000000aa", over: owner)
+    waiting.open()
+    let loaded = { waiting.room.views.count == RoadmapModel.treeTypes.count && waiting.room.views.values.allSatisfy { $0.state != .loading } }
+    await settle(engine, [waiting.room]) { sharing.asked.count == 1 && loaded() }
+    #expect(waiting.state == .reading && loaded())
+
+    phone.online = false
+    for _ in 0..<100 where waiting.state == .reading {
+      await engine.settleViews()
+      await Task.yield()
+    }
+    #expect(waiting.state == .needsConnection)
+
+    (sharing.progress, phone.online) = (.success(OwnersProgress(marks: [])), true)
+    for _ in 0..<100 where sharing.asked.count == 1 {
+      await engine.settleViews()
+      await Task.yield()
+    }
+    #expect(waiting.state == .reading)
+    #expect(sharing.asked == ["progress t_00000000000000aa", "progress t_00000000000000aa"])
+  }
+
+  // A link waiting for the person's list, on a phone that has made a roadmap and never synced, is followed once Windmill
+  // cannot be reached, with no read of the room's own to prompt it: the list cannot arrive, so the link raises its cover,
+  // which says it needs a connection once it has read its views, as they load.
+  @Test func aLinkWaitingForTheListIsFollowedOnceWindmillCannotBeReached() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try RoadmapFixture.plantLearnToSail(runner)
+    let (phone, sharing) = (Phone(), Sharing())
+    let model = room(engine, memory, phone: phone, sharing: sharing, telemetry: TelemetryRecorder())
+    let links = try #require(model.links)
+    model.roomOpened()
+    links.follow(try link("/t/t_00000000000000aa"), in: model)
+    for _ in 0..<100 where model.shown == nil {
+      await engine.settleViews()
+      model.observe()
+    }
+    #expect(model.shown?.listed.title == "Learn to sail" && links.pending != nil && links.cover == nil)
+
+    phone.online = false
+    for _ in 0..<100 where links.cover?.state != .needsConnection {
+      await engine.settleViews()
+      links.cover?.room.observe()
+      await Task.yield()
+    }
+    #expect(links.pending == nil && links.cover?.state == .needsConnection)
   }
 
   @Test func aCoverShowsAnotherOwnersRoadmapOnItsGraphWithTheirProgressItsNamedStepAndOffersNoAct() async throws {

@@ -199,7 +199,8 @@ enum RoadmapFixture {
     #endif
   }
 
-  // What a cover reads a shared roadmap through: the engine, and the backend's sharing requests with the account's token. On
+  // What a cover reads a shared roadmap through: the engine, which says whether Windmill can be reached, and the backend's
+  // sharing requests with the account's token, each sent whenever the network is up. On
   // a cover's, a nested roadmap's or the gallery's board the model server serves sync alone, so the board's own requests
   // stand in for the backend's (`BoardSharing`), and roadmap-cover-offline and roadmap-cover-no-connection have no
   // connection, the latter following nothing, so the phone holds no copy.
@@ -214,13 +215,13 @@ enum RoadmapFixture {
     if let board = runtime.settings.board, ["roadmap-cover", "roadmap-nested", "roadmap-gallery"].contains(where: { board.hasPrefix($0) }) {
       let offline = board == "roadmap-cover-offline" || board == "roadmap-cover-no-connection" || board == "roadmap-nested-offline"
       return RoadmapCover.Sources(follow: { board == "roadmap-cover-no-connection" ? .subscribed : try engine.subscribe($0) },
-                                  letGo: { try engine.unsubscribe($0) }, online: { !offline && engine.status.online },
+                                  letGo: { try engine.unsubscribe($0) }, online: { !offline && engine.status.reachable },
                                   signedIn: { engine.status.account != nil }, credential: credential, requests: BoardSharing(),
                                   site: runtime.settings.baseURL)
     }
     #endif
     let requests = SharingRequests(baseURL: runtime.settings.baseURL, credential: credential, online: { engine.status.online }, telemetry: telemetry)
-    return RoadmapCover.Sources(follow: { try engine.subscribe($0) }, letGo: { try engine.unsubscribe($0) }, online: { engine.status.online },
+    return RoadmapCover.Sources(follow: { try engine.subscribe($0) }, letGo: { try engine.unsubscribe($0) }, online: { engine.status.reachable },
                                 signedIn: { engine.status.account != nil }, credential: credential, requests: requests, site: runtime.settings.baseURL)
   }
 

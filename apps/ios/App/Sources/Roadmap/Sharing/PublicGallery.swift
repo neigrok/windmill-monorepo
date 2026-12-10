@@ -169,7 +169,7 @@ final class PublicGallery {
   func open(_ row: GalleryPage.Row) {
     guard let links = room.links, let address = links.sources.address(of: row.id) else { return }
     room.telemetry.event("roadmap_gallery", properties: ["step": "row", "mine": room.ownRoot(of: row.id) != nil ? "true" : "false"])
-    links.follow(ClaimedLink(address), in: room, tells: false)
+    links.follow(ClaimedLink(address, on: links.sources.site), in: room, tells: false)
   }
 
   // Fork on a row (09.12a): the server copies the roadmap at once and the row offers the copy. Signed out it asks for a

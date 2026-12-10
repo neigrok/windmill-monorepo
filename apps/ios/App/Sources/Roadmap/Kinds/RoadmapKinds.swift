@@ -6,9 +6,9 @@ import RoadmapDomain
 // how many steps wear it, pushing its page; Add Kind while a hue is free, which makes a kind at once and opens it with
 // Name focused, and the footer that says why it is gone at six. Edit is the system's edit mode, whose delete control,
 // like a row's swipe, removes a kind no step wears at once, and the footer then says why the others have none. The
-// band stands at the sheet's foot.
+// band stands at the sheet's foot. It lists the roadmap it was raised over, and nothing once the room has left it.
 struct RoadmapKinds: View {
-  let roadmap: RoadmapModel
+  let sheet: KindsSheet
   @State private var path: [RoadmapLegend.Subject] = []
   @State private var editing = EditMode.inactive
   // The kind Add Kind made, whose page opens once the phone's copy holds it, and that page, which opens with Name
@@ -20,12 +20,12 @@ struct RoadmapKinds: View {
   var body: some View {
     NavigationStack(path: $path) {
       Group {
-        if let open = roadmap.shown { list(open) }
+        if let open = sheet.open { list(open) }
       }.background { RoadmapPalette.canvas.ignoresSafeArea() }
         .navigationTitle("Kinds").navigationBarTitleDisplayMode(.inline)
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            SheetClose(word: "Done") { roadmap.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
+            SheetClose(word: "Done") { sheet.room.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
           }
           // Edit in the bar's ink; active, the system's checkmark in the room's accent, as 06.5 draws it.
           ToolbarItem(placement: .topBarTrailing) {
@@ -34,10 +34,10 @@ struct RoadmapKinds: View {
         }.roomBar(.roadmap)
         .environment(\.editMode, $editing)
         .navigationDestination(for: RoadmapLegend.Subject.self) { subject in
-          RoadmapKindPage(roadmap: roadmap, subject: subject, focusesName: subject == naming)
+          RoadmapKindPage(sheet: sheet, subject: subject, focusesName: subject == naming)
         }
-        .roadmapFoot(roadmap, inSheet: true) {}
-        .onChange(of: added.flatMap { roadmap.shown?.legend.entry($0) } != nil) { _, held in
+        .roadmapFoot(sheet.room, inSheet: true) {}
+        .onChange(of: added.flatMap { sheet.open?.legend.entry($0) } != nil) { _, held in
           guard held, let added else { return }
           (naming, self.added) = (added, nil)
           path.append(added)
@@ -47,17 +47,17 @@ struct RoadmapKinds: View {
   }
 
   func list(_ open: RoadmapModel.OpenRoadmap) -> some View {
-    let entries = open.legend.entries.filter { roadmap.removedKinds[$0.id] == nil }
+    let entries = open.legend.entries.filter { sheet.room.removedKinds[$0.id] == nil }
     return List {
       Section {
         ForEach(entries) { entry in
           NavigationLink(value: entry.id) { row(entry) }.deleteDisabled(!entry.removable)
             .accessibilityIdentifier("roadmap-kinds-row")
         }.onDelete { places in
-          for place in places where entries.indices.contains(place) { roadmap.remove(entries[place].id) }
+          for place in places where entries.indices.contains(place) { sheet.remove(entries[place].id) }
         }
         if open.legend.freeHue != nil {
-          Button("Add Kind", systemImage: "plus") { added = roadmap.addKind() }.foregroundStyle(RoadmapPalette.accent)
+          Button("Add Kind", systemImage: "plus") { added = sheet.addKind() }.foregroundStyle(RoadmapPalette.accent)
             .accessibilityIdentifier("roadmap-kinds-add")
         }
       } header: {
@@ -93,7 +93,8 @@ struct RoadmapKinds: View {
 // their field leaves them; a hue no kind names takes a name or a description by becoming a kind. Color lists the six
 // hues, the entry's checked: a hue another entry has is dimmed and says whose it is, and a free one recolors the kind
 // and every step that wears it. While the entry a name or a colour moved the page to is still to be read, the page
-// draws the entry it read last.
+// draws the entry it read last. Its words go through the sheet's acts as it leaves, so a page the room has left behind
+// writes them to no other roadmap.
 struct RoadmapKindPage: View {
   enum Field {
     case name, description
@@ -110,7 +111,7 @@ struct RoadmapKindPage: View {
     }
   }
 
-  let roadmap: RoadmapModel
+  let sheet: KindsSheet
   // The entry the page stands on, which a name, or a colour of a hue no kind names, moves.
   @State private var subject: RoadmapLegend.Subject
   @State private var last = LastRead()
@@ -120,9 +121,9 @@ struct RoadmapKindPage: View {
   @FocusState private var focused: Field?
   @ScaledMetric(relativeTo: .body) private var disc = 22.0
 
-  init(roadmap: RoadmapModel, subject: RoadmapLegend.Subject, focusesName: Bool) {
-    self.roadmap = roadmap
-    let entry = roadmap.shown?.legend.entry(subject)
+  init(sheet: KindsSheet, subject: RoadmapLegend.Subject, focusesName: Bool) {
+    self.sheet = sheet
+    let entry = sheet.open?.legend.entry(subject)
     _subject = State(initialValue: subject)
     _name = State(initialValue: entry?.kind?.label ?? "")
     _description = State(initialValue: entry?.description ?? "")
@@ -130,7 +131,7 @@ struct RoadmapKindPage: View {
   }
 
   var body: some View {
-    if let entry = last.read(roadmap.shown?.legend.entry(subject)) {
+    if let entry = last.read(sheet.open?.legend.entry(subject)) {
       Form {
         Section {
           TextField("Name", text: $name).focused($focused, equals: .name)
@@ -139,9 +140,9 @@ struct RoadmapKindPage: View {
             .accessibilityIdentifier("roadmap-kind-description")
         }.foregroundStyle(RoadmapPalette.ink).listRowBackground(RoadmapPalette.card)
         Section {
-          Picker("Color", selection: Binding(get: { entry.hue }, set: { subject = roadmap.recolour(subject, to: $0) })) {
+          Picker("Color", selection: Binding(get: { entry.hue }, set: { subject = sheet.recolour(subject, to: $0) })) {
             ForEach(RoadmapRules.hues, id: \.self) { hue in
-              let worn = hue != entry.hue && roadmap.shown?.legend.wearer(of: hue) != nil
+              let worn = hue != entry.hue && sheet.open?.legend.wearer(of: hue) != nil
               colour(hue, worn: worn).tag(hue).disabled(worn)
             }
           }.pickerStyle(.inline).labelsHidden().accessibilityIdentifier("roadmap-kind-colors")
@@ -161,7 +162,7 @@ struct RoadmapKindPage: View {
         }
         .onChange(of: focused) { left, _ in if let left { write(left) } }
         .onAppear {
-          roadmap.kindOpened()
+          sheet.kindOpened()
           // A kind Add Kind made opens with Name focused.
           if focusesName {
             focusesName = false
@@ -180,7 +181,7 @@ struct RoadmapKindPage: View {
     HStack(spacing: 12) {
       Circle().fill(RoadmapPalette.kind(hue)).frame(width: disc, height: disc).accessibilityHidden(true)
       Text(RoadmapModel.Row.hue(hue) ?? hue).foregroundStyle(worn ? RoadmapPalette.inkFaint : RoadmapPalette.ink)
-      if worn, let wearer = roadmap.shown?.legend.wearer(of: hue) {
+      if worn, let wearer = sheet.open?.legend.wearer(of: hue) {
         Spacer()
         Text(wearer.kind?.label.isEmpty == false
              ? String(localized: "In use by \(wearer.name)", comment: "A hue in a kind's Color list that another kind wears: that kind's name")
@@ -192,6 +193,6 @@ struct RoadmapKindPage: View {
 
   // A field's words as it leaves them: written where they differ from the entry's.
   func write(_ field: Field) {
-    subject = field == .name ? roadmap.name(subject, name) : roadmap.describe(subject, description)
+    subject = field == .name ? sheet.name(subject, name) : sheet.describe(subject, description)
   }
 }

@@ -16,12 +16,12 @@ final class RoadmapModel {
   // How the room waits out a band's time.
   typealias Wait = @Sendable (Duration) async throws -> Void
 
-  // What the room reads of sync beside the records: whether the phone has a connection, which the bar's subtitle says
-  // (10.1), roadmap's notices of the person's changes that could not land, which Set Aside lists, the dismissal of one,
-  // which its Discard is, and the engine's binding (`activeBinding()`), which the room's writes are planned under, read
-  // beside the account the engine's status shows, so an observer of it follows a sign-in or a sign-out once the views
-  // have taken it. A room that reads none, a reader's cover or a test that tells nothing of them, stands online with no
-  // notice, and plans its writes under no binding.
+  // What the room reads of sync beside the records: whether Windmill can be reached, the network up and the server
+  // answering, which the bar's subtitle says (10.1), roadmap's notices of the person's changes that could not land,
+  // which Set Aside lists, the dismissal of one, which its Discard is, and the engine's binding (`activeBinding()`),
+  // which the room's writes are planned under, read beside the account the engine's status shows, so an observer of it
+  // follows a sign-in or a sign-out once the views have taken it. A room that reads none, a reader's cover or a test
+  // that tells nothing of them, stands online with no notice, and plans its writes under no binding.
   struct Sync {
     let online: @MainActor () -> Bool
     let notices: @MainActor () -> [Notice]
@@ -460,19 +460,18 @@ final class RoadmapModel {
   let boardFrames: BoardFrames
   // A step that goes while its page, its note or its History is open, deleted here or by another device, takes the stack
   // back to the Board, and so does the roadmap whose Activity is open no longer being the open one, or the last roadmap
-  // going while All Roadmaps is open. The form closes once its roadmap is not the open one, or the step it edits is gone,
-  // and a selected step that is gone is selected no longer. A note open on its screen follows what the phone's copy now
-  // holds of it, and the Board's reading what the room shows. The Guide sheet closes once its roadmap is not the open one,
-  // and its draft follows the guide the copy holds.
+  // going while All Roadmaps is open. The form and the Guide sheet follow the copy: once their roadmap is not the open
+  // one, or the step the form edits is gone, one holding the person's words stays on what it last read and one holding
+  // none closes. A selected step that is gone is selected no longer. A note open on its screen follows what the phone's
+  // copy now holds of it, and the Board's reading what the room shows.
   private(set) var phase = Phase.unread {
     didSet {
-      if let draft, draft.open == nil { self.draft = nil }
-      if let guide, guide.open == nil { self.guide = nil }
+      draft?.follow()
+      guide?.follow()
       if share?.gone == true { share = nil }
       share?.follow()
       if let selected, shown?.step(selected) == nil { self.selected = nil }
       note?.follow()
-      guide?.follow()
       if let shown { reading.read(shown, shown: view(of: shown)) }
       if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0.key) != nil } }
       activities = [:]
@@ -547,8 +546,8 @@ final class RoadmapModel {
   let reading: BoardReading
   // The steps chosen while the Board selects several.
   var selection: BoardSelection?
-  // The Kinds sheet stands open, from where it was raised.
-  var kindsDoor: KindsDoor?
+  // The Kinds sheet stands open, over the roadmap it was raised on.
+  var kinds: KindsSheet?
   // The kinds removed that the phone's copy is still read with, each by the gesture of its delete: the sheet lets a row
   // go as its delete is written, as the system's edit mode asks, and the copy follows a moment later. A read without the
   // kind ends it, and so does the delete's Undo, which may come before that read.
@@ -691,10 +690,10 @@ final class RoadmapModel {
   // conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
   var raisesSheet: Bool {
     newRoadmap != nil || share != nil || landed.listOpen || links?.cover != nil || coach.map { $0.sheet || $0.reviewing != nil } == true
-      || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kindsDoor != nil || $0.guide != nil || $0.exporting != nil }
+      || rooms.contains { $0.pasting != nil || $0.draft != nil || $0.kinds != nil || $0.guide != nil || $0.exporting != nil }
   }
 
-  // The bar's subtitle: the roadmap's progress, and Offline joined to it while the phone has no connection (10.1), the
+  // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
   // one sign of it, since every change is written on the phone first.
   func subtitle(of open: OpenRoadmap) -> String {
     let progress = open.board.overall.progress
@@ -731,9 +730,12 @@ final class RoadmapModel {
     inside?.observe()
     root.goOnBringing()
     links?.followPending(in: self)
+    // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
+    // person's list is followed once the list cannot come, as soon as it cannot be reached.
     withObservationTracking {
       for view in views.values { _ = view.state }
-      if case .owner = role { _ = (sync.notices(), sync.binding()) }
+      if case .owner(let links) = role { _ = (sync.notices(), sync.binding(), links?.sources.online()) }
+      if case .reader(let shared) = role { _ = shared.sources.online() }
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.watch == current else { return }
@@ -831,7 +833,7 @@ final class RoadmapModel {
       selected = nil
       reading.forget()
       selection = nil
-      kindsDoor = nil
+      kinds = nil
     }
     phase = .open(open)
     if !again { root.landed.keep(Set(root.rooms.compactMap { $0.shown?.id })) }
@@ -908,13 +910,19 @@ final class RoadmapModel {
     return count <= 20 ? "6-20" : "21+"
   }
 
-  // What the view of one type in one scope holds, nil until it has loaded.
+  // A view of the phone's copy whose read the engine could not make, which it reads again on its own.
+  struct UnreadableView: Error {}
+
+  // What the view of one type in one scope holds, nil until it has loaded; one the engine could not read throws.
   func snapshot(_ scope: ScopeRef, _ type: String) throws -> RecordsView.Snapshot? {
     let key = ViewKey(scope: scope, type: type)
     let view = try views[key] ?? records(scope, type)
     views[key] = view
-    guard case .loaded(let snapshot) = view.state else { return nil }
-    return snapshot
+    switch view.state {
+    case .loading: return nil
+    case .loaded(let snapshot): return snapshot
+    case .failed: throw UnreadableView()
+    }
   }
 
   // A read of the phone's copy that failed: the room says so and offers Try Again.
@@ -923,9 +931,14 @@ final class RoadmapModel {
     report(read: error)
   }
 
-  // Each kind of failed read reports once a launch, since a read runs with every change; the engine reports a view's own.
+  // Each kind of failed read reports once a launch, since a read runs with every change; a view the engine could not read
+  // as storage, which the engine reports as its own storage read too.
   func report(read error: any Error) {
-    let kind = error is DecodeError ? "decode" : "unexpected"
+    let kind = switch error {
+    case is DecodeError: "decode"
+    case is UnreadableView: "storage"
+    default: "unexpected"
+    }
     guard reportedFailures.insert(kind).inserted else { return }
     telemetry.failure("roadmap_read", kind: kind)
   }

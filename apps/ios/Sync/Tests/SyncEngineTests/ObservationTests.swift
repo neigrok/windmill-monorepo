@@ -272,8 +272,8 @@ struct ObservationTests {
     #expect(asked == nil)
   }
 
-  // A first load whose read fails leaves the view loading, and so does the views' settling; the retry, due after the
-  // first backoff, loads it with no change to prompt it.
+  // A first load whose read fails shows the view failed, and the views' settling waits for no retry; the retry, due after
+  // the first backoff, loads it with no change to prompt it.
   @Test(.timeLimit(.minutes(3))) func aFailedFirstLoadIsRetriedAfterTheBackoff() async throws {
     let reads = ReadPoint()
     let rig = try Rig(crashPoints: reads.crashPoints)
@@ -281,13 +281,80 @@ struct ObservationTests {
     reads.failNext()
     let view = try rig.engine.records(Rig.scope, "card")
     await rig.engine.settle()
-    #expect(view.state == .loading)
+    #expect(view.state == .failed)
     let retry = try #require(rig.engine.hub.retry)
     await rig.clock.asleep(until: ViewHub.retryMs[0])
     rig.clock.advance(ms: ViewHub.retryMs[0])
     await retry.value
     await rig.engine.settle()
     #expect(view.state == .loaded(try Self.read(view, on: rig.engine)))
+  }
+
+  // A confirmed row that is no JSON, as a store damaged on the phone holds it and no pull of the unchanged row replaces:
+  // the view of its type shows it failed through every retry, and the failure reports `storage_read` once for the run of
+  // them. Once the row reads again, the next retry loads the view, and a later failure is a run of its own.
+  @Test(.timeLimit(.minutes(3))) func aViewWhoseRowsCannotBeReadShowsFailedAndReportsOnceARun() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let rig = try Rig(account: "A", telemetry: recorder)
+    let engine = rig.engine
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]))
+    #expect(await engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
+    let row = try await rig.store.writer.read { db in try Data.fetchOne(db, sql: "SELECT row FROM set_row WHERE type = 'card'") }
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE set_row SET row = x'7b' WHERE type = 'card'") }
+    let view = try engine.records(Rig.scope, "card")
+    await engine.settle()
+    #expect(view.state == .failed)
+    let retried = { (index: Int) in
+      let retry = try #require(engine.hub.retry)
+      await rig.clock.asleep(until: rig.clock.reading().mono + ViewHub.retryMs[index])
+      rig.clock.advance(ms: ViewHub.retryMs[index])
+      await retry.value
+      await engine.settle()
+    }
+    for index in 0..<2 {
+      try await retried(index)
+      #expect(view.state == .failed)
+    }
+    try await rig.store.writer.write { db in try db.execute(sql: "UPDATE set_row SET row = ? WHERE type = 'card'", arguments: [row]) }
+    try await retried(2)
+    #expect(Self.titles(view) == ["card0001": "One"])
+    await TelemetryTests().drain(engine.core.telemetry)
+    #expect(recorder.failures == [TelemetryTests.Recorded(name: "storage_read", kind: "decode", properties: [:], durationMs: nil)])
+  }
+
+  // A store that fails every read fails each records view the app holds, and the run reports `storage_read` once for all
+  // of them, through every retry; once a read lands the run is over, and a view that fails after it is a run of its own.
+  @Test(.timeLimit(.minutes(1))) func aRunOfFailedReadsReportsOnceAcrossEveryView() async throws {
+    let recorder = TelemetryTests.Recorder()
+    let faults = StoreFaults()
+    let rig = try Rig(crashPoints: faults.crashPoints, telemetry: recorder)
+    let engine = rig.engine
+    await engine.settle()
+    faults.failReads(true)
+    let views = [try engine.records(Rig.scope, "card", .drawn), try engine.records(Rig.scope, "card", .stored)]
+    await engine.settle()
+    #expect(views.map(\.state) == [.failed, .failed])
+    let retried = { (index: Int) in
+      let retry = try #require(engine.hub.retry)
+      await rig.clock.asleep(until: rig.clock.reading().mono + ViewHub.retryMs[index])
+      rig.clock.advance(ms: ViewHub.retryMs[index])
+      await retry.value
+      await engine.settle()
+    }
+    for index in 0..<3 { try await retried(index) }
+    #expect(views.map(\.state) == [.failed, .failed])
+
+    faults.failReads(false)
+    try await retried(3)
+    let empty = RecordsView.Snapshot(records: [], firstPullComplete: true)
+    #expect(views.map(\.state) == [.loaded(empty), .loaded(empty)])
+    faults.failReads(true)
+    let later = try engine.records(Rig.scope, "card", .drawn, visibleOnly: false)
+    await engine.settle()
+    #expect(later.state == .failed)
+    await TelemetryTests().drain(engine.core.telemetry)
+    #expect(recorder.failures == Array(repeating: TelemetryTests.Recorded(name: "storage_read", kind: "unexpected", properties: [:], durationMs: nil),
+                                      count: 2))
   }
 
   // A refresh whose read fails leaves the view behind its read, and so does the views' settling; the retry reads what
@@ -477,6 +544,75 @@ struct ObservationTests {
     rig.connectivity.set(online: false)
     await rig.engine.settle()
     #expect(status.online == false)
+  }
+
+  // Whether the server answers, as the web engine's connection learns it: a request past its deadline or answered with a
+  // 5xx leaves the network up and Windmill unreachable, and any answer the server makes itself, a refusal among them,
+  // makes it reachable again.
+  @MainActor @Test(.timeLimit(.minutes(1))) func theStatusSaysWindmillCannotBeReachedUntilTheServerAnswers() async throws {
+    let rig = try Rig(account: "A")
+    let status = rig.engine.status
+    let shown = { [status.online, status.unreachable, status.reachable] }
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    rig.transport.willNotAnswerPull()
+    async let unanswered = rig.engine.puller.step()
+    await rig.clock.asleep(until: rig.clock.reading().mono + Constants.requestTimeoutMs)
+    rig.clock.advance(ms: Constants.requestTimeoutMs)
+    _ = await unanswered
+    await rig.engine.settle()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerPull(429)
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    rig.transport.willAnswerPull(503)
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([try Rig.cardRow("card0001", "One", seq: 1)], seq: 1)]))
+    _ = await rig.engine.puller.step()
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+    #expect(rig.transport.pulls.count == 4)
+  }
+
+  // The server is heard by more than a well-formed answer: a 200 whose body the engine cannot read is still the server's,
+  // and so are a live socket that opens and the frames it delivers. Each turns Windmill reachable again after a 502.
+  @MainActor @Test(.timeLimit(.minutes(1))) func anUnreadableAnswerAndTheLiveSocketSayTheServerIsHeard() async throws {
+    let rig = try Rig(account: "A")
+    let status = rig.engine.status
+    let shown = { [status.online, status.unreachable, status.reachable] }
+    let token = rig.tokens.token(for: "A")
+    let unreachable = {
+      rig.transport.willAnswerHello(502)
+      _ = await rig.engine.hello(token: token)
+      await rig.engine.settle()
+    }
+    await unreachable()
+    #expect(shown() == [true, true, false])
+
+    rig.transport.willAnswerHello(200, ["serverTime": 1000])
+    _ = await rig.engine.hello(token: token)
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    await unreachable()
+    let socket = FakeLiveConnection()
+    rig.transport.willOpenLive(socket)
+    #expect(await rig.engine.live.step() == .open(ms: 25_000))
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
+
+    await unreachable()
+    socket.deliver(.pong)
+    #expect(await rig.engine.live.receiveNext())
+    await rig.engine.settle()
+    #expect(shown() == [true, false, true])
   }
 
   // A replica a sign-out kept whose device row no longer reads leaves the rest of the status to move on: the status keeps

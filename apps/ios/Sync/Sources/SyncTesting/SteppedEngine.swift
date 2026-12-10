@@ -34,7 +34,7 @@ public final class SteppedEngine: Sendable {
   package let name: String
   let account: String?
   let ports: DevicePorts
-  let faults: CommitFaults
+  let faults: StoreFaults
   let killer: Killer?
   // What a simulation reads of the store after each of its transactions commits.
   let commits = CommitWatch()
@@ -52,7 +52,7 @@ public final class SteppedEngine: Sendable {
 
   // A device of `fleet`, its engine built and not yet started; `copy` is a store another device's was copied into.
   init(joining fleet: Fleet, name: String, clock: SimClock, account: String?, killer: Killer? = nil, holding copy: LoadedDevice? = nil) {
-    let (faults, commits) = (CommitFaults(), commits)
+    let (faults, commits) = (StoreFaults(), commits)
     let (seed, holdMs) = (fleet.nextSeed(), UInt64(fleet.slicedHoldMs))
     let holds = SeededRandomSource(seed: seed ^ 0x5EED_0F_1177E2)
     let ports = DevicePorts(
@@ -118,6 +118,20 @@ public final class SteppedEngine: Sendable {
   // gesture.
   public func failNextCommit() {
     faults.failNextCommit()
+  }
+
+  // Every read of the store throws while `failing`, as a store damaged on the phone does: a view it fails shows so.
+  public func failReads(_ failing: Bool) {
+    faults.failReads(failing)
+  }
+
+  // A scope followed by hand, as a shared roadmap's cover follows its tree, and let go; nothing is pulled until `sync()`.
+  public func subscribe(_ scope: ScopeRef) throws -> SubscribeOutcome {
+    try engine.subscribe(scope)
+  }
+
+  public func unsubscribe(_ scope: ScopeRef) throws {
+    try engine.unsubscribe(scope)
   }
 
   // MARK: Reading what the person sees

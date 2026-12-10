@@ -3,8 +3,9 @@ import Observation
 import RoadmapDomain
 
 // A roadmap's address on the site that the system handed the app (Roadmap on iOS §4, R-4): the roadmap and step it names,
-// none where it names no roadmap, and which of the two claimed forms it came in, the share's `/t/<id>` or the app's
-// `/#/app/<id>`, which its event tells.
+// and which of the two claimed forms it came in, the share's `/t/<id>` or the app's `/#/app/<id>`, which its event tells.
+// It names none where its path names no roadmap, or where it stands off the site whose addresses Share hands out: another
+// scheme, host or port, whatever its path.
 struct ClaimedLink: Equatable {
   enum Form: String {
     case share, app
@@ -13,11 +14,20 @@ struct ClaimedLink: Equatable {
   let address: RoadmapAddress?
   let form: Form
 
-  init(_ url: URL) {
+  init(_ url: URL, on site: URL?) {
     let parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
     let (path, fragment) = (parts?.percentEncodedPath ?? "", parts?.percentEncodedFragment)
-    address = RoadmapAddress(path: path, fragment: fragment)
+    let origin = Self.origin(of: url)
+    address = origin != nil && origin == site.flatMap(Self.origin) ? RoadmapAddress(path: path, fragment: fragment) : nil
     form = path.hasPrefix("/t/") && fragment?.hasPrefix("/") != true ? .share : .app
+  }
+
+  // A URL's origin as a browser compares two: its scheme, its host in any case and its port, a scheme's default written
+  // or not; none without a host.
+  static func origin(of url: URL) -> String? {
+    guard let scheme = url.scheme?.lowercased(), let host = url.host(percentEncoded: true)?.lowercased(), !host.isEmpty else { return nil }
+    let port = url.port ?? ["http": 80, "https": 443][scheme]
+    return "\(scheme)://\(host):\(port.map(String.init) ?? "")"
   }
 }
 

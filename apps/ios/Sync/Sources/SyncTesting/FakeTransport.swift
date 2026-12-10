@@ -43,7 +43,7 @@ public final class ScriptedTransport: SyncTransport {
 
   // MARK: Scripting
 
-  // `body` nil: a response with no JSON body; a 200 without one finds no network.
+  // `body` nil: a response with no JSON body; a 200 without one is unreadable.
   public func willAnswerHello(_ status: Int, _ body: JSON? = nil, after gate: Gate? = nil) {
     state.withLock { $0.hellos.append(Scripted(reply: Reply(status: status, body: body), gate: gate)) }
   }

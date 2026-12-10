@@ -81,12 +81,12 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 60) || app.buttons["roadmap-group-upNext"].exists)
   }
 
-  // Roadmap · iOS 09.4: a public roadmap's link, handed to the app on a phone never signed in, opens on a cover with the
-  // owner's progress, on its Graph, whose Board lists its steps; the cover closes to the room.
+  // Roadmap · iOS 09.4: a public roadmap's link on the stack's site, handed to the app on a phone never signed in, opens on
+  // a cover with the owner's progress, on its Graph, whose Board lists its steps; the cover closes to the room.
   func testASharedLinkOpensOnACoverInTheAppSignedOut() throws {
     let stack = try RoadmapStack(self)
     let tree = try stack.plant("E2E Shared", done: ["Choose a sailing course"], public: true)
-    let app = stack.launch(signedIn: nil, more: ["-roadmap-link", stack.web + "/t/" + tree])
+    let app = stack.launch(signedIn: nil, more: ["-roadmap-link", stack.server + "/t/" + tree])
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 60))
     XCTAssertTrue(app.staticTexts["Shared roadmap · 1 of 6 done"].waitForExistence(timeout: 30))
     XCTAssertTrue(app.buttons["roadmap-cover-close"].exists && app.buttons["roadmap-fork"].exists)

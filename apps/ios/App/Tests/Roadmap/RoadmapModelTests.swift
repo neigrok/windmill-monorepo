@@ -253,6 +253,27 @@ import SyncTesting
     await shows(model, "empty", on: engine)
   }
 
+  // A view the engine cannot read from the phone's copy, as a store damaged on the phone leaves it: the room says it could
+  // not load the roadmap, Try Again says so again, and the room reports once as storage; once a retry of the engine's reads
+  // the copy, the room shows the roadmap by itself.
+  @Test func aViewTheEngineCannotReadStopsTheRoomUntilTheEngineReadsItAgain() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, runner)
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    engine.failReads(true)
+    model.roomOpened()
+    await shows(model, "failed", on: engine)
+    model.retry()
+    #expect(name(model.phase) == "failed")
+    #expect(told(telemetry) == ["roadmap_room_opened ", "client_error failure_kind=storage operation=roadmap_read"])
+
+    engine.failReads(false)
+    engine.advance(ms: 3_200)
+    await shows(model, "open Learn to sail", on: engine)
+  }
+
   // Roadmap · iOS 02.2: the step moves to Done, what it unlocked comes up next first, and the band's Undo is the kit's
   // Undo of the act, which the account's other phone follows both ways.
   @Test func completingAStepRegroupsTheBoardAndUndoTakesItBack() async throws {

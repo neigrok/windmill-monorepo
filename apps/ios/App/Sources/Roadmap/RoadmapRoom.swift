@@ -222,7 +222,9 @@ struct RoomSheets: ViewModifier {
       .sheet(item: Binding(get: { roadmap.draft }, set: { if $0 == nil { roadmap.draft?.cancel() } })) { draft in
         RoadmapStepForm(roadmap: roadmap, draft: draft).environment(app)
       }
-      .sheet(isPresented: Binding(get: { roadmap.kindsDoor == .menu }, set: { if !$0 { roadmap.closeKinds() } })) { RoadmapKinds(roadmap: roadmap) }
+      .sheet(item: Binding(get: { roadmap.kinds?.door == .menu ? roadmap.kinds : nil }, set: { if $0 == nil { roadmap.closeKinds() } })) {
+        RoadmapKinds(sheet: $0)
+      }
       .sheet(item: Binding(get: { roadmap.guide }, set: { if $0 == nil { roadmap.closeGuide() } })) { guide in
         RoadmapGuide(roadmap: roadmap, sheet: guide, signedIn: app.account != nil)
       }
