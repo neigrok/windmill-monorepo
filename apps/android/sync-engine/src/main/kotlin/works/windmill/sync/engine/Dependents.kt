@@ -76,6 +76,8 @@ internal fun removeDependent(entry: Entry, part: DependentPart): Json {
     })
 }
 internal fun Engine.silentFold(replica: ReplicaState, sources: List<Entry>, replaced: Boolean = false): List<Pair<Entry, DependentPart>> {
+    // Nothing ends, so nothing depends on what ends: no entry need be walked.
+    if (sources.isEmpty()) return emptyList()
     val dependencies = Dependents(registry, replaced)
     return buildList {
         for (entry in replica.entries()) {

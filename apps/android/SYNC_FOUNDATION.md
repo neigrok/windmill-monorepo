@@ -23,10 +23,15 @@ independent entries are isolated. No coroutine owner exception is used.
 The engine has normalized device, stable replica-handle, row-set, row/reference, spent, cursor,
 known-scope, outbox/touch, notice and device-row storage. Staging swaps and forgetting/purging
 release row sets atomically; deletion follows in bounded transactions. A fair lock serializes
-writes. Each pull chunk rechecks its replica, subscription/known scope and requested cursor inside the
-transaction. Pull chunks, settling slices and push result batches adapt to measured writer time,
-including metadata persistence and commit. The crash hook stops after a durable transaction,
-before publication; a body failure still rolls back. Corpus crash budgets use deterministic slices.
+writes. A transaction changes a structural copy of the device. When the copy differs, the store
+rewrites the device row, every replica row and every staging row set's payload, writes the outbox,
+touch, notice, journal, inverse, cancellation, cursor, known-scope, spent and device rows that
+changed, and reconciles staged rows with what the database holds. A failure before the commit leaves
+the device it started from; one after keeps what it committed. Each pull chunk rechecks its replica,
+subscription/known scope and requested cursor inside the transaction. Pull chunks, settling slices
+and push result batches adapt to measured writer time, including metadata persistence and commit.
+The crash hook stops after a durable transaction, before publication; a body failure still rolls
+back. Corpus crash budgets use deterministic slices.
 Deleting the last device key removes its empty product map, matching journal vectors and SQLite.
 
 Records views expose loading/loaded states, retain their last snapshot on a same-account read failure,
