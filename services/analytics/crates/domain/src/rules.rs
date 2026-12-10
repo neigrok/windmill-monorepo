@@ -627,6 +627,11 @@ impl Evaluation<'_> {
         if projected {
             return Verdict::Firing(Firing::new(severity, facts, self.at));
         }
+        self.toward_clear(severity, facts)
+    }
+
+    // A reading that no longer fires: an open alert counts it toward CLEAR_AFTER and clears at the last of them.
+    fn toward_clear(&self, severity: Severity, facts: Facts) -> Verdict {
         let Some(open) = self.open else {
             return Verdict::Clear;
         };
@@ -649,20 +654,7 @@ impl Evaluation<'_> {
         };
         // An open alert clears only after CLEAR_AFTER readings in a row with the flag down; one up again starts over.
         if latest == 0 {
-            let Some(open) = self.open else {
-                return Verdict::Clear;
-            };
-            let clear = open.clear.saturating_add(1);
-            if clear >= CLEAR_AFTER {
-                return Verdict::Clear;
-            }
-            return Verdict::Firing(Firing {
-                severity,
-                facts: Facts::Flag,
-                read_at: self.at,
-                lower: clear,
-                clear,
-            });
+            return self.toward_clear(severity, Facts::Flag);
         }
         let firing = Verdict::Firing(Firing::new(severity, Facts::Flag, self.at));
         if self.open.is_some() {
