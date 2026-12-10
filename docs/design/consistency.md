@@ -982,8 +982,7 @@ words centred beneath in balanced lines.
   link the step holds, one no page opens by its address, so a save drops none, where the page lists only the links it
   opens; New Link over the form is a sheet over a sheet; a workspace at the overlay's limit says *This roadmap is at
   its limit.*, the Board's sentence; the rows are the system's 52 pt where the boards draw 44, the list's separators
-  start at the words, and the sections stand the list's own distance apart; and every board of the page draws the
-  Coach circle or composer, which stands only with Coach switched on (`WMRoadmapCoachEnabled`).
+  start at the words, and the sections stand the list's own distance apart.
 - **Roadmap · iOS · what the Guide and the account's questions leave for the boards.** The Guide is built
   from 08.1 to 08.5, and the Shell's questions name roadmap's work as 10.7 and 10.8 draw. To draw or rule: no
   board draws the band after *Save*, and it is built as the room's receipt, *Guide saved*, or *Guide removed* for a
@@ -1058,9 +1057,7 @@ words centred beneath in balanced lines.
   is the shell's own sign-in at its own height, with *Close* and *Sign in* in its bar and *Sign in to fork this
   roadmap.* as its title over the shell's doors, where the board draws a full sheet titled *Sign In* with a close
   symbol and the sentence centred in body type; *Sign In* on 09.10b opens the same sheet saying *Sign in to open this
-  roadmap.*, which no board words; 09.10a's headline stands on one line where the board breaks it in two; 09.8 draws
-  Coach's composer under the band, which stands only with Coach switched on (`WMRoadmapCoachEnabled`), so with it off
-  the copy's Board has the + alone; a cover's Board
+  roadmap.*, which no board words; 09.10a's headline stands on one line where the board breaks it in two; a cover's Board
   with no step says *No steps yet* with no button, and no board draws it; a cover whose copy the phone cannot read says
   the room's *Couldn’t load this roadmap* with *Try Again* (01.5c), which no board of section 09 draws; a subtree's
   cover has no Fork, as the section's NOTE and the web have it, and no board draws that cover; a fork the server refuses
@@ -1168,7 +1165,7 @@ words centred beneath in balanced lines.
   foot clear of it; and *Complete* reads in the regular weight of the shared primary (`RoomPrimaryStyle`), where 12.2
   draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
-  photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
+  photo are built from 11.7b, 11.9 to 11.16c and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
   Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step
   takes the free seat nearest the steps it links to, its caption leading the others. 11.11b's follower row wraps a long
   value under its label. 11.11c's foot is the band alone, and a step a confirmed delete took is named by the general
