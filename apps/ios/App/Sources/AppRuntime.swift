@@ -86,6 +86,8 @@ struct AppSettings {
   let scenario: String?
   let report: String?
   let codeFile: String?
+  // A roadmap's address a simulator's Debug launch hands the app (`-roadmap-link`), as the system hands it one the app claims.
+  let roadmapLink: URL?
   let automated: Bool
   let telemetryInfo: [String: Any]
   // TestFlight offers this build's successor.
@@ -105,8 +107,9 @@ struct AppSettings {
     scenario = argument("scenario")
     report = argument("report")
     codeFile = argument("code-file")
+    roadmapLink = argument("roadmap-link").flatMap(URL.init(string:))
     #else
-    board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil
+    board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
     #endif
     #if DEBUG && targetEnvironment(simulator)
     let coachAsked = argument("roadmap-coach") == "on"

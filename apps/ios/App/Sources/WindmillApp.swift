@@ -7,7 +7,8 @@ struct WindmillApp: App {
   @State var model: AppModel?
   @State var failure: String?
   @State var workoutLink = false
-  // A roadmap's address on the site that came before the model was ready, which it follows once it is.
+  // A roadmap's address on the site that came before the model was ready, or that the launch named, which it follows once
+  // it is.
   @State var roadmapLink: URL?
   // The locale every view formats in, read again when the phone's region or clock changes.
   @State var locale = Locale.app
@@ -21,6 +22,7 @@ struct WindmillApp: App {
     OfflineFixture.install()
     let settings = AppSettings()
     self.settings = settings
+    _roadmapLink = State(initialValue: settings.roadmapLink)
     suite = settings.board.map { "board-\($0)" } ?? settings.scenario.map { "scenario-\($0)" }
     preferences = suite.map { UserDefaults(suiteName: $0)! } ?? .standard
     #if DEBUG
