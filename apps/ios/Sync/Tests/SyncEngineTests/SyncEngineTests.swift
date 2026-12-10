@@ -429,6 +429,30 @@ struct SyncEngineTests {
     #expect(rig.transport.calls == Array(repeating: .hello(token: nil), count: 6))
   }
 
+  // A pending sign-in sends nothing but its own hello, which its owner asks again: the prober stands aside however long
+  // the server stays unreachable, and asks again on its ladder once the sign-in is given up.
+  @MainActor @Test func aPendingSignInIsAskedAgainOnlyByItsOwner() async throws {
+    let rig = try Rig()
+    let status = rig.engine.status
+    rig.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("private-session")) }
+    await rig.engine.settle()
+    #expect(status.unreachable)
+    rig.clock.advance(ms: 300_000)
+    #expect(await rig.engine.prober.step() == .idle)
+
+    let kicks = rig.engine.prober.wake.kicks
+    try rig.engine.cancelSignIn()
+    #expect(rig.engine.prober.wake.kicks == kicks + 1)
+    rig.random.queue(raw: .max, count: 1)
+    #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
+    rig.clock.advance(ms: 1_000)
+    #expect(await rig.engine.prober.step() == .again)
+    await rig.engine.settle()
+    #expect(status.reachable)
+    #expect(rig.transport.calls == [.hello(token: SessionToken("private-session")), .hello(token: nil)])
+  }
+
   // MARK: Two devices over one server
 
   struct Device {

@@ -1017,7 +1017,8 @@ package final class Sweeper: Sendable {
 package enum ProberStep: Sendable, Hashable {
   // Look again now: a hello has just been answered, or has not.
   case again
-  // The server answers, or nothing may ask it now (offline, in the background, an upgrade required): wait for a kick.
+  // The server answers, or nothing may ask it now (offline, in the background, an upgrade required, a sign-in pending):
+  // wait for a kick.
   case idle
   // The server cannot be reached: ask it again in `ms`, or at a kick.
   case wait(ms: Int64)
@@ -1026,7 +1027,8 @@ package enum ProberStep: Sendable, Hashable {
 // While the server is marked unreachable (`EngineCore.heard`), a hello asks it again on the backoff ladder, so the status
 // turns back even on a phone whose loops have nothing to send or pull; a network change asks at once, on a fresh ladder.
 // The ladder starts afresh too once the server has been heard `settledMs` on end, so a server that answers hellos and
-// fails the rest is asked ever more slowly, and the status turns no faster than the ladder.
+// fails the rest is asked ever more slowly, and the status turns no faster than the ladder. A pending sign-in sends
+// nothing but its own hello, which its owner asks again, so the prober stands aside until it completes or is given up.
 package actor Prober {
   static let settledMs: Int64 = 30_000
 
@@ -1073,7 +1075,8 @@ package actor Prober {
     }
     if let heardSince, mono - heardSince >= Self.settledMs { backoff.reset() }
     heardSince = nil
-    guard core.isForeground, core.connectivity.isOnline, !core.upgradeRequired else { return .idle }
+    guard core.isForeground, core.connectivity.isOnline, !core.upgradeRequired,
+          (try? core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }) == nil else { return .idle }
     let due = self.due ?? mono + backoff.next(ceilingMs: core.backoffCeilingMs(), floorMs: 0, random: core.random)
     guard due <= mono else {
       self.due = due

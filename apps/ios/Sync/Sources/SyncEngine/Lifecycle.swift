@@ -79,10 +79,12 @@ extension SyncEngine {
   }
 
   // The sign-in as `account` given up (§7.10): its pending record goes, another account's stays, and `account`'s token
-  // goes either way. Throws once a sign-in completed, which leaves nothing to cancel.
+  // goes either way. Throws once a sign-in completed, which leaves nothing to cancel. The prober, which stood aside while
+  // it was pending, is woken to ask a server still unreachable.
   public func cancelSignIn(account: String) throws {
     let credential = try core.write { store, _ in try store.cancelSignIn(account: account) }
     try? core.tokens.delete(for: credential)
+    core.wakes.prober.kick()
   }
 
   // The hello as `account`, then the lineage rule before any answer: complete when no decision is due.
