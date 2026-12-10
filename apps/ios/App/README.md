@@ -1674,6 +1674,23 @@ one PNG per capture named by the capture, `$CAPTURES/02L.1-routines-dark.png`, r
 earlier export, and a `capture-manifest.json` linking each PNG to its test and result bundle. Two captures with one
 name in a result fail the export.
 
+The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
+subscription service: `Tests/PlanCaptures.swift` hosts the buy sheet, the Plan page and Delete account over a played store
+and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
+suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
+`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
+tests, so set it on the simulator before each run:
+
+```sh
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLanguages -array de
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLocale de_DE
+xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$BUILD" ARCHS=arm64
+TEST_RUNNER_WM_PLAN_CAPTURE="$CAPTURES/de" xcodebuild test-without-building -xctestrun "$BUILD"/Build/Products/*.xctestrun \
+  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -only-testing:WindmillTests/PlanCaptures
+```
+
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
 of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
 board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot; 12.4 also takes the
