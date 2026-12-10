@@ -159,49 +159,18 @@ struct DeleteAccountScreen: View {
   }
 
   var confirmation: some View {
-    let manageTarget = model.subscription.autoRenewingProductionSubscription.flatMap { $0.canManage ? $0 : nil }
+    let plan = DeletionPlanFact(readState: model.subscription.readState, charging: model.subscription.autoRenewingProductionSubscription)
     return Form {
-      if let target = manageTarget {
-        Section {
-          Button {
-            Task {
-              await StoreKitActions.manageSubscriptions(
-                store: target.store,
-                manageURL: target.manageURL,
-                subscription: model.subscription,
-                openURL: openURL
-              )
-              await model.subscription.refresh()
-            }
-          } label: {
-            HStack {
-              Label { Text("Manage subscription").foregroundStyle(ShellPalette.ink) } icon: {
-                Image(systemName: "creditcard").foregroundStyle(ShellPalette.brand)
-              }
-              Spacer()
-              DoorChevron(room: .shell)
-            }.contentShape(Rectangle())
-          }
-          .buttonStyle(.plain)
-          .disabled(deleting)
-          .accessibilityIdentifier("delete-account-manage-subscription")
-        } header: {
-          Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
-            .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
-        }
-        .listRowBackground(ShellPalette.card)
-      }
       Section {
+        if let plan { planFact(plan) }
         fact("trash", Text("This deletes your Windmill account and its copy in the cloud: your roadmaps, journal pages and gym log."))
         fact("iphone", Text("Every device signs out, and connected tools lose access, right away."))
         fact("clock.arrow.circlepath", Text("For 30 days, you can sign in again to bring it all back. After that, it is deleted for good."))
         fact("square.and.arrow.up", Text("To keep a copy, export it first at windmill.works."))
         if let unconfirmed = AccountDeletion.unconfirmedLine(model.unsentChanges) { fact("icloud.slash", Text(unconfirmed)) }
       } header: {
-        if manageTarget == nil {
-          Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
-            .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
-        }
+        Text("Delete your account?").font(.title.weight(.bold)).foregroundStyle(ShellPalette.ink).textCase(nil)
+          .padding(.leading, -RoomSpace.inset).padding(.bottom, 8)
       }
       Section {
         TextField("Email", text: $typed).keyboardType(.emailAddress).textContentType(.username)
@@ -237,6 +206,27 @@ struct DeleteAccountScreen: View {
   func fact(_ symbol: String, _ line: Text) -> some View {
     Label { line.font(ShellType.subheadline).foregroundStyle(ShellPalette.ink) } icon: { Image(systemName: symbol).font(ShellType.subheadline).foregroundStyle(ShellPalette.ink) }
       .listRowBackground(ShellPalette.card)
+  }
+
+  // 35a: the subscription that deleting the account does not cancel, with its store's page under the sentence.
+  func planFact(_ plan: DeletionPlanFact) -> some View {
+    VStack(alignment: .listRowSeparatorLeading, spacing: 0) {
+      if let sentence = plan.sentence { fact("creditcard", Text(sentence)) }
+      if let store = plan.manageStore {
+        Button {
+          Task {
+            await StoreKitActions.manageSubscriptions(store: store, manageURL: plan.manageURL, subscription: model.subscription, openURL: openURL)
+            await model.subscription.refresh()
+          }
+        } label: {
+          Text("Manage subscription").multilineTextAlignment(.leading).frame(minHeight: RoomSpace.minimumTarget)
+        }
+        .buttonStyle(.borderless).font(ShellType.secondaryAction).foregroundStyle(deleting ? ShellPalette.inkFaint : ShellPalette.brand)
+        .disabled(deleting)
+        .accessibilityIdentifier("delete-account-manage-subscription")
+      }
+    }
+    .listRowBackground(ShellPalette.card)
   }
 
   func deleted(_ closingOn: Date) -> some View {
