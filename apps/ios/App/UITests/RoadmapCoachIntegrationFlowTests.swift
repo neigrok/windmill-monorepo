@@ -19,7 +19,7 @@ import XCTest
       throw XCTSkip("requires tools/coach-e2e/room_stack.py")
     }
     let app = XCUIApplication()
-    app.launchArguments = ["-scenario", "gym-e2e-roadmap-coach", "-server", server, "-telemetry", "-code-file", session, "-roadmap-coach", "on",
+    app.launchArguments = ["-scenario", "gym-e2e-roadmap-coach", "-server", server, "-telemetry", "-code-file", session,
                            "-band-stands", "600"]
     app.launch()
     let menu = app.buttons["room-menu"]
@@ -114,7 +114,7 @@ import XCTest
   func testCoachsDirectWriteAndItsUndoEachReachABrowser() throws {
     let stack = try RoadmapStack(self)
     try stack.plant("E2E Plan", done: ["Choose a sailing course"])
-    let app = stack.launch(coach: true)
+    let app = stack.launch()
     let row = app.roadmapStep("Read the wind"), field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(row.waitForHittable(timeout: 90))
     row.press(forDuration: 1)
@@ -138,7 +138,7 @@ import XCTest
   func testAProposalAppliedAwayFromTheServerLandsOnceThePhoneIsBack() throws {
     let stack = try RoadmapStack(self)
     XCTAssertTrue(try stack.coach(), "a browser seeds Learn to sail and Coach's two conversations")
-    let app = stack.launch(coach: true)
+    let app = stack.launch()
     let field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 90), "the browser's roadmap arrives by sync")
     XCTAssertTrue(field.waitForHittable(timeout: 10))
@@ -178,7 +178,7 @@ import XCTest
   func testASignedOutConversationJoinsTheAccountAtSignIn() throws {
     let stack = try RoadmapStack(self)
     try stack.plant("E2E Plan")
-    let app = stack.launch(signedIn: nil, coach: true)
+    let app = stack.launch(signedIn: nil)
     let new = app.buttons["roadmap-new"], name = app.textFields["roadmap-new-name"], field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(new.waitForExistence(timeout: 60))
     new.tap()

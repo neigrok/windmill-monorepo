@@ -3,13 +3,13 @@ import XCTest
 // Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug launch
 // plays (`-coach-play`), so no flow calls the AI service: asked from the Board, the Graph, a step's page and a Board row's
 // Ask Coach; a direct write's receipt in the band and its Undo; the thread's History and What Coach Read; the New step form,
-// whose draft Coach fills (05.9 to 05.15); and the room as it is with Coach switched off (11.22a).
+// whose draft Coach fills (05.9 to 05.15).
 @MainActor final class RoadmapCoachFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
-  func launch(_ board: String = "roadmap-learn-to-sail", coach: Bool = true, asking more: [String] = []) -> XCUIApplication {
+  func launch(_ board: String = "roadmap-learn-to-sail", asking more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600"] + (coach ? ["-roadmap-coach", "on", "-coach-play"] : []) + more
+    app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-coach-play"] + more
     app.launch()
     XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
     return app
@@ -206,18 +206,5 @@ import XCTest
     ask("Reefing", in: app)
     XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch.waitForExistence(timeout: 30))
     XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Reefing")
-  }
-
-  // 11.22a: Coach switched off, the room is as it is without it: no composer, New step at the foot, no Ask Coach.
-  func testWithCoachSwitchedOffTheRoomHasNoComposer() {
-    let app = launch(coach: false)
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
-    XCTAssertFalse(element("roadmap-coach-field", in: app).exists)
-    app.roadmapStep("Read the wind").press(forDuration: 1)
-    XCTAssertTrue(app.buttons["Edit"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["roadmap-ask-coach"].exists)
-    app.buttons["Edit"].tap()
-    XCTAssertTrue(element("roadmap-form-name", in: app).waitForExistence(timeout: 10))
-    XCTAssertFalse(element("roadmap-coach-field", in: app).exists, "the form has no composer")
   }
 }

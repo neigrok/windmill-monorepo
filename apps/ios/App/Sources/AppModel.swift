@@ -201,7 +201,8 @@ final class AppModel {
                           role: .owner(RoadmapLinks(sources: RoadmapFixture.sources(runtime, telemetry: telemetry))), sync: sync,
                           clipboard: RoadmapFixture.clipboard(), handedFile: RoadmapFixture.chosenFile, exportFile: RoadmapFixture.exportFile)
     }
-    if let roadmap, let runtime, runtime.settings.roadmapCoach {
+    // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
+    if let roadmap, let runtime {
       do {
         let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry)
         coach.room = roadmap
