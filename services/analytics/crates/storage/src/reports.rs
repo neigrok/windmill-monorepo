@@ -41,27 +41,28 @@ pub enum ReportDelivery {
 
 impl Session {
     // The daily report's clock at `at` in `zone` (spec §7), as Postgres decides it, the zone a bound parameter alone: the
-    // owner's REPORT_AT on the latest date it has passed, the date before and its midnights, and the next REPORT_AT.
+    // owner's REPORT_AT today once it has passed and yesterday's until then, the date before it and that date's
+    // midnights, and the next REPORT_AT.
     pub async fn report_clock(
         &mut self,
         zone: &TimeZone,
         at: UnixMillis,
     ) -> Result<ReportClock, StoreError> {
         let load = sqlx::query_as::<_, (i32, i64, i64, i64, i64)>(
-            "WITH due AS ( \
-               SELECT max(day) AS day FROM unnest(ARRAY[today - 2, today - 1, today]) AS day, \
-               (SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date AS today) AS local \
-               WHERE ((day + make_interval(secs => $3::float8)) AT TIME ZONE $2) <= to_timestamp($1 / 1000.0)) \
+            "WITH local AS (SELECT (to_timestamp($1 / 1000.0) AT TIME ZONE $2)::date AS today), \
+             due AS (SELECT CASE \
+               WHEN ((today + make_interval(secs => $3)) AT TIME ZONE $2) <= to_timestamp($1 / 1000.0) THEN today \
+               ELSE today - 1 END AS day FROM local) \
              SELECT day - 1 - date '1970-01-01', \
-               (extract(epoch FROM ((day + make_interval(secs => $3::float8)) AT TIME ZONE $2)) * 1000)::bigint, \
+               (extract(epoch FROM ((day + make_interval(secs => $3)) AT TIME ZONE $2)) * 1000)::bigint, \
                (extract(epoch FROM ((day - 1)::timestamp AT TIME ZONE $2)) * 1000)::bigint, \
                (extract(epoch FROM (day::timestamp AT TIME ZONE $2)) * 1000)::bigint, \
-               (extract(epoch FROM ((day + 1 + make_interval(secs => $3::float8)) AT TIME ZONE $2)) * 1000)::bigint \
+               (extract(epoch FROM ((day + 1 + make_interval(secs => $3)) AT TIME ZONE $2)) * 1000)::bigint \
              FROM due",
         )
         .bind(at.0)
         .bind(zone.name())
-        .bind(i64::try_from(REPORT_AT.as_secs()).unwrap_or(0))
+        .bind(REPORT_AT.as_secs_f64())
         .fetch_one(&mut self.connection);
         let (day, due, start, end, next) = bounded(self.deadline, load).await?;
         Ok(ReportClock {
@@ -98,7 +99,7 @@ impl Session {
             let keys: Vec<&str> = reads.day.iter().map(|metric| metric.key()).collect();
             let rows = sqlx::query_as::<_, (i64, String, Option<String>, i64)>(
                 "SELECT read_at_ms, metric, subject, value FROM samples \
-                 WHERE metric = ANY($1) AND read_at_ms >= $2 AND read_at_ms <= $3 ORDER BY read_at_ms",
+                 WHERE metric = ANY($1) AND read_at_ms >= $2 AND read_at_ms <= $3 ORDER BY read_at_ms, metric, subject",
             )
             .bind(keys)
             .bind(reads.day_since.0)
