@@ -5,19 +5,22 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { track } from '../../telemetry/beacon.js';
 import { useAuth } from '../auth/AuthProvider.jsx';
 import { fetchAllowance } from '../billing/allowance.js';
+import { useEntitlements } from '../billing/EntitlementsProvider.jsx';
 import { ALLOWANCE_USE } from '../products.js';
 import { ApiKeys } from './ApiKeys.jsx';
 import { ConnectedTools } from './ConnectedTools.jsx';
 import { Group, RetryButton, Row, Section, Value } from './Section.jsx';
-import { formatMoney, shortDayMonth } from './format.js';
+import { formatMoney, shortDayMonth, storeDisplayName } from './format.js';
 import { t } from '../i18n/settings/index.js';
 
 export function AiSection() {
   const allowance = useAllowance();
+  const { subscription = null } = useEntitlements();
+  const retryingStore = subscription?.governing?.state === 'grace' ? subscription.governing.store : null;
   return (
     <Section id="ai" title={t('shell.settings.ai')}
       purpose={t('shell.settings.aiPurpose', { allowance: allowance.status === 'disabled' ? 'absent' : 'shown' })}>
-      {allowance.status !== 'disabled' && <Group><AllowanceMeter allowance={allowance} /></Group>}
+      {allowance.status !== 'disabled' && <Group><AllowanceMeter allowance={allowance} retryingStore={retryingStore} /></Group>}
       <ConnectedTools />
       <ApiKeys />
     </Section>
@@ -61,7 +64,7 @@ function useAllowance() {
   return { status: 'ready', allowance: state.allowance, retry };
 }
 
-function AllowanceMeter({ allowance: { status, allowance, retry } }) {
+function AllowanceMeter({ allowance: { status, allowance, retry }, retryingStore }) {
   const title = t('shell.allowance.title');
   if (status === 'loading') return <Row label={title} control={<Value>{t('shell.common.checking')}</Value>} />;
   if (status === 'error') {
@@ -74,7 +77,8 @@ function AllowanceMeter({ allowance: { status, allowance, retry } }) {
   const percent = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
   const value = t('shell.allowance.leftOf', { remaining: formatMoney(remaining, 'USD'), limit: formatMoney(limit, 'USD') });
   const date = Number.isSafeInteger(allowance.resetsAt) ? shortDayMonth(allowance.resetsAt) : '';
-  const note = !date ? t('shell.allowance.neverSpent')
+  const note = retryingStore ? t('shell.allowance.grace', { store: storeDisplayName(retryingStore) })
+    : !date ? t('shell.allowance.neverSpent')
     : allowance.period === 'billing_period' ? t('shell.allowance.until', { date }) : t('shell.allowance.resets', { date });
 
   return (

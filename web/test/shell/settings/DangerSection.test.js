@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import React from 'react';
 
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
+import { formatMoney, shortDayMonth } from '../../../src/shell/settings/format.js';
 
 const realFetch = global.fetch;
 const realWindow = globalThis.window;
@@ -61,8 +62,8 @@ function expand(node) {
   return { ...node, props: { ...node.props, children: expand(node.props.children) } };
 }
 
-// Danger as drawn for `entitlementContext`, and its close asked: the dialog's body (what the confirm holds), its store links
-// in order, and where the first of them stands against the deal's lists.
+// Danger as drawn for `entitlementContext`, and its close asked: what the dialog holds from its top down to the deal's
+// first heading (each part's tag and words, and a link's address), the tags of all it holds, and its store links.
 function openClose(t, DangerSection, entitlementContext) {
   const context = {
     user: { id: 'u1', email: 'ada@example.com' },
@@ -75,95 +76,98 @@ function openClose(t, DangerSection, entitlementContext) {
   elementsOf(collapsed).find((el) => el.props?.className === 'wm-settings-danger-button').props.onClick();
   const asked = elementsOf(expand(view.tree)).find((el) => el.type?.name === 'CloseAccountDialog');
   const dialog = renderHook(t, () => asked.type(asked.props), { context });
-  const all = elementsOf(expand(dialog.tree.props.children));
-  const links = all.filter((el) => el.type === 'a').map((el) => ({
+  const parts = [expand(dialog.tree.props.children)].flat(Infinity).filter(React.isValidElement);
+  const links = parts.filter((el) => el.type === 'a').map((el) => ({
     label: textOf(el),
     href: el.props.href,
     target: el.props.target,
     rel: el.props.rel,
     click: () => el.props.onClick?.(),
   }));
-  const firstLinkIdx = all.findIndex((el) => el.type === 'a');
-  const dealListIdx = all.findIndex((el) => el.type === 'ul');
-  const fieldIdx = all.findIndex((el) => el.type === 'label');
-  return { links, firstLinkIdx, dealListIdx, fieldIdx };
+  const deal = parts.findIndex((el) => el.type === 'h3');
+  const first = parts.slice(0, deal).map((el) => (el.type === 'a' ? [el.type, textOf(el), el.props.href] : [el.type, textOf(el)]));
+  return { links, first, tags: parts.map((el) => el.type) };
 }
 
-test('Close account\'s dialog shows Cancel with {store} above the field for charging production subscriptions and emits telemetry', async (t) => {
+test('Close account\'s dialog says first what the store goes on charging and where to cancel, before what happens on the server', async (t) => {
   const telemetry = installTelemetryHost(t);
   const { DangerSection } = await loadScreen('shell/settings/DangerSection.jsx');
+  const OPENED = { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } };
+  const APPLE = ['a', 'Cancel with Apple', 'https://apps.apple.com/account/subscriptions'];
+  const GOOGLE_PLAY = ['a', 'Cancel with Google Play', 'https://play.google.com/store/account/subscriptions'];
+  const governingAs = (body, fields) => ({ ...body, governing: { ...body.governing, ...fields } });
+  const renewing = 'Closing your account doesn’t cancel Windmill One. Apple keeps renewing it until you cancel with Apple.';
 
-  // Production active renewing -> Cancel with Apple above deal list
   {
+    const { governing } = EXAMPLES.active;
     const ui = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: EXAMPLES.active });
-    assert.ok(ui.dealListIdx > -1 && ui.dealListIdx < ui.firstLinkIdx && ui.firstLinkIdx < ui.fieldIdx);
+    assert.deepEqual({ first: ui.first, tags: ui.tags }, {
+      first: [
+        ['p', `Closing your account doesn’t cancel Windmill One. Apple charges ${formatMoney(governing.nextCharge.amount, governing.nextCharge.currency)} on ${shortDayMonth(governing.nextChargeAt)} and keeps renewing until you cancel with Apple.`],
+        APPLE,
+      ],
+      tags: ['p', 'a', 'h3', 'ul', 'h3', 'ul', 'p', 'label'],
+    });
     assert.deepEqual(ui.links.map((l) => [l.label, l.href, l.target, l.rel]), [
       ['Cancel with Apple', 'https://apps.apple.com/account/subscriptions', '_blank', 'noopener noreferrer'],
     ]);
     ui.links[0].click();
     assert.deepEqual(telemetry.drain(), [
-      { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
+      OPENED,
       { name: 'account_close_store_link_shown', props: { store: 'app_store' } },
       { name: 'subscription_manage_opened', props: { store: 'app_store', from: 'close_account', reason: 'manage' } },
     ]);
   }
 
-  // Grace and on_hold also show Cancel with Apple
-  for (const name of ['grace', 'on_hold']) {
-    const ui = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: EXAMPLES[name] });
-    assert.deepEqual(ui.links.map((l) => l.label), ['Cancel with Apple'], name);
-    assert.deepEqual(telemetry.drain(), [
-      { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
-      { name: 'account_close_store_link_shown', props: { store: 'app_store' } },
-    ], name);
-  }
-
-  // Paying twice across Apple + Google Play shows one link per distinct store
-  {
-    const crossStore = {
-      ...EXAMPLES.charged_twice,
-      others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }],
-    };
-    const ui = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: crossStore });
-    assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
-      ['Cancel with Apple', 'https://apps.apple.com/account/subscriptions'],
-      ['Cancel with Google Play', 'https://play.google.com/store/account/subscriptions'],
-    ]);
-    assert.deepEqual(telemetry.drain(), [
-      { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
-      { name: 'account_close_store_link_shown', props: { store: 'app_store' } },
-      { name: 'account_close_store_link_shown', props: { store: 'play_store' } },
-    ]);
-  }
-
-  // Paying twice on the same store deduplicates to one link
-  {
-    const ui = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: EXAMPLES.charged_twice });
-    assert.deepEqual(ui.links.map((l) => l.label), ['Cancel with Apple']);
-    assert.deepEqual(telemetry.drain(), [
-      { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
-      { name: 'account_close_store_link_shown', props: { store: 'app_store' } },
-    ]);
+  const crossStore = { ...EXAMPLES.charged_twice, others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }] };
+  const failedOn = shortDayMonth(EXAMPLES.grace.governing.paymentFailedAt);
+  const charging = [
+    ['no amount', governingAs(EXAMPLES.active, { nextCharge: null }), [['p', renewing], APPLE], ['app_store']],
+    ['grace', EXAMPLES.grace, [['p', `Closing your account doesn’t cancel Windmill One. Apple keeps retrying the ${failedOn} payment until you cancel with Apple.`], APPLE], ['app_store']],
+    ['on hold', EXAMPLES.on_hold, [['p', `Closing your account doesn’t cancel Windmill One. Apple keeps retrying the ${failedOn} payment until you cancel with Apple.`], APPLE], ['app_store']],
+    ['on hold, no date', governingAs(EXAMPLES.on_hold, { paymentFailedAt: null }), [['p', 'Closing your account doesn’t cancel Windmill One. Apple keeps retrying the payment until you cancel with Apple.'], APPLE], ['app_store']],
+    ['two stores', crossStore, [['p', 'Closing your account doesn’t cancel Windmill One. Apple and Google Play keep charging until you cancel with each.'], APPLE, GOOGLE_PLAY], ['app_store', 'play_store']],
+    ['twice on one store', EXAMPLES.charged_twice, [['p', renewing], APPLE], ['app_store']],
+    ['paused', { ...EXAMPLES.on_hold, governing: { ...EXAMPLES.on_hold.governing, store: 'play_store', state: 'paused', paymentFailedAt: null } }, [GOOGLE_PLAY], ['play_store']],
+  ];
+  for (const [label, subscription, first, stores] of charging) {
+    const ui = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription });
+    assert.deepEqual(ui.first, first, label);
+    assert.deepEqual(telemetry.drain(), [OPENED, ...stores.map((store) => ({ name: 'account_close_store_link_shown', props: { store } }))], label);
   }
 });
 
-test('Close account\'s dialog hides the store cancel link for sandbox, renewal-off, ended, free, loading and error states', async (t) => {
+test('Close account\'s dialog names no store still charging where none is: renewal off says so, an unread plan says where to look, and the rest say nothing', async (t) => {
   const telemetry = installTelemetryHost(t);
   const { DangerSection } = await loadScreen('shell/settings/DangerSection.jsx');
+  const OPENED = { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } };
 
-  const hiddenCases = [
+  const renewalOff = openClose(t, DangerSection, { subscriptionStatus: 'ready', subscription: EXAMPLES.cancelled_access_continues });
+  assert.deepEqual(renewalOff.first, [['p', 'Windmill One won’t renew, so Apple won’t charge again.']]);
+  assert.deepEqual(telemetry.drain(), [OPENED]);
+
+  const unread = openClose(t, DangerSection, { subscriptionStatus: 'error', subscription: null });
+  assert.deepEqual(unread.first, [
+    ['p', 'Closing your account doesn’t cancel a subscription. If you have Windmill One, cancel it with Apple.'],
+    ['a', 'Cancel with Apple', 'https://apps.apple.com/account/subscriptions'],
+  ]);
+  unread.links[0].click();
+  assert.deepEqual(telemetry.drain(), [
+    OPENED,
+    { name: 'subscription_manage_opened', props: { store: 'app_store', from: 'close_account', reason: 'manage' } },
+  ]);
+
+  const silentCases = [
     ['sandbox', { subscriptionStatus: 'ready', subscription: EXAMPLES.sandbox_allowlisted }],
-    ['renewal_off', { subscriptionStatus: 'ready', subscription: EXAMPLES.cancelled_access_continues }],
     ['expired', { subscriptionStatus: 'ready', subscription: EXAMPLES.expired_line_open }],
     ['revoked', { subscriptionStatus: 'ready', subscription: EXAMPLES.revoked_line_open }],
     ['free', { subscriptionStatus: 'ready', subscription: EXAMPLES.never_subscribed_line_closed }],
-    ['error', { subscriptionStatus: 'error', subscription: null }],
+    ['held without a subscription', { subscriptionStatus: 'ready', subscription: EXAMPLES.owner_line_open }],
     ['loading', { subscriptionStatus: 'loading', subscription: null }],
   ];
-
-  for (const [label, ctx] of hiddenCases) {
+  for (const [label, ctx] of silentCases) {
     const ui = openClose(t, DangerSection, ctx);
-    assert.deepEqual(ui.links, [], label);
-    assert.deepEqual(telemetry.drain(), [{ name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } }], label);
+    assert.deepEqual({ first: ui.first, tags: ui.tags }, { first: [], tags: ['h3', 'ul', 'h3', 'ul', 'p', 'label'] }, label);
+    assert.deepEqual(telemetry.drain(), [OPENED], label);
   }
 });

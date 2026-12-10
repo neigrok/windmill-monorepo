@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { after, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -109,8 +109,9 @@ const FREE = { windmillOne: false, environment: 'production', allowlisted: false
 // service's allowance of $0.32 left of $0.50. `fails` names the writes it answers 500 to and `refuses` those it answers
 // 400; `lapsed` writes answer 401. `unread` names the lists it answers 500 to until the test takes them out (`keys`).
 // `slow` holds every account read that many milliseconds, so the sections draw late. `methods` is what `/v1/me` says of
-// how the account signs in. Each write it takes is in `writes`, and each request of the allowance's doors in `ai`.
-function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }] } = {}) {
+// how the account signs in, and `subscription` what `/v1/subscription` answers. Each write it takes is in `writes`, and each
+// request of the allowance's doors in `ai`.
+function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0, methods = [{ kind: 'email', email: 'sam@example.com' }], subscription = FREE } = {}) {
   const now = Date.now();
   const state = {
     writes: [],
@@ -143,7 +144,7 @@ function account({ fails = [], refuses = [], lapsed = [], unread = [], slow = 0,
     const read = `${request.method()} ${pathname}`;
     if (slow && request.method() === 'GET' && pathname !== '/v1/me') await new Promise((done) => setTimeout(done, slow));
     if (read === 'GET /v1/me') return answer(route, 200, { user: { id: 'account-A', name: 'Sam Tester', email: 'sam@example.com' }, signInMethods: methods, syncReplica: null });
-    if (read === 'GET /v1/subscription') return answer(route, 200, FREE);
+    if (read === 'GET /v1/subscription') return answer(route, 200, subscription);
     if (read === 'POST /v1/ai/passes') {
       state.ai.push({ read, use: request.postDataJSON() });
       return answer(route, 200, { pass: 'played-pass', expiresIn: 600_000 });
@@ -544,6 +545,30 @@ test('Close account asks in a dialog that names what happens and arms only on th
     { name: 'account_close', props: { outcome: 'closed' } },
   ], issues: [] });
 });
+
+for (const width of [1440, 390]) {
+  test(`${width}px: Close account says first what the store goes on charging and where to cancel, then what happens on the server`, async (t) => {
+    const subscription = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8'))
+      .examples.find((example) => example.name === 'active').body;
+    const page = await settings(t, account({ subscription }), { width, height: 900 });
+    await page.getByRole('button', { name: 'Close account' }).click();
+    const dialog = confirmOf(page, 'Close your account?');
+    const charged = await page.evaluate((at) => new Intl.DateTimeFormat('en-US', { day: 'numeric', month: 'short' }).format(at), subscription.governing.nextChargeAt);
+    assert.deepEqual(lines(await dialog.locator('.wm-confirm-body').innerText()).split('\n').slice(0, 4), [
+      `Closing your account doesn’t cancel Windmill One. Apple charges $12.00 on ${charged} and keeps renewing until you cancel with Apple.`,
+      'Cancel with Apple',
+      'On the server',
+      'Every session ends, and every connected tool and API key stops working, now.',
+    ]);
+    assert.equal(await dialog.getByRole('link', { name: 'Cancel with Apple' }).getAttribute('href'), 'https://apps.apple.com/account/subscriptions');
+    assert.deepEqual(await onScreen(dialog), { left: true, right: true, act: true });
+    assert.deepEqual(await events(page), [
+      { name: 'settings_confirm', props: { act: 'close_account', step: 'opened' } },
+      { name: 'account_close_store_link_shown', props: { store: 'app_store' } },
+    ]);
+    if (shots) { mkdirSync(shots, { recursive: true }); await page.screenshot({ path: `${shots}/close-account-charging-${width}.png` }); }
+  });
+}
 
 for (const width of [390, 320]) {
   test(`${width}px: Close account's dialog stands on the screen, its edges and its act in view`, async (t) => {

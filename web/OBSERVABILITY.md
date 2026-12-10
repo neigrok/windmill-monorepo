@@ -824,7 +824,7 @@ id enters any event or report.
 | External store manage or update-payment link clicked from Plan or Close account's dialog | `subscription_manage_opened` | `store: app_store/play_store/paddle/none/other`, `from: plan/close_account`, `reason: manage/update_payment` |
 | Apple Refunds external link clicked in Plan | `subscription_refund_help_opened` | `store: app_store` |
 | Retry pressed in Plan or AI allowance after a failed read | `plan_retry` | `section: plan/allowance` |
-| Close account's dialog opens while a production subscription will keep charging and shows a store cancel link, once per store per opening | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
+| Close account's dialog opens while a production subscription will keep charging and shows a store cancel link, once per store per opening. The Apple link it shows where the plan did not load tells nothing here: no subscription is known to charge | `account_close_store_link_shown` | `store: app_store/play_store/paddle/none/other` |
 
 ## Settings and Connect
 

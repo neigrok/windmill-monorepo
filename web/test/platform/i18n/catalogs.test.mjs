@@ -151,6 +151,31 @@ test('every English count beside a word is a plural, so each language can agree 
     [['count'], ['shown'], [], []]);
 });
 
+// The arguments the settings page fills with a short day and month (`shortDayMonth`, shell/settings/format.js).
+const SHORT_DATES = ['date', 'since', 'created'];
+
+function periodsAfterDate(nodes) {
+  return nodes.flatMap((node, index) => {
+    if (typeof node === 'string') return [];
+    if (node.options) return Object.values(node.options).flatMap(periodsAfterDate);
+    const next = nodes[index + 1];
+    return SHORT_DATES.includes(node.name) && typeof next === 'string' && next.startsWith('.') ? [node.name] : [];
+  });
+}
+
+test('no settings message sets a period straight after a short date in a language whose short dates end in one, which would read as two', () => {
+  const endsInPeriod = AVAILABLE_LOCALES.filter((locale) => {
+    const format = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
+    return Array.from({ length: 12 }, (_, month) => format.format(Date.UTC(2026, month, 14, 12))).some((date) => date.endsWith('.'));
+  });
+  const doubled = endsInPeriod.flatMap((locale) => Object.entries(JSON.parse(fs.readFileSync(`src/shell/i18n/settings/${locale}.json`, 'utf8')))
+    .filter(([, message]) => periodsAfterDate(parseMessage(message)).length > 0)
+    .map(([key]) => `${locale} ${key}`));
+  assert.deepEqual({ endsInPeriod, doubled }, { endsInPeriod: ['de', 'fr', 'pt-BR', 'ru'], doubled: [] });
+  assert.deepEqual(['Bis {date}. Danach neu.', 'Bis {date} · Danach neu.', 'Seit {since}, bis {date}', '{count, plural, one {# Tag bis {date}.} other {# Tage bis {date}}}', 'Am {date}.{store}']
+    .map((message) => periodsAfterDate(parseMessage(message))), [['date'], [], [], ['date'], ['date']]);
+});
+
 // A message written back in the ICU subset, so a translation can be made from the English it parses into.
 function written(nodes, inPlural = false) {
   return nodes.map((node) => {

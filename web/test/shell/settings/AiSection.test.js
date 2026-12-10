@@ -178,3 +178,26 @@ test('the allowance resets to checking and refetches when the signed-in account 
   assert.equal(textOf(expand(view.tree)).includes(`${formatMoney(0.5, 'USD')} left of ${formatMoney(0.5, 'USD')}`), true);
   view.unmount();
 });
+
+test('while the store retries a payment the meter\'s note says the allowance is the free one and Talk waits, and no other state\'s note changes', async (t) => {
+  installHost(t, async () => ({ status: 200, body: allowance('free', { used: '0.18', reserved: '0', remaining: '0.32', resetsAt: 1793491200000 }) }));
+  const subscriptions = Object.fromEntries(JSON.parse(readFileSync(
+    new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8')).examples
+    .map(({ name, body }) => [name, body]));
+  const resets = `Resets ${shortDayMonth(1793491200000)}. Hand editing and on-device search never spend it.`;
+  const { AiSection } = await loadScreen('shell/settings/AiSection.jsx');
+
+  const notes = {};
+  for (const name of ['grace', 'on_hold', 'active', 'never_subscribed_line_closed']) {
+    const view = renderHook(t, () => AiSection(), { context: { user: { id: 'account-A' }, subscriptionStatus: 'ready', subscription: subscriptions[name] } });
+    await settle();
+    notes[name] = textOf(elementsOf(expand(view.tree)).find((el) => el.props?.className === 'wm-settings-meter-note'));
+    view.unmount();
+  }
+  assert.deepEqual(notes, {
+    grace: 'Free allowance until Apple takes the payment. Talk waits too.',
+    on_hold: resets,
+    active: resets,
+    never_subscribed_line_closed: resets,
+  });
+});
