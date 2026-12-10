@@ -421,7 +421,8 @@ Binding mints no allowance and moves no cost into a grant.
 
 - **Fuse.** For each provider the service keeps the sum of what its calls settled and assumed over
   the trailing hour, computed from the ledger so that a restart forgets nothing. Above `HOURLY_FUSE`
-  it refuses that provider's calls as `paused` until the sum falls, and reports while it stays open.
+  it refuses that provider's calls as `paused` until the sum falls. While calls to that provider meet the open
+  fuse, it reports `provider.fuse` to Sentry, a warning tagged with the provider, at most once a minute.
 - **Background hour.** A background call is admitted only while its reservation fits under
   `BACKGROUND_HOUR` less what background calls settled and assumed over the trailing hour and what
   background calls in flight hold, computed from the ledger as the fuse is. Otherwise it is refused
