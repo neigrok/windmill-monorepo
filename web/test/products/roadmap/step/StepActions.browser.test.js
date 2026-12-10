@@ -236,7 +236,7 @@ test('Chromium: a step that owns a subtree gives its owner and a reader Open sub
 });
 
 for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
-  test(`Chromium ${viewport.width}: with Coach on, Ask Coach ends the relation line and a phone's reach band carries its ✦; ⋯ holds no Ask Coach, and with Coach off there is no slot at all`, async () => {
+  test(`Chromium ${viewport.width}: where the room has Coach, Ask Coach ends the relation line and a phone's reach band carries its ✦; ⋯ holds no Ask Coach, and where it has none there is no slot at all`, async () => {
     await host.start();
     for (const coach of [true, false]) {
       const errors = [];

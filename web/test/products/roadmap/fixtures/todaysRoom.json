@@ -1,5 +1,5 @@
 {
- "recordedFrom": "the room with the switch off, roadmap's own sync, at c0bdd9183, in the cases where the room on the device's copy matched it; the step page's words as the device's copy's room reads them since the step page became one document",
+ "recordedFrom": "the room with the switch off, roadmap's own sync, at c0bdd9183, in the cases where the room on the device's copy matched it; the step page's words as the device's copy's room reads them since the step page became one document, Ask Coach ending its relation line since every room but the demo's has Coach",
  "ownerOpens": {
   "row": "Learn to sail\n1 / 3\nBoard\nGraph\nDisplay",
   "columns": [
@@ -8,7 +8,7 @@
    "done: Choose a course"
   ],
   "pills": [],
-  "step": "Read the wind\nUp next\n·\nBuild\nComplete\nAdd a description\nOnly you\nAdd subtask\nAdd note\nAdd link\nRelated\nRequires\n1\nOpens\n1\nBranch",
+  "step": "Read the wind\nUp next\n·\nBuild\nComplete\nAdd a description\nOnly you\nAdd subtask\nAdd note\nAdd link\nRelated\nRequires\n1\nOpens\n1\nBranch\nAsk Coach",
   "status": null,
   "events": [
    "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
@@ -48,7 +48,7 @@
    "done: Choose a course"
   ],
   "pills": [],
-  "step": "Read the wind\nUp next\n·\nBuild\nRelated\nRequires\n1\nOpens\n1",
+  "step": "Read the wind\nUp next\n·\nBuild\nRelated\nRequires\n1\nOpens\n1\nAsk Coach",
   "status": null,
   "events": [
    "roadmap_view_open {\"view\":\"graph\",\"band\":\"desktop\",\"role\":\"reader\",\"door\":\"default\"}",
@@ -86,7 +86,7 @@
     "drawn": "<span class=\"st-board-tree-pill st-board-tree-pill--complete st-board-tree-pill--leads\"><span class=\"st-board-tree-pill-glyph\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.8571485714285716\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-check\" aria-hidden=\"true\"><path d=\"M20 6 9 17l-5-5\"></path></svg></span><span class=\"st-board-tree-pill-label\">1 of 1</span><span class=\"st-board-tree-pill-chevron\"><svg xmlns=\"http://www.w3.org/2000/svg\" width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3.33334\" stroke-linecap=\"round\" stroke-linejoin=\"round\" class=\"lucide lucide-chevron-right\" aria-hidden=\"true\"><path d=\"m9 18 6-6-6-6\"></path></svg></span></span>"
    }
   ],
-  "step": "Read the wind\nUp next\n·\nBuild\n·\n1 of 2 done\nOpen subtree\nRelated\nRequires\n1\nOpens\n1",
+  "step": "Read the wind\nUp next\n·\nBuild\n·\n1 of 2 done\nOpen subtree\nRelated\nRequires\n1\nOpens\n1\nAsk Coach",
   "status": null,
   "events": [
    "roadmap_view_open {\"view\":\"graph\",\"band\":\"desktop\",\"role\":\"reader\",\"door\":\"default\"}",
@@ -103,7 +103,7 @@
    "upNext: Leave the dock",
    "done: Read the wind, Choose a course"
   ],
-  "step": "Read the wind\nDone\n·\nBuild\nReset\nAdd a description\nOnly you\nCheck the forecast\nAdd note\nAdd link\nRelated\nRequires\n1\nOpens\n1\nBranch\nHistory\n1",
+  "step": "Read the wind\nDone\n·\nBuild\nReset\nAdd a description\nOnly you\nCheck the forecast\nAdd note\nAdd link\nRelated\nRequires\n1\nOpens\n1\nBranch\nHistory\n1\nAsk Coach",
   "events": [
    "roadmap_view_open {\"view\":\"board\",\"band\":\"desktop\",\"role\":\"owner\",\"door\":\"default\",\"trees\":\"none\"}",
    "roadmap_board_step_open {\"surface\":\"document\",\"column\":\"upNext\",\"door\":\"card\"}",

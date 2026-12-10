@@ -851,7 +851,7 @@ test('a sign-in’s Discard takes roadmap’s device rows from the browser with 
     { before: ['picture', 'runningTurn'], after: [], seat: 'bound', conversations: [] });
 });
 
-test('where Coach is on, a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
+test('a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
   const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
   const server = new Server();
   const engine = await tab(t, ownDisk(), server, 'A');
