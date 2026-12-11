@@ -1097,7 +1097,7 @@
     }
   },
   {
-    "name": "One tree’s openings: a subtree takes precedence, pointers open roots, and an unknown target is not dangling",
+    "name": "One tree’s openings: a subtree takes precedence, a pointer opens any roadmap that stands, a subtree included, and an unknown target is not dangling",
     "input": {
       "operation": "openings",
       "trees": [
@@ -1370,9 +1370,12 @@
         "node": "bad",
         "kind": "pointer",
         "tree": "S",
-        "status": "dangling",
+        "status": "loaded",
         "complete": false,
-        "counts": null,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
         "loop": false
       },
       {

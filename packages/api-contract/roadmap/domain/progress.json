@@ -182,5 +182,59 @@
       "tree": "A"
     },
     "expect": {"completed": ["own"], "dates": [{"node": "own", "at": 50}]}
+  },
+  {
+    "name": "A step whose pointer opens a subtree is dated as any opening is: by the later of the subtree's newest stamped mark and the pointer's stamp, an unstamped mark of its own set aside",
+    "input": {
+      "operation": "progress",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": "S", "branchStamp": "5:0:a"}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "x", "present": true, "born": null, "rc": null, "ru": null, "label": "x", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "y", "present": true, "born": null, "rc": null, "ru": null, "label": "y", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "x", "status": "complete", "outOfOrder": false, "recordedAt": 11, "deviceAt": 10, "stamp": "10:0:a"}, {"node": "y", "status": "complete", "outOfOrder": false, "recordedAt": 21, "deviceAt": 20, "stamp": "20:0:a"}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "early", "present": true, "born": null, "rc": null, "ru": null, "label": "early", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "late", "present": true, "born": null, "rc": null, "ru": null, "label": "late", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "early", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "early", "present": true, "opens": "S", "setAt": "15:0:a"}, {"node": "late", "present": true, "opens": "S", "setAt": "30:0:a"}]
+        }
+      ],
+      "tree": "P"
+    },
+    "expect": {"completed": ["early", "late"], "dates": [{"node": "early", "at": 20}, {"node": "late", "at": 30}]}
   }
 ]

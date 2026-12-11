@@ -538,5 +538,143 @@
       ],
       "revealing": null
     }
+  },
+  {
+    "name": "Over the account, the step after two steps that point at one subtree stands Locked until the subtree completes, the steps Up next, a mark set aside",
+    "input": {
+      "operation": "board",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "S"},
+            {"id": "again", "present": true, "born": null, "rc": null, "ru": null, "label": "Again", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "again", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "again", "present": true, "opens": "S"}]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "s1", "present": true, "born": null, "rc": null, "ru": null, "label": "s1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "s2", "present": true, "born": null, "rc": null, "ru": null, "label": "s2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "s1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "p1", "present": true, "born": null, "rc": null, "ru": null, "label": "p1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "p2", "present": true, "born": null, "rc": null, "ru": null, "label": "p2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "then", "present": true, "born": null, "rc": null, "ru": null, "label": "then", "icon": "x", "color": "terracotta", "ord": "a2", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [{"from": "p1", "to": "then", "present": true}, {"from": "p2", "to": "then", "present": true}],
+          "kinds": [],
+          "marks": [{"node": "p1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "p1", "present": true, "opens": "S"}, {"node": "p2", "present": true, "opens": "S"}]
+        }
+      ],
+      "tree": "P",
+      "query": {}
+    },
+    "expect": {
+      "overall": {"done": 0, "total": 3},
+      "sort": "roadmap",
+      "branch": null,
+      "recovery": null,
+      "revealing": null,
+      "columns": [
+        {"name": "locked", "count": 1, "ids": ["then"], "shown": ["then"], "folded": false},
+        {"name": "upNext", "count": 2, "ids": ["p1", "p2"], "shown": ["p1", "p2"], "folded": false},
+        {"name": "done", "count": 0, "ids": [], "shown": [], "folded": false}
+      ],
+      "cards": [{"id": "p1", "column": "upNext", "needs": null, "unlocks": null, "unlockCount": 0}, {"id": "p2", "column": "upNext", "needs": null, "unlocks": null, "unlockCount": 0}, {"id": "then", "column": "locked", "needs": {"first": "p1", "extra": 1, "toGo": 2}, "unlocks": null, "unlockCount": 0}]
+    }
+  },
+  {
+    "name": "Over the account, once a subtree two steps point at completes, both are Done and the step after them is Up next",
+    "input": {
+      "operation": "board",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "S"},
+            {"id": "again", "present": true, "born": null, "rc": null, "ru": null, "label": "Again", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "again", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "again", "present": true, "opens": "S"}]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "s1", "present": true, "born": null, "rc": null, "ru": null, "label": "s1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "s2", "present": true, "born": null, "rc": null, "ru": null, "label": "s2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "s1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "s2", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "p1", "present": true, "born": null, "rc": null, "ru": null, "label": "p1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "p2", "present": true, "born": null, "rc": null, "ru": null, "label": "p2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "then", "present": true, "born": null, "rc": null, "ru": null, "label": "then", "icon": "x", "color": "terracotta", "ord": "a2", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [{"from": "p1", "to": "then", "present": true}, {"from": "p2", "to": "then", "present": true}],
+          "kinds": [],
+          "marks": [{"node": "p1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "p1", "present": true, "opens": "S"}, {"node": "p2", "present": true, "opens": "S"}]
+        }
+      ],
+      "tree": "P",
+      "query": {}
+    },
+    "expect": {
+      "overall": {"done": 2, "total": 3},
+      "sort": "roadmap",
+      "branch": null,
+      "recovery": null,
+      "revealing": null,
+      "columns": [
+        {"name": "locked", "count": 0, "ids": [], "shown": [], "folded": false},
+        {"name": "upNext", "count": 1, "ids": ["then"], "shown": ["then"], "folded": false},
+        {"name": "done", "count": 2, "ids": ["p1", "p2"], "shown": ["p1", "p2"], "folded": false}
+      ],
+      "cards": [{"id": "p1", "column": "done", "needs": null, "unlocks": null, "unlockCount": 0}, {"id": "p2", "column": "done", "needs": null, "unlocks": null, "unlockCount": 0}, {"id": "then", "column": "upNext", "needs": null, "unlocks": null, "unlockCount": 0}]
+    }
   }
 ]

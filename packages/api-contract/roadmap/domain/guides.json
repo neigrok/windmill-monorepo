@@ -303,5 +303,71 @@
       {"tree": "C8", "title": "C8", "text": "C8", "own": true},
       {"tree": "C9", "title": "C9", "text": "C9", "own": true}
     ]
+  },
+  {
+    "name": "A subtree opened from a second roadmap reads that roadmap's guide, and the guides of the roadmaps that open it, beside the guide above it, farthest first",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "Learn Rust well", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": "S"}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "Own it", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "s", "present": true, "born": null, "rc": null, "ru": null, "label": "s", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "Plan the year", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "p", "present": true, "born": null, "rc": null, "ru": null, "label": "p", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [{"node": "p", "present": true, "opens": "S"}]
+        },
+        {
+          "id": "Q",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Quarter", "guide": "One quarter at a time", "guideInherited": false, "root": "Q", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "q", "present": true, "born": null, "rc": null, "ru": null, "label": "q", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [{"node": "q", "present": true, "opens": "P"}]
+        }
+      ],
+      "tree": "S"
+    },
+    "expect": [{"tree": "Q", "title": "Quarter", "text": "One quarter at a time", "own": true}, {"tree": "P", "title": "Plan", "text": "Plan the year", "own": true}, {"tree": "R", "title": "Rust", "text": "Learn Rust well", "own": true}, {"tree": "S", "title": "Ownership", "text": "Own it", "own": true}]
   }
 ]

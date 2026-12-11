@@ -378,6 +378,10 @@ export function runRead(input) {
       const graph = account.graph(input.tree);
       return graph === null ? null : new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null, graft: input.graft ?? null, account }).result();
     }
+    if (input.operation === 'board') {
+      const graph = account.graph(input.tree);
+      return graph === null ? null : new BoardRead(graph, input.query).result();
+    }
     if (input.operation === 'progress') return account.progress(input.tree);
     if (input.operation === 'openings') return account.openingsOf(input.tree);
     if (input.operation === 'list') return account.list();

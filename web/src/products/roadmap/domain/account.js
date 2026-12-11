@@ -73,13 +73,10 @@ export class RoadmapAccount {
         if (target !== null) {
           const kind = branch === null ? 'pointer' : 'subtree';
           const opened = this.trees.get(target);
-          const place = this.locations.get(target);
+          const standing = this.locations.get(target)?.standing;
           let status = /** @type {Opening['status']} */ ('unknown');
-          if (opened) {
-            const allowed = kind === 'pointer' ? opened.parent === null : opened.read === 'unread' || (opened.parent?.tree === id && opened.parent.step === node.id);
-            if (!allowed || place?.standing === 'hidden') status = 'dangling';
-            else if (place?.standing === 'standing') status = opened.read;
-          }
+          if (opened && standing === 'hidden') status = 'dangling';
+          else if (opened && standing === 'standing') status = opened.read;
           openings.push({ node: node.id, kind: /** @type {Opening['kind']} */ (kind), tree: target, status });
           if (status !== 'dangling') {
             if (status === 'loaded' || status === 'unread' || (status === 'unknown' && this.told.has(target))) {
@@ -187,7 +184,8 @@ export class RoadmapAccount {
 
   // The account as a pointer from `step` in roadmap `tree` to `target` would leave it: the pointer replaces any the step
   // holds, and a step the roadmap holds no record of stands in it. What the step comes to is then the account's own rule:
-  // a pointer at a root that stands follows that roadmap, one at anything else dangles and leaves the step its mark.
+  // a pointer at a roadmap that stands, a root or a subtree, follows that roadmap, one at a hidden roadmap dangles and
+  // leaves the step its mark.
   /** @param {string} step @param {string} tree @param {string} target */
   pointing(step, tree, target) {
     const trees = [...this.trees.values()].map((held) => {
