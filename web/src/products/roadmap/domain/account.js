@@ -320,8 +320,8 @@ export class RoadmapAccount {
   }
 
   // What goes with the roadmap `id` when it dies: for it and every roadmap under it, the present steps of the person's
-  // other roadmaps that stand outside that branch whose pointer opens one of them, roadmaps in id byte order, steps in
-  // authored order.
+  // other alive roadmaps outside that branch, standing or hidden, whose pointer opens one of them, roadmaps in id byte
+  // order, steps in authored order. A step that owns a subtree is none of them: its pointer is not read.
   /** @param {string} id */
   openersOf(id) {
     const branch = new Set([id]);
@@ -329,10 +329,10 @@ export class RoadmapAccount {
       for (const tree of this.trees.values()) if (tree.present && tree.parent?.tree === holder) branch.add(tree.id);
     }
     return [...this.trees.values()].flatMap((tree) => {
-      if (branch.has(tree.id) || this.locate(tree.id).standing !== 'standing') return [];
+      if (branch.has(tree.id) || !tree.present) return [];
       const steps = tree.nodes.filter((node) => {
         const pointer = tree.pointers.get(node.id);
-        return node.present && pointer?.present && branch.has(pointer.opens);
+        return node.present && node.branch === null && pointer?.present && branch.has(pointer.opens);
       }).map((node) => node.id);
       return steps.length ? [{ tree: tree.id, steps }] : [];
     });

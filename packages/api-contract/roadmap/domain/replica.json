@@ -4565,5 +4565,215 @@
         ]
       }
     ]
+  },
+  {
+    "name": "What goes with a deletion counts a step of a hidden roadmap whose pointer opens the branch, and never a step that owns a subtree, whatever its pointer opens, nor a step of a deleted roadmap",
+    "input": {
+      "operation": "openers",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Rust",
+            "root": "R",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "r",
+              "present": true,
+              "label": "r",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "A",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Atlas",
+            "root": "A",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "owns",
+              "present": true,
+              "label": "Owns",
+              "ord": "a0",
+              "branch": "A1"
+            },
+            {
+              "id": "plain",
+              "present": true,
+              "label": "Plain",
+              "ord": "a1"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "owns",
+              "present": true,
+              "opens": "R"
+            },
+            {
+              "node": "plain",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "A1",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "A",
+            "step": "owns"
+          },
+          "meta": {
+            "title": "A1",
+            "root": "A",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "a1",
+              "present": true,
+              "label": "a1",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "D",
+          "present": false,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Dropped",
+            "root": "D",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "d",
+              "present": true,
+              "label": "d",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "d",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "Z",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Zone",
+            "root": "Z",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "zgone",
+              "present": false,
+              "label": "Zgone",
+              "ord": "a0",
+              "branch": "ZH"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "ZH",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "Z",
+            "step": "zgone"
+          },
+          "meta": {
+            "title": "ZH",
+            "root": "Z",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "zh",
+              "present": true,
+              "label": "zh",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "zh",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        }
+      ],
+      "tree": "R"
+    },
+    "expect": [
+      {
+        "tree": "A",
+        "steps": [
+          "plain"
+        ]
+      },
+      {
+        "tree": "ZH",
+        "steps": [
+          "zh"
+        ]
+      }
+    ]
   }
 ]
