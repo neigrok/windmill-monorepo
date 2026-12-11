@@ -93,8 +93,10 @@ nonisolated enum TelemetryPrivacy {
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
     // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
     // in seconds as a bucket; and what began each of its bridges.
-    // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing.
-    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue) + ["seat", "person", "form_closed"]),
+    // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing. A question Roadmap
+    // Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that cannot be built.
+    "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
+                 + ["seat", "person", "form_closed", "unopened", "profile"]),
     // Which way the microphone went from a take it ended: taken by something else, or its device gone.
     "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),
@@ -123,6 +125,8 @@ nonisolated enum TelemetryPrivacy {
       .union(AiFailure.codes)
       // A notice's refusal code: the engine's, and each product's its registry declares.
       .union(RefusalCode.engine.map(\.text)).union(SyncSchema.registry.products.flatMap(\.codes).map(\.text))
+      // What a roadmap Coach turn's own record refused its write with, where roadmap has a kind for it (`RoadmapRefusal.label`).
+      .union(["invalid", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit"])
       // The wire codes a Talk refusal names.
       .union(TalkRefusal.codes),
     "surface": ["activity", "control", "shortcut", "document", "board", "history"],

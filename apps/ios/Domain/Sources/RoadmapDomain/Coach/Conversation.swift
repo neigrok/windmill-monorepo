@@ -5,8 +5,8 @@ import SyncSchema
 
 // Roadmap Coach's records (roadmap-coach.md §9), kept in the person's `self/roadmap`: a conversation, its messages, the
 // proposals and write fates they carry; the read of one conversation and of a roadmap's pending proposal; what a turn writes
-// as it opens, ends, or is withdrawn before it began (§8); and a proposal minted (§7). A removal of any of them is held, as
-// a roadmap's is, so one held delete can carry both.
+// as it opens, ends, fails where the record refused its end, or is withdrawn before it began (§8); and a proposal minted
+// (§7). A removal of any of them is held, as a roadmap's is, so one held delete can carry both.
 
 // The states of a Coach message, in the registry's rank: a terminal state beats running, and a writer's terminal state
 // beats another device's interrupted.
@@ -489,6 +489,34 @@ public struct EndTurn: ActAction {
     }
     var plan = Plan()
     plan.update(try Valid(ended, fields: written, at: loaded.moment), fields: written)
+    if loaded.marked { plan.device(TurnMark.key(message), nil) }
+    return .write(plan, in: Roadmap.scope, ())
+  }
+}
+
+// A turn whose own end the record refused ends `failed` all the same: its state alone, which no rule refuses, in the write
+// that lets go of the turn's mark, so no turn stays running because a write of its own was refused. A turn its writer
+// already ended is final.
+public struct FailTurn: ActAction {
+  public let message: ID<CoachMessage>
+
+  public init(_ message: ID<CoachMessage>) {
+    self.message = message
+  }
+
+  public func load(_ read: ActReader) throws -> (message: CoachMessage?, marked: Bool, moment: Moment) {
+    try read.inScope(Roadmap.scope) { account in
+      (try account.repository(CoachMessage.self).find(message, in: .drawn), try account.device(TurnMark.key(message)) != nil, account.moment)
+    }
+  }
+
+  public func decide(_ loaded: (message: CoachMessage?, marked: Bool, moment: Moment), ids: ActIDSource) throws(Violation)
+    -> ActDecision<Void, RoadmapRefusal> {
+    guard var failed = loaded.message, failed.isCoach else { return .refuse(.gone(message.ref, .predicted)) }
+    if failed.state.isWritersTerminal { return .unchanged(()) }
+    failed.state = .failed
+    var plan = Plan()
+    plan.update(try Valid(failed, fields: ["state"], at: loaded.moment), fields: ["state"])
     if loaded.marked { plan.device(TurnMark.key(message), nil) }
     return .write(plan, in: Roadmap.scope, ())
   }

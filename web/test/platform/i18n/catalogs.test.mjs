@@ -151,6 +151,32 @@ test('every English count beside a word is a plural, so each language can agree 
     [['count'], ['shown'], [], []]);
 });
 
+test('no settings message sets a period straight after a short date in a language whose short dates end in one in any region, which would read as two', () => {
+  // The arguments the settings page fills with a short day and month (`shortDayMonth`, shell/settings/format.js).
+  const shortDates = ['date', 'since', 'created'];
+  const periodsAfterDate = (nodes) => nodes.flatMap((node, index) => {
+    if (typeof node === 'string') return [];
+    if (node.options) return Object.values(node.options).flatMap(periodsAfterDate);
+    const next = nodes[index + 1];
+    return shortDates.includes(node.name) && typeof next === 'string' && next.startsWith('.') ? [node.name] : [];
+  });
+  // The page spells a date in the browser's region of the app language (`FORMAT_LOCALE`), so every region `Intl` knows is read.
+  const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
+  const regions = letters.flatMap((first) => letters.map((second) => `${first}${second}`));
+  const endsInPeriod = AVAILABLE_LOCALES.filter((locale) => regions.some((region) => {
+    const tag = `${locale.split('-')[0]}-${region}`;
+    const format = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' });
+    return format.resolvedOptions().locale === tag
+      && Array.from({ length: 12 }, (_, month) => format.format(Date.UTC(2026, month, 14, 12))).some((date) => date.endsWith('.'));
+  }));
+  const doubled = endsInPeriod.flatMap((locale) => Object.entries(JSON.parse(fs.readFileSync(`src/shell/i18n/settings/${locale}.json`, 'utf8')))
+    .filter(([, message]) => periodsAfterDate(parseMessage(message)).length > 0)
+    .map(([key]) => `${locale} ${key}`));
+  assert.deepEqual({ endsInPeriod, doubled }, { endsInPeriod: ['de', 'es', 'fr', 'pt-BR', 'ru'], doubled: [] });
+  assert.deepEqual(['Bis {date}. Danach neu.', 'Bis {date} · Danach neu.', 'Seit {since}, bis {date}', '{count, plural, one {# Tag bis {date}.} other {# Tage bis {date}}}', 'Am {date}.{store}']
+    .map((message) => periodsAfterDate(parseMessage(message))), [['date'], [], [], ['date'], ['date']]);
+});
+
 // A message written back in the ICU subset, so a translation can be made from the English it parses into.
 function written(nodes, inPlural = false) {
   return nodes.map((node) => {

@@ -253,7 +253,10 @@ profile. The engine runs it in this order.
 4. Reaching `MAX_MODEL_CALLS` without `completed` ends the turn `failed` with `model-call-limit`.
 5. **End.** The tool host writes the end in one local write: the state, the whole text,
    `truncated`, the code, and what the product derives from the calls. The same write clears the
-   mark. Every end keeps the text that arrived and every write an ability made.
+   mark. Every end keeps the text that arrived and every write an ability made, but for an end the
+   record refuses: the tool host then ends the turn `failed` with its state alone and the mark
+   cleared, so the text since its last write and what the product derives from the calls are not
+   kept, and the writes stand without their receipts.
 
 **A turn that never began.** A turn is withdrawn, its records removed and its question and picture
 returned to the field, only when the engine knows the service admitted nothing for round 1: the

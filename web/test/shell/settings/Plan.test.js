@@ -82,7 +82,12 @@ function inspect(tree) {
     .map((el) => ({ label: textOf(el), tone: el.props.className.split(' is-')[1] }));
   const text = textOf(dom);
   const dangerStyled = all.some((el) => /danger|brick|failed/.test(`${el.props.className ?? ''} ${JSON.stringify(el.props.style ?? {})}`));
-  return { dom, all, links, buttons, tags, text, dangerStyled };
+  // Each row as its label, its description and the value it reads, null where it has none.
+  const rows = all.filter((el) => el.props.className === 'wm-settings-row').map((row) => ['label', 'description', 'value'].map((part) => {
+    const held = elementsOf(row).find((el) => el.props.className === `wm-settings-${part}`);
+    return held ? textOf(held) : null;
+  }));
+  return { dom, all, links, buttons, tags, text, rows, dangerStyled };
 }
 
 function assertNoBuyControl(view) {
@@ -98,13 +103,15 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
   const beforeEnd = active.governing.nextChargeAt - 10_000;
   t.mock.timers.enable({ apis: ['Date'], now: beforeEnd });
 
+  const refundsRow = ['Refunds', 'Apple decides refunds. A refund ends Windmill One and the AI that’s left.', null];
+  const governingAs = (body, fields) => ({ ...body, governing: { ...body.governing, ...fields } });
+  const drawn = (subscription, subscriptionStatus = 'ready') =>
+    inspect(renderHook(t, () => PlanRows(), { context: { subscriptionStatus, subscription } }).tree);
+
   // 1. Checking (loading)
   {
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'loading', subscription: null } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('Plan'), true);
-    assert.equal(ui.text.includes('Checking…'), true);
-    assert.equal(ui.text.includes('Free'), false);
+    const ui = drawn(null, 'loading');
+    assert.deepEqual(ui.rows, [['Plan', null, 'Checking…']]);
     assert.deepEqual(telemetry.drain(), []);
   }
 
@@ -115,8 +122,7 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       context: { subscriptionStatus: 'error', subscription: null, refresh: (opts) => { retried = opts; } },
     });
     const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('Plan unavailable'), true);
-    assert.equal(ui.text.includes('Free'), false);
+    assert.deepEqual(ui.rows, [['Plan', 'Plan unavailable', null]]);
     assert.equal(ui.dangerStyled, false);
     assert.deepEqual(ui.buttons.map((b) => b.label), ['Retry']);
     ui.buttons[0].click();
@@ -127,12 +133,10 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     ]);
   }
 
-  // 3. Free (P1) — never subscribed & owner without governing
-  for (const name of ['never_subscribed_line_closed', 'never_subscribed_line_open', 'owner_line_open']) {
-    const sub = EXAMPLES[name];
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('Free'), true, name);
+  // 3. Free (P1) — never subscribed, the paid line open or closed: no offer row
+  for (const name of ['never_subscribed_line_closed', 'never_subscribed_line_open', 'allowlisted_never_subscribed_line_open']) {
+    const ui = drawn(EXAMPLES[name]);
+    assert.deepEqual(ui.rows, [['Plan', null, 'Free']], name);
     assert.deepEqual(ui.links, [], name);
     assert.deepEqual(ui.buttons, [], name);
     assert.deepEqual(ui.tags, [], name);
@@ -142,17 +146,26 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     ]);
   }
 
+  // 3b. Held without a subscription — Windmill One, not Free, and nothing is charged
+  {
+    const ui = drawn(EXAMPLES.owner_line_open);
+    assert.deepEqual(ui.rows, [['Plan', 'This account has Windmill One without a subscription. Nothing is charged.', 'Windmill One']]);
+    assert.deepEqual({ links: ui.links, buttons: ui.buttons, tags: ui.tags }, { links: [], buttons: [], tags: [] });
+    assertNoBuyControl(ui);
+    assert.deepEqual(telemetry.drain(), [
+      { name: 'plan_viewed', props: { state: 'owner', store: 'none', environment: 'production', twice: false } },
+    ]);
+  }
+
   // 4. Active renewing (P2) — production App Store with Refunds link
   {
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: active } });
-    const ui = inspect(view.tree);
+    const ui = drawn(active);
     const amount = formatMoney(active.governing.nextCharge.amount, active.governing.nextCharge.currency);
-    const nextDate = shortDayMonth(active.governing.nextChargeAt);
-    const sinceDate = shortDayMonth(active.governing.startedAt);
-    assert.equal(ui.text.includes('Windmill One'), true);
-    assert.equal(ui.text.includes(`Next charge ${amount} on ${nextDate}`), true);
-    assert.equal(ui.text.includes('Billed by Apple'), true);
-    assert.equal(ui.text.includes(`Since ${sinceDate}`), true);
+    assert.deepEqual(ui.rows, [
+      ['Plan', `Next charge ${amount} on ${shortDayMonth(active.governing.nextChargeAt)}`, 'Windmill One'],
+      ['Billed by Apple', `Since ${shortDayMonth(active.governing.startedAt)}`, null],
+      refundsRow,
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
     assert.equal(ui.tags[0].tone, 'good');
     assert.deepEqual(ui.links.map((l) => [l.label, l.href, l.target, l.rel, l.hasArrowIcon]), [
@@ -173,9 +186,8 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
   // 5. Active renewal slack (nextChargeAt <= now while still active)
   {
     t.mock.timers.setTime(active.governing.nextChargeAt + 60_000);
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: active } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes(`Renewal due ${shortDayMonth(active.governing.nextChargeAt)}`), true);
+    const ui = drawn(active);
+    assert.deepEqual(ui.rows[0], ['Plan', `Renewal due ${shortDayMonth(active.governing.nextChargeAt)}`, 'Windmill One']);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
     assert.deepEqual(ui.links.map((l) => l.label), ['Manage', 'Refunds']);
     assert.deepEqual(telemetry.drain(), [
@@ -184,25 +196,33 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     t.mock.timers.setTime(beforeEnd);
   }
 
-  // 6. Active renewal off (P3)
+  // 6. Active renewal off (P3) — the store will not charge again, with the period's end where the response carries it
   {
     const sub = EXAMPLES.cancelled_access_continues;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes(`Renewal off · ends ${shortDayMonth(sub.governing.currentPeriod.end)}`), true);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [
+      ['Plan', `Renewal off · ends ${shortDayMonth(sub.governing.currentPeriod.end)}. Apple won’t charge again.`, 'Windmill One'],
+      ['Billed by Apple', `Since ${shortDayMonth(sub.governing.startedAt)}`, null],
+      refundsRow,
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
     assert.deepEqual(ui.links.map((l) => l.label), ['Manage', 'Refunds']);
     assert.deepEqual(telemetry.drain(), [
       { name: 'plan_viewed', props: { state: 'renewal_off', store: 'app_store', environment: 'production', twice: false } },
     ]);
+    assert.deepEqual(drawn(governingAs(sub, { currentPeriod: null })).rows[0], ['Plan', 'Renewal off. Apple won’t charge again.', 'Windmill One']);
+    telemetry.drain();
   }
 
-  // 7. Grace (P4) — ACTIVE tag + Update payment + Refunds, no brick color
+  // 7. Grace (P4) — ACTIVE tag + Update payment + Refunds, no brick color, and no date access is said to last until
   {
     const sub = EXAMPLES.grace;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes(`Payment retrying · until ${shortDayMonth(sub.governing.graceEndsAt)}`), true);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [
+      ['Plan', 'Payment retrying', 'Windmill One'],
+      ['Billed by Apple', `Since ${shortDayMonth(sub.governing.startedAt)}`, null],
+      refundsRow,
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
     assert.deepEqual(ui.links.map((l) => l.label), ['Update payment', 'Refunds']);
     assert.equal(ui.dangerStyled, false);
@@ -216,9 +236,11 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
   // 8. On hold (P5) — neutral ON HOLD tag + Update payment, no Refunds, no brick color
   {
     const sub = EXAMPLES.on_hold;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes(`Payment failed ${shortDayMonth(sub.governing.paymentFailedAt)}`), true);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [
+      ['Plan', `Payment failed ${shortDayMonth(sub.governing.paymentFailedAt)}. Windmill One is off until Apple takes the payment.`, 'Windmill One'],
+      ['Billed by Apple', `Since ${shortDayMonth(sub.governing.startedAt)}`, null],
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ON HOLD']);
     assert.equal(ui.tags[0].tone, 'quiet');
     assert.deepEqual(ui.links.map((l) => l.label), ['Update payment']);
@@ -228,6 +250,9 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       { name: 'plan_viewed', props: { state: 'on_hold', store: 'app_store', environment: 'production', twice: false } },
       { name: 'subscription_manage_opened', props: { store: 'app_store', from: 'plan', reason: 'update_payment' } },
     ]);
+    assert.deepEqual(drawn(governingAs(sub, { paymentFailedAt: null })).rows[0],
+      ['Plan', 'Payment failed. Windmill One is off until Apple takes the payment.', 'Windmill One']);
+    telemetry.drain();
   }
 
   // 9. Paused — neutral PAUSED tag + Google Play Manage link, no Refunds
@@ -245,10 +270,11 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       },
       manage: { store: 'play_store', url: 'https://play.google.com/store/account/subscriptions' },
     };
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: paused } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes(`Until ${shortDayMonth(resumesAt)}`), true);
-    assert.equal(ui.text.includes('Billed by Google Play'), true);
+    const ui = drawn(paused);
+    assert.deepEqual(ui.rows, [
+      ['Plan', `Until ${shortDayMonth(resumesAt)}`, 'Windmill One'],
+      ['Billed by Google Play', `Since ${shortDayMonth(paused.governing.startedAt)}`, null],
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['PAUSED']);
     assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
       ['Manage', 'https://play.google.com/store/account/subscriptions'],
@@ -261,11 +287,8 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
   // 10. Expired (P6) — Free row + Windmill One ended row, nothing to manage
   {
     const sub = EXAMPLES.expired_line_open;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('Free'), true);
-    assert.equal(ui.text.includes('Windmill One'), true);
-    assert.equal(ui.text.includes(shortDayMonth(sub.governing.endedAt)), true);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [['Plan', null, 'Free'], ['Windmill One', shortDayMonth(sub.governing.endedAt), null]]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ENDED']);
     assert.deepEqual(ui.links, []);
     assertNoBuyControl(ui);
@@ -274,38 +297,103 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     ]);
   }
 
-  // 11. Revoked refunded (P7) vs revoked chargeback
+  // 11. Revoked refunded (P7), its date then what the refund ended, vs revoked chargeback, its date alone
   {
     const sub = EXAMPLES.revoked_line_open;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('Free'), true);
-    assert.equal(ui.text.includes(shortDayMonth(sub.governing.endedAt)), true);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [
+      ['Plan', null, 'Free'],
+      ['Windmill One', `${shortDayMonth(sub.governing.endedAt)} · The refund ended Windmill One and the AI that was left.`, null],
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['REFUNDED']);
     assert.deepEqual(ui.links, []);
     assertNoBuyControl(ui);
     assert.deepEqual(telemetry.drain(), [
       { name: 'plan_viewed', props: { state: 'revoked', store: 'app_store', environment: 'production', twice: false } },
     ]);
+    assert.deepEqual(drawn(governingAs(sub, { endedAt: null })).rows[1], ['Windmill One', 'The refund ended Windmill One and the AI that was left.', null]);
 
-    const chargeback = { ...sub, governing: { ...sub.governing, endReason: 'chargeback' } };
-    const view2 = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: chargeback } });
-    assert.deepEqual(inspect(view2.tree).tags.map((tag) => tag.label), ['ENDED']);
+    const chargeback = drawn(governingAs(sub, { endReason: 'chargeback' }));
+    assert.deepEqual(chargeback.rows[1], ['Windmill One', shortDayMonth(sub.governing.endedAt), null]);
+    assert.deepEqual(chargeback.tags.map((tag) => tag.label), ['ENDED']);
     telemetry.drain();
   }
 
-  // 12. Paying twice (P8) — both subscriptions listed with store manage URLs + Refunds
+  // 11b. Windmill One held by itself beside a subscription that grants nothing: the row says what the account holds
   {
-    const sub = {
-      ...EXAMPLES.charged_twice,
-      others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store', state: 'grace', nextCharge: null, nextChargeAt: null }],
-    };
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
-    assert.equal(ui.text.includes('2 subscriptions'), true);
-    assert.equal(ui.text.includes('Billed by Apple'), true);
-    assert.equal(ui.text.includes('Billed by Google Play'), true);
+    const owner = ['Plan', 'This account has Windmill One without a subscription. Nothing is charged.', 'Windmill One'];
+    const onHold = drawn({ ...EXAMPLES.on_hold, windmillOne: true });
+    const expired = drawn({ ...EXAMPLES.expired_line_open, windmillOne: true });
+    const refunded = drawn({ ...EXAMPLES.revoked_line_open, windmillOne: true });
+    assert.deepEqual({
+      onHold: [onHold.rows, onHold.tags.map((tag) => tag.label)],
+      expired: [expired.rows, expired.tags.map((tag) => tag.label)],
+      refunded: [refunded.rows, refunded.tags.map((tag) => tag.label)],
+    }, {
+      onHold: [[['Plan', 'Payment retrying', 'Windmill One'], ['Billed by Apple', `Since ${shortDayMonth(EXAMPLES.on_hold.governing.startedAt)}`, null]], ['ON HOLD']],
+      expired: [[owner, ['Windmill One', shortDayMonth(EXAMPLES.expired_line_open.governing.endedAt), null]], ['ENDED']],
+      refunded: [[owner, ['Windmill One', shortDayMonth(EXAMPLES.revoked_line_open.governing.endedAt), null]], ['REFUNDED']],
+    });
+    assert.deepEqual(telemetry.drain().map((event) => event.props.state), ['on_hold', 'expired', 'revoked']);
+  }
+
+  // 12. Paying twice (P8) — said in words for two subscriptions that both renew, each listed with its store's manage URL + Refunds
+  {
+    const sub = { ...EXAMPLES.charged_twice, others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }] };
+    const { governing, others: [second] } = sub;
+    const amount = formatMoney(governing.nextCharge.amount, governing.nextCharge.currency);
+    const ui = drawn(sub);
+    assert.deepEqual(ui.rows, [
+      ['Plan', 'You’re paying twice. Keep one and cancel the other where it’s billed.', 'Windmill One'],
+      ['Billed by Apple', `Since ${shortDayMonth(governing.startedAt)} · ${amount} on ${shortDayMonth(governing.nextChargeAt)}`, null],
+      ['Billed by Google Play', `Since ${shortDayMonth(second.startedAt)} · ${amount} on ${shortDayMonth(second.nextChargeAt)}`, null],
+      refundsRow,
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
+    assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
+      ['Manage', 'https://apps.apple.com/account/subscriptions'],
+      ['Manage', 'https://play.google.com/store/account/subscriptions'],
+      ['Refunds', 'https://reportaproblem.apple.com'],
+    ]);
+    assert.deepEqual(telemetry.drain(), [
+      { name: 'plan_viewed', props: { state: 'active', store: 'app_store', environment: 'production', twice: true } },
+    ]);
+
+    const three = drawn({ ...sub, others: [second, { ...second, subscriptionId: 'third', store: 'paddle' }] });
+    assert.deepEqual(three.rows.map(([label, description]) => (label === 'Plan' ? description : label)),
+      ['3 subscriptions', 'Billed by Apple', 'Billed by Google Play', 'Billed by Paddle', 'Refunds']);
+    telemetry.drain();
+  }
+
+  // 12b. Two subscriptions that are not both renewing — counted, never called paying twice
+  {
+    const sub = { ...EXAMPLES.charged_twice, others: [{ ...EXAMPLES.charged_twice.others[0], store: 'play_store' }] };
+    const [second] = sub.others;
+    const retrying = { ...second, state: 'grace', nextCharge: null, nextChargeAt: null };
+    const pairs = {
+      activeAndGrace: { ...sub, others: [retrying] },
+      activeAndOnHold: { ...sub, others: [{ ...retrying, state: 'on_hold' }] },
+      activeAndPaused: { ...sub, others: [{ ...retrying, state: 'paused' }] },
+      endedAndActive: governingAs(sub, { state: 'expired' }),
+      bothRenewalOff: governingAs({ ...sub, others: [{ ...second, autoRenew: false }] }, { autoRenew: false }),
+      oneRenewalOff: governingAs(sub, { autoRenew: false }),
+    };
+    const planRows = {};
+    for (const [name, pair] of Object.entries(pairs)) {
+      planRows[name] = drawn(pair).rows[0];
+      telemetry.drain();
+    }
+    const counted = ['Plan', '2 subscriptions', 'Windmill One'];
+    assert.deepEqual(planRows, {
+      activeAndGrace: counted,
+      activeAndOnHold: counted,
+      activeAndPaused: counted,
+      endedAndActive: counted,
+      bothRenewalOff: counted,
+      oneRenewalOff: counted,
+    });
+
+    const ui = drawn(pairs.activeAndGrace);
     assert.deepEqual(ui.links.map((l) => [l.label, l.href]), [
       ['Manage', 'https://apps.apple.com/account/subscriptions'],
       ['Update payment', 'https://play.google.com/store/account/subscriptions'],
@@ -318,17 +406,29 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     ]);
   }
 
-  // 13. Sandbox (allowlisted) — SANDBOX neutral tag instead of ACTIVE, NO Refunds link
+  // 13. Sandbox (allowlisted) — SANDBOX neutral tag instead of ACTIVE, a test purchase said so, NO Refunds link
   {
     const sub = EXAMPLES.sandbox_allowlisted;
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: sub } });
-    const ui = inspect(view.tree);
+    const ui = drawn(sub);
+    const amount = formatMoney(sub.governing.nextCharge.amount, sub.governing.nextCharge.currency);
+    assert.deepEqual(ui.rows, [
+      ['Plan', `Next charge ${amount} on ${shortDayMonth(sub.governing.nextChargeAt)}`, 'Windmill One'],
+      ['Billed by Apple', 'Test purchase. No money is taken.', null],
+    ]);
     assert.deepEqual(ui.tags.map((tag) => tag.label), ['SANDBOX']);
     assert.equal(ui.tags[0].tone, 'quiet');
     assert.deepEqual(ui.links.map((l) => l.label), ['Manage']);
     assert.deepEqual(telemetry.drain(), [
       { name: 'plan_viewed', props: { state: 'active', store: 'app_store', environment: 'sandbox', twice: false } },
     ]);
+
+    const twice = drawn({ ...sub, others: [{ ...sub.governing, subscriptionId: 'second' }] });
+    assert.deepEqual(twice.rows, [
+      ['Plan', '2 subscriptions', 'Windmill One'],
+      ['Billed by Apple', 'Test purchase. No money is taken.', null],
+      ['Billed by Apple', 'Test purchase. No money is taken.', null],
+    ]);
+    telemetry.drain();
   }
 
   // 14. Unknown future state with windmillOne: false never renders a green ACTIVE tag
@@ -338,8 +438,7 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       windmillOne: false,
       governing: { ...EXAMPLES.on_hold.governing, state: 'pending_review', paymentFailedAt: null },
     };
-    const view = renderHook(t, () => PlanRows(), { context: { subscriptionStatus: 'ready', subscription: unknown } });
-    const ui = inspect(view.tree);
+    const ui = drawn(unknown);
     assert.deepEqual(ui.tags, []);
     assert.deepEqual(telemetry.drain(), [
       { name: 'plan_viewed', props: { state: 'other', store: 'app_store', environment: 'production', twice: false } },

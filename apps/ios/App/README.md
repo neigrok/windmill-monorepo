@@ -66,12 +66,22 @@ StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/
 transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
 429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
 transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
-Windmill One buy/restore sheet (`WindmillOneBuySheet`), the Plan page in every §3.2 state (`PlanScreen`), Apple's Manage
+Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the price with
+its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
+§3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
+section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
+a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
+decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
 You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
-the `Manage subscription` row in account deletion when a production subscription auto-renews (`AccountDeletion.swift`).
-Nothing about Windmill One is shown while signed out, and no buy control appears while `purchasable` is empty or in a
-non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
+the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
+not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
+plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
+store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
+URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
+is tier `one`. Nothing about Windmill One is shown while signed out,
+and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
+(`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
@@ -246,7 +256,8 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
 one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
-refusing every Apply. A board launched with `-coach-play` runs the
+refusing every Apply; a model-server launch that plays no service asks a closed origin, so no fixture or unit test reaches
+the AI service. A board launched with `-coach-play` runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
 three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday
@@ -1665,6 +1676,24 @@ it launches and answers no query for longer than XCTest waits for one, so the ca
 one PNG per capture named by the capture, `$CAPTURES/02L.1-routines-dark.png`, replacing that capture's PNG from an
 earlier export, and a `capture-manifest.json` linking each PNG to its test and result bundle. Two captures with one
 name in a result fail the export.
+
+The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
+subscription service: `Tests/PlanCaptures.swift` hosts the buy sheet, the Plan page and Delete account over a played store
+and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
+suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
+`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
+tests, so boot the simulator and set its language before each run:
+
+```sh
+xcrun simctl bootstatus "$SIMULATOR_ID" -b
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLanguages -array de
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLocale de_DE
+xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$BUILD" ARCHS=arm64
+TEST_RUNNER_WM_PLAN_CAPTURE="$CAPTURES/de" xcodebuild test-without-building -xctestrun "$BUILD"/Build/Products/*.xctestrun \
+  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -only-testing:WindmillTests/PlanCaptures
+```
 
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
 of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. 12.4 also takes the review's Graph, which no

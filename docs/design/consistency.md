@@ -1174,6 +1174,14 @@ words centred beneath in balanced lines.
   much further than with the sheet down, which no board draws. The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
+- **Roadmap · iOS · an allowance held or short.** A `subject_exhausted` refusal whose allowance shows something held or
+  something left is not the allowance used up, and no board draws it: 11.19a and 11.19b draw the allowance spent. The
+  iPhone's Roadmap Coach says it in gym Coach's words (`AiAllowance.sentence`, `App/Sources/Gym/Coach/CoachWire.swift`):
+  *Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after
+  each began.* with nothing left but something held, and *This request needs more AI capacity than your remaining
+  allowance.* with something left. Signed out each goes on *Sign in to continue.* with *Sign In*, as 11.19a does; signed
+  in it offers *Use Your Agent*, as 11.19b does. The web's Roadmap Coach says *You have used all of your AI allowance.*
+  for both, signed in with the day the allowance resets. To draw: the two notices, signed in and signed out.
 - **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
   to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
   ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view
@@ -1213,6 +1221,12 @@ words centred beneath in balanced lines.
 - **Roadmap · iOS · a sheet's close word on iOS 18.** The built Kinds, Guide and Set Aside sheets close with *Done* on
   iOS 18; board 12.10 and NOTE 12 say *Close*. To check against the iOS 26 boards and the Journal and Gym sheets, and
   settle on one word.
+- **Roadmap · iOS · the composer's foot on iOS 26.** [Roadmap · iOS](ios/roadmap.md) stands the foot in one
+  `.safeAreaBar(edge: .bottom)`. iOS 26 reports no focus for a text field in that bar, and Coach opens on its composer's
+  focus, so a foot that holds the composer (the Board's and the Graph's, a step page's in a roadmap of the person's own,
+  the conversation sheet's and the New step form's) stands in `.safeAreaInset(edge: .bottom)` before iOS 27, as on iOS 18
+  (`RoadmapFoot`'s `holdsComposer`): a row passing beneath it goes under the bar material, not iOS 26's scroll edge. iOS 27
+  keeps the bar. To draw or rule: the iOS 26 foot as built.
 - **Roadmap file · a prototype variable collection nothing on the iPhone pages binds.** *🧪 iOS 07 · Local picker
   state* held the state of boards that are deleted. No node on the Roadmap · iOS or Roadmap Coach page binds it;
   the file's other pages were not checked. Delete it once they are.
