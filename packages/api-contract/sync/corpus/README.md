@@ -476,14 +476,16 @@ is not alive or not declared reading absent) → `ok`, no change, write `[]`, `s
 
 - `roadmap.undoCreateRoadmap {input: {tree}}` (`self/roadmap`, predicts `tree`): evidence proves the created
   record `self/roadmap` `tree` `tree` and the created scope `tree/<tree>`. A place on it → `not-a-root`. The
-  owner's overlay of `tree` at a seq above 0 → skipped `scope-changed`. Otherwise `tree` dies at the server
-  stamp, with the consequences of a roadmap's death (check 3); `applied`.
+  owner's overlay of `tree` at a seq above 0, or a step check 3 would kill for `tree`'s death → skipped
+  `scope-changed`: an Undo never deletes a step elsewhere. Otherwise `tree` dies at the server stamp, with the
+  consequences of a roadmap's death (check 3), which kill no step; `applied`.
 - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`;
   discovery declares the alive scopes of `tree` and `subtree`, and what check 3 declares for `subtree`'s death):
   evidence owns `tree/<tree>`'s `node` `step` `branch` and proves the created record `self/roadmap` `tree`
   `subtree` and the created scope `tree/<subtree>`. `subtree`'s place is not `{tree, step}` → `invalid`. The
-  owner's overlay of `subtree` at a seq above 0 → skipped `scope-changed`. Otherwise, at the server stamp,
-  `subtree` dies (killing its tree), with the consequences of a roadmap's death (check 3), and the step's
+  owner's overlay of `subtree` at a seq above 0, or a step check 3 would kill for `subtree`'s death, `step`
+  itself read as owning no subtree, → skipped `scope-changed`. Otherwise, at the server stamp, `subtree` dies
+  (killing its tree), with the consequences of a roadmap's death (check 3), which kill no step, and the step's
   `branch := null`, its stored life kept; `applied`.
 - `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (`self/roadmap`, predicts `tree`, `meta`,
   `node`, `kind`; `subtree` a proposed tree; discovery as `createSubtree`'s, without the overlay): evidence
@@ -506,11 +508,12 @@ is not alive or not declared reading absent) → `ok`, no change, write `[]`, `s
    subtree under it. Each such roadmap, and each subtree it kills, then kills every alive `coachThread` whose
    `treeId` names it, as that thread's own death does (check 1), and every alive `coachProposal` whose `treeId`
    names it; a `coachThread` whose `treeId` is null stays. A root's death and a subtree's alike then kill every
-   alive `node` of the owner's roadmaps that stay alive whose alive `pointer` in the owner's overlay `opens` one of
-   the roadmaps that die; a step inside the dying branch dies with it. Discovery declares, for every alive `tree`
+   alive `node` of the owner's roadmaps that stay alive, standing or not, whose alive `pointer` in the owner's
+   overlay `opens` one of the roadmaps that die and whose `branch` is null: a step that owns a subtree stays, its
+   pointer not being read. A step inside the dying branch dies with it. Discovery declares, for every alive `tree`
    record the intent kills (a delta's death, `undoCreateRoadmap`'s `tree`, `undoCreateSubtree`'s `subtree`) and
-   the subtrees under it, those overlays and trees, and every alive scope of the subtrees the killed steps own and
-   those under them.
+   the subtrees under it, the overlays and trees of those steps, and every alive scope of the subtrees they own by
+   place and those under them.
 4. **Visibility.** When the intent changes the value of its tree's `meta.visibility` (unset reads `private`),
    by a delta or a restore, the tree's `meta.reach` takes that value and *reach* runs over the subtrees under it.
    A restamp of the value it holds writes no reach.

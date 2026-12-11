@@ -48658,7 +48658,7 @@
     }
   },
   {
-    "name": "undoCreateSubtree kills the subtree and deletes each step of the owner's other roadmaps whose pointer opens it",
+    "name": "undoCreateSubtree while a step of another roadmap points at the subtree skips scope-changed and deletes no step",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -49687,7 +49687,7 @@
     "expect": {
       "result": {
         "s": "ok",
-        "seq": 8,
+        "seq": 7,
         "write": [],
         "detail": {
           "windmillKit": {
@@ -49696,26 +49696,8 @@
               {
                 "scope": "self/roadmap",
                 "beforeSeq": 7,
-                "seq": 8,
-                "rows": [
-                  {
-                    "t": "tree",
-                    "id": "t_00000000000000a1",
-                    "beforeRowSeq": 7,
-                    "rowSeq": 8,
-                    "slots": [
-                      {
-                        "slot": {
-                          "kind": "life"
-                        },
-                        "version": {
-                          "kind": "stamp",
-                          "stamp": "10000:1:srv"
-                        }
-                      }
-                    ]
-                  }
-                ]
+                "seq": 7,
+                "rows": []
               },
               {
                 "scope": "self/overlay/t_0000000000000004",
@@ -49726,51 +49708,14 @@
               {
                 "scope": "tree/t_0000000000000001",
                 "beforeSeq": 5,
-                "seq": 6,
-                "rows": [
-                  {
-                    "t": "node",
-                    "id": "basics",
-                    "beforeRowSeq": 5,
-                    "rowSeq": 6,
-                    "slots": [
-                      {
-                        "slot": {
-                          "kind": "field",
-                          "name": "branch"
-                        },
-                        "version": {
-                          "kind": "stamp",
-                          "stamp": "10000:1:srv"
-                        }
-                      }
-                    ]
-                  }
-                ]
+                "seq": 5,
+                "rows": []
               },
               {
                 "scope": "tree/t_0000000000000004",
                 "beforeSeq": 1,
-                "seq": 2,
-                "rows": [
-                  {
-                    "t": "node",
-                    "id": "other",
-                    "beforeRowSeq": 1,
-                    "rowSeq": 2,
-                    "slots": [
-                      {
-                        "slot": {
-                          "kind": "life"
-                        },
-                        "version": {
-                          "kind": "stamp",
-                          "stamp": "10000:2:srv"
-                        }
-                      }
-                    ]
-                  }
-                ]
+                "seq": 1,
+                "rows": []
               },
               {
                 "scope": "tree/t_00000000000000a1",
@@ -49785,7 +49730,8 @@
               "outcomes": [
                 {
                   "index": 0,
-                  "s": "applied"
+                  "s": "skipped",
+                  "code": "scope-changed"
                 }
               ]
             }
@@ -49796,7 +49742,7 @@
         "epoch": "ep-1",
         "clock": {
           "ms": 10000,
-          "counter": 2
+          "counter": 0
         },
         "accounts": {
           "A": {
@@ -49829,9 +49775,9 @@
             "kind": "product",
             "owner": "A",
             "state": "alive",
-            "seq": 8,
+            "seq": 7,
             "counters": {},
-            "digest": "074ba1b0fcef8ead463d5ffdf8b3288b98848c9b5aa4f954aa81232bf066a8a4"
+            "digest": "12ab7ebef2a51cfa3b74d4d3d15764655f23a693a630c6e380338efefc048699"
           },
           "acct:B/overlay/t_0000000000000001": {
             "kind": "overlay",
@@ -49846,13 +49792,13 @@
             "kind": "tree",
             "owner": "A",
             "state": "alive",
-            "seq": 6,
+            "seq": 5,
             "counters": {
               "edge": 1,
               "kind": 3,
               "node": 2
             },
-            "digest": "a6d879faaa7ea530e59c663f966c81537e74b4f3c3cac12d88a0ce79fced3994",
+            "digest": "cba048e27621db3a9d7ab6a9872b91816abf78715055c41c1226addcdec6aae6",
             "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
           },
           "tree:t_0000000000000002": {
@@ -49881,11 +49827,11 @@
             "kind": "tree",
             "owner": "A",
             "state": "alive",
-            "seq": 2,
+            "seq": 1,
             "counters": {
-              "node": 2
+              "node": 3
             },
-            "digest": "7ec4f2ac00e759f35fdc91f83e3d0e2343fb139087dde0b7eb6d09eedeb7fb49",
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
             "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
           },
           "tree:t_0000000000000005": {
@@ -49912,14 +49858,13 @@
           "tree:t_00000000000000a1": {
             "kind": "tree",
             "owner": "A",
-            "state": "dead",
+            "state": "alive",
             "seq": 1,
             "counters": {
               "kind": 3
             },
             "digest": "66ee6fdf1eeda0ed051f66b1a5292a1fe841f82eeae5ad4444bfcfcc269a7b9d",
-            "governedBy": "acct:A/roadmap#tree#t_00000000000000a1",
-            "deadAt": 10000
+            "governedBy": "acct:A/roadmap#tree#t_00000000000000a1"
           }
         },
         "rows": {
@@ -50098,11 +50043,20 @@
               "t": "tree",
               "id": "t_00000000000000a1",
               "life": [
-                "dead",
-                "10000:1:srv"
+                "alive",
+                "10000:0:srv"
               ],
               "born": "10000:0:srv",
-              "seq": 8,
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "basics"
+                  },
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 7,
               "rc": 10000,
               "ru": 10000
             }
@@ -50261,8 +50215,8 @@
               "born": "1000:0:r_aaaaaaaaaaaa",
               "f": {
                 "branch": [
-                  null,
-                  "10000:1:srv"
+                  "t_00000000000000a1",
+                  "10000:0:srv"
                 ],
                 "label": [
                   "basics",
@@ -50273,7 +50227,7 @@
                   "1000:0:r_aaaaaaaaaaaa"
                 ]
               },
-              "seq": 6,
+              "seq": 5,
               "rc": 100,
               "ru": 10000
             },
@@ -50508,8 +50462,8 @@
               "t": "node",
               "id": "other",
               "life": [
-                "dead",
-                "10000:2:srv"
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
               ],
               "born": "1000:0:r_aaaaaaaaaaaa",
               "f": {
@@ -50522,9 +50476,2023 @@
                   "1500:0:r_aaaaaaaaaaaa"
                 ]
               },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_00000000000000a1": [
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Things you make",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "terracotta",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Build",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a0",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Things you figure out",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "olive",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Learn",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a1",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Moments that matter",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "gold",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Milestone",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a2",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "10000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "basics"
+                  },
+                  "10000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "10000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "undoCreateSubtree while the step that owns the subtree points at it too skips scope-changed: its pointer would be read once its branch clears",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 10000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "3601f9c79afd5f91d3fdcc6e911f35aab52750993271cbf9c56fa4bb7be67fd0",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "c19732d4fa8dc6c0ccc5913bc291c45f778ec147b74d8afd9d58fbd6dce4e6fc",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "12ab7ebef2a51cfa3b74d4d3d15764655f23a693a630c6e380338efefc048699"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 5,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "cba048e27621db3a9d7ab6a9872b91816abf78715055c41c1226addcdec6aae6",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002"
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003"
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "node": 3
+            },
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005"
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_00000000000000a1": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "kind": 3
+            },
+            "digest": "66ee6fdf1eeda0ed051f66b1a5292a1fe841f82eeae5ad4444bfcfcc269a7b9d",
+            "governedBy": "acct:A/roadmap#tree#t_00000000000000a1"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "pointer",
+              "id": "basics",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_00000000000000a1",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
               "seq": 2,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "alive",
+                "2000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "alive",
+                "3000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "alive",
+                "2500:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 5,
+              "rc": 500,
+              "ru": 500
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_00000000000000a1",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "basics"
+                  },
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 7,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_00000000000000a1",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 5,
               "rc": 100,
               "ru": 10000
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_00000000000000a1": [
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Things you make",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "terracotta",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Build",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a0",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Things you figure out",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "olive",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Learn",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a1",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "description": [
+                  "Moments that matter",
+                  "10000:0:srv"
+                ],
+                "hue": [
+                  "gold",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "Milestone",
+                  "10000:0:srv"
+                ],
+                "ord": [
+                  "a2",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "10000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "basics"
+                  },
+                  "10000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "10000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/roadmap",
+        "cmd": {
+          "name": "roadmap.undoCreateSubtree",
+          "args": {
+            "input": {
+              "tree": "t_0000000000000001",
+              "step": "basics",
+              "subtree": "t_00000000000000a1"
+            },
+            "evidence": {
+              "expectedEpoch": "ep-1",
+              "ownedFields": [
+                {
+                  "target": {
+                    "scope": "tree/t_0000000000000001",
+                    "t": "node",
+                    "id": "basics",
+                    "slot": {
+                      "kind": "field",
+                      "name": "branch"
+                    }
+                  },
+                  "version": {
+                    "kind": "stamp",
+                    "stamp": "10000:0:srv"
+                  }
+                }
+              ],
+              "unchangedCreatedRecords": [
+                {
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "tree",
+                    "id": "t_00000000000000a1"
+                  },
+                  "rowSeq": 7,
+                  "footprint": [
+                    {
+                      "slot": {
+                        "kind": "born"
+                      },
+                      "version": {
+                        "kind": "stamp",
+                        "stamp": "10000:0:srv"
+                      }
+                    },
+                    {
+                      "slot": {
+                        "kind": "life"
+                      },
+                      "version": {
+                        "kind": "stamp",
+                        "stamp": "10000:0:srv"
+                      }
+                    },
+                    {
+                      "slot": {
+                        "kind": "field",
+                        "name": "parent"
+                      },
+                      "version": {
+                        "kind": "stamp",
+                        "stamp": "10000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "unchangedCreatedScopes": [
+                {
+                  "scope": "tree/t_00000000000000a1",
+                  "seq": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      "serverNow": 10000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 7,
+        "write": [],
+        "detail": {
+          "windmillKit": {
+            "v": 1,
+            "effects": [
+              {
+                "scope": "self/roadmap",
+                "beforeSeq": 7,
+                "seq": 7,
+                "rows": []
+              },
+              {
+                "scope": "self/overlay/t_0000000000000001",
+                "beforeSeq": 2,
+                "seq": 2,
+                "rows": []
+              },
+              {
+                "scope": "tree/t_0000000000000001",
+                "beforeSeq": 5,
+                "seq": 5,
+                "rows": []
+              },
+              {
+                "scope": "tree/t_00000000000000a1",
+                "beforeSeq": 1,
+                "seq": 1,
+                "rows": []
+              }
+            ]
+          },
+          "command": {
+            "inverse": {
+              "outcomes": [
+                {
+                  "index": 0,
+                  "s": "skipped",
+                  "code": "scope-changed"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 10000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "3601f9c79afd5f91d3fdcc6e911f35aab52750993271cbf9c56fa4bb7be67fd0",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "c19732d4fa8dc6c0ccc5913bc291c45f778ec147b74d8afd9d58fbd6dce4e6fc",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "12ab7ebef2a51cfa3b74d4d3d15764655f23a693a630c6e380338efefc048699"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 5,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "cba048e27621db3a9d7ab6a9872b91816abf78715055c41c1226addcdec6aae6",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002"
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003"
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "node": 3
+            },
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005"
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_00000000000000a1": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "kind": 3
+            },
+            "digest": "66ee6fdf1eeda0ed051f66b1a5292a1fe841f82eeae5ad4444bfcfcc269a7b9d",
+            "governedBy": "acct:A/roadmap#tree#t_00000000000000a1"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "pointer",
+              "id": "basics",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_00000000000000a1",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "alive",
+                "2000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "alive",
+                "3000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "alive",
+                "2500:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 5,
+              "rc": 500,
+              "ru": 500
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_00000000000000a1",
+              "life": [
+                "alive",
+                "10000:0:srv"
+              ],
+              "born": "10000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "basics"
+                  },
+                  "10000:0:srv"
+                ]
+              },
+              "seq": 7,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_00000000000000a1",
+                  "10000:0:srv"
+                ],
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 5,
+              "rc": 100,
+              "ru": 10000
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
             },
             {
               "t": "node",
@@ -66970,7 +68938,7 @@
     }
   },
   {
-    "name": "undoCreateRoadmap kills the roadmap and deletes each step of the owner's other roadmaps whose pointer opens it",
+    "name": "undoCreateRoadmap while a step of another roadmap points at it skips scope-changed and deletes no step",
     "input": {
       "state": {
         "epoch": "ep-1",
@@ -67875,6 +69843,1794 @@
     "expect": {
       "result": {
         "s": "ok",
+        "seq": 7,
+        "write": [],
+        "detail": {
+          "windmillKit": {
+            "v": 1,
+            "effects": [
+              {
+                "scope": "self/roadmap",
+                "beforeSeq": 7,
+                "seq": 7,
+                "rows": []
+              },
+              {
+                "scope": "self/overlay/t_0000000000000004",
+                "beforeSeq": 3,
+                "seq": 3,
+                "rows": []
+              },
+              {
+                "scope": "tree/t_0000000000000004",
+                "beforeSeq": 1,
+                "seq": 1,
+                "rows": []
+              }
+            ]
+          },
+          "command": {
+            "inverse": {
+              "outcomes": [
+                {
+                  "index": 0,
+                  "s": "skipped",
+                  "code": "scope-changed"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 3000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "28bf5cc793a4f419e0c336324802cb9592f1fb7a8ff4f91797faa035d21fd4c6",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "0fdd300fdf807ed0ea2ae6fc95ab3bfc575e4be9c4b7923cc5e63cb295de4103",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "b69d1b4921ef0b0a762a9792038fd9f8e3ffc30095c7e94af8a723bc7389966d"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "a24310ac1e7b6cf05ddc646a0f5df2483b868876d66d61e7e48b18080bb960e3",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002"
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003"
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "node": 3
+            },
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005"
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_0000000000000007": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "kind": 1
+            },
+            "digest": "3cdf38cf28b2ec9d64056ca017be71c7e4b3b2fc596b34b157d8d1dc653cdca6",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000007"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "other",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000007",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "alive",
+                "2000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "alive",
+                "3000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "alive",
+                "2500:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 5,
+              "rc": 500,
+              "ru": 500
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000007",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "seq": 7,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000007": [
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "hue": [
+                  "terracotta",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Fresh",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "undoCreateRoadmap kills it while the only step that points at it owns a subtree, whose pointer is not read, and deletes no step",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 3000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "189594a4c90b397cb1390bc04896290f4449f81d6914526389e58cb74a82550d",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "c19732d4fa8dc6c0ccc5913bc291c45f778ec147b74d8afd9d58fbd6dce4e6fc",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "b69d1b4921ef0b0a762a9792038fd9f8e3ffc30095c7e94af8a723bc7389966d"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "a24310ac1e7b6cf05ddc646a0f5df2483b868876d66d61e7e48b18080bb960e3",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002"
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003"
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "node": 3
+            },
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005"
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_0000000000000007": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {
+              "kind": 1
+            },
+            "digest": "3cdf38cf28b2ec9d64056ca017be71c7e4b3b2fc596b34b157d8d1dc653cdca6",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000007"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "pointer",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000007",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "alive",
+                "2000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "alive",
+                "3000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "alive",
+                "2500:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 5,
+              "rc": 500,
+              "ru": 500
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000007",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "seq": 7,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000007": [
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "hue": [
+                  "terracotta",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Fresh",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 10000,
+              "ru": 10000
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/roadmap",
+        "cmd": {
+          "name": "roadmap.undoCreateRoadmap",
+          "args": {
+            "input": {
+              "tree": "t_0000000000000007"
+            },
+            "evidence": {
+              "expectedEpoch": "ep-1",
+              "ownedFields": [],
+              "unchangedCreatedRecords": [
+                {
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "tree",
+                    "id": "t_0000000000000007"
+                  },
+                  "rowSeq": 7,
+                  "footprint": [
+                    {
+                      "slot": {
+                        "kind": "born"
+                      },
+                      "version": {
+                        "kind": "stamp",
+                        "stamp": "5000:0:r_aaaaaaaaaaaa"
+                      }
+                    },
+                    {
+                      "slot": {
+                        "kind": "life"
+                      },
+                      "version": {
+                        "kind": "stamp",
+                        "stamp": "5000:0:r_aaaaaaaaaaaa"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "unchangedCreatedScopes": [
+                {
+                  "scope": "tree/t_0000000000000007",
+                  "seq": 1
+                }
+              ]
+            }
+          }
+        }
+      },
+      "serverNow": 10000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
         "seq": 8,
         "write": [],
         "detail": {
@@ -67906,36 +71662,6 @@
                 ]
               },
               {
-                "scope": "self/overlay/t_0000000000000004",
-                "beforeSeq": 3,
-                "seq": 3,
-                "rows": []
-              },
-              {
-                "scope": "tree/t_0000000000000004",
-                "beforeSeq": 1,
-                "seq": 2,
-                "rows": [
-                  {
-                    "t": "node",
-                    "id": "other",
-                    "beforeRowSeq": 1,
-                    "rowSeq": 2,
-                    "slots": [
-                      {
-                        "slot": {
-                          "kind": "life"
-                        },
-                        "version": {
-                          "kind": "stamp",
-                          "stamp": "10000:1:srv"
-                        }
-                      }
-                    ]
-                  }
-                ]
-              },
-              {
                 "scope": "tree/t_0000000000000007",
                 "beforeSeq": 1,
                 "seq": 1,
@@ -67959,7 +71685,7 @@
         "epoch": "ep-1",
         "clock": {
           "ms": 10000,
-          "counter": 1
+          "counter": 0
         },
         "accounts": {
           "A": {
@@ -67974,18 +71700,18 @@
             "kind": "overlay",
             "owner": "A",
             "state": "alive",
-            "seq": 1,
+            "seq": 2,
             "counters": {},
-            "digest": "28bf5cc793a4f419e0c336324802cb9592f1fb7a8ff4f91797faa035d21fd4c6",
+            "digest": "189594a4c90b397cb1390bc04896290f4449f81d6914526389e58cb74a82550d",
             "governedBy": "tree:t_0000000000000001"
           },
           "acct:A/overlay/t_0000000000000004": {
             "kind": "overlay",
             "owner": "A",
             "state": "alive",
-            "seq": 3,
+            "seq": 2,
             "counters": {},
-            "digest": "0fdd300fdf807ed0ea2ae6fc95ab3bfc575e4be9c4b7923cc5e63cb295de4103",
+            "digest": "c19732d4fa8dc6c0ccc5913bc291c45f778ec147b74d8afd9d58fbd6dce4e6fc",
             "governedBy": "tree:t_0000000000000004"
           },
           "acct:A/roadmap": {
@@ -68044,11 +71770,11 @@
             "kind": "tree",
             "owner": "A",
             "state": "alive",
-            "seq": 2,
+            "seq": 1,
             "counters": {
-              "node": 2
+              "node": 3
             },
-            "digest": "7ec4f2ac00e759f35fdc91f83e3d0e2343fb139087dde0b7eb6d09eedeb7fb49",
+            "digest": "5a77ae446f747152dc60a988d76f417fac14865b5ecfc14f59664f81c0a8124b",
             "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
           },
           "tree:t_0000000000000005": {
@@ -68088,6 +71814,23 @@
         "rows": {
           "acct:A/overlay/t_0000000000000001": [
             {
+              "t": "pointer",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000007",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 10000,
+              "ru": 10000
+            },
+            {
               "t": "progress",
               "id": "basics",
               "f": {
@@ -68121,23 +71864,6 @@
               "seq": 2,
               "rc": 200,
               "ru": 200
-            },
-            {
-              "t": "pointer",
-              "id": "other",
-              "life": [
-                "alive",
-                "5000:0:r_aaaaaaaaaaaa"
-              ],
-              "f": {
-                "opens": [
-                  "t_0000000000000007",
-                  "5000:0:r_aaaaaaaaaaaa"
-                ]
-              },
-              "seq": 3,
-              "rc": 10000,
-              "ru": 10000
             },
             {
               "t": "pointer",
@@ -68667,8 +72393,8 @@
               "t": "node",
               "id": "other",
               "life": [
-                "dead",
-                "10000:1:srv"
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
               ],
               "born": "1000:0:r_aaaaaaaaaaaa",
               "f": {
@@ -68681,9 +72407,9 @@
                   "1500:0:r_aaaaaaaaaaaa"
                 ]
               },
-              "seq": 2,
+              "seq": 1,
               "rc": 100,
-              "ru": 10000
+              "ru": 100
             },
             {
               "t": "node",
@@ -81868,6 +85594,1707 @@
                 "label": [
                   "x",
                   "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ]
+        }
+      }
+    }
+  },
+  {
+    "name": "a root's death spares a step of another roadmap that owns a subtree, whose pointer at the root is not read, and deletes a step there whose pointer opens it",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 3000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "28bf5cc793a4f419e0c336324802cb9592f1fb7a8ff4f91797faa035d21fd4c6",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "5d02a7e19b0f98d2ded614cc70b04f086e4a7c4b2b30a52631add03c717f1ee8",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "f62bea35a46d4b53a94d2fb1668d15ee3473ff192ba3e724ad06277f7592c505"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001"
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "a24310ac1e7b6cf05ddc646a0f5df2483b868876d66d61e7e48b18080bb960e3",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001"
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002"
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003"
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {
+              "node": 3
+            },
+            "digest": "4d5754bf773a0e8cf747983c51014062aa59e10018685f5e998971d26103102f",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005"
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_0000000000000008": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "4c34409c7f396168cec6e1e2224d6f8457af26b21d8a61eb068883d1d5aaddd2",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000008"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "other",
+              "life": [
+                "alive",
+                "1900:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1900:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "alive",
+                "2000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "alive",
+                "3000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "alive",
+                "2500:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 5,
+              "rc": 500,
+              "ru": 500
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000008",
+              "life": [
+                "alive",
+                "2700:0:srv"
+              ],
+              "born": "2700:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000004",
+                    "step": "rust"
+                  },
+                  "2700:0:srv"
+                ]
+              },
+              "seq": 7,
+              "rc": 700,
+              "ru": 700
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000008",
+                  "2700:0:srv"
+                ],
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000008": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2700:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000004",
+                    "step": "rust"
+                  },
+                  "2700:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2700:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000004",
+                  "2700:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ]
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/roadmap",
+        "d": [
+          {
+            "t": "tree",
+            "id": "t_0000000000000001",
+            "born": "1000:0:r_aaaaaaaaaaaa",
+            "life": [
+              "dead",
+              "5000:0:r_aaaaaaaaaaaa"
+            ]
+          }
+        ]
+      },
+      "serverNow": 10000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 8
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 10000,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {},
+            "digest": "28bf5cc793a4f419e0c336324802cb9592f1fb7a8ff4f91797faa035d21fd4c6",
+            "governedBy": "tree:t_0000000000000001",
+            "deadAt": 10000
+          },
+          "acct:A/overlay/t_0000000000000004": {
+            "kind": "overlay",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "5d02a7e19b0f98d2ded614cc70b04f086e4a7c4b2b30a52631add03c717f1ee8",
+            "governedBy": "tree:t_0000000000000004"
+          },
+          "acct:A/roadmap": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 8,
+            "counters": {},
+            "digest": "3876d8d3639822c8b58b39dc7ce886bf0395ad00655d85fd3dbcadb147ea6bd6"
+          },
+          "acct:B/overlay/t_0000000000000001": {
+            "kind": "overlay",
+            "owner": "B",
+            "state": "dead",
+            "seq": 1,
+            "counters": {},
+            "digest": "93eccb3ea7a84271d75e60ff96a54809c84bc68086e6b3738cd2690600212c88",
+            "governedBy": "tree:t_0000000000000001",
+            "deadAt": 10000
+          },
+          "tree:t_0000000000000001": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 4,
+            "counters": {
+              "edge": 1,
+              "kind": 3,
+              "node": 2
+            },
+            "digest": "a24310ac1e7b6cf05ddc646a0f5df2483b868876d66d61e7e48b18080bb960e3",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000001",
+            "deadAt": 10000
+          },
+          "tree:t_0000000000000002": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 2,
+            "counters": {
+              "node": 2
+            },
+            "digest": "ad9d1f530bd0cc7828539cfa13a9619998f1dd49d57b7e010d52c1b7b2a36c90",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000002",
+            "deadAt": 10000
+          },
+          "tree:t_0000000000000003": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 2,
+            "counters": {
+              "node": 1
+            },
+            "digest": "14d7fedf793b0b8b523e5989c26f4198fe1db7fb43ee143ad5ac411230241123",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000003",
+            "deadAt": 10000
+          },
+          "tree:t_0000000000000004": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {
+              "node": 2
+            },
+            "digest": "71a4992708acf72d7ac380abb7cf0d0642406e3541767ec72b902c3f7f12f92d",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000004"
+          },
+          "tree:t_0000000000000005": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {},
+            "digest": "6a109b79772555a705eaf0d9bdd161f9c23e1d56459363b9c3b182674d1854f1",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000005",
+            "deadAt": 10000
+          },
+          "tree:t_0000000000000006": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "dead",
+            "seq": 1,
+            "counters": {
+              "node": 1
+            },
+            "digest": "ceda7a74bece2eadfd2002f06f8664a716b94b702f47c6cb958f01a5c7b9df51",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000006",
+            "deadAt": 1700
+          },
+          "tree:t_0000000000000008": {
+            "kind": "tree",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "4c34409c7f396168cec6e1e2224d6f8457af26b21d8a61eb068883d1d5aaddd2",
+            "governedBy": "acct:A/roadmap#tree#t_0000000000000008"
+          }
+        },
+        "rows": {
+          "acct:A/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/overlay/t_0000000000000004": [
+            {
+              "t": "pointer",
+              "id": "gone",
+              "life": [
+                "dead",
+                "1800:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "pointer",
+              "id": "other",
+              "life": [
+                "alive",
+                "1900:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1900:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "pointer",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "opens": [
+                  "t_0000000000000001",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "acct:A/roadmap": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "life": [
+                "dead",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "seq": 8,
+              "rc": 100,
+              "ru": 10000
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "life": [
+                "dead",
+                "10000:0:srv"
+              ],
+              "born": "2000:0:srv",
+              "seq": 8,
+              "rc": 200,
+              "ru": 10000
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "life": [
+                "dead",
+                "10000:0:srv"
+              ],
+              "born": "3000:0:srv",
+              "seq": 8,
+              "rc": 300,
+              "ru": 10000
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "life": [
+                "alive",
+                "1500:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1500:0:r_aaaaaaaaaaaa",
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "life": [
+                "dead",
+                "10000:0:srv"
+              ],
+              "born": "2500:0:srv",
+              "seq": 8,
+              "rc": 500,
+              "ru": 10000
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "life": [
+                "dead",
+                "1700:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1600:0:r_aaaaaaaaaaaa",
+              "seq": 6,
+              "rc": 600,
+              "ru": 600
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000008",
+              "life": [
+                "alive",
+                "2700:0:srv"
+              ],
+              "born": "2700:0:srv",
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000004",
+                    "step": "rust"
+                  },
+                  "2700:0:srv"
+                ]
+              },
+              "seq": 7,
+              "rc": 700,
+              "ru": 700
+            }
+          ],
+          "acct:B/overlay/t_0000000000000001": [
+            {
+              "t": "progress",
+              "id": "basics",
+              "f": {
+                "mark": [
+                  {
+                    "status": "complete",
+                    "outOfOrder": false
+                  },
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000001": [
+            {
+              "t": "edge",
+              "id": [
+                "basics",
+                "ownership"
+              ],
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "build",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "terracotta",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "build",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "learn",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "learn",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "kind",
+              "id": "milestone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "description": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "hue": [
+                  "gold",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "milestone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "reach": [
+                  "public",
+                  "1100:0:srv"
+                ],
+                "title": [
+                  "Learn Rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "visibility": [
+                  "public",
+                  "1100:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 300,
+              "ru": 300
+            },
+            {
+              "t": "node",
+              "id": "basics",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "basics",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "macros",
+              "life": [
+                "dead",
+                "2600:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000005",
+                  "2500:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "macros",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 4,
+              "rc": 400,
+              "ru": 400
+            },
+            {
+              "t": "node",
+              "id": "ownership",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000002",
+                  "2000:0:srv"
+                ],
+                "color": [
+                  "olive",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "label": [
+                  "ownership",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000002": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "ownership"
+                  },
+                  "2000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "2000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "borrowing",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "borrowing",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            },
+            {
+              "t": "node",
+              "id": "lifetimes",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000003",
+                  "3000:0:srv"
+                ],
+                "label": [
+                  "lifetimes",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000003": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  2,
+                  "3000:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "lifetimes"
+                  },
+                  "3000:0:srv"
+                ],
+                "reach": [
+                  "public",
+                  "3000:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "3000:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "deep",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "deep",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000004": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "title": [
+                  "Reading",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "gone",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "gone",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a1",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            },
+            {
+              "t": "node",
+              "id": "other",
+              "life": [
+                "dead",
+                "10000:0:srv"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "other",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a2",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 3,
+              "rc": 100,
+              "ru": 10000
+            },
+            {
+              "t": "node",
+              "id": "rust",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "branch": [
+                  "t_0000000000000008",
+                  "2700:0:srv"
+                ],
+                "label": [
+                  "rust",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "ord": [
+                  "a0",
+                  "1500:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 2,
+              "rc": 200,
+              "ru": 200
+            }
+          ],
+          "tree:t_0000000000000005": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2500:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "macros"
+                  },
+                  "2500:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2500:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000001",
+                  "2500:0:srv"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000006": [
+            {
+              "t": "node",
+              "id": "x",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "label": [
+                  "x",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "seq": 1,
+              "rc": 100,
+              "ru": 100
+            }
+          ],
+          "tree:t_0000000000000008": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "f": {
+                "depth": [
+                  1,
+                  "2700:0:srv"
+                ],
+                "parent": [
+                  {
+                    "tree": "t_0000000000000004",
+                    "step": "rust"
+                  },
+                  "2700:0:srv"
+                ],
+                "reach": [
+                  "private",
+                  "2700:0:srv"
+                ],
+                "root": [
+                  "t_0000000000000004",
+                  "2700:0:srv"
                 ]
               },
               "seq": 1,
