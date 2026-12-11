@@ -1,6 +1,6 @@
 [
   {
-    "name": "Subtree takes precedence, pointers target roots, and unknown is not dangling",
+    "name": "Subtree takes precedence, a pointer opens any roadmap that stands, a subtree included, and unknown is not dangling",
     "input": {
       "operation": "account",
       "trees": [
@@ -82,10 +82,10 @@
           "read": "loaded",
           "place": {"root": "R", "parent": null, "path": [], "depth": 0},
           "title": "R",
-          "counts": {"done": 2, "total": 5},
+          "counts": {"done": 1, "total": 5},
           "complete": false,
           "openings": [
-            {"node": "bad", "kind": "pointer", "tree": "S", "status": "dangling", "complete": false, "counts": null, "loop": false},
+            {"node": "bad", "kind": "pointer", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 0, "total": 1}, "loop": false},
             {
               "node": "own",
               "kind": "subtree",
@@ -615,6 +615,420 @@
           "complete": false,
           "openings": []
         }
+      ],
+      "loops": []
+    }
+  },
+  {
+    "name": "One subtree opened from many places, by the step that owns it, another step of its roadmap and two steps of another roadmap: none completes before the subtree does, each one's mark set aside",
+    "input": {
+      "operation": "account",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "S"},
+            {"id": "again", "present": true, "born": null, "rc": null, "ru": null, "label": "Again", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "again", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "again", "present": true, "opens": "S"}]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "s1", "present": true, "born": null, "rc": null, "ru": null, "label": "s1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "s2", "present": true, "born": null, "rc": null, "ru": null, "label": "s2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "s1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "p1", "present": true, "born": null, "rc": null, "ru": null, "label": "p1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "p2", "present": true, "born": null, "rc": null, "ru": null, "label": "p2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "rest", "present": true, "born": null, "rc": null, "ru": null, "label": "rest", "icon": "x", "color": "terracotta", "ord": "a2", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "p1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "rest", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "p1", "present": true, "opens": "S"}, {"node": "p2", "present": true, "opens": "S"}]
+        }
+      ]
+    },
+    "expect": {
+      "trees": [
+        {
+          "id": "P",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "P", "parent": null, "path": [], "depth": 0},
+          "title": "Plan",
+          "counts": {"done": 1, "total": 3},
+          "complete": false,
+          "openings": [
+            {"node": "p1", "kind": "pointer", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": false},
+            {"node": "p2", "kind": "pointer", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": false}
+          ]
+        },
+        {
+          "id": "R",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": null, "path": [], "depth": 0},
+          "title": "Rust",
+          "counts": {"done": 0, "total": 2},
+          "complete": false,
+          "openings": [
+            {"node": "own", "kind": "subtree", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": false},
+            {"node": "again", "kind": "pointer", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": false}
+          ]
+        },
+        {
+          "id": "S",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": {"tree": "R", "step": "own"}, "path": [{"tree": "R", "step": "own", "title": "Rust"}], "depth": 1},
+          "title": "Ownership",
+          "counts": {"done": 1, "total": 2},
+          "complete": false,
+          "openings": []
+        }
+      ],
+      "loops": []
+    }
+  },
+  {
+    "name": "One subtree opened from many places: each step that opens it completes exactly when it does, whatever its mark, and each roadmap counts them",
+    "input": {
+      "operation": "account",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "S"},
+            {"id": "again", "present": true, "born": null, "rc": null, "ru": null, "label": "Again", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "again", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "again", "present": true, "opens": "S"}]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "s1", "present": true, "born": null, "rc": null, "ru": null, "label": "s1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "s2", "present": true, "born": null, "rc": null, "ru": null, "label": "s2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "s1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "s2", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "p1", "present": true, "born": null, "rc": null, "ru": null, "label": "p1", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "p2", "present": true, "born": null, "rc": null, "ru": null, "label": "p2", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "rest", "present": true, "born": null, "rc": null, "ru": null, "label": "rest", "icon": "x", "color": "terracotta", "ord": "a2", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "p1", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "rest", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "p1", "present": true, "opens": "S"}, {"node": "p2", "present": true, "opens": "S"}]
+        }
+      ]
+    },
+    "expect": {
+      "trees": [
+        {
+          "id": "P",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "P", "parent": null, "path": [], "depth": 0},
+          "title": "Plan",
+          "counts": {"done": 3, "total": 3},
+          "complete": true,
+          "openings": [
+            {"node": "p1", "kind": "pointer", "tree": "S", "status": "loaded", "complete": true, "counts": {"done": 2, "total": 2}, "loop": false},
+            {"node": "p2", "kind": "pointer", "tree": "S", "status": "loaded", "complete": true, "counts": {"done": 2, "total": 2}, "loop": false}
+          ]
+        },
+        {
+          "id": "R",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": null, "path": [], "depth": 0},
+          "title": "Rust",
+          "counts": {"done": 2, "total": 2},
+          "complete": true,
+          "openings": [
+            {"node": "own", "kind": "subtree", "tree": "S", "status": "loaded", "complete": true, "counts": {"done": 2, "total": 2}, "loop": false},
+            {"node": "again", "kind": "pointer", "tree": "S", "status": "loaded", "complete": true, "counts": {"done": 2, "total": 2}, "loop": false}
+          ]
+        },
+        {
+          "id": "S",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": {"tree": "R", "step": "own"}, "path": [{"tree": "R", "step": "own", "title": "Rust"}], "depth": 1},
+          "title": "Ownership",
+          "counts": {"done": 2, "total": 2},
+          "complete": true,
+          "openings": []
+        }
+      ],
+      "loops": []
+    }
+  },
+  {
+    "name": "A step inside a subtree whose pointer opens the roadmap above it, and a step whose pointer opens the subtree it stands in, close loops: no roadmap on a loop completes",
+    "input": {
+      "operation": "account",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "own", "present": true, "born": null, "rc": null, "ru": null, "label": "Ownership", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "S"},
+            {"id": "mid", "present": true, "born": null, "rc": null, "ru": null, "label": "Traits", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": "T"}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "own"},
+          "meta": {"title": "S", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "up", "present": true, "born": null, "rc": null, "ru": null, "label": "up", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "s", "present": true, "born": null, "rc": null, "ru": null, "label": "s", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "s", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "up", "present": true, "opens": "R"}]
+        },
+        {
+          "id": "T",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "mid"},
+          "meta": {"title": "T", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "me", "present": true, "born": null, "rc": null, "ru": null, "label": "me", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "t", "present": true, "born": null, "rc": null, "ru": null, "label": "t", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "t", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "me", "present": true, "opens": "T"}]
+        }
+      ]
+    },
+    "expect": {
+      "trees": [
+        {
+          "id": "R",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": null, "path": [], "depth": 0},
+          "title": "Rust",
+          "counts": {"done": 0, "total": 2},
+          "complete": false,
+          "openings": [
+            {"node": "own", "kind": "subtree", "tree": "S", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": true},
+            {"node": "mid", "kind": "subtree", "tree": "T", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": false}
+          ]
+        },
+        {
+          "id": "S",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": {"tree": "R", "step": "own"}, "path": [{"tree": "R", "step": "own", "title": "Rust"}], "depth": 1},
+          "title": "Ownership",
+          "counts": {"done": 1, "total": 2},
+          "complete": false,
+          "openings": [
+            {"node": "up", "kind": "pointer", "tree": "R", "status": "loaded", "complete": false, "counts": {"done": 0, "total": 2}, "loop": true}
+          ]
+        },
+        {
+          "id": "T",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": {"tree": "R", "step": "mid"}, "path": [{"tree": "R", "step": "mid", "title": "Rust"}], "depth": 1},
+          "title": "Traits",
+          "counts": {"done": 1, "total": 2},
+          "complete": false,
+          "openings": [
+            {"node": "me", "kind": "pointer", "tree": "T", "status": "loaded", "complete": false, "counts": {"done": 1, "total": 2}, "loop": true}
+          ]
+        }
+      ],
+      "loops": [["R", "S"], ["T"]]
+    }
+  },
+  {
+    "name": "A pointer at a subtree reads as one at a root: at a hidden subtree it dangles and the step keeps its mark, at a subtree held unread it stays unread, at a subtree under a roadmap held unread it stays unknown",
+    "input": {
+      "operation": "account",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Rust", "guide": "", "guideInherited": false, "root": "R", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "gone", "present": false, "born": null, "rc": null, "ru": null, "label": "Gone", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": "H"},
+            {"id": "keep", "present": true, "born": null, "rc": null, "ru": null, "label": "Keep", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": "U"}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "H",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "R", "step": "gone"},
+          "meta": {"title": "H", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "h", "present": true, "born": null, "rc": null, "ru": null, "label": "h", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "h", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "U",
+          "present": true,
+          "read": "unread",
+          "parent": {"tree": "R", "step": "keep"},
+          "meta": {"title": "U", "guide": "", "guideInherited": false, "root": "R", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "W",
+          "present": true,
+          "read": "unread",
+          "parent": null,
+          "meta": {"title": "W", "guide": "", "guideInherited": false, "root": "W", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "V",
+          "present": true,
+          "read": "loaded",
+          "parent": {"tree": "W", "step": "w"},
+          "meta": {"title": "V", "guide": "", "guideInherited": false, "root": "W", "depth": 1, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "v", "present": true, "born": null, "rc": null, "ru": null, "label": "v", "icon": "x", "color": "terracotta", "ord": "", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "v", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "parent": null,
+          "meta": {"title": "Plan", "guide": "", "guideInherited": false, "root": "P", "depth": 0, "visibility": "private", "reach": "private"},
+          "nodes": [
+            {"id": "toH", "present": true, "born": null, "rc": null, "ru": null, "label": "toH", "icon": "x", "color": "terracotta", "ord": "a0", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "toU", "present": true, "born": null, "rc": null, "ru": null, "label": "toU", "icon": "x", "color": "terracotta", "ord": "a1", "status": "none", "description": "", "links": [], "branch": null},
+            {"id": "toV", "present": true, "born": null, "rc": null, "ru": null, "label": "toV", "icon": "x", "color": "terracotta", "ord": "a2", "status": "none", "description": "", "links": [], "branch": null}
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [{"node": "toH", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "toU", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}, {"node": "toV", "status": "complete", "outOfOrder": false, "recordedAt": 10, "deviceAt": 9}],
+          "pointers": [{"node": "toH", "present": true, "opens": "H"}, {"node": "toU", "present": true, "opens": "U"}, {"node": "toV", "present": true, "opens": "V"}]
+        }
+      ]
+    },
+    "expect": {
+      "trees": [
+        {"id": "H", "standing": "hidden", "read": "loaded", "place": null, "title": null, "counts": null, "complete": false, "openings": []},
+        {
+          "id": "P",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "P", "parent": null, "path": [], "depth": 0},
+          "title": "Plan",
+          "counts": {"done": 1, "total": 3},
+          "complete": false,
+          "openings": [{"node": "toH", "kind": "pointer", "tree": "H", "status": "dangling", "complete": false, "counts": null, "loop": false}, {"node": "toU", "kind": "pointer", "tree": "U", "status": "unread", "complete": false, "counts": null, "loop": false}, {"node": "toV", "kind": "pointer", "tree": "V", "status": "unknown", "complete": false, "counts": null, "loop": false}]
+        },
+        {
+          "id": "R",
+          "standing": "standing",
+          "read": "loaded",
+          "place": {"root": "R", "parent": null, "path": [], "depth": 0},
+          "title": "Rust",
+          "counts": {"done": 0, "total": 1},
+          "complete": false,
+          "openings": [{"node": "keep", "kind": "subtree", "tree": "U", "status": "unread", "complete": false, "counts": null, "loop": false}]
+        },
+        {
+          "id": "U",
+          "standing": "standing",
+          "read": "unread",
+          "place": {"root": "R", "parent": {"tree": "R", "step": "keep"}, "path": [{"tree": "R", "step": "keep", "title": "Rust"}], "depth": 1},
+          "title": "Keep",
+          "counts": null,
+          "complete": false,
+          "openings": []
+        },
+        {"id": "V", "standing": "unknown", "read": "loaded", "place": null, "title": null, "counts": null, "complete": false, "openings": []},
+        {"id": "W", "standing": "standing", "read": "unread", "place": {"root": "W", "parent": null, "path": [], "depth": 0}, "title": null, "counts": null, "complete": false, "openings": []}
       ],
       "loops": []
     }

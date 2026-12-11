@@ -1097,7 +1097,7 @@
     }
   },
   {
-    "name": "One tree’s openings: a subtree takes precedence, pointers open roots, and an unknown target is not dangling",
+    "name": "One tree’s openings: a subtree takes precedence, a pointer opens any roadmap that stands, a subtree included, and an unknown target is not dangling",
     "input": {
       "operation": "openings",
       "trees": [
@@ -1370,9 +1370,12 @@
         "node": "bad",
         "kind": "pointer",
         "tree": "S",
-        "status": "dangling",
+        "status": "loaded",
         "complete": false,
-        "counts": null,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
         "loop": false
       },
       {
@@ -3292,5 +3295,1275 @@
       "tree": "T"
     },
     "expect": null
+  },
+  {
+    "name": "What a step may be pointed at: each of the person’s roots that stand in the list’s order, each followed by the roadmaps under it, depth first, a roadmap’s subtrees in the authored order of the steps that own them; a subtree held unread with no counts, a hidden one and someone else’s roadmap no row; `loops` on the roadmap asked from, every roadmap above it and every roadmap that opens one of those, a subtree that points at it included",
+    "input": {
+      "operation": "openable",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 300,
+          "parent": null,
+          "meta": {
+            "title": "Rust",
+            "root": "R",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "late",
+              "present": true,
+              "label": "Late",
+              "ord": "a1",
+              "branch": "A1"
+            },
+            {
+              "id": "early",
+              "present": true,
+              "label": "Early",
+              "ord": "a0",
+              "branch": "Z1"
+            },
+            {
+              "id": "u",
+              "present": true,
+              "label": "Unread",
+              "ord": "a2",
+              "branch": "U"
+            },
+            {
+              "id": "gone",
+              "present": false,
+              "label": "Gone",
+              "ord": "a3",
+              "branch": "H"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "Z1",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "early"
+          },
+          "meta": {
+            "title": "Z1",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "deep",
+              "present": true,
+              "label": "Deep",
+              "ord": "a0",
+              "branch": "Z2"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "Z2",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "Z1",
+            "step": "deep"
+          },
+          "meta": {
+            "title": "Z2",
+            "root": "R",
+            "depth": 2
+          },
+          "nodes": [
+            {
+              "id": "z",
+              "present": true,
+              "label": "z",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [
+            {
+              "node": "z",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 10,
+              "deviceAt": 9
+            }
+          ],
+          "pointers": []
+        },
+        {
+          "id": "A1",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "late"
+          },
+          "meta": {
+            "title": "A1",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "label": "a",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "U",
+          "present": true,
+          "read": "unread",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "u"
+          },
+          "meta": {
+            "title": "U",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "H",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "gone"
+          },
+          "meta": {
+            "title": "H",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "h",
+              "present": true,
+              "label": "h",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 200,
+          "parent": null,
+          "meta": {
+            "title": "Plan",
+            "root": "P",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "present": true,
+              "label": "p",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "Q",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 100,
+          "parent": null,
+          "meta": {
+            "title": "Quarter",
+            "root": "Q",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "q",
+              "present": true,
+              "label": "Q one",
+              "ord": "a0",
+              "branch": "Q1"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "Q1",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "Q",
+            "step": "q"
+          },
+          "meta": {
+            "title": "Q1",
+            "root": "Q",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "back",
+              "present": true,
+              "label": "back",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "back",
+              "present": true,
+              "opens": "Z1"
+            }
+          ]
+        },
+        {
+          "id": "E",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 50,
+          "parent": null,
+          "meta": {
+            "title": "Empty",
+            "root": "E",
+            "depth": 0
+          },
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "X",
+          "present": true,
+          "read": "loaded",
+          "own": false,
+          "updatedAt": 400,
+          "parent": null,
+          "meta": {
+            "title": "Shared",
+            "root": "X",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "x",
+              "present": true,
+              "label": "x",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ],
+      "tree": "Z1"
+    },
+    "expect": [
+      {
+        "id": "R",
+        "title": "Rust",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 1,
+          "total": 3
+        },
+        "loops": true
+      },
+      {
+        "id": "Z1",
+        "title": "Early",
+        "parent": {
+          "tree": "R",
+          "step": "early"
+        },
+        "depth": 1,
+        "counts": {
+          "done": 1,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "Z2",
+        "title": "Deep",
+        "parent": {
+          "tree": "Z1",
+          "step": "deep"
+        },
+        "depth": 2,
+        "counts": {
+          "done": 1,
+          "total": 1
+        },
+        "loops": false
+      },
+      {
+        "id": "A1",
+        "title": "Late",
+        "parent": {
+          "tree": "R",
+          "step": "late"
+        },
+        "depth": 1,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
+        "loops": false
+      },
+      {
+        "id": "U",
+        "title": "Unread",
+        "parent": {
+          "tree": "R",
+          "step": "u"
+        },
+        "depth": 1,
+        "counts": null,
+        "loops": false
+      },
+      {
+        "id": "P",
+        "title": "Plan",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "Q",
+        "title": "Quarter",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 1,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "Q1",
+        "title": "Q one",
+        "parent": {
+          "tree": "Q",
+          "step": "q"
+        },
+        "depth": 1,
+        "counts": {
+          "done": 1,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "E",
+        "title": "Empty",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 0,
+          "total": 0
+        },
+        "loops": false
+      }
+    ]
+  },
+  {
+    "name": "What a step of a root may be pointed at: `loops` on the root and the roadmap that points at it, none under it; a root held unread is a row with no title or counts",
+    "input": {
+      "operation": "openable",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 300,
+          "parent": null,
+          "meta": {
+            "title": "Rust",
+            "root": "R",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "s",
+              "present": true,
+              "label": "Sub",
+              "ord": "a0",
+              "branch": "S"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "s"
+          },
+          "meta": {
+            "title": "S",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "x",
+              "present": true,
+              "label": "x",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": 200,
+          "parent": null,
+          "meta": {
+            "title": "Plan",
+            "root": "P",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "present": true,
+              "label": "p",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "W",
+          "present": true,
+          "read": "unread",
+          "own": true,
+          "updatedAt": 100,
+          "parent": null,
+          "meta": {
+            "title": "Waiting",
+            "root": "W",
+            "depth": 0
+          },
+          "nodes": [],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ],
+      "tree": "R"
+    },
+    "expect": [
+      {
+        "id": "R",
+        "title": "Rust",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "S",
+        "title": "Sub",
+        "parent": {
+          "tree": "R",
+          "step": "s"
+        },
+        "depth": 1,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
+        "loops": false
+      },
+      {
+        "id": "P",
+        "title": "Plan",
+        "parent": null,
+        "depth": 0,
+        "counts": {
+          "done": 0,
+          "total": 1
+        },
+        "loops": true
+      },
+      {
+        "id": "W",
+        "title": null,
+        "parent": null,
+        "depth": 0,
+        "counts": null,
+        "loops": false
+      }
+    ]
+  },
+  {
+    "name": "What goes with a root’s deletion: the present steps of the person’s other roadmaps whose pointer opens it or a roadmap under it, a hidden one included, roadmaps in id byte order and steps in authored order; not a step inside its branch, a deleted step, a cleared pointer or a pointer elsewhere",
+    "input": {
+      "operation": "openers",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Rust",
+            "root": "R",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "own",
+              "present": true,
+              "label": "Own",
+              "ord": "a0",
+              "branch": "S"
+            },
+            {
+              "id": "again",
+              "present": true,
+              "label": "Again",
+              "ord": "a1"
+            },
+            {
+              "id": "gone",
+              "present": false,
+              "label": "Gone",
+              "ord": "a2",
+              "branch": "H"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "again",
+              "present": true,
+              "opens": "S"
+            }
+          ]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "own"
+          },
+          "meta": {
+            "title": "S",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "inner",
+              "present": true,
+              "label": "Inner",
+              "ord": "a0",
+              "branch": "S2"
+            },
+            {
+              "id": "up",
+              "present": true,
+              "label": "up",
+              "ord": "a1"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "up",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "S2",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "S",
+            "step": "inner"
+          },
+          "meta": {
+            "title": "S2",
+            "root": "R",
+            "depth": 2
+          },
+          "nodes": [
+            {
+              "id": "deep",
+              "present": true,
+              "label": "deep",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "H",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "gone"
+          },
+          "meta": {
+            "title": "H",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "h",
+              "present": true,
+              "label": "h",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "A",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "A",
+            "root": "A",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toS",
+              "present": true,
+              "label": "toS",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toS",
+              "present": true,
+              "opens": "S"
+            }
+          ]
+        },
+        {
+          "id": "B",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "B",
+            "root": "B",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toH",
+              "present": true,
+              "label": "toH",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toH",
+              "present": true,
+              "opens": "H"
+            }
+          ]
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Plan",
+            "root": "P",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toS2",
+              "present": true,
+              "label": "toS2",
+              "ord": "a0"
+            },
+            {
+              "id": "toR",
+              "present": true,
+              "label": "toR",
+              "ord": "a1"
+            },
+            {
+              "id": "away",
+              "present": true,
+              "label": "away",
+              "ord": "a2"
+            },
+            {
+              "id": "dead",
+              "present": false,
+              "label": "dead",
+              "ord": "a3"
+            },
+            {
+              "id": "cleared",
+              "present": true,
+              "label": "cleared",
+              "ord": "a4"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toS2",
+              "present": true,
+              "opens": "S2"
+            },
+            {
+              "node": "toR",
+              "present": true,
+              "opens": "R"
+            },
+            {
+              "node": "away",
+              "present": true,
+              "opens": "Q"
+            },
+            {
+              "node": "dead",
+              "present": true,
+              "opens": "R"
+            },
+            {
+              "node": "cleared",
+              "present": false,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "Q",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Quarter",
+            "root": "Q",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "q",
+              "present": true,
+              "label": "q",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ],
+      "tree": "R"
+    },
+    "expect": [
+      {
+        "tree": "A",
+        "steps": [
+          "toS"
+        ]
+      },
+      {
+        "tree": "B",
+        "steps": [
+          "toH"
+        ]
+      },
+      {
+        "tree": "P",
+        "steps": [
+          "toS2",
+          "toR"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "What goes with a subtree’s death: the steps outside its branch that point at it or a roadmap under it, a step of the roadmap above it included",
+    "input": {
+      "operation": "openers",
+      "trees": [
+        {
+          "id": "R",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Rust",
+            "root": "R",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "own",
+              "present": true,
+              "label": "Own",
+              "ord": "a0",
+              "branch": "S"
+            },
+            {
+              "id": "again",
+              "present": true,
+              "label": "Again",
+              "ord": "a1"
+            },
+            {
+              "id": "gone",
+              "present": false,
+              "label": "Gone",
+              "ord": "a2",
+              "branch": "H"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "again",
+              "present": true,
+              "opens": "S"
+            }
+          ]
+        },
+        {
+          "id": "S",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "own"
+          },
+          "meta": {
+            "title": "S",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "inner",
+              "present": true,
+              "label": "Inner",
+              "ord": "a0",
+              "branch": "S2"
+            },
+            {
+              "id": "up",
+              "present": true,
+              "label": "up",
+              "ord": "a1"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "up",
+              "present": true,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "S2",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "S",
+            "step": "inner"
+          },
+          "meta": {
+            "title": "S2",
+            "root": "R",
+            "depth": 2
+          },
+          "nodes": [
+            {
+              "id": "deep",
+              "present": true,
+              "label": "deep",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "H",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": {
+            "tree": "R",
+            "step": "gone"
+          },
+          "meta": {
+            "title": "H",
+            "root": "R",
+            "depth": 1
+          },
+          "nodes": [
+            {
+              "id": "h",
+              "present": true,
+              "label": "h",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        },
+        {
+          "id": "A",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "A",
+            "root": "A",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toS",
+              "present": true,
+              "label": "toS",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toS",
+              "present": true,
+              "opens": "S"
+            }
+          ]
+        },
+        {
+          "id": "B",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "B",
+            "root": "B",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toH",
+              "present": true,
+              "label": "toH",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toH",
+              "present": true,
+              "opens": "H"
+            }
+          ]
+        },
+        {
+          "id": "P",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Plan",
+            "root": "P",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "toS2",
+              "present": true,
+              "label": "toS2",
+              "ord": "a0"
+            },
+            {
+              "id": "toR",
+              "present": true,
+              "label": "toR",
+              "ord": "a1"
+            },
+            {
+              "id": "away",
+              "present": true,
+              "label": "away",
+              "ord": "a2"
+            },
+            {
+              "id": "dead",
+              "present": false,
+              "label": "dead",
+              "ord": "a3"
+            },
+            {
+              "id": "cleared",
+              "present": true,
+              "label": "cleared",
+              "ord": "a4"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": [
+            {
+              "node": "toS2",
+              "present": true,
+              "opens": "S2"
+            },
+            {
+              "node": "toR",
+              "present": true,
+              "opens": "R"
+            },
+            {
+              "node": "away",
+              "present": true,
+              "opens": "Q"
+            },
+            {
+              "node": "dead",
+              "present": true,
+              "opens": "R"
+            },
+            {
+              "node": "cleared",
+              "present": false,
+              "opens": "R"
+            }
+          ]
+        },
+        {
+          "id": "Q",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Quarter",
+            "root": "Q",
+            "depth": 0
+          },
+          "nodes": [
+            {
+              "id": "q",
+              "present": true,
+              "label": "q",
+              "ord": "a0"
+            }
+          ],
+          "edges": [],
+          "kinds": [],
+          "marks": [],
+          "pointers": []
+        }
+      ],
+      "tree": "S"
+    },
+    "expect": [
+      {
+        "tree": "A",
+        "steps": [
+          "toS"
+        ]
+      },
+      {
+        "tree": "P",
+        "steps": [
+          "toS2"
+        ]
+      },
+      {
+        "tree": "R",
+        "steps": [
+          "again"
+        ]
+      }
+    ]
   }
 ]
