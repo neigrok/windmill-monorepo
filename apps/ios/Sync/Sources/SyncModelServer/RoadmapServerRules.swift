@@ -25,7 +25,8 @@ public struct RoadmapServerRules: ServerRules {
 
   // Discovery reads the owner's roadmaps and declares every scope a command or a consequence reads or writes: the branch
   // under a step whose life the intent touches, the branch under a roadmap whose visibility it writes, the scopes a subtree
-  // command plants or uproots, and, for a dying root, the overlays and trees of the steps whose pointer opens it.
+  // command plants or uproots, and, for each roadmap that dies, root or subtree, with every roadmap under it, the overlays
+  // and trees of the owner's other roadmaps whose steps' pointers open one of them, and those steps' branches.
   public func discoverEffectScopes(in context: RuleContext, command: CheckedCommand?) throws -> Set<ScopeKey> {
     let account = context.roadmapScope
     let roadmaps = Roadmaps(context.storedRows("tree", in: account))
@@ -77,17 +78,18 @@ public struct RoadmapServerRules: ServerRules {
     case "roadmap.undoCreateSubtree"?:
       declare(command?.input("tree") ?? "")
       declare(command?.input("subtree") ?? "")
-      return keys
     default:
       break
     }
-    let deaths: [String] = command?.name == "roadmap.undoCreateRoadmap" ? [command?.input("tree") ?? ""]
-      : context.deltas.filter { $0.key.type == "tree" && $0.life?.state == .dead }.map { Self.name(of: $0.key) }
-    let roots = deaths.filter { roadmaps.isAlive($0) && roadmaps.place(of: $0) == nil }
-    let lost = Set(roots.flatMap { [$0] + roadmaps.under($0) })
+    let deaths: [String] = switch command?.name {
+    case "roadmap.undoCreateRoadmap"?: [command?.input("tree") ?? ""]
+    case "roadmap.undoCreateSubtree"?: [command?.input("subtree") ?? ""]
+    default: context.deltas.filter { $0.key.type == "tree" && $0.life?.state == .dead }.map { Self.name(of: $0.key) }
+    }
+    let lost = deaths.filter { roadmaps.isAlive($0) }.flatMap { [$0] + roadmaps.under($0) }
     for tree in roadmaps.ids.filter({ roadmaps.isAlive($0) && !lost.contains($0) }).sorted(by: Self.precedes) {
       let overlay = context.overlay(of: tree)
-      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: roots) }
+      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: lost) }
       if opening.isEmpty { continue }
       keys.insert(overlay)
       declare(tree)
@@ -332,8 +334,9 @@ public struct RoadmapServerRules: ServerRules {
     }
   }
 
-  // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps whose
-  // pointer opens it. Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
+  // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes each step of the owner's
+  // roadmaps that stay alive whose pointer opens one of those that die; a step inside the dying branch dies with it.
+  // Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
   func endBranches(_ changes: [RecordChange], in context: RuleContext, outcome: inout RoadmapOutcome) {
     let account = context.roadmapScope
     let roadmaps = Roadmaps(outcome.rows("tree", in: account))
@@ -347,13 +350,12 @@ public struct RoadmapServerRules: ServerRules {
       }
     }
     outcome.endCoachRecords(about: ended, in: account)
-    let roots = deaths.filter { Self.value($0.before.row?.json, "parent") == nil }.map { Self.name(of: $0.key) }
-    guard !roots.isEmpty else { return }
+    guard !ended.isEmpty else { return }
     let standing = outcome.rows("tree", in: account).filter(Self.isPresent).map(Self.id).sorted(by: Self.precedes)
     for tree in standing {
       let overlay = context.overlay(of: tree)
       guard context.declared.contains(overlay) else { continue }
-      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: roots) }
+      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: ended) }
         .sorted { Self.precedes(Self.id(of: $0), Self.id(of: $1)) }
       let holder = ScopeKey(.tree(tree))
       for pointer in opening {
@@ -438,9 +440,9 @@ public struct RoadmapServerRules: ServerRules {
 
   static func precedes(_ a: String, _ b: String) -> Bool { a.utf8.lexicographicallyPrecedes(b.utf8) }
 
-  static func opens(_ pointer: JSON, oneOf roots: [String]) -> Bool {
+  static func opens(_ pointer: JSON, oneOf roadmaps: [String]) -> Bool {
     guard let opened = try? value(pointer, "opens")?.asString() else { return false }
-    return roots.contains { $0.isSameID(as: opened) }
+    return roadmaps.contains { $0.isSameID(as: opened) }
   }
 
   // A record written whatever its life: a dead one keeps its stored life, so the write revives nothing.
