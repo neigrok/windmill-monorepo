@@ -54,9 +54,10 @@ the tree scope's rows (`application/RoadmapRows`) and writes what the edit touch
   author's words until the owner writes one. Nodes carry no part of it.
 - `opens` — a step's pointer at another tree: that tree's id, or empty for none. It is a record of the owner's
   overlay, apart from the step, so a step an import brings back from a delete opens the tree it opened before
-  (`DoorToolsTest`). A pointer the door is sent on a step that owns no subtree must name a standing root of the
-  caller's: one at a subtree of theirs is refused `opens-a-subtree`, and one at a tree that is absent, hidden or
-  someone else's `opens-not-yours`, nothing written. A step that owns a subtree takes no pointer write
+  (`DoorToolsTest`). Any number of the owner's steps, in one tree or in several, may open one tree, a root or a
+  subtree, which keeps its one owning step. A pointer the door is sent on a step that owns no subtree must name a
+  tree of the caller's that stands, a root or a subtree; one at a tree that is absent, hidden, not yet created or
+  someone else's is refused `opens-not-yours`, nothing written. A step that owns a subtree takes no pointer write
   (Subtrees). The tree a step opens may be private, so only a caller who can write the tree is told it.
 
 ### Subtrees

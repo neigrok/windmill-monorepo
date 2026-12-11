@@ -22,10 +22,9 @@ routes beside sync.
   whoever reads the tree may read. `get_diagnostics` answers `treeLoops` and `danglingPointers` to that caller alone,
   every other reader the graph's diagnostics alone; `get_tree`'s `guides` are that caller's own trees above the tree,
   and every other reader is answered the tree's own guide alone. An MCP write that sets a pointer is refused unless
-  it names a standing root of the caller's, in the same words (`opens-not-yours`) for an absent tree, a hidden one and
-  someone else's, so the refusal confirms no id; a subtree of the caller's is told as one (`opens-a-subtree`). A
-  pointer sent a step that owns a subtree is refused `owns-a-subtree` only past the write gate, and names the step and
-  nothing of its subtree.
+  it names a tree of the caller's that stands, a root or a subtree, in the same words (`opens-not-yours`) for an
+  absent tree, a hidden one and someone else's, so the refusal confirms no id. A pointer sent a step that owns a
+  subtree is refused `owns-a-subtree` only past the write gate, and names the step and nothing of its subtree.
 - **Document writes** (MCP's structural tools) require a caller and gate on `canWrite`, which is ownership and nothing
   else. A roadmap is born owned: it is created in its owner's account. **An unowned tree is nobody's to write**: the
   house account owns every roadmap nobody owned before the move, the public demo among them, and nobody signs in as

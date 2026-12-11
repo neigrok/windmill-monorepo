@@ -496,6 +496,45 @@ TEST(door_a_pointer_at_a_roadmap_that_does_not_stand_as_the_callers_is_refused_w
   CHECK_EQ(body(h.call("get_tree", kNoArgs))["count"].asUInt64(), 2u);
 }
 
+// A pointer is diagnosed where it stands: one inside a subtree at the roadmap above it closes a loop, which lands and is
+// read from both ends; one at a subtree that no longer stands dangles; and one at another person's roadmap, which a
+// device may write, is in neither list, as the caller's account does not hold that roadmap.
+TEST(door_get_diagnostics_reads_a_loop_through_a_subtree_and_a_pointer_at_a_hidden_one_dangling) {
+  DoorHarness h;
+  chain(h);
+  const std::string standing = body(h.call("create_subtree", with("nodeId", "c")))["subtree"]["id"].asString();
+  Json::Value up = step("up", "Up");
+  up["treeId"] = standing;
+  up["opens"] = h.tree;
+  REQUIRE(!h.call("create_node", up).isError);
+  Json::Value inside(Json::objectValue);
+  inside["treeId"] = standing;
+  const Json::Value looped = body(h.call("get_diagnostics", inside));
+  CHECK_EQ(looped["treeLoops"], parse(R"([{"node":"up","path":[{"treeId":")" + h.tree + R"(","title":"Test Roadmap"},
+    {"treeId":")" + standing + R"(","title":"C"}]}])"));
+  CHECK_EQ(looped["danglingPointers"], Json::Value(Json::arrayValue));
+
+  const std::string hidden = body(h.call("create_subtree", with("nodeId", "b")))["subtree"]["id"].asString();
+  Json::Value pointing = step("x", "X");
+  pointing["opens"] = hidden;
+  REQUIRE(!h.call("create_node", pointing).isError);
+  Json::Value hide = with("nodeId", "b");
+  hide["branches"] = list({hidden.c_str()});
+  REQUIRE(!h.call("delete_node", hide).isError);
+  const std::string theirs = h.plant(h.reader, "Theirs");
+  h.door.run(h.caller, std::nullopt, "test.point", Json::Value(), [&](roadmap::RoadmapDoor::Call& call) {
+    Json::Value fields(Json::objectValue);
+    fields["opens"] = theirs;
+    Json::Value deltas(Json::arrayValue);
+    deltas.append(roadmap::Written{.type = "pointer", .id = Json::Value("a"), .fields = fields, .life = sync::LifeState::alive}.json());
+    return call.admit(roadmap::intentIn("self/overlay/" + h.tree, deltas));
+  });
+  const Json::Value diagnostics = body(h.call("get_diagnostics", kNoArgs));
+  CHECK_EQ(diagnostics["danglingPointers"], parse(R"([{"node":"x","treeId":")" + hidden + R"("}])"));
+  CHECK_EQ(diagnostics["treeLoops"], parse(R"([{"node":"c","path":[{"treeId":")" + standing + R"(","title":"C"},
+    {"treeId":")" + h.tree + R"(","title":"Test Roadmap"}]}])"));
+}
+
 // A root's death takes each step of the caller's other roadmaps that opens a subtree under it, and names it; a step
 // inside the branch that opens the root goes with the branch and is not named.
 TEST(door_delete_tree_takes_the_steps_elsewhere_that_open_a_subtree_under_it_and_names_none_inside_its_branch) {
