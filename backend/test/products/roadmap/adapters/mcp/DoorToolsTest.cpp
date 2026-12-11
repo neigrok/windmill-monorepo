@@ -496,6 +496,46 @@ TEST(door_a_pointer_at_a_roadmap_that_does_not_stand_as_the_callers_is_refused_w
   CHECK_EQ(body(h.call("get_tree", kNoArgs))["count"].asUInt64(), 2u);
 }
 
+namespace {
+
+// A store that keeps the scopes the door reads.
+class ScopeReads final : public sync::fake::ForwardingStore {
+public:
+  using ForwardingStore::ForwardingStore;
+
+  std::optional<sync::ScopeRow> scope(sync::SyncTxn& txn, const sync::ScopeKey& key, sync::RowLock lock) override {
+    read.insert(key);
+    return ForwardingStore::scope(txn, key, lock);
+  }
+
+  std::set<sync::ScopeKey> read;
+};
+
+}
+
+// A pointer at a roadmap the caller's account does not hold is refused before the door reads a row of it, and one at a
+// roadmap of the caller's is judged on that roadmap's rows.
+TEST(door_a_pointer_at_another_persons_roadmap_is_refused_before_any_of_its_rows_is_read) {
+  DoorHarness h;
+  const std::string theirs = h.plant(h.reader, "Theirs");
+  const std::string mine = h.plant(h.caller, "Mine");
+  ScopeReads store(h.world.store());
+  roadmap::RoadmapDoor door(h.world.catalog(), store, h.world.feed, h.world.clock(), h.clock, h.world.failures);
+  RoadmapDoorTools tools(door, h.tokens, h.clock, "https://app.example");
+
+  Json::Value refused = step("x", "X");
+  refused["treeId"] = h.tree;
+  refused["opens"] = theirs;
+  CHECK_EQ(tools.callTool("create_node", refused, h.actor).outcomeCode, std::string("opens-not-yours"));
+  CHECK(!store.read.contains(sync::ScopeKey::tree(theirs)));
+
+  Json::Value opened = step("y", "Y");
+  opened["treeId"] = h.tree;
+  opened["opens"] = mine;
+  CHECK(!tools.callTool("create_node", opened, h.actor).isError);
+  CHECK(store.read.contains(sync::ScopeKey::tree(mine)));
+}
+
 // A pointer is diagnosed where it stands: one inside a subtree at the roadmap above it closes a loop, which lands and is
 // read from both ends; one at a subtree that no longer stands dangles; and one at another person's roadmap, which a
 // device may write, is in neither list, as the caller's account does not hold that roadmap.
@@ -787,4 +827,110 @@ TEST(door_a_fork_cut_short_before_its_last_write_is_listed_nowhere_until_its_res
   REQUIRE(finished.outcome == TreeForks::Outcome::forked);
   readsWhole(h, finished.data.id.str());
   CHECK_EQ(listed(h), roots + 1);
+}
+
+namespace {
+
+// The life of `step` in `tree` as the engine holds it: alive, dead, or missing where the roadmap holds no such step.
+std::string lifeOf(DoorHarness& h, const std::string& tree, const std::string& step) {
+  return h.door.read([&](sync::SyncTxn& txn) -> std::string {
+    for (const sync::Row& node : h.door.rows().tree(txn, tree, std::nullopt).nodes)
+      if (node.id.column() == step) return node.alive() ? "alive" : "dead";
+    return "missing";
+  });
+}
+
+}
+
+// A roadmap's death takes every step of the caller's other alive roadmaps that opens it by its pointer, one in a hidden
+// subtree included, and names each; a step that owns a subtree opens its own, so a pointer it holds takes it nowhere.
+// The write's line counts the steps it took, as a bounded label.
+TEST(door_delete_tree_takes_and_names_a_step_of_a_hidden_subtree_and_spares_a_step_that_owns_one) {
+  DoorHarness h;
+  chain(h);
+  const std::string other = h.plant(h.caller, "Other");
+  const std::string hidden = body(h.call("create_subtree", with("nodeId", "b")))["subtree"]["id"].asString();
+  Json::Value inside = step("in", "In");
+  inside["treeId"] = hidden;
+  inside["opens"] = other;
+  REQUIRE(!h.call("create_node", inside).isError);
+  Json::Value hide = with("nodeId", "b");
+  hide["branches"] = list({hidden.c_str()});
+  REQUIRE(!h.call("delete_node", hide).isError);
+  REQUIRE(!h.call("create_subtree", with("nodeId", "c")).isError);
+  h.door.run(h.caller, std::nullopt, "test.point", Json::Value(), [&](roadmap::RoadmapDoor::Call& call) {
+    Json::Value fields(Json::objectValue);
+    fields["opens"] = other;
+    Json::Value deltas(Json::arrayValue);
+    deltas.append(roadmap::Written{.type = "pointer", .id = Json::Value("c"), .fields = fields, .life = sync::LifeState::alive}.json());
+    return call.admit(roadmap::intentIn("self/overlay/" + h.tree, deltas));
+  });
+
+  std::vector<WriteCompletion> lines;
+  installWriteSink([&](const WriteCompletion& line) { lines.push_back(line); });
+  const ToolResult removed = h.call("delete_tree", with("treeId", other.c_str()));
+  installWriteSink({});
+  REQUIRE(!removed.isError);
+  CHECK_EQ(body(removed), parse(R"({"deleted":true,"id":")" + other + R"(","branch":{"subtrees":0,"steps":0},
+    "removed":[{"treeId":")" + hidden + R"(","nodeIds":["in"]}]})"));
+  CHECK_EQ(lifeOf(h, hidden, "in"), std::string("dead"));
+  CHECK_EQ(lifeOf(h, h.tree, "c"), std::string("alive"));
+  Json::Value counted(Json::arrayValue);
+  for (const WriteCompletion& line : lines)
+    if (line.metadata.contains("openers_deleted")) counted.append(line.operation + " " + line.metadata.at("openers_deleted"));
+  CHECK_EQ(counted, list({"sync.admit 1"}));
+}
+
+// A fork sent again under its request key answers what its first send answered: each pointer at a roadmap of the branch
+// opens that roadmap's copy.
+TEST(door_a_fork_sent_again_answers_the_copies_its_first_send_opened) {
+  DoorHarness h;
+  branchy(h);
+  const std::string subtree = opensOf(h, "c")["treeId"].asString();
+  Json::Value row = with("nodeId", "b");
+  row["opens"] = subtree;
+  REQUIRE(!h.call("update_nodes", asUpdate(row)).isError);
+  DoorForks forks(h.door, h.tokens);
+  const TreeForks::Result first = forks.fork(TreeId{h.tree}, "", "", h.caller, "fork-twice");
+  REQUIRE(first.outcome == TreeForks::Outcome::forked);
+  const std::string subtreeCopy = stepsOf(h, first.data.id.str(), {"c"}, {"id", "subtree"})[0]["subtree"]["id"].asString();
+  REQUIRE_EQ(first.data.nodes.size(), 3u);
+  CHECK_EQ(first.data.nodes[1].opens.str(), subtreeCopy);
+
+  const TreeForks::Result again = forks.fork(TreeId{h.tree}, "", "", h.caller, "fork-twice");
+  REQUIRE(again.outcome == TreeForks::Outcome::forked);
+  CHECK_EQ(again.data.id, first.data.id);
+  REQUIRE_EQ(again.data.nodes.size(), 3u);
+  for (std::size_t index = 0; index < 3; ++index) CHECK_EQ(again.data.nodes[index].opens.str(), first.data.nodes[index].opens.str());
+}
+
+// A fork cut short at any admit and sent again after a subtree of its source stopped standing deletes no step of the
+// copy: the copy of that subtree dies before any copied pointer could open it, so b, which opens the subtree, stays.
+TEST(door_a_fork_resent_after_a_subtree_of_its_source_stopped_standing_keeps_every_step_that_opened_it) {
+  DoorHarness reference;
+  branchy(reference);
+  REQUIRE(DoorForks(reference.door, reference.tokens).fork(TreeId{reference.tree}, "", "", reference.caller, "measured").outcome ==
+          TreeForks::Outcome::forked);
+  const int last = static_cast<int>(partsOf(reference, "measured"));
+
+  for (int k = 1; k <= last; ++k) {
+    DoorHarness h;
+    branchy(h);
+    const std::string subtree = opensOf(h, "c")["treeId"].asString();
+    Json::Value row = with("nodeId", "b");
+    row["opens"] = subtree;
+    REQUIRE(!h.call("update_nodes", asUpdate(row)).isError);
+    CutShort cut(h, k);
+    REQUIRE(DoorForks(cut.door, h.tokens).fork(TreeId{h.tree}, "", "", h.caller, "fork-cut").outcome == TreeForks::Outcome::busy);
+    Json::Value hide = with("nodeId", "c");
+    hide["branches"] = list({subtree.c_str()});
+    REQUIRE(!h.call("delete_node", hide).isError);
+
+    h.clock.ms += sync::Limits{}.requestLeaseMs + 1;
+    const TreeForks::Result finished = DoorForks(h.door, h.tokens).fork(TreeId{h.tree}, "", "", h.caller, "fork-cut");
+    REQUIRE(finished.outcome == TreeForks::Outcome::forked);
+    const std::string copy = finished.data.id.str();
+    CHECK_EQ(lifeOf(h, copy, "a"), std::string("alive"));
+    CHECK_EQ(lifeOf(h, copy, "b"), std::string("alive"));
+  }
 }

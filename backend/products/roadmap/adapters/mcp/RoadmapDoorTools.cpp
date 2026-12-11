@@ -524,7 +524,7 @@ ToolResult carryMarks(Call& call, const TreeId& tree, const UserId& caller, cons
 
 // Every pointer a call sends a step that owns no subtree opens a roadmap of the caller's that stands (D-3), a root or a
 // subtree, read in the writing transaction (opens, MCP README); anything else is refused in one sentence that confirms
-// no id.
+// no id. A target the caller's account does not hold is refused before any of its rows is read.
 std::optional<ToolResult> checkPointers(const RoadmapRows& rows, sync::SyncTxn& txn, const UserId& caller,
                                         const TreeRoom& room, const std::vector<SentPointer>& sent) {
   const AccountRows mine = rows.account(txn, caller);
@@ -532,7 +532,8 @@ std::optional<ToolResult> checkPointers(const RoadmapRows& rows, sync::SyncTxn& 
   for (const SentPointer& pointer : sent) {
     if (pointer.tree.empty() || room.ownsASubtree(pointer.step)) continue;
     const std::string target = pointer.tree.str();
-    if (!stands.contains(target)) stands[target] = rows.standingOf(txn, mine, target).standing == read::Standing::standing;
+    if (!stands.contains(target))
+      stands[target] = mine.isAlive(target) && rows.standingOf(txn, mine, target).standing == read::Standing::standing;
     if (stands.at(target)) continue;
     return ToolResult::failure(pointer.path + " names \"" + target +
                                    "\", which is not a tree of yours — a node opens only a tree you own, top-level or a "
@@ -1006,8 +1007,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
                                          "with that step. Delete the step with delete_node, naming this tree in its "
                                          "branches, and revive the step to bring it back.",
                                      roadmap::engine::kNotARoot));
-        // What the death takes, read before it lands: every standing subtree under it and their steps, and each step of
-        // the caller's other standing roadmaps whose pointer opens it or a roadmap under it.
+        // What the death takes, read before it lands: every standing subtree under it and their steps, and each step the
+        // cascade deletes with it (read::RoadmapAccount::openersOf).
         std::vector<read::RoadmapTree> roadmaps;
         for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(door_.rows().tree(txn, id, caller), mine));
         const read::RoadmapAccount account(std::move(roadmaps));

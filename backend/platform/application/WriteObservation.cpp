@@ -133,6 +133,9 @@ void countCurrentWriteRefused(std::uint64_t count) {
 void labelCurrentWrite(const WriteMetadataField& field, const std::string& value) {
   if (currentObservation) currentObservation->metadata({&field, 1}, {{std::string(field.key), value}});
 }
+void labelCurrentWriteCount(const std::string& key, std::uint64_t count) {
+  if (currentObservation) currentObservation->countBucket(key, count);
+}
 void markCurrentWrite() {
   if (current) ++current->writes;
 }

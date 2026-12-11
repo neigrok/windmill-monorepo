@@ -331,11 +331,11 @@ std::vector<Openers> RoadmapAccount::openersOf(const std::string& id) const {
   }
   std::vector<Openers> openers;
   for (const auto& [treeId, tree] : trees_) {
-    if (branch.contains(treeId) || tree.read != Read::loaded || locationOf(treeId).standing != Standing::standing) continue;
+    if (branch.contains(treeId) || !tree.present || tree.read != Read::loaded) continue;
     Openers found{treeId, {}};
     for (const Step& step : tree.nodes) {
-      const Pointer* pointer = tree.pointerOn(step.id);
-      if (step.present && pointer && pointer->present && branch.contains(pointer->opens)) found.steps.push_back(step.id);
+      const Pointer* pointer = step.present && !step.branch ? tree.pointerOn(step.id) : nullptr;
+      if (pointer && pointer->present && branch.contains(pointer->opens)) found.steps.push_back(step.id);
     }
     if (!found.steps.empty()) openers.push_back(std::move(found));
   }

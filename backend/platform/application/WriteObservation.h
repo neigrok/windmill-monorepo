@@ -77,6 +77,9 @@ void countCurrentWriteRefused(std::uint64_t count);
 // The write in progress carries `value` under `field`'s key on its line, when `field` admits it: the bounded word a check
 // beneath the door names its refusal by.
 void labelCurrentWrite(const WriteMetadataField& field, const std::string& value);
+// The write in progress carries `count` under `key` on its line as a bounded label (WriteObservation::countBucket): how
+// many of something a consequence beneath the door met.
+void labelCurrentWriteCount(const std::string& key, std::uint64_t count);
 void markCurrentWrite();
 
 class WriteObservation;
