@@ -174,6 +174,7 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
   args["id"] = requestedId;
   args["title"] = requestedTitle;
   Json::Value answer;
+  std::map<std::string, std::string> copied;  // each copied roadmap of the source: its copy
   try {
     answer = door_.run(owner, requestKey, "fork", args, [&](roadmap::RoadmapDoor::Call& call) -> Json::Value {
       Json::Value records(Json::arrayValue);
@@ -193,8 +194,10 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
         return copiesOf(door_.rows().account(txn, owner), rootCopy, origin);
       });
       std::map<std::string, std::map<std::string, std::string>> subtrees;  // per copy: the copy each of its steps owns
-      for (const Copy& copy : copies)
+      for (const Copy& copy : copies) {
         if (copy.parent) subtrees[copy.parent->tree][copy.parent->step] = copy.id;
+        if (copy.source) copied[copy.source->tree] = copy.id;
+      }
 
       for (const Copy& copy : copies) {
         const Json::Value seeded = call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](sync::SyncTxn& txn) {
@@ -211,8 +214,10 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
             const TreeRows held = door_.rows().tree(txn, copy.id, std::nullopt);
             for (const sync::Row& pointer : copy.source->pointers) {
               if (!pointer.alive() || holds(held.pointers, pointer.id.column())) continue;
+              const Json::Value opens = valueOf(pointer, "opens");
+              const auto copiedTarget = opens.isString() ? copied.find(opens.asString()) : copied.end();
               Json::Value fields(Json::objectValue);
-              fields["opens"] = valueOf(pointer, "opens");
+              fields["opens"] = copiedTarget == copied.end() ? opens : Json::Value(copiedTarget->second);
               pointers.append(Written{.type = "pointer", .id = pointer.id.json(), .fields = fields, .life = sync::LifeState::alive}.json());
             }
             return intentOf("self/overlay/" + copy.id, pointers);
@@ -286,6 +291,7 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
     present.insert(node.id.str());
     node.status.reset();
     if (!origin.ownsSource) node.opens = TreeId{};
+    else if (const auto copiedTarget = copied.find(node.opens.str()); copiedTarget != copied.end()) node.opens = TreeId{copiedTarget->second};
   }
   for (const sync::Row& edge : rootSource.edges) {
     if (!edge.alive() || !present.contains(edge.id.json()[0].asString())) continue;

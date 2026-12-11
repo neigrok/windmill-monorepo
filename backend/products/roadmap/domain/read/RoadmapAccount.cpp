@@ -73,10 +73,9 @@ RoadmapAccount::RoadmapAccount(std::vector<RoadmapTree> trees) {
         const auto place = locations_.find(*target);
         OpeningStatus status = OpeningStatus::unknown;
         if (opened) {
-          const bool allowed = kind == OpeningKind::pointer
-                                   ? !opened->parent
-                                   : opened->read == Read::unread ||
-                                         (opened->parent && opened->parent->tree == id && opened->parent->step == node.id);
+          // A pointer may open any of the account's roadmaps; a subtree is the step's own only where it sits at the step.
+          const bool placedHere = opened->parent && opened->parent->tree == id && opened->parent->step == node.id;
+          const bool allowed = kind == OpeningKind::pointer || opened->read == Read::unread || placedHere;
           const bool hidden = place != locations_.end() && place->second.standing == Standing::hidden;
           const bool standing = place != locations_.end() && place->second.standing == Standing::standing;
           if (!allowed || hidden) status = OpeningStatus::dangling;
@@ -321,6 +320,26 @@ std::map<std::string, WayBack> RoadmapAccount::waysBack(const std::string& targe
     level = std::move(above);
   }
   return ways;
+}
+
+std::vector<Openers> RoadmapAccount::openersOf(const std::string& id) const {
+  std::set<std::string> branch{id};
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (const auto& [treeId, tree] : trees_)
+      if (tree.present && tree.parent && branch.contains(tree.parent->tree) && branch.insert(treeId).second) grew = true;
+  }
+  std::vector<Openers> openers;
+  for (const auto& [treeId, tree] : trees_) {
+    if (branch.contains(treeId) || tree.read != Read::loaded || locationOf(treeId).standing != Standing::standing) continue;
+    Openers found{treeId, {}};
+    for (const Step& step : tree.nodes) {
+      const Pointer* pointer = tree.pointerOn(step.id);
+      if (step.present && pointer && pointer->present && branch.contains(pointer->opens)) found.steps.push_back(step.id);
+    }
+    if (!found.steps.empty()) openers.push_back(std::move(found));
+  }
+  return openers;
 }
 
 std::vector<Guide> RoadmapAccount::guides(const std::string& id) const {

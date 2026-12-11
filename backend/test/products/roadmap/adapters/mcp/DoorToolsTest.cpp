@@ -9,6 +9,7 @@
 
 #include <set>
 #include <string>
+#include <tuple>
 
 // Roadmap's tools through the engine's door (Roadmap on the sync engine §7): a retried call writes once, MCP's meanings
 // of delete_node, change_edges, import_subgraph and expectedSeq hold, reads follow through absent steps (D-5), and the
@@ -358,6 +359,170 @@ std::size_t marksIn(DoorHarness& h, const UserId& who) {
   return h.door.read([&](sync::SyncTxn& txn) { return h.door.rows().tree(txn, h.tree, who).marks.size(); });
 }
 
+// The steps `ids` of `tree` as its owner reads them: each one's id and `fields`.
+Json::Value stepsOf(DoorHarness& h, const std::string& tree, std::vector<const char*> ids, std::vector<const char*> fields) {
+  Json::Value read(Json::objectValue);
+  read["treeId"] = tree;
+  read["nodeIds"] = list(ids);
+  read["fields"] = list(fields);
+  return body(h.call("get_nodes", read))["nodes"];
+}
+
+Json::Value opening(const std::string& tree, const char* title, const char* state) {
+  Json::Value opens(Json::objectValue);
+  opens["treeId"] = tree;
+  opens["title"] = title;
+  opens["state"] = state;
+  return opens;
+}
+
+// A roadmap of the caller's whose record is written and whose meta is not yet, as a creation under way leaves it.
+std::string unfinished(DoorHarness& h) {
+  const std::string id = "t_ffffffffffff00cc";
+  h.door.run(h.caller, std::nullopt, "test.create", Json::Value(), [&](roadmap::RoadmapDoor::Call& call) {
+    Json::Value deltas(Json::arrayValue);
+    deltas.append(roadmap::Written{.type = "tree", .id = Json::Value(id), .life = sync::LifeState::alive, .derived = true}.json());
+    return call.admit(roadmap::intentIn("self/roadmap", deltas));
+  });
+  return id;
+}
+
+}
+
+// A roadmap opened from many places: a standing subtree of the caller's is opened by a step of the roadmap above it, by
+// another, and by a node another roadmap imports, each written after a dry run that writes nothing. Each reads it back,
+// none dangles, and each completes when the subtree does, unlocking what follows it.
+TEST(door_a_pointer_opens_a_standing_subtree_of_the_callers_from_any_roadmap_and_completes_with_it) {
+  DoorHarness h;
+  chain(h);
+  const std::string subtree = body(h.call("create_subtree", with("nodeId", "c")))["subtree"]["id"].asString();
+  Json::Value deep = step("deep", "Deep");
+  deep["treeId"] = subtree;
+  REQUIRE(!h.call("create_node", deep).isError);
+  const std::string other = h.plant(h.caller, "Other");
+
+  Json::Value created = step("x", "X");
+  created["opens"] = subtree;
+  REQUIRE(!h.call("create_node", created).isError);
+  Json::Value row = with("nodeId", "a");
+  row["opens"] = subtree;
+  Json::Value preview = asUpdate(row);
+  preview["dryRun"] = true;
+  REQUIRE(!h.call("update_nodes", preview).isError);
+  CHECK(opensOf(h, "a").isNull());
+  REQUIRE(!h.call("update_nodes", asUpdate(row)).isError);
+  Json::Value grafted = parse(R"({"nodes":[{"id":"y","label":"Y","color":"terracotta"}]})");
+  grafted["treeId"] = other;
+  grafted["nodes"][0]["opens"] = subtree;
+  Json::Value dry = grafted;
+  dry["dryRun"] = true;
+  REQUIRE(!h.call("import_subgraph", dry).isError);
+  CHECK_EQ(body(h.call("get_tree", with("treeId", other.c_str())))["count"].asUInt64(), 0u);
+  REQUIRE(!h.call("import_subgraph", grafted).isError);
+
+  const auto expected = [&](const char* state, const char* a, const char* b, const char* c, const char* x) {
+    Json::Value steps(Json::arrayValue);
+    for (const auto& [id, held, opens] : {std::tuple{"a", a, true}, std::tuple{"b", b, false}, std::tuple{"c", c, true},
+                                          std::tuple{"x", x, true}}) {
+      Json::Value one(Json::objectValue);
+      one["id"] = id;
+      one["state"] = held;
+      if (opens) one["opens"] = opening(subtree, "C", state);
+      steps.append(one);
+    }
+    return steps;
+  };
+  CHECK_EQ(stepsOf(h, h.tree, {"a", "b", "c", "x"}, {"id", "opens", "state"}),
+           expected("open", "available", "locked", "locked", "available"));
+  const Json::Value diagnostics = body(h.call("get_diagnostics", kNoArgs));
+  CHECK_EQ(diagnostics["danglingPointers"], Json::Value(Json::arrayValue));
+  CHECK_EQ(diagnostics["treeLoops"], Json::Value(Json::arrayValue));
+
+  Json::Value done = asUpdate(mark("deep", "complete"));
+  done["treeId"] = subtree;
+  REQUIRE(!h.call("update_nodes", done).isError);
+  CHECK_EQ(stepsOf(h, h.tree, {"a", "b", "c", "x"}, {"id", "opens", "state"}),
+           expected("complete", "complete", "available", "complete", "complete"));
+  Json::Value y(Json::objectValue);
+  y["id"] = "y";
+  y["opens"] = opening(subtree, "C", "complete");
+  y["state"] = "complete";
+  Json::Value elsewhere(Json::arrayValue);
+  elsewhere.append(y);
+  CHECK_EQ(stepsOf(h, other, {"y"}, {"id", "opens", "state"}), elsewhere);
+}
+
+// Only a roadmap of the caller's that stands is opened: a hidden subtree, a root whose creation is under way, a deleted
+// roadmap and another person's are refused in one sentence that confirms no id, on every tool and every dry run, and
+// nothing is written.
+TEST(door_a_pointer_at_a_roadmap_that_does_not_stand_as_the_callers_is_refused_whole) {
+  DoorHarness h;
+  chain(h);
+  const std::string hidden = body(h.call("create_subtree", with("nodeId", "b")))["subtree"]["id"].asString();
+  Json::Value hide = with("nodeId", "b");
+  hide["branches"] = list({hidden.c_str()});
+  REQUIRE(!h.call("delete_node", hide).isError);
+  const std::string deleted = h.plant(h.caller, "Deleted");
+  REQUIRE(!h.call("delete_tree", with("treeId", deleted.c_str())).isError);
+  const std::string theirs = h.plant(h.reader, "Theirs");
+  const std::string creating = unfinished(h);
+  const Seq before = h.seqOf(h.tree);
+
+  for (const std::string& target : {hidden, creating, deleted, theirs}) {
+    Json::Value created = step("x", "X");
+    created["opens"] = target;
+    const ToolResult refused = h.call("create_node", created);
+    CHECK(refused.isError);
+    CHECK_EQ(refused.outcomeCode, std::string("opens-not-yours"));
+    CHECK_EQ(message(refused), "create_node: opens names \"" + target +
+                                   "\", which is not a tree of yours — a node opens only a tree you own, top-level or a "
+                                   "subtree: list_trees lists the top-level ones and get_tree the subtrees under each, "
+                                   "and someone else's tree is copied into one of yours first, with create_tree then "
+                                   "import_subgraph");
+    Json::Value row = with("nodeId", "a");
+    row["opens"] = target;
+    for (const bool dryRun : {true, false}) {
+      Json::Value patched = asUpdate(row);
+      patched["dryRun"] = dryRun;
+      CHECK_EQ(h.call("update_nodes", patched).outcomeCode, std::string("opens-not-yours"));
+      Json::Value grafted = parse(R"({"nodes":[{"id":"y","label":"Y","color":"terracotta"}]})");
+      grafted["nodes"][0]["opens"] = target;
+      grafted["dryRun"] = dryRun;
+      CHECK_EQ(h.call("import_subgraph", grafted).outcomeCode, std::string("opens-not-yours"));
+    }
+  }
+  CHECK_EQ(h.seqOf(h.tree), before);
+  CHECK(opensOf(h, "a").isNull());
+  CHECK_EQ(body(h.call("get_tree", kNoArgs))["count"].asUInt64(), 2u);
+}
+
+// A root's death takes each step of the caller's other roadmaps that opens a subtree under it, and names it; a step
+// inside the branch that opens the root goes with the branch and is not named.
+TEST(door_delete_tree_takes_the_steps_elsewhere_that_open_a_subtree_under_it_and_names_none_inside_its_branch) {
+  DoorHarness h;
+  chain(h);
+  const std::string subtree = body(h.call("create_subtree", with("nodeId", "c")))["subtree"]["id"].asString();
+  Json::Value back = step("back", "Back");
+  back["treeId"] = subtree;
+  back["opens"] = h.tree;
+  REQUIRE(!h.call("create_node", back).isError);
+  const std::string other = h.plant(h.caller, "Other");
+  Json::Value opener = step("to-sub", "To sub");
+  opener["treeId"] = other;
+  opener["opens"] = subtree;
+  REQUIRE(!h.call("create_node", opener).isError);
+  Json::Value stays = step("stays", "Stays");
+  stays["treeId"] = other;
+  REQUIRE(!h.call("create_node", stays).isError);
+
+  const ToolResult removed = h.call("delete_tree", kNoArgs);
+  REQUIRE(!removed.isError);
+  CHECK_EQ(body(removed), parse(R"({"deleted":true,"id":")" + h.tree + R"(","branch":{"subtrees":1,"steps":4},
+    "removed":[{"treeId":")" + other + R"(","nodeIds":["to-sub"]}]})"));
+  Json::Value left(Json::objectValue);
+  left["treeId"] = other;
+  left["fields"] = list({"id"});
+  CHECK_EQ(body(h.call("get_tree", left))["tree"]["nodes"], parse(R"([{"id":"stays"}])"));
 }
 
 TEST(door_a_call_cut_short_between_its_tree_and_overlay_writes_makes_exactly_the_rest_when_sent_again) {
@@ -509,6 +674,36 @@ void readsWhole(DoorHarness& h, const std::string& copy) {
   CHECK_EQ(body(h.call("get_tree", below))["count"].asUInt64(), 1u);
 }
 
+}
+
+// In the owner's own fork a pointer at a roadmap of the forked branch opens that roadmap's copy, in the copy and in the
+// fork's answer, and a pointer at any other roadmap opens what it opened.
+TEST(door_the_owners_fork_opens_the_copy_of_a_roadmap_of_its_branch_and_any_other_as_the_source_did) {
+  DoorHarness h;
+  branchy(h);
+  const std::string other = opensOf(h, "a")["treeId"].asString();
+  const std::string subtree = opensOf(h, "c")["treeId"].asString();
+  Json::Value row = with("nodeId", "b");
+  row["opens"] = subtree;
+  REQUIRE(!h.call("update_nodes", asUpdate(row)).isError);
+
+  const TreeForks::Result mine = DoorForks(h.door, h.tokens).fork(TreeId{h.tree}, "", "", h.caller, std::nullopt);
+  REQUIRE(mine.outcome == TreeForks::Outcome::forked);
+  const std::string copy = mine.data.id.str();
+  const std::string subtreeCopy = stepsOf(h, copy, {"c"}, {"id", "subtree"})[0]["subtree"]["id"].asString();
+  CHECK(subtreeCopy != subtree);
+  Json::Value expected(Json::arrayValue);
+  for (const auto& [id, opens, title] : {std::tuple{"a", other, "Other"}, std::tuple{"b", subtreeCopy, "C"},
+                                         std::tuple{"c", subtreeCopy, "C"}}) {
+    Json::Value one(Json::objectValue);
+    one["id"] = id;
+    one["opens"] = opening(opens, title, "open");
+    expected.append(one);
+  }
+  CHECK_EQ(stepsOf(h, copy, {"a", "b", "c"}, {"id", "opens"}), expected);
+  REQUIRE_EQ(mine.data.nodes.size(), 3u);
+  CHECK_EQ(mine.data.nodes[0].opens.str(), other);
+  CHECK_EQ(mine.data.nodes[1].opens.str(), subtreeCopy);
 }
 
 TEST(door_a_fork_cut_short_after_its_record_is_listed_nowhere_and_its_resend_finishes_the_same_copy) {

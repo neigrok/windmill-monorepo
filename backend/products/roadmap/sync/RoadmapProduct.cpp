@@ -83,12 +83,12 @@ Delta metaWith(const std::map<std::string, Json::Value>& fields) {
   return delta;
 }
 
-// The alive pointers of the owner's overlay of `tree` that open one of `roots`, the least step first.
-std::vector<Row> openers(SyncReader& read, const UserId& account, const std::string& tree, const std::vector<std::string>& roots) {
+// The alive pointers of the owner's overlay of `tree` that open one of `dying`, the least step first.
+std::vector<Row> openers(SyncReader& read, const UserId& account, const std::string& tree, const std::set<std::string>& dying) {
   std::vector<Row> opening;
   for (Row& pointer : read.scanScope(ScopeKey::overlay(account, tree), "pointer")) {
     const Json::Value opens = valueOf(pointer, "opens");
-    if (present(pointer) && opens.isString() && std::find(roots.begin(), roots.end(), opens.asString()) != roots.end()) opening.push_back(std::move(pointer));
+    if (present(pointer) && opens.isString() && dying.contains(opens.asString())) opening.push_back(std::move(pointer));
   }
   std::sort(opening.begin(), opening.end(), [](const Row& a, const Row& b) { return a.id.column() < b.id.column(); });
   return opening;
@@ -125,21 +125,20 @@ public:
     for (const std::string& id : roadmaps_.branchOf(tree, step)) declare(id);
   }
 
-  // The deaths of alive roots among `deaths`: every other alive roadmap of the owner's whose overlay holds a pointer
-  // opening one, that overlay, and the branches of those steps.
-  void rootDeaths(const std::vector<std::string>& deaths) {
-    std::vector<std::string> roots;
+  // The deaths of alive roadmaps among `deaths`, a root's or a subtree's, each with every roadmap under it: every other
+  // alive roadmap of the owner's whose overlay holds a pointer opening one that dies, that overlay, and the branches of
+  // those steps.
+  void deaths(const std::vector<std::string>& deaths) {
+    std::set<std::string> dying;
     for (const std::string& id : deaths) {
-      if (roadmaps_.isAlive(id) && !roadmaps_.placeOf(id)) roots.push_back(id);
+      if (!roadmaps_.isAlive(id)) continue;
+      dying.insert(id);
+      for (const std::string& below : roadmaps_.under(id)) dying.insert(below);
     }
-    if (roots.empty()) return;
-    std::set<std::string> lost(roots.begin(), roots.end());
-    for (const std::string& root : roots) {
-      for (const std::string& id : roadmaps_.under(root)) lost.insert(id);
-    }
+    if (dying.empty()) return;
     for (const std::string& tree : roadmaps_.ids()) {
-      if (!roadmaps_.isAlive(tree) || lost.contains(tree)) continue;
-      const std::vector<Row> opening = openers(read_, account_, tree, roots);
+      if (!roadmaps_.isAlive(tree) || dying.contains(tree)) continue;
+      const std::vector<Row> opening = openers(read_, account_, tree, dying);
       if (opening.empty()) continue;
       add(ScopeKey::overlay(account_, tree));
       declare(tree);
@@ -456,7 +455,7 @@ public:
     }
     if (deaths.empty()) return {};
     Reached reached(ctx.read, account);
-    reached.rootDeaths(deaths);
+    reached.deaths(deaths);
     return reached.keys();
   }
 
@@ -546,8 +545,9 @@ private:
     }
   }
 
-  // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps
-  // whose pointer opens it. Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
+  // §4: a roadmap's death kills every subtree under it, and deletes each step of the owner's roadmaps that live on whose
+  // pointer opens a roadmap that dies. Roadmap Coach §9: each roadmap that dies so takes the conversations and
+  // proposals about it.
   static void endBranches(const CheckCtx& ctx, const std::vector<Change>& changes, Outcome& outcome) {
     const UserId& account = ctx.caller.account;
     const ScopeKey own = accountOf(account);
@@ -557,7 +557,6 @@ private:
     }
     if (deaths.empty()) return;
     const Roadmaps roadmaps(outcome.rows(own, "tree"));
-    std::vector<std::string> roots;
     std::vector<std::string> ended;
     for (const Change* death : deaths) {
       ended.push_back(death->after.id.column());
@@ -565,14 +564,13 @@ private:
         outcome.kill(own, *roadmaps.row(id));
         ended.push_back(id);
       }
-      if (valueOf(death->stored, "parent").isNull()) roots.push_back(death->after.id.column());
     }
-    if (!ended.empty()) outcome.coach(own).endAbout(ended);
-    if (roots.empty()) return;
-    const Roadmaps standing(outcome.rows(own, "tree"));
-    for (const std::string& tree : standing.ids()) {
-      if (!standing.isAlive(tree) || !ctx.read.declared(ScopeKey::overlay(account, tree))) continue;
-      for (const Row& pointer : openers(ctx.read, account, tree, roots)) {
+    outcome.coach(own).endAbout(ended);
+    const std::set<std::string> dying(ended.begin(), ended.end());
+    const Roadmaps livingOn(outcome.rows(own, "tree"));
+    for (const std::string& tree : livingOn.ids()) {
+      if (!livingOn.isAlive(tree) || !ctx.read.declared(ScopeKey::overlay(account, tree))) continue;
+      for (const Row& pointer : openers(ctx.read, account, tree, dying)) {
         const ScopeKey scope = ScopeKey::tree(tree);
         if (const std::optional<Row> step = outcome.row(scope, "node", pointer.id)) outcome.kill(scope, *step);
       }
@@ -700,7 +698,7 @@ class RoadmapProduct::UndoCreateRoadmap final : public SyncCommand {
 public:
   std::set<ScopeKey> discoverEffectScopes(const CommandCtx& ctx) override {
     Reached reached(ctx.read, ctx.caller.account);
-    reached.rootDeaths({ctx.args["input"]["tree"].asString()});
+    reached.deaths({ctx.args["input"]["tree"].asString()});
     return reached.keys();
   }
 
@@ -729,6 +727,7 @@ public:
     Reached reached(ctx.read, ctx.caller.account);
     reached.declare(ctx.args["input"]["tree"].asString());
     reached.declare(ctx.args["input"]["subtree"].asString());
+    reached.deaths({ctx.args["input"]["subtree"].asString()});
     return reached.keys();
   }
 
