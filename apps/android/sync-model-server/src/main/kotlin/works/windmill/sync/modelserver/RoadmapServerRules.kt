@@ -37,15 +37,19 @@ class RoadmapServerRules : ServerRules {
                 branch(input.text("tree"), input.text("step"))
                 return keys
             }
-            "roadmap.undoCreateSubtree" -> { declare(input!!.text("tree")); declare(input.text("subtree")); return keys }
+            "roadmap.undoCreateSubtree" -> { declare(input!!.text("tree")); declare(input.text("subtree")) }
         }
-        val deaths = if (command?.name == "roadmap.undoCreateRoadmap") listOf(input!!.text("tree"))
-            else context.deltas.filter { it.key.type == "tree" && it.life?.state == "dead" }.map { it.key.id.string!! }
-        val roots = deaths.filter { roadmaps.isAlive(it) && roadmaps.placeOf(it) == null }
-        val lost = roots.flatMap { listOf(it) + roadmaps.under(it) }.toSet()
+        // Every roadmap the intent kills, root or subtree, and every roadmap under it: the steps elsewhere whose pointer opens
+        // one of them die with it.
+        val deaths = when (command?.name) {
+            "roadmap.undoCreateRoadmap" -> listOf(input!!.text("tree"))
+            "roadmap.undoCreateSubtree" -> listOf(input!!.text("subtree"))
+            else -> context.deltas.filter { it.key.type == "tree" && it.life?.state == "dead" }.map { it.key.id.string!! }
+        }
+        val lost = deaths.filter { roadmaps.isAlive(it) }.flatMap { listOf(it) + roadmaps.under(it) }.toSet()
         for (standing in roadmaps.rows.keys.filter { roadmaps.isAlive(it) && it !in lost }.sortedWith(::compareBytes)) {
             val overlay = context.overlayOf(standing)
-            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in roots }
+            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in lost }
             if (opening.isEmpty()) continue
             keys.add(overlay); declare(standing)
             for (pointer in opening) branch(standing, pointer.member("id").str())
@@ -213,8 +217,9 @@ class RoadmapServerRules : ServerRules {
         }
     }
 
-    // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps whose pointer opens it.
-    // Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
+    // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes each step of the owner's roadmaps that stay
+    // alive whose pointer opens one of those that die; a step inside the dying branch dies with it. Roadmap Coach §9: each roadmap that dies so
+    // takes the conversations and proposals about it.
     private fun endBranches(context: RuleContext, changes: List<RecordChange>, outcome: Outcome) {
         val account = context.ownerScope
         val roadmaps = Roadmaps(outcome.rows(account, "tree"))
@@ -227,13 +232,12 @@ class RoadmapServerRules : ServerRules {
                 ended.add(id)
             }
         }
-        if (ended.isNotEmpty()) outcome.coach(account).endAbout(ended)
-        val roots = deaths.filter { valueOf(it.before.row?.json, "parent") == null }.map { it.key.id.string!! }
-        if (roots.isEmpty()) return
+        if (ended.isEmpty()) return
+        outcome.coach(account).endAbout(ended)
         for (tree in outcome.rows(account, "tree").filter(::present).map { it.member("id").str() }.sortedWith(::compareBytes)) {
             val overlay = context.overlayOf(tree)
             if (overlay !in context.declared) continue
-            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in roots }
+            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in ended }
             for (pointer in opening.sortedWith { a, b -> compareBytes(a.member("id").str(), b.member("id").str()) }) {
                 outcome.row(ScopeKey("tree:$tree"), "node", pointer.member("id").str())?.let { outcome.kill(ScopeKey("tree:$tree"), it) }
             }
