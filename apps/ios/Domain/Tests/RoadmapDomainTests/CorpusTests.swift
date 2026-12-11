@@ -43,10 +43,13 @@ struct CorpusTests {
       case "activity": return try account.graph(tree).map { ActivityRead($0, step: try input.optionalString("step")).form } ?? .null
       case "effects":
         return try account.graph(tree).map { try EffectsRead.asked(input, over: $0, in: account).form } ?? .null
+      case "board": return try account.graph(tree).map { BoardRead($0, try BoardQuery(form: input["query"] ?? [:])).form } ?? .null
       case "progress": return account.progress(tree)?.form ?? .null
       case "guides": return .array(account.guides(tree).map(\.form))
       case "openings": return .array(account.openings(of: tree).map(\.form))
       case "pointers": return PointerDiagnostics(account, tree: tree).form
+      case "openable": return .array(account.openable(from: tree).map(\.form))
+      case "openers": return .array(account.openers(of: tree).map(\.form))
       default: throw ContractError("no roadmap read \(operation) over an account")
       }
     }
