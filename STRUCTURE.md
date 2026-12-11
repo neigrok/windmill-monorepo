@@ -139,8 +139,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
   and AI clients, with shared stories under `packages/api-contract/agent`.
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
-  abilities run on the device's copy of a roadmap, is open on the web and built in the iPhone's room
-  behind a switch off in Release.
+  abilities run on the device's copy of a roadmap, is open on the web and in the iPhone's room.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
   that engine on every surface, is built on the web, on Android and on the iPhone, and the server's Coach is closed
   and deleted.
