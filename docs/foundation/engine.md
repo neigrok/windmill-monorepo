@@ -3681,7 +3681,7 @@ type** (§9.2): `tree`. No type is the headline.
 
 | Type | Scope | Identity | Life | Fields | Rules |
 |---|---|---|---|---|---|
-| `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | A replica-origin delete of a subtree's record → `not-a-root`. Its death kills every subtree under it, and the Coach conversations and proposals about each; a root's also kills each step of the owner's other roadmaps whose alive pointer opens it. |
+| `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | A replica-origin delete of a subtree's record → `not-a-root`. Its death, a root's or a subtree's, kills every subtree under it, the Coach conversations and proposals about each, and each step of the owner's roadmaps that stay alive whose alive pointer opens one of them. |
 | `meta` | tree | singleton | — | lww: `title` ≤200 chars, `guide` ≤5 000 chars, `visibility` ∈ {private, public} (private); lww server: `guideInherited` (false), `reach` ∈ {private, public}, which `opens` at {public} (private); const server: `root` `ref<tree>`, unset on a root, which reads its own id; `parent` as `tree.parent`; `depth` 0–8 (0); `forkedFrom` a tree id | A delta writing `visibility` on a subtree's `meta` → `not-a-root`. A changed `guide` register clears `guideInherited` unless the intent writes it. `reach` is the root's `visibility` while the subtree stands, and `private` otherwise; a root's is its `visibility`. |
 | `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A change carrying an alive life that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
 | `edge` | tree | keyed `[from, to]`, `ref<node>` each | yes, keep | — | Cap 20 000. A loop is admitted. |
@@ -3717,9 +3717,11 @@ declares `self/roadmap` and those subtrees' scopes for any intent of a tree scop
 **A roadmap's death** (in `self/roadmap`) kills every alive subtree under it. The roadmap and each subtree it
 kills take every alive `coachThread` whose `treeId` names them, as that conversation's own death would, and every
 alive `coachProposal` whose `treeId` names them, whatever made the death: a device's delete, a server door's or an
-Undo's; a conversation about all roadmaps stays (Roadmap Coach §9). A root's death also kills every alive step of
-the owner's other alive roadmaps whose alive `pointer` in the owner's overlay `opens` the root; discovery reads the
-owner's overlays and declares those that hold one, with their trees, and the subtrees the steps own.
+Undo's; a conversation about all roadmaps stays (Roadmap Coach §9). A root's death and a subtree's alike also kill
+every alive step of the owner's roadmaps that stay alive whose alive `pointer` in the owner's overlay `opens` one of
+the roadmaps that die; a step inside the dying branch dies with it. Discovery, for every roadmap the intent kills
+(a delete, a server door's, `undoCreateRoadmap`, `undoCreateSubtree`) and the subtrees under it, reads the owner's
+overlays and declares those that hold such a pointer, with their trees, and the subtrees the steps own.
 
 **Commands.** None names a stamp; each writes at the server stamp.
 
@@ -3755,7 +3757,7 @@ owner's overlays and declares those that hold one, with their trees, and the sub
   - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` (`self/roadmap`, predicts `tree`, `node`):
     evidence owns the step's `branch` and proves the created record `subtree` and its scope. `subtree` not
     placed at `{tree, step}` → `invalid`; the owner's overlay of it past seq 0 → skipped `scope-changed`. Then
-    `subtree` dies and the step's `branch := null`, together (R-8).
+    `subtree` dies, as any roadmap dies, and the step's `branch := null`, together (R-8).
   - `roadmap.redoCreateSubtree {input: {tree, root, step, subtree}}` (`self/roadmap`, predicts `tree`, `meta`,
     `node`, `kind`; `subtree` proposed): evidence owns the step's `branch` the Undo wrote. Then as
     `createSubtree` steps 5 and 6.

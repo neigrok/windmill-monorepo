@@ -54,7 +54,10 @@ for an `edge` record.
 
 - **D-1 Root, subtree, branch.** A *subtree* is a roadmap a step owns. A *root* is a roadmap no
   step owns. A root's *branch* is the root and every subtree under it.
-- **D-2 Pointer.** A step's reference to another roadmap of the same owner, which the step *opens*.
+- **D-2 Pointer.** A step's reference to another roadmap of the same owner, a root or a subtree,
+  which the step *opens*. A roadmap has one home, the step that owns it or none (D-1), and its home
+  alone decides where it sits, who may read it and when it stands; any number of its owner's steps,
+  in one roadmap or several, may open it.
 - **D-3 Standing.** A subtree stands while its root stands and every step that owns a roadmap on
   its path is present.
 - **D-4 Present, absent.** A step is present while its record is alive and absent otherwise.
@@ -176,9 +179,10 @@ product inverses, each all or nothing on the evidence the engine builds from the
   `reach` of every subtree of its branch: the visibility where it stands, `private` elsewhere.
 - A step's death that ends a subtree's standing writes `reach` `private` on every subtree under it,
   and the step's revival writes it back.
-- A roadmap's death kills every subtree under it, and the Roadmap Coach conversations and proposals
-  about each ([Roadmap Coach](roadmap-coach.md) §9). A root's also deletes each step of the owner's
-  other roadmaps whose pointer opened it.
+- A roadmap's death, a root's or a subtree's, kills every subtree under it, and the Roadmap Coach
+  conversations and proposals about each ([Roadmap Coach](roadmap-coach.md) §9). It also deletes each
+  step of the owner's roadmaps that stay alive whose pointer opened one of those that die; a step
+  inside the dying branch dies with it.
 
 ## §5 Gestures and reading
 
@@ -207,11 +211,13 @@ Every gesture is an action on the domain kit, the same in each language.
   alike. Removing a followed link that is read through an absent step retires the link from that
   step.
 - **Delete a roadmap** is held, and writes the `tree` record's death and the death of each Coach
-  conversation and proposal about it or a subtree under it. The server does the rest (§4). Undo
-  cancels it only during its 9-second hold; after the hold ends the deletion is permanent.
+  conversation and proposal about it or a subtree under it. The server does the rest (§4): the
+  subtrees under it, and each step elsewhere whose pointer opens one of them. Undo cancels it only
+  during its 9-second hold; after the hold ends the deletion is permanent.
 - **Complete and Reset** write the step's `progress` mark. A step that owns a subtree, or whose
-  pointer opens a standing roadmap, is complete exactly when that roadmap is: a mark on it is kept
-  and not read. A step whose pointer opens nothing standing reads the mark it holds. On a device
+  pointer opens a standing roadmap, a root or a subtree, is complete exactly when that roadmap is,
+  so the roadmap blocks every step that follows any step that opens it: a mark on it is kept and not
+  read. A step whose pointer opens nothing standing reads the mark it holds. On a device
   neither takes a new one: the domain refuses to mark or reset a step that owns a subtree or holds
   a pointer, whatever the pointer opens, and no room offers it. The server's REST and MCP doors
   still let the owner mark a step whose pointer opens nothing standing, which only a race with the
