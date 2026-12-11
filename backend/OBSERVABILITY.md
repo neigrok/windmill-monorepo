@@ -80,7 +80,9 @@ code with no Issue; the movement and the reason stay in the result detail, off t
 refusal by a bounded `rule` from its own allowlist (`labelCurrentWrite`): gym's refusal of a Coach message whose `calls`
 or `receipt` break their shapes completes `invalid` with `rule` `coach-message-shape`, and no part of the message
 reaches the line; a set or target whose load a write enters past ±2,000 kg completes `invalid` with `rule` `load-bound`,
-and the load stays off the line. `Heartbeat` and `MailSweep` cover scheduled work
+and the load stays off the line. A consequence beneath the door may count what it did as a bucket (`labelCurrentWriteCount`:
+`1`, `2-5`, `6-20` or `over-20`): a roadmap's death that deletes the steps of the owner's other roadmaps whose pointer
+opened it carries `openers_deleted`, how many, and never a roadmap or a step. `Heartbeat` and `MailSweep` cover scheduled work
 and mail slots. A tool process writes its structured logs to stderr and keeps stdout for what it answers. Every composition root stops its heartbeat, worker and vendor producers before draining logs and
 envelopes. `ObservabilityLifetime` preserves producer dependencies, stops producers in reverse order,
 then closes and joins the writer, including stdio EOF and exception exits. Sentry shutdown cancels its
@@ -355,8 +357,8 @@ listed separately because their only server writes are authentication refresh or
 | `journal` registry command `journal.claimPage` | `sync.command.journal.claimPage` | completion; command result | unexpected |
 | `roadmap` registry command `roadmap.createSubtree` | `sync.command.roadmap.createSubtree` | completion; command result | unexpected |
 | `roadmap` registry command `roadmap.recolourKind` | `sync.command.roadmap.recolourKind` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.undoCreateRoadmap` | `sync.command.roadmap.undoCreateRoadmap` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.undoCreateSubtree` | `sync.command.roadmap.undoCreateSubtree` | completion; command result | unexpected |
+| `roadmap` registry command `roadmap.undoCreateRoadmap` | `sync.command.roadmap.undoCreateRoadmap` | completion; command result, skipped `scope-changed` in its detail while a step elsewhere opens what it would kill | unexpected |
+| `roadmap` registry command `roadmap.undoCreateSubtree` | `sync.command.roadmap.undoCreateSubtree` | completion; command result, skipped `scope-changed` in its detail while a step opens what it would kill | unexpected |
 | `roadmap` registry command `roadmap.redoCreateSubtree` | `sync.command.roadmap.redoCreateSubtree` | completion; command result | unexpected |
 | `roadmap` registry command `roadmap.capture` | `sync.command.roadmap.capture` | completion; command result | unexpected |
 | `roadmap` registry command `roadmap.captureTree` | `sync.command.roadmap.captureTree` | completion; command result | unexpected |
@@ -378,7 +380,7 @@ listed separately because their only server writes are authentication refresh or
 | `probe` registry command `probe.end` | `sync.command.probe.end` | completion; command result | unexpected |
 | `probe` registry command `probe.copy` | `sync.command.probe.copy` | completion; command result | unexpected |
 | `probe` registry command `probe.tick` | `sync.command.probe.tick` | completion; command result | unexpected |
-| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result; `rule` `coach-message-shape` on gym's refusal of a Coach message's calls or receipt, `rule` `load-bound` on its refusal of a load a write enters past ±2,000 kg | unexpected |
+| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result; `rule` `coach-message-shape` on gym's refusal of a Coach message's calls or receipt, `rule` `load-bound` on its refusal of a load a write enters past ±2,000 kg; `openers_deleted`, a count bucket, on a roadmap death that deleted steps elsewhere | unexpected |
 | Roadmap's binding recording a deed in `tree_ops` inside an admission (`products/roadmap/sync/PgRoadmap`, `PgDeeds`) | `roadmap.activity.record` | ERROR report `seq-taken` only, at the admission's door and request: a row already holds the roadmap's seq, so the deed is lost and the intent still lands. A deed that writes leaves no line of its own; its admission's `sync.admit` line is the write's. No report carries a tree id, a gesture id or a label | the `seq-taken` report |
 | `Admission::commitAndPublish` committed change publication | `sync.publish` | completion; bounded refusal or result | unexpected |
 | `GymDoor::execute` (engine writes from MCP, `POST /v1/gym/sessions/import` and the lazy close of a stale workout; `proposeWorkout`, which only the ability corpus calls, included) | `gym.server_call` | completion; actual call result, expected training refusal, and a door's refusal before admitting: `append` (`load-bound`, `load-floor`, `clock-ahead`), `appendSets` (`load-bound`, `load-floor`), `importSession` (`load-bound`, and `load-floor` when entered), `finish` (`unknown-record`, `bad-instant`), `createRoutine` (`id-taken`, `unknown-exercise`, `load-bound`, `load-floor`), `propose` and `proposeRemoval` (`unknown-record`, `no-change`, `id-taken`, `id-reused`, `unknown-exercise`, `load-bound`, `load-floor`), `proposeWorkout` (`unknown-record`, `no-plan`, `id-reused`, `no-change`, `id-taken`, `load-bound`, `load-floor`) | unexpected |

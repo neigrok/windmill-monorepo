@@ -13,10 +13,12 @@ Postgres. `roadmap/client.json` belongs to the client role.
   `roadmap.redoCreateSubtree`); the engine binds the capture and restore commands. Discovery declares every scope a
   consequence reaches before anything runs, and the consequences are A.1's: a step's or kind's revival when a change
   carrying an alive life joins dead, the owner-only overlay types, `not-a-root`, `guideInherited` cleared by the
-  owner's guide, a roadmap's death ending its subtrees and the steps of the owner's other roadmaps whose pointers open
-  one that dies, a root's visibility writing its branch's `reach`, a step's presence writing the `reach` of the
-  subtrees it owns, and Coach's records ending with their conversation. Nothing refuses a loop, two kinds of one hue or
-  a pointer on a step that owns a subtree.
+  owner's guide, a roadmap's death ending its subtrees and the steps of the owner's other alive roadmaps whose pointers
+  open one that dies, a step that owns a subtree excepted, as it opens its own, a root's visibility writing its branch's
+  `reach`, a step's presence writing the `reach` of the subtrees it owns, and Coach's records ending with their
+  conversation. An Undo of a creation (`undoCreateRoadmap`, `undoCreateSubtree`) is skipped `scope-changed`, writing
+  nothing, while a step elsewhere would go with what it kills: an Undo deletes no step elsewhere. Nothing refuses a loop,
+  two kinds of one hue or a pointer on a step that owns a subtree.
 - `RoadmapDeeds` is the roadmap's activity (§7): `deedOf` tells what one intent did in a roadmap from its records as the
   intent found them and leaves them, in the commands the activity feed reads (`application/ActivityFeed`), and the
   rules record each deed through `Deeds` once their consequences are known. A roadmap's genesis kinds, the links of a step made with it and the
