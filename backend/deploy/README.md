@@ -139,6 +139,7 @@ there before dispatching again.
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
+| `ACME_EMAIL` | Let's Encrypt contact address |
 
 **Variables** — same page → Variables:
 
@@ -146,7 +147,6 @@ there before dispatching again.
 | --- | --- |
 | `DOMAIN_APP` | the single origin (SPA + path-routed backend), e.g. `example.com` |
 | `DOMAIN_API` | alias for the API host, e.g. `api.example.com` |
-| `ACME_EMAIL` | Let's Encrypt contact address |
 | `RESEND_FROM` | verified sender address |
 | `AI_PASS_KID`, `AI_PASS_MIN_VERSIONS` | Optional backend issuer key ID and JSON profile minimum versions; required when its seed is set. Compose fixes its environment to production. The pass door signs for the uses the object lists and answers any other `invalid_request`: production lists `gym.coach`, `journal.talk` and `roadmap.coach`, each at 1. The render does not check the object, and a server given one it cannot read does not start: read the variable before changing it and keep every key |
 | `AI_PASS_KEYS` | JSON object mapping key IDs to 32-byte public keys encoded as unpadded base64url; `{}` keeps public AI admission dark |
@@ -157,6 +157,11 @@ vendor credentials, admin bearers, the reminder and nudge arming pairs — is re
 `env:` block and written by its hand-maintained key list. **That file is the authority**: a name in
 `env:` but missing from the list is never written and is unsettable from GitHub. Add a key in both
 places, and describe it in `deploy/.env.example`.
+
+A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_EMAILS`, `WINDMILL_SANDBOX_EMAILS`,
+`REMINDERS_ALLOWLIST`, `JOURNAL_NUDGE_ALLOWLIST` — is a secret. The repository is public, so its run logs are, and a
+step's log prints every variable it reads in clear text. `test/deploy/deploy_production_test.py` fails a workflow that
+reads such a key from `vars`.
 
 `GITHUB_TOKEN` publishes the images to GHCR. The VPS pulls them anonymously, so the GHCR package
 must be public.
@@ -1213,9 +1218,9 @@ docker compose exec db psql -U windmill windmill -c \
 A backend whose follower read period events before it recorded grants records them by reading the feed again
 from zero, every consumer being idempotent: `UPDATE subscription_feed_cursor SET seq = 0`.
 
-Two GitHub variables, both empty by default, decide what the copy is read against. `WINDMILL_SANDBOX_EMAILS`
-names the accounts whose sandbox purchases count (the team's testers and the App Review account); every
-other sandbox purchase entitles no one (§6.2). `SUBSCRIPTIONS_PURCHASABLE_STORES` names the stores the paid
+Two GitHub settings, both empty when unset, decide what the copy is read against. `WINDMILL_SANDBOX_EMAILS`, a
+secret, names the accounts whose sandbox purchases count (the team's testers and the App Review account); every
+other sandbox purchase entitles no one (§6.2). `SUBSCRIPTIONS_PURCHASABLE_STORES`, a variable, names the stores the paid
 line is open on (`app_store`, `play_store`), the one switch that lets a surface offer a buy
 control (INV-12); empty keeps it closed on every store. The deploy refuses to render a value that names anything but
 those two, `paddle` included, before anything reaches the host; a server given one all the same keeps that name closed, serves, and

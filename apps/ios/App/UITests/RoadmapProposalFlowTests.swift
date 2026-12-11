@@ -9,7 +9,7 @@ import XCTest
 
   func launch(_ board: String = "roadmap-learn-to-sail", asking more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-roadmap-coach", "on", "-coach-play"] + more
+    app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-coach-play"] + more
     app.launch()
     XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
     return app

@@ -13,8 +13,10 @@ kit, the app (`apps/ios/App`, on TestFlight) and a dev-only probe app. Every sur
 of the products it carries through the sync engine.
 
 The paid line — Windmill One — is one backend predicate, `Entitlements::hasWindmillOne`, read from the
-subscription service's copy. It cannot be bought: no surface holds a checkout, and `GET /v1/subscription`
-names no store to buy through until `SUBSCRIPTIONS_PURCHASABLE_STORES` opens one, which it does not by default.
+subscription service's copy. It is not sold for money yet: no version of the app is on the App Store. Production's
+`SUBSCRIPTIONS_PURCHASABLE_STORES` opens `app_store` so testers and App Review can buy in sandbox, and a TestFlight
+build offers the buy sheet only to an account on `WINDMILL_SANDBOX_EMAILS`, paid with Apple's test money. The web and
+Android hold no checkout.
 
 This is a monorepo grouped by surface, then product. **Read `STRUCTURE.md` for the layout and the
 one dependency rule** (platform is product-neutral; products depend on platform, never the reverse;

@@ -5,20 +5,36 @@ import JournalDomain
 import RoadmapDomain
 import SyncCore
 import SyncEngine
+import SyncIOS
 import SyncSchema
+import SyncStore
+import SyncTesting
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct AppRuntimeTests {
-  // The test bundle's Info.plist names no Roadmap room, as a build without it; the host app's carries it, as every build's does.
-  let withoutRoom = AppSettings(arguments: ["app"], bundle: Bundle(for: TelemetryRecorder.self))
-  let withRoom = AppSettings(arguments: ["app"])
-
-  // The composition is windmill's three registries at 16 / minimum 16; the engine carries roadmap only with its room.
-  @Test func theEngineCarriesRoadmapOnlyWhereTheBuildCarriesItsRoom() {
+  // The composition is windmill's three registries at 16 / minimum 16, and the engine carries all three.
+  @Test func theEngineCarriesEveryProductOfTheComposition() {
     #expect(SyncSchema.registry.products.map(\.name) == ["gym", "journal", "roadmap"])
     #expect(SyncSchema.version == 16 && SyncSchema.registry.minVersion == 16)
-    #expect(!withoutRoom.roadmapRoom && withoutRoom.engineConfig.products(of: SyncSchema.registry) == ["gym", "journal"])
-    #expect(withRoom.roadmapRoom && withRoom.engineConfig.products(of: SyncSchema.registry) == ["gym", "journal", "roadmap"])
+    #expect(AppSettings(arguments: ["app"]).engineConfig.products(of: SyncSchema.registry) == ["gym", "journal", "roadmap"])
+  }
+
+  // Roadmap Coach is every build's: a launch with no argument, as a Release build's, makes the room's Coach, and the engine
+  // awaits roadmap's binding as the seat changes, so a sign-in takes the draft typed under the seat before it (Coach D-10).
+  @Test(.timeLimit(.minutes(1))) func aLaunchWithNoArgumentMakesTheRoomsCoachAndTheEngineAwaitsItAtASignIn() async throws {
+    let server = JournalModelTransport(), identity = server.identity(email: "roadmap-coach@example.com")
+    let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+    defer { try? runtime.tokens.delete(for: identity.account) }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let room = try #require(model.roadmap)
+    let coach = try #require(room.coach)
+    #expect(coach.room === room && runtime.roadmapBinding.coach === coach)
+    coach.field = "What’s next?"
+    try await model.signIn(identity)
+    #expect(coach.field.isEmpty)
   }
 
   // One engine, two runners: a step deleted through roadmap's is held for Undo, and one deleted through the app's is gone.
@@ -40,14 +56,17 @@ import SyncSchema
     #expect(try present() == ["Basics", "Ownership"])
   }
 
-  // No migration: the store holds the registry's every type, and the products a build carries only choose the scopes it pulls.
-  @Test(.timeLimit(.minutes(1))) func aStoreABuildWithoutTheRoomFilledOpensUnderOneWithItAndPullsTheAccountsRoadmap() async throws {
+  // No migration: the store holds the registry's every type, and the products a build carries only choose the scopes it
+  // pulls. A store an earlier build filled, whose engine carried gym and journal alone, opens under this one, which pulls
+  // the account's roadmap.
+  @Test(.timeLimit(.minutes(1))) func aStoreABuildWithoutRoadmapFilledOpensUnderThisOneAndPullsTheAccountsRoadmap() async throws {
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-upgrade@example.com")
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.roadmap-tests.\(UUID())"
     let suite = "roadmap-upgrade-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
+    defer { try? KeychainTokenStore(service: service).delete(for: identity.account) }
 
-    let other = try AppRuntime(settings: withRoom, directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    let other = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
     defer { try? other.tokens.delete(for: identity.account) }
     _ = try await other.engine.signIn(account: identity.account, token: identity.token)
@@ -57,19 +76,23 @@ import SyncSchema
       await other.engine.flushOnLeave()
     }
 
-    var installed: AppRuntime? = try AppRuntime(settings: withoutRoom, directory: directory, service: service, syncTransport: server)
-    defer { try? installed?.tokens.delete(for: identity.account) }
-    _ = try await installed!.engine.signIn(account: identity.account, token: identity.token)
-    await installed!.engine.start()
-    for _ in 0..<400 where try !installed!.runner.read(Journal.scope, { try $0.firstPullComplete() }) {
-      try await Task.sleep(for: .milliseconds(10))
+    do {
+      let storage = try ProtectedStorage(directory: directory)
+      let earlier = try SyncEngine(config: EngineConfig(appVersion: "0.2.0", surface: .ios, carried: ["gym", "journal"]),
+                                   store: Store(path: storage.databasePath, registry: SyncSchema.registry, deviceHooks: AppRuntime.deviceHooks),
+                                   transport: server, tokens: KeychainTokenStore(service: service), forkGuard: storage.forkGuard,
+                                   clock: .system, random: SystemRandom(), connectivity: SwitchedConnectivity())
+      let runner = ActionRunner(replica: earlier, registry: SyncSchema.registry, zone: DeviceZone(), holdRemovals: false)
+      _ = try await earlier.signIn(account: identity.account, token: identity.token)
+      await earlier.start()
+      for _ in 0..<400 where try !runner.read(Journal.scope, { try $0.firstPullComplete() }) {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+      #expect(try runner.read(Journal.scope) { try $0.firstPullComplete() })
+      #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.isEmpty)
     }
-    #expect(try installed!.runner.read(Journal.scope) { try $0.firstPullComplete() })
-    #expect(try installed!.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.isEmpty)
-    installed = nil
 
-    let upgraded = try AppRuntime(settings: withRoom, directory: directory, service: service, syncTransport: server)
-    defer { try? upgraded.tokens.delete(for: identity.account) }
+    let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service, syncTransport: server)
     let model = try AppModel(runner: upgraded.runner, preferences: preferences, runtime: upgraded)
     let roadmap = try #require(model.roadmap)
     await upgraded.engine.start()
@@ -91,7 +114,7 @@ import SyncSchema
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-empty@example.com")
     let suite = "roadmap-empty-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
-    let runtime = try AppRuntime(settings: withRoom, directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                  service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
     defer { try? runtime.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)

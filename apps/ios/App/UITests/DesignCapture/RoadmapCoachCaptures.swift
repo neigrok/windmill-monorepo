@@ -1,12 +1,12 @@
 import XCTest
 
-// Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with Coach switched on and a turn played by the
-// service a Debug launch plays: the boards of part 1, then part 2's proposals, their review and a photo, the New step form
-// whose draft Coach fills (section 05), and section 12's review at the largest text and answer on iOS 18.
+// Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with a turn played by the service a Debug launch
+// plays: the boards of part 1, then part 2's proposals, their review and a photo, the New step form whose draft Coach fills
+// (section 05), and section 12's review at the largest text and answer on iOS 18.
 final class RoadmapCoachCaptures: DesignCapture {
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
-    let app = launch(board, look, arguments: ["-roadmap-coach", "on", "-coach-play", "-band-stands", "600"] + arguments)
+    let app = launch(board, look, arguments: ["-coach-play", "-band-stands", "600"] + arguments)
     XCTAssertTrue(app.buttons["roadmap-group-upNext"].waitForExistence(timeout: 60))
     return app
   }
@@ -192,7 +192,7 @@ final class RoadmapCoachCaptures: DesignCapture {
       }
     }
     captureBoard("11.21-roadmap-coach-offline") { look in
-      let app = launch("roadmap-sync-offline", look, arguments: ["-roadmap-coach", "on", "-coach-play"])
+      let app = launch("roadmap-sync-offline", look, arguments: ["-coach-play"])
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· Offline")).firstMatch.waitForExistence(timeout: 60))
       ask("Should I add a night sail?", app)
       XCTAssertTrue(app.staticTexts["Asking needs a connection."].waitForExistence(timeout: 30))
@@ -403,18 +403,6 @@ final class RoadmapCoachCaptures: DesignCapture {
     }
   }
 
-  // 11.22b: before Coach opens, an Up next step's page: Complete alone at its foot.
-  func testStepPageBeforeCoachOpens() {
-    captureBoard("11.22b-roadmap-coach-off-step-page") { look in
-      let app = launch("roadmap-workspace", look, arguments: ["-roadmap-coach", "off"])
-      XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 60))
-      app.roadmapStep("Read the wind").tap()
-      XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-      XCTAssertTrue(app.buttons["roadmap-complete"].waitForHittable(timeout: 10))
-      return app
-    }
-  }
-
   // MARK: - Section 05: Coach fills the New step form
 
   // New Step from the foot, a name typed and the keyboard put away by its return, so the form's composer stands at its foot.
@@ -506,7 +494,7 @@ final class RoadmapCoachCaptures: DesignCapture {
   // 05.13: offline, the sentence kept and the room's one line over it; 05.14: the allowance used.
   func testFormAccess() {
     captureBoard("05.13-roadmap-form-coach-offline") { look in
-      let app = launch("roadmap-sync-offline", look, arguments: ["-roadmap-coach", "on", "-coach-play"])
+      let app = launch("roadmap-sync-offline", look, arguments: ["-coach-play"])
       XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label ENDSWITH %@", "· Offline")).firstMatch.waitForExistence(timeout: 60))
       newStep(app)
       ask("Reefing", app)

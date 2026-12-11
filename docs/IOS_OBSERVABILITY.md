@@ -44,8 +44,7 @@ traces and no other content. Handled
 reports cover HTTP/transport and successful-body decoding, journal and gym storage and drafts, Journal Echoes REST, Journal Talk's microphone capture, its check and its driver's saves, reads and sends, the Windmill One subscription read, Gym deletes, Gym REST, SQLite
 reads/writes, protected-storage preparation, fork-guard I/O, Keychain reads/writes/deletions and
 enumeration, session restoration, code authentication, Apple ticket creation/linking, sign-in-method
-reads, Apple removal, adoption and sign-out. Where to start?'s Roadmap window, in a build without the room, reports
-`open_roadmap_web` as unexpected when the system refuses to open the roadmap's web address. The sync engine
+reads, Apple removal, adoption and sign-out. The sync engine
 reports unexpected admission results, digest resets and doubts that reach the backoff ceiling,
 once per doubt episode, and as `sync_joined` pull_fault, with the scope kind, once per release transaction: a joined scope
 pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` while it answered other requests (engine §7.7). It
@@ -164,9 +163,9 @@ rules refuse, records `journal_save_refused` with its reason alone.
 | Introduction closed by a door | `onboarding_interrupted` | page: windmill, roadmap, journal, gym (the page it was on); presentation: first_launch |
 | Introduction replay | `onboarding_replayed` | presentation: replay |
 | First-run screens | `first_run_screen_viewed` | screen: welcome, journal, ink_notes, gym, routines, log, coach, workout, keep, address, code, you, adoption, discard_adoption, 23a, 23b, 23c, 24c, 24d, apple_no_account, apple_expired, auth_pending, room_sign_in (the sign-in door a room's own verb opens, Talk's signed-out press among them) |
-| Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap window on Where to start?, in a build that carries the room), open_roadmap_web (that window in a build without the room, which opens the roadmap on the web; one for each open, as further taps record nothing until the system refuses the open or the app is in the background or active again), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
-| Rooms | `room_switched` | room: journal, gym, roadmap (in a build that carries the Roadmap room); emitted after switching |
-| Roadmap Coach, opened | `roadmap_coach_opened` | entry: foot (the composer focused at the foot of the Board or the Graph), step (a step's page, its Coach circle or composer), row (*Ask Coach* in a Board row's long-press menu), form (the composer focused at the foot of the New step form). Emitted only where Coach is switched on (roadmap-ios.md §8). Roadmap Coach §13 |
+| Choices | `first_run_choice` | screen; action: open_journal, open_gym, open_roadmap (the Roadmap window on Where to start?), dismiss_ink, write, done_writing, keep, close, email, back, change_email, resend, add, discard, cancel, sign_out, use_account, create_account, remove_apple, retry. Sign out and the answer to its alert (keep, discard, cancel) are screen you |
+| Rooms | `room_switched` | room: journal, gym, roadmap; emitted after switching |
+| Roadmap Coach, opened | `roadmap_coach_opened` | entry: foot (the composer focused at the foot of the Board or the Graph), step (a step's page, its Coach circle or composer), row (*Ask Coach* in a Board row's long-press menu), form (the composer focused at the foot of the New step form). Roadmap Coach §13 |
 | Roadmap Coach, a question not asked | `roadmap_coach_ask_refused` | reason: offline (Send with no connection, the question kept in the field), or the access state a turn was withdrawn by before the service admitted it: allowanceUsed, capacityUsed, busy, signIn, update, switchedOff, didNotAnswer; door: room, or form for the New step form's composer. Roadmap Coach §13 |
 | Roadmap Coach, a turn | `roadmap_coach_turn` | the engine's turn outcome: state (completed, declined, failed, stopped, interrupted), seat (anon, bound), truncated (true, false: the turn's own, false where it reached no end), code (bounded: the engine's codes and §6.1's, `unknown` past them), door (room, or form for a turn asked from the New step form), ability_calls, refusals and answer_bytes as bounded counts, duration_ms. Never the question, the answer or a result. Roadmap Coach §13 |
 | Roadmap Coach, an ability | `roadmap_coach_ability` | name (catalog roadmap/1's ability, `unoffered` for any other), outcome (ok, or the gate's or §6.1's refusal code), one for each call the engine runs, a direct write's one product event. Roadmap Coach §13 |
@@ -796,9 +795,16 @@ text's bound is held cut and `truncated`, and an answer's U+0000 removed, with n
 cannot read reports as the Share sheet reports it, `gym_rest` (kind decode) with its `api_request_failed` event. The App's Roadmap Coach
 routes them (`App/Sources/Roadmap/Coach/RoadmapTurnHost.swift`, `CoachTelemetry`): `hostFailure()` reports `agent-host`
 (kind host), `AiDiagnostics` reports `ai-call` and `ai-pass` with their kinds, the ability and turn outcomes become
-`roadmap_coach_ability` and `roadmap_coach_turn` above, a failure of the App's own wiring around a turn (a seat it
-cannot read, its records written or withdrawn before the engine runs, or a profile that cannot be built) reports
-`roadmap-coach-turn` (kind storage or unexpected), and an Undo of a direct write that throws, or a settling Undo's read,
+`roadmap_coach_ability` and `roadmap_coach_turn` above, a turn's record that refuses a write of the turn's own (a round,
+its text, its end or its withdrawal) reports `roadmap-coach-turn` (kind refusal, with the refusal's `code`: roadmap's kind,
+or the sync engine's code where roadmap has none, else `other`; once a turn, however many of its writes are refused, with no
+`agent-host` beside it: the turn ends `failed`, told `host-fault` where a round, its text or its end was refused and as it
+was asked to end where its withdrawal was; an end or a withdrawal the record refused leaves its state alone, with its mark
+cleared, and where the record refuses that too the mark lets go of the turn), a failure of the App's own wiring around a
+turn (a seat it cannot read, a question from a composer Coach never opened, which has nothing to ask about, its records
+written or withdrawn before the engine runs, or a profile that cannot be built) reports
+`roadmap-coach-turn` (kind storage or unexpected; the composer Coach never opened with cause unopened, the profile with
+cause profile), and an Undo of a direct write that throws, or a settling Undo's read,
 once for each kind while the room lives, reports `roadmap_write` with write coachUndo, as the record of a fill's Undo that
 throws does, and as History's delete reports it with write coachDelete, and an Apply's Undo that throws reports it with write coachUndo too. A proposal's decisions report
 `roadmap-coach-apply` (kind storage or unexpected) where the review's opening, Apply, its settling, Reject or the mark of an

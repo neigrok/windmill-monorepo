@@ -66,15 +66,25 @@ StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/
 transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
 429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
 transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
-Windmill One buy/restore sheet (`WindmillOneBuySheet`), the Plan page in every §3.2 state (`PlanScreen`), Apple's Manage
+Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the price with
+its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
+§3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
+section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
+a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
+decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
 You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button when `canBuyAppStore` is true (`CoachTab.swift`), and
-the `Manage subscription` row in account deletion when a production subscription auto-renews (`AccountDeletion.swift`).
-Nothing about Windmill One is shown while signed out, and no buy control appears while `purchasable` is empty or in a
-non-allowlisted sandbox build. `TalkAccess` (`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
+the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
+not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
+plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
+store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
+URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
+is tier `one`. Nothing about Windmill One is shown while signed out,
+and no buy control appears while `purchasable` is empty or in a non-allowlisted sandbox build. `TalkAccess`
+(`Sources/Subscription.swift`) still reads `GET /v1/subscription` on its own.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
-gym's and journal's scopes from its iOS registry, and roadmap's where the build carries the Roadmap room
+every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
 (`AppSettings.engineConfig`). Gym and Journal run their actions on the runtime's `runner`, which removes at once; roadmap's
 take `roadmapRunner`, which holds a removal for the engine's nine seconds. Writes made anonymously stay
 local until adoption. Occupied accounts ask one question naming every room's work by kind
@@ -112,10 +122,9 @@ two-line row, the set row and fact tiles, the load field and reps wheel and the 
 (`NameField.swift`: a movement's through `exercise.name`, a routine's through `routine.name`), a movement's equipment
 field read through GymDomain's `Equipment` (`MovementEquipment.swift`), the rename sheet with its model extension, the one count formatter, the one date formatter (`GymDate`) and the Instant–Date bridge.
 
-The Roadmap room ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md), boards on the Roadmap file's iOS page) exists
-where the build setting `WM_ROADMAP_ROOM_ENABLED` is `YES`, as `project.yml` sets it for every build, and
-`AppSettings.roadmapRoom` reads it from the Info.plist. Without it the app has no `RoadmapModel`, no Roadmap row in the room
-menu, a Roadmap window on Where to start? that opens the roadmap on the web, and an engine that subscribes no roadmap scope. `Sources/Roadmap/RoadmapModel.swift` observes the
+The Roadmap room ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md), boards on the Roadmap file's iOS page) is in
+every build, and `AppModel.roadmap` holds its model: none only for an `AppModel` made with no runtime, as unit tests make
+it. `Sources/Roadmap/RoadmapModel.swift` observes the
 engine's views of every record of the person's roadmaps (`RoadmapModel.Records`, one view a type in each roadmap's tree scope
 and in their overlay of it, the marks, the pointers and the workspace's subtasks, links and notes) and reads them through
 `RoadmapDomain`: the list from `RoadmapAccount.list()`, each roadmap as
@@ -215,10 +224,10 @@ ones steps wear, none where steps wear one hue alone (`filters`); the hue Add Ki
 each part that alone hides it (`BoardReading.reveal`, the domain's `revealing`, which the web's `BoardQuery.revealing`
 reads too), once the phone's copy holds the step, whether the Board then shows a list or nothing left.
 
-`Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which exists only where `-roadmap-coach on` launches a
-simulator's Debug build (`AppSettings.roadmapCoach`, `WM_ROADMAP_COACH_ENABLED`, never in Release): `RoadmapCoach` is the
-room's Coach, its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a
-roadmap gone into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
+`Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which every build carries, signed in and signed out, made with
+the room (`AppModel`) and bound to the engine's change of seat (`RoadmapBinding`): `RoadmapCoach` is the room's Coach,
+its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a roadmap gone
+into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
 recovered by its mark and a turn nobody ends ended stale, holding a question in the field while a turn is read back or the
 seat changes, each direct write offered in the room's band with its Undo, which records the receipt's fate, each turn's
 tool host kept while a write of it can still be undone, the conversation, History and its delete, held with the room's
@@ -247,7 +256,8 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
 one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
-refusing every Apply. A board launched with Coach runs the
+refusing every Apply; a model-server launch that plays no service asks a closed origin, so no fixture or unit test reaches
+the AI service. A board launched with `-coach-play` runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
 three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday
@@ -1068,8 +1078,8 @@ holds for it at that moment, another surface's included, and its source when it 
 is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
-The room seat is a native menu of the rooms the build carries (`AppModel.rooms`), Journal · Gym and Roadmap where its room
-exists, with the current room checked; the separate account button opens You. The last room persists across launches. The
+The room seat is a native menu of the three rooms (`AppModel.Room`), Journal · Gym · Roadmap, with the current room
+checked; the separate account button opens You. The last room persists across launches. The
 introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
 marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch`). The `windmillIntroductionShown` an
 updated install can carry does not say the introduction was presented and is not read, so that install presents once. A door
@@ -1082,10 +1092,8 @@ presents it again. The launch decides once for the process, and the replay from 
 the introduction a phone holding work opens its room, and a phone holding nothing stands on Where to start?
 (`WhereToStart.swift`, Shell
 [`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which draws every room as an arched
-stained-glass window, Roadmap, Journal and Gym from the left, each one button named by its room. Journal's and Gym's
-open their rooms. Roadmap's opens its room where the build carries it; elsewhere its plate says *On the web*, it is a
-link, and it opens `/roadmap` at the server's origin in the browser (`AppModel.openFromStart`), one open for one tap:
-until the system refuses the open or the app is in the background or active again, a further tap does nothing. `WhereToStart.Windows`
+stained-glass window, Roadmap, Journal and Gym from the left, each one button named by its room that opens the room
+(`AppModel.openRoom`). `WhereToStart.Windows`
 sizes the windows from the screen and the measured words: each stands by its left edge, 12 pt from the screen's sides
 and 6 pt apart; a picture box gives up height to the words, cut top and bottom by each picture's own share; and the
 three plates draw their words at one scale, the one that stands the widest inside its plate. Under the windows the
@@ -1669,14 +1677,31 @@ one PNG per capture named by the capture, `$CAPTURES/02L.1-routines-dark.png`, r
 earlier export, and a `capture-manifest.json` linking each PNG to its test and result bundle. Two captures with one
 name in a result fail the export.
 
+The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
+subscription service: `Tests/PlanCaptures.swift` hosts the buy sheet, the Plan page and Delete account over a played store
+and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
+suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
+`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
+tests, so boot the simulator and set its language before each run:
+
+```sh
+xcrun simctl bootstatus "$SIMULATOR_ID" -b
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLanguages -array de
+xcrun simctl spawn "$SIMULATOR_ID" defaults write "Apple Global Domain" AppleLocale de_DE
+xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$BUILD" ARCHS=arm64
+TEST_RUNNER_WM_PLAN_CAPTURE="$CAPTURES/de" xcodebuild test-without-building -xctestrun "$BUILD"/Build/Products/*.xctestrun \
+  -destination "platform=iOS Simulator,id=$SIMULATOR_ID" -parallel-testing-enabled NO -only-testing:WindmillTests/PlanCaptures
+```
+
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
-of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
-board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot; 12.4 also takes the
-review's Graph, which no board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are
-taken on an iPhone 17; 12.3 also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an
-iPhone SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
-the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
-which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
+of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. 12.4 also takes the review's Graph, which no
+board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are taken on an iPhone 17; 12.3
+also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an iPhone SE (3rd generation)
+zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in the simulator's
+Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after which
+SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
 
 ## TestFlight releases
 

@@ -272,7 +272,7 @@ struct RoomMenu: View {
   var body: some View {
     Menu {
       Picker("Room", selection: Binding(get: { app.selectedRoom }, set: { app.switchRoom($0) })) {
-        ForEach(app.rooms, id: \.self) { room in
+        ForEach(AppModel.Room.allCases, id: \.self) { room in
           Label(room.title, systemImage: room.symbol).tag(room).accessibilityIdentifier("room-" + room.rawValue)
         }
       }.pickerStyle(.inline)

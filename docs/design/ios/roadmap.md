@@ -1,8 +1,8 @@
 # Roadmap — iOS
 
-Status: 🚀 In production, in the TestFlight beta, but section 11, Coach in the room, which is 🔨 In dev while Roadmap
-Coach is off in Release. The owner approved every board on 2026-11-21, and the boards redrawn to what the room reads on
-2026-11-23; 01.7, the quests, is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
+Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, which is 🔨 In dev. The owner
+approved every board on 2026-11-21, and the boards redrawn to what the room reads on 2026-11-23; 01.7, the quests, is
+set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
 row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
 *Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
 its matches in their groups and *New Step “…”* where none matches, the Sort and filter menu with its order, its kind
@@ -115,8 +115,8 @@ One `NavigationStack`, no `TabView`.
   own verbs, the same *Guide*, *Kinds* and *Activity* `ControlGroup` over *Export* (07.11b).
 
 `AppModel.Room` gains `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* draws the Roadmap
-window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)): it opens the room
-where the build carries it, and elsewhere its plate says *On the web* and it opens the roadmap on the web.
+window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which opens the
+room.
 
 ## Coach is on the open screen
 
@@ -127,7 +127,7 @@ turn that produces words or a proposal raises the conversation as a `.sheet` at 
 `.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live;
 *History* and *New Chat* are in the sheet's bar. A proposal's card offers *Reject* and *Review*; *Review*
 opens the one review sheet (the diff on the Graph, *Changes* one segment away), and *Apply* exists only
-there. Before Roadmap Coach opens to people the composer is absent and New step stays at the foot.
+there.
 
 ## Rules of the room
 

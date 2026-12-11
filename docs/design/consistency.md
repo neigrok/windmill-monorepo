@@ -768,19 +768,15 @@ words centred beneath in balanced lines.
   - **No regular glass button in the library.** The library's `_iOS / Button` set has no regular glass style, so the
     boards widen the toolbar's glass capsule to stand for the stock `Button` in the `.glass` style. To fix in the
     library: that style of the button.
-  - **Sign in's height.** The boards draw Sign in 52 pt tall, as the introduction's primary; the app draws the
-    system's large glass button untouched, 50⅓ pt on an iPhone 17 at the default text size (iOS 27). To fix in the
-    drawing.
   - **Rows at an ordinary text size.** W5's rows stand in for the windows at the accessibility sizes, and in two cases
     no board draws: where the widest name can't stand in its plate at four fifths of its size, and where the screen
-    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured in the build without
-    the Roadmap room on a 375 pt phone (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary
-    one (XXXL): without the kept-work note, French takes the rows from XXL and Russian and Bengali at XXXL, and
-    English, German, Spanish, Portuguese and Indonesian keep the windows throughout; with the note above Sign in,
-    Bengali takes the rows from the default size, Spanish and French from XL, Portuguese from XXL, and German,
-    Russian and Indonesian at XXXL, and English keeps the windows throughout. Where the windows stand, the three
-    plates draw their words at one scale, so the names stay one size. For the owner: whether those cases keep the
-    rows.
+    leaves a picture under three fifths of its height, which would cut a head or a hand. Measured on a 375 pt phone
+    (iPhone SE, iOS 27.0), from the default text size (L) to the largest ordinary one (XXXL): without the kept-work
+    note, French takes the rows from XXL and Russian at XXXL, and English, German, Spanish, Portuguese, Bengali and
+    Indonesian keep the windows throughout; with the note above Sign in, Spanish and Bengali take the rows from XL,
+    French from XXL, and Portuguese and Russian at XXXL, and English, German and Indonesian keep the windows
+    throughout. Where the windows stand, the three plates draw their words at one scale, so the names stay one size.
+    For the owner: whether those cases keep the rows.
 
 ## Roadmap
 
@@ -986,8 +982,7 @@ words centred beneath in balanced lines.
   link the step holds, one no page opens by its address, so a save drops none, where the page lists only the links it
   opens; New Link over the form is a sheet over a sheet; a workspace at the overlay's limit says *This roadmap is at
   its limit.*, the Board's sentence; the rows are the system's 52 pt where the boards draw 44, the list's separators
-  start at the words, and the sections stand the list's own distance apart; and every board of the page draws the
-  Coach circle or composer, which stands only with Coach switched on (`WMRoadmapCoachEnabled`).
+  start at the words, and the sections stand the list's own distance apart.
 - **Roadmap · iOS · what the Guide and the account's questions leave for the boards.** The Guide is built
   from 08.1 to 08.5, and the Shell's questions name roadmap's work as 10.7 and 10.8 draw. To draw or rule: no
   board draws the band after *Save*, and it is built as the room's receipt, *Guide saved*, or *Guide removed* for a
@@ -1062,9 +1057,7 @@ words centred beneath in balanced lines.
   is the shell's own sign-in at its own height, with *Close* and *Sign in* in its bar and *Sign in to fork this
   roadmap.* as its title over the shell's doors, where the board draws a full sheet titled *Sign In* with a close
   symbol and the sentence centred in body type; *Sign In* on 09.10b opens the same sheet saying *Sign in to open this
-  roadmap.*, which no board words; 09.10a's headline stands on one line where the board breaks it in two; 09.8 draws
-  Coach's composer under the band, which stands only with Coach switched on (`WMRoadmapCoachEnabled`), so with it off
-  the copy's Board has the + alone; a cover's Board
+  roadmap.*, which no board words; 09.10a's headline stands on one line where the board breaks it in two; a cover's Board
   with no step says *No steps yet* with no button, and no board draws it; a cover whose copy the phone cannot read says
   the room's *Couldn’t load this roadmap* with *Try Again* (01.5c), which no board of section 09 draws; a subtree's
   cover has no Fork, as the section's NOTE and the web have it, and no board draws that cover; a fork the server refuses
@@ -1172,7 +1165,7 @@ words centred beneath in balanced lines.
   foot clear of it; and *Complete* reads in the regular weight of the shared primary (`RoomPrimaryStyle`), where 12.2
   draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
-  photo are built from 11.7b, 11.9 to 11.16c, 11.22b and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
+  photo are built from 11.7b, 11.9 to 11.16c and 11.24. The review's Graph (11.10, 11.14 to 11.14d) draws the roadmap in the room's own Graph layout, as the
   Graph tab shows it, where the boards draw a top-down tree; the marks and the legend are as drawn, and a proposed step
   takes the free seat nearest the steps it links to, its caption leading the others. 11.11b's follower row wraps a long
   value under its label. 11.11c's foot is the band alone, and a step a confirmed delete took is named by the general
@@ -1181,6 +1174,14 @@ words centred beneath in balanced lines.
   much further than with the sheet down, which no board draws. The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
+- **Roadmap · iOS · an allowance held or short.** A `subject_exhausted` refusal whose allowance shows something held or
+  something left is not the allowance used up, and no board draws it: 11.19a and 11.19b draw the allowance spent. The
+  iPhone's Roadmap Coach says it in gym Coach's words (`AiAllowance.sentence`, `App/Sources/Gym/Coach/CoachWire.swift`):
+  *Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after
+  each began.* with nothing left but something held, and *This request needs more AI capacity than your remaining
+  allowance.* with something left. Signed out each goes on *Sign in to continue.* with *Sign In*, as 11.19a does; signed
+  in it offers *Use Your Agent*, as 11.19b does. The web's Roadmap Coach says *You have used all of your AI allowance.*
+  for both, signed in with the day the allowance resets. To draw: the two notices, signed in and signed out.
 - **Roadmap · iOS · what a pinch of a crowd shows while it moves.** While a pinch, or the camera's glide to a step or
   to *Fit*, moves more than 500 steps in view, the room's Graph holds its picture
   ([Roadmap on iOS](../foundation/roadmap-ios.md) §13): drawn anew, a pinch with the whole 5,000-step handbook in view
@@ -1220,6 +1221,12 @@ words centred beneath in balanced lines.
 - **Roadmap · iOS · a sheet's close word on iOS 18.** The built Kinds, Guide and Set Aside sheets close with *Done* on
   iOS 18; board 12.10 and NOTE 12 say *Close*. To check against the iOS 26 boards and the Journal and Gym sheets, and
   settle on one word.
+- **Roadmap · iOS · the composer's foot on iOS 26.** [Roadmap · iOS](ios/roadmap.md) stands the foot in one
+  `.safeAreaBar(edge: .bottom)`. iOS 26 reports no focus for a text field in that bar, and Coach opens on its composer's
+  focus, so a foot that holds the composer (the Board's and the Graph's, a step page's in a roadmap of the person's own,
+  the conversation sheet's and the New step form's) stands in `.safeAreaInset(edge: .bottom)` before iOS 27, as on iOS 18
+  (`RoadmapFoot`'s `holdsComposer`): a row passing beneath it goes under the bar material, not iOS 26's scroll edge. iOS 27
+  keeps the bar. To draw or rule: the iOS 26 foot as built.
 - **Roadmap file · a prototype variable collection nothing on the iPhone pages binds.** *🧪 iOS 07 · Local picker
   state* held the state of boards that are deleted. No node on the Roadmap · iOS or Roadmap Coach page binds it;
   the file's other pages were not checked. Delete it once they are.
@@ -1234,6 +1241,17 @@ words centred beneath in balanced lines.
   proposal is out of date only where one of those moved: a rename stays good after the step's description changed
   elsewhere. To draw or rule: the rule reworded to say "any step, field or link it changes", or a ruling that any
   change to a step it touches makes it out of date.
+- **Roadmap Coach · how the web says a step now follows something else.** The design's Rules · Proposals says that a
+  prerequisite deleted elsewhere is replaced by that step's own prerequisites, and that one quiet band says how,
+  *Sail with an instructor synced · it now follows Leave the dock*, with *Show* (Roadmap · iOS 10.2 to 10.4). The read
+  through the deleted step holds on every device and on the server, for every edit, Coach's or not
+  (`web/test/products/roadmap/room/ReplicaReading.landing.test.js`). The web says it as its approved flow 48 draws
+  ([journeys 48–52](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1412-1531)): one quiet line under the
+  step's card on the Board and on its page, *Read the wind was removed. This now follows Leave the dock.*, said once,
+  with no band, no *Show* and nothing on the Graph. The line is said only where the server took the delete before the
+  link ([Roadmap on the sync engine](../foundation/roadmap-on-the-engine.md) §6); a link that reached the server first
+  is said nowhere. To rule: the band with *Show* is the iPhone's and the rule names flow 48's line for the web, or the
+  band is drawn for the web.
 - **Roadmap Coach · the Windmill One button on the web.** Design ruling 8 draws the button in the "allowance used"
   notice, opening the store sheet (05.6). The owner ruled on 2026-11-15 (Roadmap Coach R-12) that the web shows no
   such button while Windmill One cannot be bought there: the notice says the allowance is used up and when it

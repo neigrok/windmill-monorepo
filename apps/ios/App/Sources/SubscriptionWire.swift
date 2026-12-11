@@ -114,6 +114,13 @@ nonisolated struct SubscriptionResponse: Codable, Equatable, Sendable, CustomStr
     purchasable.contains(SubscriptionWire.appStore)
   }
 
+  // 33j: real money is charged twice when the governing subscription and the only other live one both renew in production.
+  var paysTwice: Bool {
+    let live = others.filter(\.state.isLive)
+    guard environment == "production", let governing, live.count == 1 else { return false }
+    return (live + [governing]).allSatisfy { $0.state == .active && $0.autoRenew }
+  }
+
   var description: String { debugDescription }
   var debugDescription: String {
     "SubscriptionResponse(windmillOne:\(windmillOne),environment:\(environment),allowlisted:\(allowlisted),purchasable:\(purchasable.count),others:\(others.count))"

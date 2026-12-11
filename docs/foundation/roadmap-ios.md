@@ -31,8 +31,8 @@ Activity and the web demo.
 
 - [Roadmap on the sync engine](roadmap-on-the-engine.md): its registry and shared domain, and the
   server serving roadmap through the engine, as production's does;
-- for Coach, the [Coach engine](coach-engine.md)'s Swift libraries merged, and the day gym's server
-  Coach closes, before which Roadmap Coach is open to no one (Roadmap Coach R-11).
+- for Coach, the [Coach engine](coach-engine.md)'s Swift libraries, and gym's server Coach closed
+  (Roadmap Coach R-11).
 
 ## §1 Principles
 
@@ -287,16 +287,13 @@ step page and the step form, and a sheet for its answers.
   the phone's copy through `RoadmapDomain`.
 - Its conversations, proposals and receipts are roadmap's synced records, so a conversation begun
   in a browser is the same one on the phone.
-- It ships in the room's first release (R-2) and opens to people when Roadmap Coach opens on the
-  web: once gym's server Coach has closed (Roadmap Coach R-11). Until that day the composer is not
-  shown.
+- Every build carries it, for a person signed in and signed out (R-2, Roadmap Coach R-11).
 - [Roadmap Coach](roadmap-coach.md) specifies it for both surfaces.
-- It is built behind its own build switch, `WM_ROADMAP_COACH_ENABLED`: Debug builds carry it and Release never does, and a
-  Debug launch on a simulator turns it on only with `-roadmap-coach on`; switched off, the room is as without it (11.22a).
-  Its composer, a turn on the engine, a direct write's receipt and Undo, the conversation sheet, New Chat, History, What
+- Its composer, a turn on the engine, a direct write's receipt and Undo, the conversation sheet, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
-  the proposal card, its review on the Graph and in a list, Apply as one act with Undo, and a photo are built too; the step form
-  has no composer.
+  the proposal card, its review on the Graph and in a list, Apply as one act with Undo, and a photo are built too. The New
+  step form has a composer of its own, whose turn fills the form's draft (05.9 to 05.15); the form that edits a step has
+  none.
 
 ## §9 Forms, colour and words
 
@@ -368,7 +365,7 @@ makes it false.
 
 ## §13 Gaps this build closes
 
-- The app's third room, behind a build switch every build turns on (`WM_ROADMAP_ROOM_ENABLED`), shows a roadmap's
+- The app's third room, in every build, shows a roadmap's
   Board, its Graph and a step's page from the phone's copy, writes five gestures on a step, Create
   and Edit from the step form and Complete, Reset and Delete, each with its Undo, and makes, opens, renames and
   deletes a roadmap from the title menu, All Roadmaps and New Roadmap, which starts one blank, from a copied plan or from
@@ -377,7 +374,7 @@ makes it false.
   delete, each as one gesture with its Undo; New Step at a roadmap's cap of steps is refused where it is tapped; and a
   roadmap's kinds are added, named, described, recolored and removed in the Kinds sheet, from the title menu and from
   the step form's *Edit Kinds*. The step form sets a step's name, description and kind, what it requires, what it opens,
-  the links it shares and the roadmap it opens, and has no Coach composer (§8). A step's page holds the person's workspace of
+  the links it shares and the roadmap it opens, and only the New step form has Coach's composer (§8). A step's page holds the person's workspace of
   it, subtasks, a note and links read live from their overlay on the phone's copy, each written by an act of the
   domain, and its History, and its menu has no *Copy Link* but on a reader's cover; the note's
   field sets bold and italic alone, from the system's Format menu on iOS 26. A reader's cover shows what a step's

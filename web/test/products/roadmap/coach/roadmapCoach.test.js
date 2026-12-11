@@ -281,6 +281,25 @@ test('an allowance the service says is used up takes the question back to the fi
   ]);
 });
 
+test('a refusal is said with the allowance its own request carried, though the allowance read after it answers another', async (t) => {
+  const { a, tree } = await sailing(t);
+  const refused = { ...okAllowance, code: 'subject_exhausted', remaining: '0', resetsAt: 1_790_000_000_000 };
+  const later = { ...okAllowance, code: 'subject_exhausted', remaining: '0', resetsAt: 1_795_000_000_000 };
+  const heard = [];
+  const ai = { ...playedAi([async () => ({ failure: { source: 'text', code: 'subject_exhausted', status: 402, admission: 'none', allowance: refused } })]),
+    allowance: async () => { heard.push(['read', later.resetsAt]); return later; } };
+  const { coach } = coachOver(a, ai);
+  coach.enterRoom(await openRoom(t, a, tree));
+  // The allowance is read again once the refusal has come and before the page says it, as Coach opened elsewhere reads it.
+  const withdraw = coach.host.withdraw.bind(coach.host);
+  coach.host.withdraw = async (lease) => { heard.push(['withdraw']); await coach.readAllowance(); return withdraw(lease); };
+  await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await settle(coach);
+  const { refusal, allowance } = coach.getSnapshot();
+  assert.deepEqual({ refusal, allowance, heard }, { refusal: { state: 'allowance', resetsAt: 1_790_000_000_000 }, allowance: refused,
+    heard: [['withdraw'], ['read', 1_795_000_000_000]] });
+});
+
 test('Stop ends a turn stopped before its next call; a turn whose page went away is read back where its round can be, and ended interrupted where it had none; and a turn no write has reached for thirty minutes of server time is ended interrupted', async (t) => {
   const { a, tree, steps } = await sailing(t);
   let stopping = null;

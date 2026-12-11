@@ -31,8 +31,8 @@ and settled, rejected, and marked undone once its Undo took something back (§7)
 web offer Apply and Reject. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
-`turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs: Coach in the room,
-behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
+`turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs in every build,
+signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
@@ -764,6 +764,12 @@ list the draft wears (§6.2). One open form is one conversation, and closing the
   mark does.
 - A running turn's text is written to its message at most once a second, so another tab or device
   sees the answer grow.
+- A turn never stays `running` because a write of its own records was refused. An end the record
+  refuses ends the turn `failed` (`FailTurn`), its state alone, with the mark cleared: its message
+  keeps the text its last write took and none of the words that arrived since, and no calls, receipts
+  or code, so its direct writes stand with no receipt. A withdrawal the record refuses ends the turn
+  the same way, its question kept in the conversation. Where the record refuses that too, the host
+  clears the mark and lets go of the turn, for another device's sweep to end.
 - A turn withdrawn before its answer began is a held delete, held for the 9 s of any roadmap
   delete. An Undo in that time brings back its messages without the turn's mark, which recovery
   follows, so the Coach message reads as `running` until it has stood `TURN_STALE` with no write and
@@ -806,8 +812,8 @@ forgotten by its withdrawal, by the conversation's delete and by its roadmap's, 
 Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message names any more,
 as a conversation deleted on another device leaves (`SweepPictures`).
 
-A Coach message's `calls` and `receipts` are facts, written once with the turn's end, never a sentence and never a word of
-what a call answered (INV-5):
+A Coach message's `calls` and `receipts` are facts, written once with the turn's end, none where the record refused that end
+(§8), never a sentence and never a word of what a call answered (INV-5):
 
 - `calls`: each call the turn made, in order, the context first as the ability `context`: `{ability, treeId, outcome,
   steps?, done?, nodeIds?, fields?}`, `treeId` null for a call about all roadmaps, `outcome` `ok` or the refusal code, and of
@@ -950,6 +956,9 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   an Issue. Whatever throws in an ability's call, the ability, the standing roadmap it reads or the
   room's door, throws out of the tool host, which reports nothing of it; the turn's engine reports
   it once, as `agent-host`, and ends the turn `failed` with `host-fault`, as it does for gym's Coach.
+- A write of the turn's own records that the record refuses, a round, its text, its end or its withdrawal, is reported by
+  the host as `roadmap-coach-turn` with the kind `refusal` and the refusal's code, once a turn however many of its writes
+  are refused, and never also as `agent-host` or a store's failure.
 - A write the device could not store differs by surface: on the web the room's session reports it
   as `roadmap-replica-write` and the tool host answers `roadmap-not-ready`; on the iPhone the room's
   act runner throws it out of the tool host, so the turn ends `failed` with `host-fault`, reported as

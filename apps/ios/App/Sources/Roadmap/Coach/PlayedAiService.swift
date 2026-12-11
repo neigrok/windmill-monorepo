@@ -34,9 +34,10 @@ import WindmillPlatform
     self.allowance = allowance; self.pace = pace
   }
 
-  // The service a launch asks for, none where it plays no service.
-  static func asked(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> PlayedAiService? {
-    guard arguments.contains("-coach-play") else { return nil }
+  // The service a launch asks for (`-coach-play`, as the app's settings read it) with the allowance it names, none where it
+  // plays no service.
+  static func asked(plays: Bool, _ arguments: [String] = ProcessInfo.processInfo.arguments) -> PlayedAiService? {
+    guard plays else { return nil }
     let named = arguments.firstIndex(of: "-coach-allowance").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
     return PlayedAiService(allowance: named.flatMap(Allowance.init(rawValue:)) ?? .ok)
   }

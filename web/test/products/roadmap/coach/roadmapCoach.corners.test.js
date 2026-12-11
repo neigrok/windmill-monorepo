@@ -12,7 +12,9 @@ const { CoachMessage, CoachProposal, CoachThread, CoachWriteFate, EndTurn, OpenT
 const { ApplyProposal, ApplyingRow } = await import('../../../../src/products/roadmap/domain/apply.js');
 const { CreateRoadmap } = await import('../../../../src/products/roadmap/domain/roadmaps.js');
 const { RoadmapScopes } = await import('../../../../src/products/roadmap/domain/roadmapRules.js');
-const { BeginRound, DeleteConversation, RecordWriteFate, StreamTurnText } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
+const { BeginRound, DeleteConversation, ForgetRunningTurn, RecordWriteFate, StreamTurnText } = await import('../../../../src/products/roadmap/domain/turnRecords.js');
+const { HostUnavailable } = await import('../../../../src/platform/agent/turn.js');
+const { RoadmapTurn } = await import('../../../../src/products/roadmap/coach/turnHost.js');
 const { ended, okAllowance, playedAi } = await import('../../../platform/agent/playedAi.js');
 
 const EMPTY = { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [] };
@@ -381,6 +383,116 @@ test('a turn\'s records hold facts alone: no word a call answered, no carry; and
   const after = messageOf(a, turn.coach);
   assert.deepEqual({ later, state: after.state, text: after.text, calls: after.calls, receipts: after.receipts, marks: marks(a) },
     { later: ['unchanged', 'unchanged', 'refused', 'unchanged'], state: 'completed', text: 'It is described.', calls: answer.calls, receipts: answer.receipts, marks: [] });
+});
+
+test('an end its record refuses ends the turn failed, its state alone with its mark cleared, told as its record holds it and reported once; the conversation takes the next question', async (t) => {
+  const { a, tree } = await sailing(t);
+  // Words that wait for the round's next second, so only the end carries the answer, past the 131,072 bytes a message holds.
+  const ai = playedAi([
+    async ({ onText }) => { await onText('x'.repeat(140_000)); return ended('completed', [{ text: 'x' }]); },
+    async ({ onText }) => { await onText('Then tie a bowline.'); return ended('completed', [{ text: 'Then tie a bowline.' }]); },
+  ]);
+  const { coach, told } = coachOver(a, ai, { textEvery: 1_000 });
+  coach.enterRoom(await openRoom(t, a, tree));
+  const turn = await coach.send({ question: 'Tell me everything', about: { treeId: tree } });
+  await settle(coach);
+  const answer = messageOf(a, turn.coach);
+  assert.deepEqual({ state: answer.state, text: answer.text, refusal: answer.refusal, calls: answer.calls, marks: marks(a), fault: coach.getSnapshot().fault,
+    turns: told.events.filter(([name]) => name === 'roadmap_coach_turn').map(([, props]) => [props.state, props.code, props.answerBytes]),
+    reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    state: 'failed', text: '', refusal: null, calls: null, marks: [], fault: 'no-answer', turns: [['failed', 'host-fault', 0]],
+    reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'invalid' }]] });
+  const next = await coach.send({ question: 'And then?', thread: turn.thread });
+  await settle(coach);
+  assert.equal(messageOf(a, next.coach).state, 'completed');
+});
+
+test('an end the record refuses, and its failed after it, lets go of the turn: its mark clears for another device\'s sweep, reported once', async (t) => {
+  const { a, tree } = await sailing(t);
+  const opened = committed(await a.runner.runAct(new OpenTurn({ about: { treeId: tree }, question: 'Stuck?' })));
+  const turn = { thread: new Id(opened.thread, CoachThread), person: new Id(opened.person, CoachMessage), coach: new Id(opened.coach, CoachMessage) };
+  const { coach, told } = coachOver(a, playedAi([]));
+  const lease = new RoadmapTurn({ turn, binding: a.engine.activeBinding() });
+  const seated = coach.host.records.bind(coach.host);
+  const ran = [];
+  // Records that refuse every write of the turn but the mark's.
+  coach.host.records = (binding) => {
+    const records = seated(binding);
+    return { read: (scope, body) => records.read(scope, body), act: async (action) => {
+      ran.push(action.constructor.name);
+      return action instanceof ForgetRunningTurn ? records.act(action) : { kind: 'refused', refusal: { kind: 'other', refused: { code: 'too-large' } } };
+    } };
+  };
+  await assert.rejects(coach.host.end(lease, { state: 'completed', text: 'Done.', truncated: false, code: null }),
+    (error) => error instanceof HostUnavailable && error.reason === 'let-go');
+  assert.deepEqual({ ran, state: messageOf(a, turn.coach).state, marks: marks(a), reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) },
+    { ran: ['EndTurn', 'FailTurn', 'ForgetRunningTurn'], state: 'running', marks: [],
+      reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'too-large' }]] });
+});
+
+test('a text write a pause left that the record refuses is reported once, as the turn\'s refusal and never also as storage', async (t) => {
+  const { a, tree } = await sailing(t);
+  // Words past the 131,072 bytes a message holds, written by the round's next second while the round still runs.
+  const ai = playedAi([async ({ onText }) => {
+    await onText('x'.repeat(140_000));
+    await wait(1_300);
+    return ended('completed', [{ text: 'x' }]);
+  }]);
+  const { coach, told } = coachOver(a, ai, { textEvery: 1_000 });
+  coach.enterRoom(await openRoom(t, a, tree));
+  const turn = await coach.send({ question: 'Tell me everything', about: { treeId: tree } });
+  await settle(coach);
+  assert.deepEqual({ state: messageOf(a, turn.coach).state, marks: marks(a), reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) },
+    { state: 'failed', marks: [], reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'invalid' }]] });
+});
+
+test('a turn refused before its answer began whose taking back the record refuses stands, failed, its state alone with its mark cleared: its question stays in the conversation, its refusal is said, and it is reported once', async (t) => {
+  const { a, tree } = await sailing(t);
+  const allowance = { ...okAllowance, code: 'subject_exhausted', remaining: '0', resetsAt: 1_790_000_000_000 };
+  const { coach, told } = coachOver(a, playedAi([async () => ({ failure: { source: 'text', code: 'subject_exhausted', status: 402, admission: 'none', allowance } })]));
+  coach.enterRoom(await openRoom(t, a, tree));
+  const seated = coach.host.records.bind(coach.host);
+  coach.host.records = (binding) => {
+    const records = seated(binding);
+    const act = records.act.bind(records);
+    records.act = (action) => (action instanceof WithdrawTurn ? Promise.resolve({ kind: 'refused', refusal: { kind: 'other', refused: { code: 'stale' } } }) : act(action));
+    return records;
+  };
+  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await settle(coach);
+  const { refusal, draft, withdrawn } = coach.getSnapshot();
+  const answer = messageOf(a, turn.coach);
+  assert.deepEqual({ person: messageOf(a, turn.person)?.text, state: answer.state, recorded: answer.refusal, marks: marks(a), refusal, draft, withdrawn,
+    turns: told.events.filter(([name]) => name === 'roadmap_coach_turn').map(([, props]) => [props.state, props.code]),
+    reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    person: 'Where do I start?', state: 'failed', recorded: null, marks: [], refusal: { state: 'allowance', resetsAt: 1_790_000_000_000 }, draft: '', withdrawn: null,
+    turns: [['failed', 'subject_exhausted']], reports: [['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
+});
+
+test('a turn whose opening throws after its records opened is taken back; where the record refuses that it stands, failed, its mark cleared, and the refusal is reported once, by the host, and never also as storage', async (t) => {
+  const { a, tree } = await sailing(t);
+  const { coach, told } = coachOver(a, playedAi([]));
+  coach.enterRoom(await openRoom(t, a, tree));
+  const broken = new TypeError('the roadmap could not be read');
+  const open = coach.host.open.bind(coach.host);
+  coach.host.open = async (input) => {
+    coach.host.next.tools.context = () => { throw broken; };
+    return open(input);
+  };
+  const seated = coach.host.records.bind(coach.host);
+  coach.host.records = (binding) => {
+    const records = seated(binding);
+    const act = records.act.bind(records);
+    records.act = (action) => (action instanceof WithdrawTurn ? Promise.resolve({ kind: 'refused', refusal: { kind: 'other', refused: { code: 'stale' } } }) : act(action));
+    return records;
+  };
+  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  await settle(coach);
+  const { fault, draft, withdrawn } = coach.getSnapshot();
+  assert.deepEqual({ person: messageOf(a, turn.person)?.text, state: messageOf(a, turn.coach).state, marks: marks(a), fault, draft, withdrawn,
+    reports: told.reports.map(([kind, operation, , , tags]) => [kind, operation, tags]) }, {
+    person: 'Where do I start?', state: 'failed', marks: [], fault: 'no-answer', draft: '', withdrawn: null,
+    reports: [['TypeError', 'agent-host', { operation: 'agent-host' }], ['TurnRecordRefused', 'roadmap-coach-turn', { failure_kind: 'refusal', code: 'stale' }]] });
 });
 
 test('the earlier conversation a turn carries: its last 24 turns, oldest first, within 24,000 bytes, without the turn\'s own messages and without a turn taken back', async (t) => {

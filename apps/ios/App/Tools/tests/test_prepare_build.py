@@ -118,28 +118,17 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertEqual("production", self.read()["WMTelemetryEnvironment"])
 
 
-class RoadmapRoomSwitchTests(unittest.TestCase):
-    # The Roadmap room ships in every build: the app's setting is YES, no configuration changes it, and the Info.plist
-    # carries it. Every configuration signs with the one entitlements file of its Apple variant, which claims the site's
-    # roadmap addresses.
-    def test_every_build_carries_the_roadmap_room_and_claims_its_links(self):
+class RoadmapBuildSettingsTests(unittest.TestCase):
+    # Every configuration signs with the one entitlements file of its Apple variant, which claims the site's roadmap
+    # addresses.
+    def test_every_build_claims_the_roadmap_links(self):
         app = (Path(__file__).parents[2] / "project.yml").read_text().split("  WindmillWorkoutActivity:\n", 1)[0]
         configs = app.split("      configs:\n", 1)[1].split("    preBuildScripts:\n", 1)[0]
-        self.assertIn('        WM_ROADMAP_ROOM_ENABLED: "YES"\n', app)
-        self.assertNotIn("WM_ROADMAP_ROOM_ENABLED", configs)
-        self.assertIn("        WMRoadmapRoomEnabled: $(WM_ROADMAP_ROOM_ENABLED)\n", app)
         self.assertIn("        CODE_SIGN_ENTITLEMENTS: Tools/Windmill-$(WM_APPLE_SIGN_IN_ENABLED).entitlements\n", app)
         self.assertNotIn("CODE_SIGN_ENTITLEMENTS", configs)
-
-    # Roadmap Coach ships dark inside the room: the app's setting is NO, Debug alone carries it, Release can never turn it on,
-    # and the Info.plist carries it for the launch argument a simulator's Debug build reads.
-    def test_roadmap_coach_is_carried_in_debug_alone(self):
-        app = (Path(__file__).parents[2] / "project.yml").read_text().split("  WindmillWorkoutActivity:\n", 1)[0]
-        debug, release = app.split("        Debug:\n", 1)[1].split("    preBuildScripts:\n", 1)[0].split("        Release:\n", 1)
-        self.assertIn('        WM_ROADMAP_COACH_ENABLED: "NO"\n', app)
-        self.assertIn('          WM_ROADMAP_COACH_ENABLED: "YES"\n', debug)
-        self.assertNotIn("WM_ROADMAP_COACH_ENABLED", release)
-        self.assertIn("        WMRoadmapCoachEnabled: $(WM_ROADMAP_COACH_ENABLED)\n", app)
+        for variant in ("NO", "YES"):
+            entitlements = (Path(__file__).parents[1] / f"Windmill-{variant}.entitlements").read_text()
+            self.assertIn("<string>applinks:windmill.works</string>", entitlements)
 
 
 class ReleaseProjectTests(unittest.TestCase):

@@ -1274,8 +1274,8 @@ struct PullerTests {
     #expect(rig.transport.pulls.last == PullRequest(scopes: [Self.pulled(Rig.scope, Self.live(1)), Self.pulled(Self.tree, nil), Self.pulled(Self.overlay, nil)]))
   }
 
-  // §7.9: a bound replica pulls the products its build carries for its surface, as an iPhone build without the Roadmap room
-  // carries gym and journal of a registry that also composes roadmap.
+  // §7.9: a bound replica pulls the products its build carries for its surface: a build that carries gym and journal of a
+  // registry that also composes roadmap pulls those two.
   @Test func aBoundReplicaPullsOnlyTheProductsItsBuildCarries() async throws {
     let rig = try Rig(account: "A", registry: SyncSchema.registry, carried: ["gym", "journal"])
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(in: Gym.scope, seq: 0), Rig.rows(in: Journal.scope, seq: 0)]))

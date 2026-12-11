@@ -22,8 +22,8 @@ nonisolated struct BoardClock: WallClock {
   }
 }
 
-// A Coach board's clock (Roadmap · iOS 11): the board's moment at launch, running on as the phone's own does, so the turns
-// a board asks one after another are said in their order.
+// The clock of a board whose Coach the launch plays (Roadmap · iOS 11): the board's moment at launch, running on as the
+// phone's own does, so the turns a board asks one after another are said in their order.
 nonisolated struct RunningBoardClock: WallClock {
   let launched = SystemClock().nowMs()
   func nowMs() -> Int64 { BoardClock().nowMs() + SystemClock().nowMs() - launched }
@@ -79,11 +79,8 @@ struct AppSettings {
   let modelServer: Bool
   let appleFixture: String?
   let appleEnabled: Bool
-  // The Roadmap room, its menu row and its sync scopes exist where WM_ROADMAP_ROOM_ENABLED is YES, as every build sets it.
-  let roadmapRoom: Bool
-  // Roadmap Coach in the room exists where the room does, the build carries it (WM_ROADMAP_COACH_ENABLED, Debug alone) and a
-  // simulator's launch says `-roadmap-coach on`: shown to no one until Roadmap Coach opens (roadmap-ios.md §8).
-  let roadmapCoach: Bool
+  // A simulator's Debug launch that plays Coach's AI service inside the app (`-coach-play`, `PlayedAiService`).
+  let playsCoach: Bool
   let scenario: String?
   let report: String?
   let codeFile: String?
@@ -109,13 +106,10 @@ struct AppSettings {
     report = argument("report")
     codeFile = argument("code-file")
     roadmapLink = argument("roadmap-link").flatMap(URL.init(string:))
+    playsCoach = arguments.contains("-coach-play")
     #else
     board = nil; restoreBoard = false; modelServer = false; appleFixture = nil; scenario = nil; report = nil; codeFile = nil; roadmapLink = nil
-    #endif
-    #if DEBUG && targetEnvironment(simulator)
-    let coachAsked = argument("roadmap-coach") == "on"
-    #else
-    let coachAsked = false
+    playsCoach = false
     #endif
     automated = modelServer || scenario != nil
     var info = bundle.infoDictionary ?? [:]
@@ -126,15 +120,10 @@ struct AppSettings {
     #endif
     telemetryInfo = info
     appleEnabled = modelServer || (baseURL != nil && bundle.object(forInfoDictionaryKey: "WMAppleSignInEnabled") as? String == "YES")
-    roadmapRoom = bundle.object(forInfoDictionaryKey: "WMRoadmapRoomEnabled") as? String == "YES"
-    roadmapCoach = roadmapRoom && coachAsked && bundle.object(forInfoDictionaryKey: "WMRoadmapCoachEnabled") as? String == "YES"
   }
 
-  // The registry composes every product; the engine subscribes gym's and journal's scopes, and roadmap's where its room exists.
-  var engineConfig: EngineConfig {
-    let scopes = [Gym.scope, Journal.scope] + (roadmapRoom ? [Roadmap.scope] : [])
-    return EngineConfig(appVersion: "0.2.0", surface: .ios, carried: Set(scopes.compactMap { SyncSchema.registry.product(of: $0) }))
-  }
+  // The engine subscribes every product the registry lists for the iPhone: gym's, journal's and roadmap's scopes.
+  var engineConfig: EngineConfig { EngineConfig(appVersion: "0.2.0", surface: .ios) }
 
   // You's How you sign in footer: what Apple opens, said only where this build offers Apple.
   func signInFooter(_ methods: [SignInMethod]) -> String? {
@@ -164,7 +153,7 @@ final class AppRuntime {
   let store: Store
   let engine: SyncEngine
   let gymBinding: GymBinding
-  // Roadmap Coach's part in a change of seat, where Coach is switched on.
+  // Roadmap Coach's part in a change of seat.
   let roadmapBinding = RoadmapBinding()
   // Gym's and Journal's actions remove at once.
   let runner: ActionRunner
@@ -234,9 +223,9 @@ final class AppRuntime {
     }
     let transport: any SyncTransport
     let boardClock = (settings.board != nil && settings.board?.contains("live-activity") != true) || OfflineFixture.argument != nil
-    // The phone's clock, which the model server reads too: a board's stands still, a Coach board's runs on from launch, and a
-    // board named for a Live Activity keeps the phone's own.
-    let phoneWall: any WallClock = if !boardClock { SystemClock() } else if settings.roadmapCoach { RunningBoardClock() } else { BoardClock() }
+    // The phone's clock, which the model server reads too: a board's stands still, a board whose Coach the launch plays runs
+    // on from launch, and a board named for a Live Activity keeps the phone's own.
+    let phoneWall: any WallClock = if !boardClock { SystemClock() } else if settings.playsCoach { RunningBoardClock() } else { BoardClock() }
     #if DEBUG
     if settings.modelServer {
       // A Coach fixture's account outlives the app, so a launch again (`-restore-board`) is signed in still.
@@ -273,7 +262,7 @@ final class AppRuntime {
     let reach: any Connectivity = connectivity ?? PathConnectivity()
     #endif
     self.connectivity = reach
-    engine = try SyncEngine(config: settings.engineConfig, bindings: [gymBinding] + (settings.roadmapCoach ? [roadmapBinding] : []), store: store, transport: syncTransport ?? transport,
+    engine = try SyncEngine(config: settings.engineConfig, bindings: [gymBinding, roadmapBinding], store: store, transport: syncTransport ?? transport,
                             tokens: tokens,
                             forkGuard: storage.forkGuard, clock: EngineClock(wall: wall ?? phoneWall, sleeper: ContinuousClock()), random: SystemRandom(), connectivity: reach, telemetry: telemetry)
     runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: DeviceZone(), holdRemovals: false)

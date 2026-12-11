@@ -1,5 +1,5 @@
-// Plan, as rows of Account: a plain statement of what the account holds, with each store's Manage or Update payment as its
-// row's control. No row buys or upgrades: the paid line is closed (AGENTS.md).
+// Plan, as rows of Account: what the account holds and, where a state needs it, what its store does next, with each store's
+// Manage or Update payment as its row's control. No row buys or upgrades: the web holds no checkout (AGENTS.md).
 
 import React, { useEffect, useRef } from 'react';
 import { track } from '../../telemetry/beacon.js';
@@ -26,11 +26,12 @@ function statusTag(environment, state, windmillOne) {
   return null;
 }
 
-function singleStatusMeta(governing, now) {
+function singleStatusMeta(governing, windmillOne, now) {
+  const store = storeDisplayName(governing.store);
   if (governing.state === 'active') {
     if (governing.autoRenew === false) {
       const ends = governing.currentPeriod?.end ? shortDayMonth(governing.currentPeriod.end) : '';
-      return ends ? t('shell.plan.renewalOffEnds', { date: ends }) : t('shell.plan.renewalOff');
+      return ends ? t('shell.plan.renewalOffEnds', { date: ends, store }) : t('shell.plan.renewalOff', { store });
     }
     if (isRenewalSlack(governing, now)) {
       const due = governing.nextChargeAt ?? governing.currentPeriod?.end;
@@ -42,13 +43,10 @@ function singleStatusMeta(governing, now) {
     if (date) return t('shell.plan.renewalDue', { date });
     return null;
   }
-  if (governing.state === 'grace') {
-    const until = governing.graceEndsAt ? shortDayMonth(governing.graceEndsAt) : '';
-    return until ? t('shell.plan.paymentRetryingUntil', { date: until }) : t('shell.plan.paymentRetrying');
-  }
+  if (governing.state === 'grace' || (governing.state === 'on_hold' && windmillOne)) return t('shell.plan.paymentRetrying');
   if (governing.state === 'on_hold') {
     const failed = governing.paymentFailedAt ? shortDayMonth(governing.paymentFailedAt) : '';
-    return failed ? t('shell.plan.paymentFailedOn', { date: failed }) : t('shell.plan.paymentFailed');
+    return failed ? t('shell.plan.onHoldOn', { date: failed, store }) : t('shell.plan.onHold', { store });
   }
   if (governing.state === 'paused') {
     const resumes = governing.resumesAt ? shortDayMonth(governing.resumesAt) : '';
@@ -72,7 +70,7 @@ function BilledByRow({ subscription, entry, includeCharge }) {
   const url = manageUrlFor(subscription, entry);
   const needsPayment = entry.state === 'grace' || entry.state === 'on_hold';
   const reason = needsPayment ? 'update_payment' : 'manage';
-  const meta = billedByMeta(entry, includeCharge);
+  const meta = subscription.environment === 'sandbox' ? t('shell.plan.sandbox') : billedByMeta(entry, includeCharge);
   return (
     <Row label={t('shell.plan.billedBy', { store: storeDisplayName(entry.store) })} description={meta} control={url && (
       <ExternalLink
@@ -85,15 +83,22 @@ function BilledByRow({ subscription, entry, includeCharge }) {
   );
 }
 
-// Apple's refund page, a row of its own under the store that bills.
+// Apple's refund page and what a refund ends, a row of its own under the store that bills.
 function RefundsRow() {
   return (
-    <Row label={
+    <Row description={t('shell.plan.refundsLine')} label={
       <ExternalLink href={APPLE_REFUND_URL} onClick={() => track('subscription_refund_help_opened', { store: 'app_store' })}>
         {t('shell.plan.refunds')}
       </ExternalLink>
     } />
   );
+}
+
+// What the account holds where no subscription grants it: Windmill One by itself, or Free.
+function HeldRow({ windmillOne }) {
+  const plan = t('shell.plan.title');
+  if (!windmillOne) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
+  return <Row label={plan} description={t('shell.plan.owner')} control={<Value>{t('shell.plan.windmillOne')}</Value>} />;
 }
 
 export function PlanRows() {
@@ -124,14 +129,16 @@ export function PlanRows() {
   }
 
   const { governing, others = [], environment } = subscription;
-  if (!governing) return <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />;
+  if (!governing) return <HeldRow windmillOne={subscription.windmillOne} />;
 
   const showRefunds = hasProductionAppStoreRefundLink(subscription);
 
   if (others.length > 0) {
     const entries = [governing, ...others];
+    const paysTwice = environment === 'production' && entries.length === 2
+      && entries.every((entry) => entry.state === 'active' && entry.autoRenew !== false);
     return <>
-      <Row label={plan} description={t('shell.plan.multipleSubscriptions', { count: entries.length })}
+      <Row label={plan} description={paysTwice ? t('shell.plan.twice') : t('shell.plan.multipleSubscriptions', { count: entries.length })}
         control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
       {entries.map((entry, index) => (
         <BilledByRow key={entry.subscriptionId ?? index} subscription={subscription} entry={entry} includeCharge />
@@ -141,18 +148,18 @@ export function PlanRows() {
   }
 
   if (governing.state === 'expired' || governing.state === 'revoked') {
-    const endedLabel = governing.state === 'revoked' && governing.endReason === 'refunded'
-      ? t('shell.plan.tagRefunded')
-      : t('shell.plan.tagEnded');
+    const refunded = governing.state === 'revoked' && governing.endReason === 'refunded';
     const endedAt = governing.endedAt ? shortDayMonth(governing.endedAt) : null;
+    const refundedLine = endedAt ? t('shell.plan.refundedOn', { date: endedAt }) : t('shell.plan.refunded');
     return <>
-      <Row label={plan} control={<Value>{t('shell.plan.free')}</Value>} />
-      <Row label={t('shell.plan.windmillOne')} description={endedAt} control={<Tag>{endedLabel}</Tag>} />
+      <HeldRow windmillOne={subscription.windmillOne} />
+      <Row label={t('shell.plan.windmillOne')} description={refunded && !subscription.windmillOne ? refundedLine : endedAt}
+        control={<Tag>{refunded ? t('shell.plan.tagRefunded') : t('shell.plan.tagEnded')}</Tag>} />
     </>;
   }
 
   return <>
-    <Row label={plan} description={singleStatusMeta(governing, now)}
+    <Row label={plan} description={singleStatusMeta(governing, subscription.windmillOne, now)}
       control={<>{statusTag(environment, governing.state, subscription.windmillOne)}<Value>{t('shell.plan.windmillOne')}</Value></>} />
     <BilledByRow subscription={subscription} entry={governing} includeCharge={false} />
     {showRefunds && <RefundsRow />}

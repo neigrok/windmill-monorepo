@@ -22,7 +22,7 @@ final class AppModel {
   let authRetryNow: () -> Date
   let journal: JournalModel
   let gym: GymModel
-  // The Roadmap room's model; none where the build does not carry the room (`AppSettings.roadmapRoom`).
+  // The Roadmap room's model, which reads the runtime's engine; none only for a model made with no runtime, as unit tests make it.
   let roadmap: RoadmapModel?
   let subscription: SubscriptionModel
   // The room in front is the room the next launch opens, whichever door brought it forward.
@@ -44,7 +44,6 @@ final class AppModel {
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
   var keptWork: Bool { runtime?.engine.status.keptWork ?? false }
-  @ObservationIgnored var roadmapWebOpenUnderWay = false
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -130,6 +129,7 @@ final class AppModel {
   @ObservationIgnored var recoveryDue: ContinuousClock.Instant?
   @ObservationIgnored var recoveryDelayMs = Constants.backoffBaseMs
 
+  // Every room, in the order the room menu lists them.
   enum Room: String, CaseIterable {
     case journal, gym, roadmap
     var title: String {
@@ -147,8 +147,6 @@ final class AppModel {
       }
     }
   }
-  // The rooms this build carries, in the order the room menu lists them.
-  var rooms: [Room] { Room.allCases.filter { $0 != .roadmap || roadmap != nil } }
   enum Appearance: String, CaseIterable {
     case light, dark, system
     var title: LocalizedStringResource {
@@ -193,8 +191,7 @@ final class AppModel {
       allowanceReader: runtime?.allowanceReader,
       telemetry: telemetry
     )
-    roadmap = runtime.flatMap { (runtime: AppRuntime) -> RoadmapModel? in
-      guard runtime.settings.roadmapRoom else { return nil }
+    roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
       let (engine, notices) = (runtime.engine, runtime.engine.notices("roadmap"))
       let sync = RoadmapModel.Sync(online: { engine.status.reachable }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
@@ -204,7 +201,8 @@ final class AppModel {
                           role: .owner(RoadmapLinks(sources: RoadmapFixture.sources(runtime, telemetry: telemetry))), sync: sync,
                           clipboard: RoadmapFixture.clipboard(), handedFile: RoadmapFixture.chosenFile, exportFile: RoadmapFixture.exportFile)
     }
-    if let roadmap, let runtime, runtime.settings.roadmapCoach {
+    // Roadmap Coach in the room, in every build, signed in and signed out (roadmap-ios.md §8).
+    if let roadmap, let runtime {
       do {
         let coach = try RoadmapCoach.make(runtime: runtime, telemetry: telemetry)
         coach.room = roadmap
@@ -212,8 +210,7 @@ final class AppModel {
         coach.start()
       } catch { telemetry.failure("roadmap-coach-turn", kind: "unexpected") }
     }
-    let lastRoom = Room(rawValue: preferences.string(forKey: "lastRoom") ?? "") ?? .journal
-    selectedRoom = lastRoom == .roadmap && roadmap == nil ? .journal : lastRoom
+    selectedRoom = Room(rawValue: preferences.string(forKey: "lastRoom") ?? "") ?? .journal
     welcome = preferences.string(forKey: "lastRoom") == nil && (!preferences.bool(forKey: "journalOpened") || preferences.bool(forKey: "roomWelcomeRequired"))
     keepDismissed = preferences.bool(forKey: "keepDismissed")
     appearance = Appearance(preferences: preferences)
@@ -322,19 +319,6 @@ final class AppModel {
   func dismissUpdateFailure() { updateOpenFailed = false }
 
   func openJournal() { openRoom(.journal) }
-  // A room chosen on Where to start?. A build without the Roadmap room opens the roadmap on the web and stays on the screen. Taps still land after the system accepts the open and while the scene turns inactive for the browser, so from the tap until the system refuses the open or the scene is in the background or active again, a further tap on the room does nothing.
-  func openFromStart(_ room: Room, web open: (URL, @escaping (Bool) -> Void) -> Void) {
-    guard room == .roadmap, roadmap == nil else { return openRoom(room) }
-    guard !roadmapWebOpenUnderWay else { return }
-    roadmapWebOpenUnderWay = true
-    choose("open_roadmap_web", screen: "welcome")
-    let origin = runtime?.settings.baseURL ?? URL(string: "https://windmill.works")!
-    open(origin.appending(path: "roadmap")) { [weak self, telemetry] accepted in
-      guard !accepted else { return }
-      self?.roadmapWebOpenUnderWay = false
-      telemetry.failure("open_roadmap_web", kind: "unexpected")
-    }
-  }
   func openYou() { journal.done(); sheet = .you }
   func openWindmillOneBuySheet() {
     guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }
@@ -454,7 +438,6 @@ final class AppModel {
   }
 
   func scenePhaseChanged(_ phase: ScenePhase) {
-    if phase != .inactive { roadmapWebOpenUnderWay = false }
     switch phase {
     case .inactive: if journal.dirty { _ = journal.preserveDraft() }
     case .background: background()
@@ -608,7 +591,7 @@ final class AppModel {
   }
 
   // A roadmap's address on the site the system handed the app (Roadmap on iOS §4): the Roadmap room comes to the front and
-  // follows it. A build without the room, or a phone whose account is changing, opens none.
+  // follows it. A phone whose account is changing opens none.
   func open(roadmapLink url: URL) {
     guard let roadmap, let links = roadmap.links, !editorReadOnly else { return }
     welcome = false

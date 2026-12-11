@@ -2,11 +2,11 @@ import SwiftUI
 import UIKit
 import RoadmapDomain
 
-// The Roadmap room (Roadmap · iOS S.1, S.2, 01.3, 01.5, 01.5b, 01.5c, 02.10, 02.16, 04.5, 04.7, 07.3, 10.5b, 11.22a): one stack,
-// the open roadmap under its name with the switch row, its Board or its Graph, and at the foot the one band over New step,
-// whose long press also offers Paste Steps. All Roadmaps, the public gallery, Activity, a step's page, its note and its
-// History, the list a roadmap is attached from, and each roadmap gone into with its own screens are pushed on the stack;
-// New Roadmap, Share, Set Aside, Paste Steps, the step form, Kinds, the Guide and the system's exporter are its sheets,
+// The Roadmap room (Roadmap · iOS S.1, S.2, 01.3, 01.5, 01.5b, 01.5c, 02.10, 02.16, 04.5, 04.7, 07.3, 10.5b, 11.1): one stack,
+// the open roadmap under its name with the switch row, its Board or its Graph, and at the foot the one band over Coach's
+// composer and New step, whose long press also offers Paste Steps. All Roadmaps, the public gallery, Activity, a step's
+// page, its note and its History, the list a roadmap is attached from, and each roadmap gone into with its own screens are
+// pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, the step form, Kinds, the Guide and the system's exporter are its sheets,
 // and a reader's cover of a roadmap someone else shared stands over it full screen. What the band says is announced and felt once, whichever screen stands over it, and
 // the room offers the band a change of theirs that met one made elsewhere only while it stands before them, on screen
 // in the foreground with no sheet of the shell's over it. While the Graph's Fit stands, the bar, the switch row and the foot are away; while several steps are
@@ -170,14 +170,15 @@ struct RoadmapViews: View {
       else { RoadmapBoard(roadmap: roadmap, open: open) }
     }.underSwitchRow(roadmap, open: open, graph: graph, away: fitted)
       .toolbarVisibility(fitted ? .hidden : .automatic, for: .navigationBar)
-      .roadmapFoot(roadmap, away: fitted) {
+      .roadmapFoot(roadmap, away: fitted, holdsComposer: roadmap.coach != nil) {
         if graph, roadmap.band == nil {
           if let selected = roadmap.selected.flatMap({ open.step($0) }) { GraphStepBar(roadmap: roadmap, row: selected) }
           else if !open.upNext.isEmpty { GraphNextBar(roadmap: roadmap, rows: open.upNext) }
         }
         if footed {
-          // 11.1, 11.2: with Coach, its composer leads the foot and New step stays at its trailing end, leaving while the
-          // composer has the keyboard or a turn runs; without it, New step alone (11.22a).
+          // 11.1, 11.2: Coach's composer leads the foot and New step stays at its trailing end, leaving while the composer
+          // has the keyboard or a turn runs; while Coach's sheet stands, or in a room whose Coach could not be made, New step
+          // stands alone.
           if let coach = roadmap.coach, !coach.sheet {
             HStack(alignment: .bottom, spacing: RoomSpace.related) {
               CoachComposer(coach: coach, entry: .foot, room: roadmap)
