@@ -169,7 +169,8 @@ Each scope kind has the engine's capture command and restore command (K-3), and 
 product inverses, each all or nothing on the evidence the engine builds from the act's receipts:
 
 - `roadmap.undoCreateRoadmap {input: {tree}}` kills a root while its record, its tree scope and
-  its owner's overlay of it are as the creation left them.
+  its owner's overlay of it are as the creation left them, and no step its death would delete
+  points at it.
 - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` and `roadmap.redoCreateSubtree
   {input: {tree, root, step, subtree}}` (R-8, §5).
 
@@ -181,8 +182,10 @@ product inverses, each all or nothing on the evidence the engine builds from the
   and the step's revival writes it back.
 - A roadmap's death, a root's or a subtree's, kills every subtree under it, and the Roadmap Coach
   conversations and proposals about each ([Roadmap Coach](roadmap-coach.md) §9). It also deletes each
-  step of the owner's roadmaps that stay alive whose pointer opened one of those that die; a step
-  inside the dying branch dies with it.
+  present step of the owner's roadmaps that stay alive, standing or hidden, whose pointer opened one
+  of those that die, except a step that owns a subtree, whose subtree is read before its pointer. A step
+  inside the dying branch dies with it. Only a person's delete and the server door's kill delete
+  such steps: an Undo of a creation waits while one points into what it would kill (§5).
 
 ## §5 Gestures and reading
 
@@ -233,14 +236,17 @@ Every gesture is an action on the domain kit, the same in each language.
   What a client writes, the engine's restore commands write back; what the server writes, a
   product inverse does (§4). Undo of a visibility change is the restore of that field, and the
   server writes the branch's reach back. Undo creating a roadmap deletes it while nothing has
-  changed in it since. A product inverse draws nothing on the device until the server answers it:
+  changed in it since and no step elsewhere points at it: an Undo never deletes a step elsewhere,
+  so while one does it changes nothing. A product inverse draws nothing on the device until the server answers it:
   with no connection, such an Undo waits, and the roadmap or subtree stays as it is until then.
   Undo of a kind's delete, or of a present kind's recolour, brings the kind back onto a hue, so it is checked where it is
   asked as a kind made or changed is: while another present kind wears that hue it is refused before anything is
   written, as is the Undo of its Redo. The server refuses no such Undo.
 - **Undo creating a subtree** conditionally clears its step's `branch` and deletes the created
   subtree together, only while both the connection and subtree contents remain unchanged since
-  creation, the owner's marks and workspace in it included. Otherwise it changes neither. Redo
+  creation, the owner's marks and workspace in it included, and no step points at the subtree, its
+  own step included, whose pointer would be read once its `branch` clears. Otherwise it changes
+  neither. Redo
   creates a new subtree under a fresh id and connects it while the step's `branch` is still the
   one Undo cleared; it never revives the deleted subtree. (R-8)
 - **Hidden.** A subtree that does not stand is hidden on every device, the owner's included: it is
