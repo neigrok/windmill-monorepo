@@ -52,6 +52,8 @@ ID byte order.
 | `progress` (`replica.json`) | `progress` with what a read elsewhere tells (`told`) | no |
 | `list` (`replica.json`) | The person's own roots that stand, newest first by `updatedAt`, or by `stampedAt` where no server has received any record of the roadmap, one with neither last, ID byte ties | no |
 | `listing` (`replica.json`) | One roadmap that stands, whoever owns it, as a list shows it, null for one that does not stand: `{id, title, counts, updatedAt, hue}`, `hue` the hue most of its present steps wear as the server's `GET /v1/trees` names it (`dominantKind`), a tie to the hue of the present step of the smallest id, null with no present step or while the device has not read it; `list` rows are the same | no |
+| `openable` (`replica.json`) | What a step of the roadmap `tree` may be pointed at: the person's own roadmaps that stand, each root in `list` order followed by the roadmaps under it, depth first, a roadmap's subtrees in the authored order of the steps that own them, a hidden subtree no row; each `{id, title, parent: {tree, step} \| null, depth, counts, loops}`, `title` as `account` locates it, `counts` as `listing` gives them, and `loops` true where a pointer from a step of `tree` would close a loop: `tree` itself and every roadmap it is reached from, every roadmap above it and every roadmap that opens one of those | no |
+| `openers` (`replica.json`) | What goes with the roadmap `tree` when it dies: for it and every present roadmap under it, the present steps of the person's other standing roadmaps outside that branch whose present pointer opens one of them, `[{tree, steps: [id]}]`, roadmaps in id byte order and steps in authored order; a step that opens a hidden roadmap of the branch counts, as the server deletes it (sync corpus, a roadmap's death) | no |
 
 `readRoadmap` (`roadmaps.js`) reads one roadmap from a device's replica: its tree scope's steps and links as
 `readTree` reads them, absent ones kept, each step with its `rc`, `ru` and the stamp of the subtree it owns;
@@ -145,7 +147,7 @@ note, the names its lines take and its clearing are `landing-actions.json`'s.
 Run from `web`: `node --test test/products/roadmap/domain/corpus.test.js`.
 
 The harness inputs are `{operation, tree, subjects}` for `graph`, `{operation, trees}` for `account` and `list`,
-`{operation, trees, tree: id}` for `guides`, `progress`, `pointers` and `openings`,
+`{operation, trees, tree: id}` for `guides`, `progress`, `pointers`, `openings`, `listing`, `openable` and `openers`,
 `{operation, trees, tree: id, step?}` for `activity`,
 `{operation, id, listed, tree, overlay: {drawn, queued} | null, read}` for `roadmap`, its records engine view records and
 `queued` the overlay's records (`{t, id}`) a queued entry still changes, `{operation, tree, query}` for `board` and
@@ -160,7 +162,8 @@ Optional query fields have the defaults in `reads.js`.
 The read modules are `records.js` (normalized values, authored ordering, the device's landing note, and each
 tree's `TreeIndex`: its raw adjacency by slot and its own marks, derived once per tree), `graph.js` (iterative
 strongly connected components and compact prerequisite/debt closure over a tree's index), `account.js`
-(standing, least-fixed-point completion, effective dates, guides, one tree's openings and the person's list),
+(standing, least-fixed-point completion, effective dates, guides, one tree's openings, the person's list, what a step may be
+pointed at and what goes with a deletion),
 `reads.js` (Board, legend, search, landing facts, Activity and effects), `diagnostics.js` (bounded findings), and `readRoadmap` in
 `roadmaps.js` (a replica's records as the normalized tree). Detailed followed provenance is enumerated on demand.
 A step's state, unmet count and first, followed count and owed count are kept by slot. A step whose parents

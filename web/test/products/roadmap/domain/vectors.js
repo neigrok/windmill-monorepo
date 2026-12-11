@@ -386,6 +386,8 @@ export function runRead(input) {
     if (input.operation === 'openings') return account.openingsOf(input.tree);
     if (input.operation === 'list') return account.list();
     if (input.operation === 'listing') return account.listing(input.tree);
+    if (input.operation === 'openable') return account.openable(input.tree);
+    if (input.operation === 'openers') return account.openersOf(input.tree);
     return input.operation === 'guides' ? account.guides(input.tree) : pointerDiagnostics(account, input.tree);
   }
   const tree = new RoadmapTree(input.tree);

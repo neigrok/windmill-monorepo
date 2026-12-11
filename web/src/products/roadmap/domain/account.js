@@ -290,6 +290,54 @@ export class RoadmapAccount {
     return { id, title: this.locate(id).title, counts: this.counts(id), updatedAt: tree.updatedAt, hue: tree.read === 'loaded' ? tree.wornHue : null };
   }
 
+  // The roadmaps a step of `from` may be pointed at: the person's own that stand, each root in the list's order followed
+  // by the roadmaps under it, depth first, a roadmap's subtrees in the authored order of the steps that own them. `loops`
+  // marks each a pointer from `from` would close a loop with: `from` itself and every roadmap it is reached from.
+  /** @param {string} from */
+  openable(from) {
+    const reached = this.waysBack(from);
+    // The subtrees that stand under each step, by the roadmap that holds the step.
+    /** @type {Map<string,Map<string,string[]>>} */
+    const subtrees = new Map();
+    for (const id of this.trees.keys()) {
+      const { standing, place } = this.locate(id);
+      if (standing !== 'standing' || !place?.parent) continue;
+      const steps = subtrees.get(place.parent.tree) ?? new Map();
+      steps.set(place.parent.step, [...steps.get(place.parent.step) ?? [], id]);
+      subtrees.set(place.parent.tree, steps);
+    }
+    /** @type {{id:string,title:string|null,parent:import('./records.js').Parent|null,depth:number,counts:{done:number,total:number}|null,loops:boolean}[]} */
+    const rows = [];
+    const visit = (/** @type {string} */ id) => {
+      const { title, place } = this.locate(id);
+      rows.push({ id, title, parent: place?.parent ?? null, depth: place?.depth ?? 0, counts: this.counts(id), loops: reached.has(id) });
+      const steps = subtrees.get(id);
+      if (!steps) return;
+      for (const step of this.trees.get(id)?.nodes ?? []) for (const subtree of steps.get(step.id) ?? []) visit(subtree);
+    };
+    for (const { id } of this.list()) visit(id);
+    return rows;
+  }
+
+  // What goes with the roadmap `id` when it dies: for it and every roadmap under it, the present steps of the person's
+  // other roadmaps that stand outside that branch whose pointer opens one of them, roadmaps in id byte order, steps in
+  // authored order.
+  /** @param {string} id */
+  openersOf(id) {
+    const branch = new Set([id]);
+    for (const holder of branch) {
+      for (const tree of this.trees.values()) if (tree.present && tree.parent?.tree === holder) branch.add(tree.id);
+    }
+    return [...this.trees.values()].flatMap((tree) => {
+      if (branch.has(tree.id) || this.locate(tree.id).standing !== 'standing') return [];
+      const steps = tree.nodes.filter((node) => {
+        const pointer = tree.pointers.get(node.id);
+        return node.present && pointer?.present && branch.has(pointer.opens);
+      }).map((node) => node.id);
+      return steps.length ? [{ tree: tree.id, steps }] : [];
+    });
+  }
+
   result() {
     return { trees: [...this.trees].map(([id, tree]) => {
       const location = this.locate(id);
