@@ -197,8 +197,9 @@ export class RoadmapProduct {
 
   // Discovery reads the owner's roadmaps and declares every scope a command or a consequence reads or writes: the
   // branch under a step whose life the intent touches, the branch under a roadmap whose visibility it writes, the scopes
-  // a subtree command plants or uproots, and, for a dying root, the overlays and trees of the steps whose pointer opens
-  // it.
+  // a subtree command plants or uproots, and, for each roadmap that dies, root or subtree, with every roadmap under it,
+  // the overlays and trees of the owner's other roadmaps whose steps' pointers open one of them, and those steps'
+  // branches.
   discoverEffectScopes(ctx, cmd) {
     const account = accountOf(ctx);
     const roadmaps = new Roadmaps(ctx.scopedRows(account, 'tree'));
@@ -236,16 +237,17 @@ export class RoadmapProduct {
       case 'roadmap.undoCreateSubtree':
         declare(input.tree);
         declare(input.subtree);
-        return [...keys];
+        break;
       default:
         break;
     }
-    const deaths = cmd?.name === 'roadmap.undoCreateRoadmap' ? [input.tree] : ctx.deltas.filter((delta) => delta.t === 'tree' && delta.life?.[0] === 'dead').map((delta) => delta.id);
-    const roots = deaths.filter((id) => roadmaps.isAlive(id) && roadmaps.placeOf(id) === null);
-    const lost = new Set(roots.flatMap((id) => [id, ...roadmaps.under(id)]));
+    const deaths = cmd?.name === 'roadmap.undoCreateRoadmap' ? [input.tree]
+      : cmd?.name === 'roadmap.undoCreateSubtree' ? [input.subtree]
+        : ctx.deltas.filter((delta) => delta.t === 'tree' && delta.life?.[0] === 'dead').map((delta) => delta.id);
+    const lost = new Set(deaths.filter((id) => roadmaps.isAlive(id)).flatMap((id) => [id, ...roadmaps.under(id)]));
     for (const tree of [...roadmaps.rows.keys()].filter((id) => roadmaps.isAlive(id) && !lost.has(id)).sort(compareIds)) {
       const overlay = overlayOf(ctx, tree);
-      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && roots.includes(valueOf(pointer, 'opens')));
+      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && lost.has(valueOf(pointer, 'opens')));
       if (!opening.length) continue;
       keys.add(overlay);
       declare(tree);
@@ -410,9 +412,10 @@ export class RoadmapProduct {
     }
   }
 
-  // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps
-  // whose pointer opens it. Roadmap Coach §9: each roadmap that dies so takes the conversations about it, as their own
-  // deaths would, and the proposals about it.
+  // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes each step of the owner's
+  // roadmaps that stay alive whose pointer opens one of those that die; a step inside the dying branch dies with it.
+  // Roadmap Coach §9: each roadmap that dies so takes the conversations about it, as their own deaths would, and the
+  // proposals about it.
   endBranches(ctx, changes, outcome) {
     const account = accountOf(ctx);
     const roadmaps = new Roadmaps(outcome.rows(account, 'tree'));
@@ -425,14 +428,13 @@ export class RoadmapProduct {
         ended.push(id);
       }
     }
-    if (ended.length) outcome.coach(account).endAbout(ended);
-    const roots = deaths.filter((record) => valueOf(record.original, 'parent') == null).map((record) => record.after.id);
-    if (!roots.length) return;
+    if (!ended.length) return;
+    outcome.coach(account).endAbout(ended);
     const standing = outcome.rows(account, 'tree').filter(present).map((row) => row.id).sort(compareIds);
     for (const tree of standing) {
       const overlay = overlayOf(ctx, tree);
       if (!ctx.declared(overlay)) continue;
-      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && roots.includes(valueOf(pointer, 'opens')));
+      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && ended.includes(valueOf(pointer, 'opens')));
       for (const pointer of opening.sort((a, b) => compareIds(a.id, b.id))) {
         const node = outcome.row(`tree:${tree}`, 'node', pointer.id);
         if (node) outcome.kill(`tree:${tree}`, node);
