@@ -469,8 +469,8 @@ public struct RoadmapAccount: Sendable {
   }
 
   // What goes with the roadmap `id` when it dies: for it and every roadmap under it, the present steps of the person's other
-  // roadmaps that stand outside that branch whose pointer opens one of them, roadmaps in id byte order, steps in authored
-  // order.
+  // alive roadmaps outside that branch, standing or hidden, whose pointer opens one of them, roadmaps in id byte order,
+  // steps in authored order. A step that owns a subtree is none of them: its pointer is not read.
   public func openers(of id: String) -> [PointingSteps] {
     var branch: Set<[UInt8]> = [Array(id.utf8)]
     var holders = [id]
@@ -480,9 +480,9 @@ public struct RoadmapAccount: Sendable {
       }
     }
     return trees.compactMap { tree -> PointingSteps? in
-      guard !branch.contains(Array(tree.id.utf8)), locations[tree.id]?.standing == .standing else { return nil }
+      guard !branch.contains(Array(tree.id.utf8)), tree.present else { return nil }
       let steps = tree.nodes.filter { node in
-        guard node.present, let pointer = tree.pointer(on: node.id), pointer.present else { return false }
+        guard node.present, node.branch == nil, let pointer = tree.pointer(on: node.id), pointer.present else { return false }
         return branch.contains(Array(pointer.opens.utf8))
       }.map(\.id)
       return steps.isEmpty ? nil : PointingSteps(tree: tree.id, steps: steps)

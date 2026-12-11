@@ -25,8 +25,9 @@ public struct RoadmapServerRules: ServerRules {
 
   // Discovery reads the owner's roadmaps and declares every scope a command or a consequence reads or writes: the branch
   // under a step whose life the intent touches, the branch under a roadmap whose visibility it writes, the scopes a subtree
-  // command plants or uproots, and, for each roadmap that dies, root or subtree, with every roadmap under it, the overlays
-  // and trees of the owner's other roadmaps whose steps' pointers open one of them, and those steps' branches.
+  // command plants or uproots, and, for each roadmap the intent would kill, root or subtree, with every roadmap under it,
+  // the overlays and trees of the steps that go with them, and those steps' branches: an Undo of a creation reads them to
+  // wait while any stands.
   public func discoverEffectScopes(in context: RuleContext, command: CheckedCommand?) throws -> Set<ScopeKey> {
     let account = context.roadmapScope
     let roadmaps = Roadmaps(context.storedRows("tree", in: account))
@@ -87,13 +88,14 @@ public struct RoadmapServerRules: ServerRules {
     default: context.deltas.filter { $0.key.type == "tree" && $0.life?.state == .dead }.map { Self.name(of: $0.key) }
     }
     let lost = deaths.filter { roadmaps.isAlive($0) }.flatMap { [$0] + roadmaps.under($0) }
-    for tree in roadmaps.ids.filter({ roadmaps.isAlive($0) && !lost.contains($0) }).sorted(by: Self.precedes) {
-      let overlay = context.overlay(of: tree)
-      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: lost) }
-      if opening.isEmpty { continue }
-      keys.insert(overlay)
+    let uprooted = command?.name == "roadmap.undoCreateSubtree"
+      ? RoadmapPlace(tree: command?.input("tree") ?? "", step: command?.input("step") ?? "") : nil
+    let openers = Self.openers(into: lost, of: roadmaps, in: context, uprooted: uprooted, readable: { _ in true },
+                               row: { context.storedRow($0, in: $1) })
+    for (tree, steps) in openers {
+      keys.insert(context.overlay(of: tree))
       declare(tree)
-      for pointer in opening { branch(RoadmapPlace(tree: tree, step: Self.id(of: pointer))) }
+      for step in steps { branch(RoadmapPlace(tree: tree, step: step)) }
     }
     return keys
   }
@@ -220,7 +222,8 @@ public struct RoadmapServerRules: ServerRules {
   }
 
   // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation left
-  // them, the roadmap dies as any root dies (§4's consequences).
+  // them, and no step elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never deletes a
+  // step elsewhere.
   func undoCreateRoadmap(_ tree: String, evidence: Evidence, in context: RuleContext) throws -> CommandOutcome {
     let record = RecordAddress(scope: .product("roadmap"), key: RecordKey("tree", RecordID(tree)))
     guard evidence.unchangedCreatedRecords.contains(where: { $0.record == record }),
@@ -229,12 +232,17 @@ public struct RoadmapServerRules: ServerRules {
     let stored = context.storedRow(record.key, in: context.scope)
     if Self.value(stored, "parent") != nil { throw Refusal("not-a-root") }
     if (context.state.scopes[context.overlay(of: tree)]?.seq ?? 0) > 0 { return Self.skipped("scope-changed", in: context) }
+    let roadmaps = Roadmaps(context.storedRows("tree", in: context.scope))
+    let openers = Self.openers(into: [tree] + roadmaps.under(tree), of: roadmaps, in: context, readable: context.declared.contains,
+                               row: { context.storedRow($0, in: $1) })
+    if !openers.isEmpty { return Self.skipped("scope-changed", in: context) }
     return CommandOutcome(deltas: [try Self.delta(Self.killed(stored), in: context.scope, from: .command, context: context)],
                           detail: InverseOutcome.detail([InverseOutcome(index: 0)]), product: context.product)
   }
 
-  // R-8 Undo of creating a subtree: while the step's `branch` is the act's, and the subtree's record, its tree scope and its
-  // owner's overlay are as the creation left them, the subtree dies and the step's `branch` clears, together.
+  // R-8 Undo of creating a subtree: while the step's `branch` is the act's, the subtree's record, its tree scope and its
+  // owner's overlay are as the creation left them, and no step, the step itself once its `branch` clears included, points at
+  // it, the subtree dies and the step's `branch` clears, together.
   func undoCreateSubtree(_ place: RoadmapPlace, subtree: String, evidence: Evidence, in context: RuleContext) throws -> CommandOutcome {
     let record = RecordAddress(scope: .product("roadmap"), key: RecordKey("tree", RecordID(subtree)))
     guard evidence.ownedFields.contains(where: { $0.target == place.branch }),
@@ -244,6 +252,10 @@ public struct RoadmapServerRules: ServerRules {
     let stored = context.storedRow(record.key, in: context.scope)
     guard Self.value(stored, "parent") == place.json else { throw Refusal(.invalid) }
     if (context.state.scopes[context.overlay(of: subtree)]?.seq ?? 0) > 0 { return Self.skipped("scope-changed", in: context) }
+    let roadmaps = Roadmaps(context.storedRows("tree", in: context.scope))
+    let openers = Self.openers(into: [subtree] + roadmaps.under(subtree), of: roadmaps, in: context, uprooted: place,
+                               readable: context.declared.contains, row: { context.storedRow($0, in: $1) })
+    if !openers.isEmpty { return Self.skipped("scope-changed", in: context) }
     let holder = ScopeKey(.tree(place.tree))
     let step = context.storedRow(RecordKey("node", RecordID(place.step)), in: holder)
     let cleared = Self.written(step, ["branch": [.null, .null]])
@@ -334,9 +346,9 @@ public struct RoadmapServerRules: ServerRules {
     }
   }
 
-  // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes each step of the owner's
-  // roadmaps that stay alive whose pointer opens one of those that die; a step inside the dying branch dies with it.
-  // Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
+  // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes the steps that go with them
+  // (`openers(into:)`); a step inside the dying branch dies with it, and a step that owns a subtree stays. Roadmap Coach §9:
+  // each roadmap that dies so takes the conversations and proposals about it.
   func endBranches(_ changes: [RecordChange], in context: RuleContext, outcome: inout RoadmapOutcome) {
     let account = context.roadmapScope
     let roadmaps = Roadmaps(outcome.rows("tree", in: account))
@@ -351,16 +363,35 @@ public struct RoadmapServerRules: ServerRules {
     }
     outcome.endCoachRecords(about: ended, in: account)
     guard !ended.isEmpty else { return }
-    let standing = outcome.rows("tree", in: account).filter(Self.isPresent).map(Self.id).sorted(by: Self.precedes)
-    for tree in standing {
-      let overlay = context.overlay(of: tree)
-      guard context.declared.contains(overlay) else { continue }
-      let opening = context.storedRows("pointer", in: overlay).filter { Self.isPresent($0) && Self.opens($0, oneOf: ended) }
-        .sorted { Self.precedes(Self.id(of: $0), Self.id(of: $1)) }
+    let openers = Self.openers(into: ended, of: roadmaps, in: context, readable: context.declared.contains,
+                               row: { outcome.row($0, in: $1) })
+    for (tree, steps) in openers {
       let holder = ScopeKey(.tree(tree))
-      for pointer in opening {
-        if let node = outcome.row(RecordKey("node", RecordID(Self.id(of: pointer))), in: holder) { outcome.kill(node, in: holder) }
+      for step in steps {
+        if let node = outcome.row(RecordKey("node", RecordID(step)), in: holder) { outcome.kill(node, in: holder) }
       }
+    }
+  }
+
+  // §4 the steps that go with the roadmaps `lost`: those of the owner's alive roadmaps outside them, standing or hidden,
+  // whose present pointer opens one of them, each present and owning no subtree, whose pointer is not read. `uprooted` is a
+  // step whose subtree the intent takes, read as owning none. Each roadmap whose overlay and tree are `readable`, in id
+  // order, with its steps in id order; `row` reads a step as the caller leaves it.
+  static func openers(into lost: [String], of roadmaps: Roadmaps, in context: RuleContext, uprooted: RoadmapPlace? = nil,
+                      readable: (ScopeKey) -> Bool, row: (RecordKey, ScopeKey) -> JSON?) -> [(tree: String, steps: [String])] {
+    let outside = roadmaps.ids.filter { id in roadmaps.isAlive(id) && !lost.contains { $0.isSameID(as: id) } }.sorted(by: precedes)
+    return outside.compactMap { (tree: String) -> (tree: String, steps: [String])? in
+      let overlay = context.overlay(of: tree)
+      let holder = ScopeKey(.tree(tree))
+      guard readable(overlay), readable(holder) else { return nil }
+      let steps = context.storedRows("pointer", in: overlay).filter { isPresent($0) && opens($0, oneOf: lost) }.map { id(of: $0) }
+        .filter { (step: String) -> Bool in
+          let node = row(RecordKey("node", RecordID(step)), holder)
+          let owns = value(node, "branch") != nil && uprooted != RoadmapPlace(tree: tree, step: step)
+          return isPresent(node) && !owns
+        }
+        .sorted(by: precedes)
+      return steps.isEmpty ? nil : (tree, steps)
     }
   }
 
