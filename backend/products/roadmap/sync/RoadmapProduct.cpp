@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -106,23 +107,47 @@ std::vector<Row> openers(SyncReader& read, const UserId& account, const std::str
   return opening;
 }
 
-// Whether a step opens what its pointer names (D-2): a present step that owns no subtree, its own opening taking
-// precedence over its pointer (C-2).
-bool opensByItsPointer(const std::optional<Row>& step) {
-  return present(step) && !valueOf(step, "branch").isString();
+// The steps of one of the owner's roadmaps that go with a death, the least first, as the reader read them.
+struct GoingWith {
+  std::string tree;
+  std::vector<Row> steps;
+};
+
+// A step of `tree` as a reader of the moment holds it, or none where that reader may not read it.
+using StepIn = std::function<std::optional<Row>(const std::string& tree, const RecordId& step)>;
+
+// §4: the steps that go with the roadmaps `dying`: those of the owner's alive roadmaps outside them, standing or hidden,
+// whose present pointer opens one of them, each present and owning no subtree, as a step that owns one opens it and not
+// its pointer (C-2). `uprooted`, a step whose subtree the same intent clears, is read as owning none.
+std::vector<GoingWith> goingWith(SyncReader& read, const UserId& account, const Roadmaps& roadmaps, const std::set<std::string>& dying,
+                                 const StepIn& stepIn, const std::optional<Place>& uprooted = std::nullopt) {
+  std::vector<GoingWith> found;
+  for (const std::string& tree : roadmaps.ids()) {
+    if (!roadmaps.isAlive(tree) || dying.contains(tree)) continue;
+    GoingWith going{tree, {}};
+    for (const Row& pointer : openers(read, account, tree, dying)) {
+      const std::optional<Row> step = stepIn(tree, pointer.id);
+      const bool clears = uprooted && uprooted->tree == tree && uprooted->step == pointer.id.column();
+      if (present(step) && (clears || !valueOf(step, "branch").isString())) going.steps.push_back(*step);
+    }
+    if (!going.steps.empty()) found.push_back(std::move(going));
+  }
+  return found;
 }
 
-// §4: whether the death of `tree` would delete a step of the owner's other alive roadmaps, one whose pointer opens it or
-// a roadmap under it. An Undo of a creation deletes no step elsewhere: it is skipped while one does.
-bool openedElsewhere(SyncReader& read, const UserId& account, const std::string& tree) {
+// A step as the admission locks it, in a roadmap discovery declared.
+StepIn lockedIn(SyncReader& read) {
+  return [&read](const std::string& tree, const RecordId& step) -> std::optional<Row> {
+    const ScopeKey scope = ScopeKey::tree(tree);
+    return read.declared(scope) ? read.lockIn(scope, "node", step).stored : std::nullopt;
+  };
+}
+
+// §4: whether the death of `tree` takes a step elsewhere (goingWith). An Undo of a creation deletes no step elsewhere:
+// it is skipped while one would go.
+bool openedElsewhere(SyncReader& read, const UserId& account, const std::string& tree, const std::optional<Place>& uprooted = std::nullopt) {
   const Roadmaps roadmaps(read.scanScope(accountOf(account), "tree"));
-  const std::set<std::string> dying = dyingWith(roadmaps, {tree});
-  for (const std::string& holder : roadmaps.ids()) {
-    if (!roadmaps.isAlive(holder) || dying.contains(holder)) continue;
-    for (const Row& pointer : openers(read, account, holder, dying))
-      if (opensByItsPointer(read.lockIn(ScopeKey::tree(holder), "node", pointer.id).stored)) return true;
-  }
-  return false;
+  return !goingWith(read, account, roadmaps, dyingWith(roadmaps, {tree}), lockedIn(read), uprooted).empty();
 }
 
 // The deeds of a binding no activity keeps.
@@ -156,19 +181,18 @@ public:
     for (const std::string& id : roadmaps_.branchOf(tree, step)) declare(id);
   }
 
-  // The deaths of alive roadmaps among `deaths`, a root's or a subtree's, each with every roadmap under it: every other
-  // alive roadmap of the owner's whose overlay holds a pointer opening one that dies, that overlay, and the branches of
-  // those steps.
-  void deaths(const std::vector<std::string>& deaths) {
-    const std::set<std::string> dying = dyingWith(roadmaps_, deaths);
-    if (dying.empty()) return;
-    for (const std::string& tree : roadmaps_.ids()) {
-      if (!roadmaps_.isAlive(tree) || dying.contains(tree)) continue;
-      const std::vector<Row> opening = openers(read_, account_, tree, dying);
-      if (opening.empty()) continue;
-      add(ScopeKey::overlay(account_, tree));
-      declare(tree);
-      for (const Row& pointer : opening) branch(tree, pointer.id.column());
+  // The deaths of alive roadmaps among `deaths`, a root's or a subtree's, each with every roadmap under it: the overlay
+  // and the tree of each roadmap holding steps that go with them (goingWith), as they are stored, and their branches.
+  void deaths(const std::vector<std::string>& deaths, const std::optional<Place>& uprooted = std::nullopt) {
+    const StepIn stored = [this](const std::string& tree, const RecordId& step) -> std::optional<Row> {
+      for (Row& node : read_.scanScope(ScopeKey::tree(tree), "node"))
+        if (node.id == step) return std::move(node);
+      return std::nullopt;
+    };
+    for (const GoingWith& going : goingWith(read_, account_, roadmaps_, dyingWith(roadmaps_, deaths), stored, uprooted)) {
+      add(ScopeKey::overlay(account_, going.tree));
+      declare(going.tree);
+      for (const Row& step : going.steps) branch(going.tree, step.id.column());
     }
   }
 
@@ -592,18 +616,14 @@ private:
       }
     }
     outcome.coach(own).endAbout(ended);
-    const std::set<std::string> dying(ended.begin(), ended.end());
-    const Roadmaps livingOn(outcome.rows(own, "tree"));
+    const StepIn left = [&](const std::string& tree, const RecordId& step) -> std::optional<Row> {
+      const ScopeKey scope = ScopeKey::tree(tree);
+      return ctx.read.declared(scope) ? outcome.row(scope, "node", step) : std::nullopt;
+    };
     std::uint64_t deleted = 0;
-    for (const std::string& tree : livingOn.ids()) {
-      if (!livingOn.isAlive(tree) || !ctx.read.declared(ScopeKey::overlay(account, tree))) continue;
-      for (const Row& pointer : openers(ctx.read, account, tree, dying)) {
-        const ScopeKey scope = ScopeKey::tree(tree);
-        const std::optional<Row> step = outcome.row(scope, "node", pointer.id);
-        if (!opensByItsPointer(step)) continue;
-        outcome.kill(scope, *step);
-        ++deleted;
-      }
+    for (const GoingWith& going : goingWith(ctx.read, account, Roadmaps(outcome.rows(own, "tree")), std::set<std::string>(ended.begin(), ended.end()), left)) {
+      for (const Row& step : going.steps) outcome.kill(ScopeKey::tree(going.tree), step);
+      deleted += going.steps.size();
     }
     if (deleted > 0) labelCurrentWriteCount("openers_deleted", deleted);
   }
@@ -752,15 +772,15 @@ public:
 };
 
 // K-3 roadmap.undoCreateSubtree {input: {tree, step, subtree}, evidence} (R-8): while the step's `branch` is the act's,
-// the subtree's record, its tree scope and its owner's overlay are as the creation left them, and no step elsewhere
-// opens it, the subtree dies and the step's `branch` clears, together.
+// the subtree's record, its tree scope and its owner's overlay are as the creation left them, and no step points at it,
+// the step itself once its `branch` clears included, the subtree dies and the step's `branch` clears, together.
 class RoadmapProduct::UndoCreateSubtree final : public SyncCommand {
 public:
   std::set<ScopeKey> discoverEffectScopes(const CommandCtx& ctx) override {
     Reached reached(ctx.read, ctx.caller.account);
     reached.declare(ctx.args["input"]["tree"].asString());
     reached.declare(ctx.args["input"]["subtree"].asString());
-    reached.deaths({ctx.args["input"]["subtree"].asString()});
+    reached.deaths({ctx.args["input"]["subtree"].asString()}, Place{ctx.args["input"]["tree"].asString(), ctx.args["input"]["step"].asString()});
     return reached.keys();
   }
 
@@ -779,7 +799,7 @@ public:
     if (const std::optional<std::string> skip = evidenceSkip(evidenceReader(ctx), evidence, ctx.epoch)) return CommandOutcome{.detail = inverseDetail(skip)};
     const std::optional<Row> created = ctx.read.lock("tree", RecordId(subtree)).stored;
     if (jcs(valueOf(created, "parent")) != jcs(Place{tree, step}.toJson())) throw Refusal(code::invalid);
-    if (overlaySeq(ctx, subtree) > 0 || openedElsewhere(ctx.read, ctx.caller.account, subtree))
+    if (overlaySeq(ctx, subtree) > 0 || openedElsewhere(ctx.read, ctx.caller.account, subtree, Place{tree, step}))
       return CommandOutcome{.detail = inverseDetail("scope-changed")};
     const ScopeKey holder = ScopeKey::tree(tree);
     const std::optional<Row> node = ctx.read.lockIn(holder, "node", RecordId(step)).stored;
