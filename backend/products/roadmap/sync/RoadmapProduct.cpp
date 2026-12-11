@@ -96,17 +96,6 @@ std::set<std::string> dyingWith(const Roadmaps& roadmaps, const std::vector<std:
   return dying;
 }
 
-// The alive pointers of the owner's overlay of `tree` that open one of `dying`, the least step first.
-std::vector<Row> openers(SyncReader& read, const UserId& account, const std::string& tree, const std::set<std::string>& dying) {
-  std::vector<Row> opening;
-  for (Row& pointer : read.scanScope(ScopeKey::overlay(account, tree), "pointer")) {
-    const Json::Value opens = valueOf(pointer, "opens");
-    if (present(pointer) && opens.isString() && dying.contains(opens.asString())) opening.push_back(std::move(pointer));
-  }
-  std::sort(opening.begin(), opening.end(), [](const Row& a, const Row& b) { return a.id.column() < b.id.column(); });
-  return opening;
-}
-
 // The steps of one of the owner's roadmaps that go with a death, the least first, as the reader read them.
 struct GoingWith {
   std::string tree;
@@ -125,29 +114,28 @@ std::vector<GoingWith> goingWith(SyncReader& read, const UserId& account, const 
   for (const std::string& tree : roadmaps.ids()) {
     if (!roadmaps.isAlive(tree) || dying.contains(tree)) continue;
     GoingWith going{tree, {}};
-    for (const Row& pointer : openers(read, account, tree, dying)) {
+    for (const Row& pointer : read.scanScope(ScopeKey::overlay(account, tree), "pointer")) {
+      const Json::Value opens = valueOf(pointer, "opens");
+      if (!present(pointer) || !opens.isString() || !dying.contains(opens.asString())) continue;
       const std::optional<Row> step = stepIn(tree, pointer.id);
       const bool clears = uprooted && uprooted->tree == tree && uprooted->step == pointer.id.column();
       if (present(step) && (clears || !valueOf(step, "branch").isString())) going.steps.push_back(*step);
     }
+    std::sort(going.steps.begin(), going.steps.end(), [](const Row& a, const Row& b) { return a.id.column() < b.id.column(); });
     if (!going.steps.empty()) found.push_back(std::move(going));
   }
   return found;
 }
 
-// A step as the admission locks it, in a roadmap discovery declared.
-StepIn lockedIn(SyncReader& read) {
-  return [&read](const std::string& tree, const RecordId& step) -> std::optional<Row> {
-    const ScopeKey scope = ScopeKey::tree(tree);
-    return read.declared(scope) ? read.lockIn(scope, "node", step).stored : std::nullopt;
-  };
-}
-
-// §4: whether the death of `tree` takes a step elsewhere (goingWith). An Undo of a creation deletes no step elsewhere:
-// it is skipped while one would go.
+// §4: whether the death of `tree` takes a step elsewhere (goingWith), each step read as the admission locks it in the
+// roadmaps discovery declared. An Undo of a creation deletes no step elsewhere: it is skipped while one would go.
 bool openedElsewhere(SyncReader& read, const UserId& account, const std::string& tree, const std::optional<Place>& uprooted = std::nullopt) {
   const Roadmaps roadmaps(read.scanScope(accountOf(account), "tree"));
-  return !goingWith(read, account, roadmaps, dyingWith(roadmaps, {tree}), lockedIn(read), uprooted).empty();
+  const StepIn locked = [&read](const std::string& holder, const RecordId& step) -> std::optional<Row> {
+    const ScopeKey scope = ScopeKey::tree(holder);
+    return read.declared(scope) ? read.lockIn(scope, "node", step).stored : std::nullopt;
+  };
+  return !goingWith(read, account, roadmaps, dyingWith(roadmaps, {tree}), locked, uprooted).empty();
 }
 
 // The deeds of a binding no activity keeps.
