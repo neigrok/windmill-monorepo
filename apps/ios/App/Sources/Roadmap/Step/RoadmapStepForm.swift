@@ -95,7 +95,8 @@ struct RoadmapStepForm: View {
             }.fontWeight(.semibold).disabled(!draft.commits).accessibilityIdentifier("roadmap-form-commit")
           }
         }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds?.door == .form, inSheet: true) {
+        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds?.door == .form, inSheet: true,
+                     holdsComposer: draft.isNew && roadmap.coach != nil) {
           if draft.isNew, let coach = roadmap.coach, coach.form === draft, !coach.sheet {
             VStack(alignment: .leading, spacing: RoomSpace.related) {
               if let words = coachWords(coach) { CoachWordsSlot(words: words) { coach.sheet = true; draft.answer = nil } }

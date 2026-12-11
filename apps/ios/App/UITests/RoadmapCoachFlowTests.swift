@@ -1,9 +1,10 @@
 import XCTest
 
 // Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug launch
-// plays (`-coach-play`), so no flow calls the AI service: asked from the Board, the Graph, a step's page and a Board row's
-// Ask Coach; a direct write's receipt in the band and its Undo; the thread's History and What Coach Read; the New step form,
-// whose draft Coach fills (05.9 to 05.15); and the room as it is with Coach switched off (11.22a).
+// plays (`-coach-play`), so no flow calls the AI service: asked from the Board, by Send and by the keyboard's return, the
+// Graph, a step's page and a Board row's Ask Coach; a direct write's receipt in the band and its Undo; the thread's History
+// and What Coach Read; the New step form, whose draft Coach fills (05.9 to 05.15); and the room as it is with Coach switched
+// off (11.22a).
 @MainActor final class RoadmapCoachFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -38,6 +39,29 @@ import XCTest
     XCTAssertTrue(app.staticTexts["roadmap-coach-question"].exists)
     element("roadmap-coach-close", in: app).tap()
     XCTAssertTrue(element("roadmap-coach-field", in: app).waitForHittable(timeout: 10), "the composer is back at the room's foot")
+  }
+
+  // 11.1, 11.2: a tap on the field opens Coach, its suggestions over the field and the attach circle beside it, and a question
+  // leaves the field by Send at the foot, then by the keyboard's return in the sheet, on iOS 26 as on iOS 27.
+  func testATappedFieldOpensCoachAndAQuestionLeavesBySendAndByReturn() {
+    let app = launch()
+    let field = element("roadmap-coach-field", in: app)
+    XCTAssertTrue(field.waitForHittable(timeout: 30))
+    field.tap()
+    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForExistence(timeout: 10), "the tap on the field opened Coach")
+    XCTAssertTrue(element("roadmap-coach-suggestion", in: app).waitForExistence(timeout: 10))
+    field.typeText("What’s next?")
+    XCTAssertTrue(app.buttons["roadmap-coach-send"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-coach-send"].tap()
+    XCTAssertTrue(answer(in: app).waitForLabel("Read the wind. It’s open now, and Tie a bowline can wait.", timeout: 30), "Send sent the question")
+    // The field is now the sheet's, at its foot.
+    XCTAssertTrue(field.waitForHittable(timeout: 30))
+    field.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
+    field.typeText("Is this realistic?")
+    app.keyboards.buttons["send"].tap()
+    let asked = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-question", "Is this realistic?")).firstMatch
+    XCTAssertTrue(asked.waitForExistence(timeout: 30), "the keyboard's return sent the question")
   }
 
   func testAQuestionFromTheGraph() {

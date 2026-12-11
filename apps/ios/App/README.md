@@ -256,7 +256,8 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
 one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
-refusing every Apply. A board launched with Coach runs the
+refusing every Apply; a model-server launch that plays no service asks a closed origin, so no fixture or unit test reaches
+the AI service. A board launched with Coach runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
 three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday

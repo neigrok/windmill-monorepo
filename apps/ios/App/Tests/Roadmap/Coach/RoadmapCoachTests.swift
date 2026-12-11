@@ -424,6 +424,18 @@ import WindmillPlatform
     #expect(events(phone, "client_error") == [["operation": "roadmap-coach-turn", "failure_kind": "storage"]])
   }
 
+  // A question from a composer Coach never opened has nothing to ask about: it stays in the field, nothing is written, and
+  // the phone's fault is reported.
+  @Test func aQuestionFromAComposerCoachNeverOpenedStaysAndIsReported() async throws {
+    let phone = try await phone()
+    phone.coach.field = "What’s next?"
+    await phone.coach.send()
+    #expect(try phone.coach.field == "What’s next?" && phone.coach.thread == nil && phone.coach.running == nil && (coachMessages(phone)).isEmpty)
+    #expect(events(phone, "client_error") == [["operation": "roadmap-coach-turn", "failure_kind": "unexpected"]])
+    #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["roadmap-coach-turn": ["failure_kind": "unexpected", "cause": "unopened"]]])
+    #expect(TelemetryPrivacy.properties(["cause": "unopened"])["cause"] != nil)
+  }
+
   @Test func withNoConnectionTheQuestionStaysInTheFieldAndNothingIsWritten() async throws {
     let phone = try await phone(online: false)
     phone.coach.open(in: phone.room, from: .foot)

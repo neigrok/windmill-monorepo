@@ -177,8 +177,8 @@ import WindmillPlatform
     var undoing: [CoachWrite] = []
   }
 
-  // The engine and its ports, which the app builds once Coach is switched on: the AI client keeps the failure a turn's
-  // last request ended in, with the allowance that came beside it.
+  // The engine and its ports: the AI client keeps the failure a turn's last request ended in, with the allowance that came
+  // beside it.
   struct Engine {
     let turn: Turn
     let client: WitnessedAiClient
@@ -351,11 +351,14 @@ import WindmillPlatform
     // taken is not sent, and one added meanwhile goes with it.
     let question = words ?? field
     let picture = words == nil ? self.picture : nil
-    guard running == nil, !holds, !TextSpec.isBlank(question) || picture != nil, question.utf8.count <= RoadmapLimits.questionBytes,
-          let about = thread.flatMap(about(of:)) ?? about else { return }
+    guard running == nil, !holds, !TextSpec.isBlank(question) || picture != nil, question.utf8.count <= RoadmapLimits.questionBytes else { return }
+    // A question from a composer Coach never opened has nothing to ask about: the phone's fault, and the question stays.
+    guard let about = thread.flatMap(about(of:)) ?? about else {
+      return telemetry.failure("roadmap-coach-turn", kind: "unexpected", properties: ["cause": "unopened"])
+    }
     let profile: Profile
     do { profile = try self.profile.profile(seat: seat.kind, about: about.treeId, writes: about.writes, drafting: form != nil) } catch {
-      telemetry.failure("roadmap-coach-turn", kind: "unexpected")
+      telemetry.failure("roadmap-coach-turn", kind: "unexpected", properties: ["cause": "profile"])
       return
     }
     // A photo goes with its question once: the message names it, and this phone keeps it in its row (Roadmap Coach §9).
@@ -941,8 +944,10 @@ import WindmillPlatform
 }
 
 extension RoadmapCoach {
-  // Coach as the app composes it on the room's runner: the engine's turn over roadmap's host, the AI client on the server's
-  // origin, or the service a Debug launch plays, under the account signed in or this phone's installation.
+  // Coach as the app composes it on the room's runner: the engine's turn over roadmap's host, the AI client on the service a
+  // Debug launch plays or else the server's origin, under the account signed in or this phone's installation. A model-server
+  // launch, whose server answers inside the app, and a build with no server origin ask a closed origin, so no fixture or unit
+  // test reaches the AI service.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry) throws -> RoadmapCoach {
     let profile = try CoachProfile()
     let seat = { @MainActor () throws -> Agent.Seat in
@@ -957,7 +962,8 @@ extension RoadmapCoach {
     #else
     let played: (any AiTransport)? = nil
     #endif
-    let transport: any AiTransport = try played ?? Self.network(runtime.settings.baseURL)
+    let origin = runtime.settings.modelServer ? nil : runtime.settings.baseURL
+    let transport: any AiTransport = try played ?? AiURLSessionTransport(origin: origin ?? URL(string: "http://127.0.0.1:1")!, allowLoopbackHTTP: true)
     let engine = runtime.engine
     let credentials = { @MainActor (seat: Agent.Seat) throws -> AiCredentials in
       let installation = try runtime.installation.credentials.read()
@@ -975,11 +981,5 @@ extension RoadmapCoach {
     #endif
     runtime.roadmapBinding.coach = coach
     return coach
-  }
-
-  // The server's origin, plain HTTP on this Mac's own address alone, as a local stack serves it.
-  static func network(_ baseURL: URL?) throws -> any AiTransport {
-    let origin = baseURL ?? URL(string: "https://windmill.works")!
-    return try AiURLSessionTransport(origin: origin, allowLoopbackHTTP: ["127.0.0.1", "localhost"].contains(origin.host ?? ""))
   }
 }
