@@ -3,7 +3,7 @@
 `WindmillPlatform` contains the AI service client and native Coach adapters. It depends on `Agent`
 and the sync API/runtime and imports no product. The package uses MainActor isolation and treats
 warnings as errors; transport DTOs and the URLSession delegate explicitly cross that boundary.
-The App's Roadmap Coach composes these over the room's runner (`App/Sources/Roadmap/Coach/`), behind its switch; the App's gym Coach keeps its own wiring.
+The App's Roadmap Coach composes these over the room's runner (`App/Sources/Roadmap/Coach/`); the App's gym Coach keeps its own wiring.
 
 `ServiceAiClient` holds passes in memory, counts expiry on its local monotonic clock, refreshes
 with sixty seconds left and fences delayed results against a seat generation. `AiURLSessionTransport`

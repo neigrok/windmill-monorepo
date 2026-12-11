@@ -595,7 +595,8 @@ final class RoadmapModel {
   let role: Role
   let sync: Sync
 
-  // Coach in the room, where it is switched on (`AppSettings.roadmapCoach`): the root's, which a roadmap gone into asks too.
+  // Coach in the room: the root's, which a roadmap gone into asks too. A shared roadmap's cover has none, nor a room whose
+  // Coach the app could not make.
   var coach: RoadmapCoach? {
     get { root === self ? ownCoach : root.coach }
     set { ownCoach = newValue }

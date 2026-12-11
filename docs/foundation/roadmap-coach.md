@@ -31,8 +31,8 @@ and settled, rejected, and marked undone once its Undo took something back (§7)
 web offer Apply and Reject. Signed out, the records reach the account at sign-in with the roadmaps they name, and the sign-in
 question on the web and the iPhone counts the conversations (§11). What a turn writes beyond its opening and end, its calls
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
-`turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs: Coach in the room,
-behind a build switch off in Release, runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
+`turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs in every build,
+signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,

@@ -224,10 +224,10 @@ ones steps wear, none where steps wear one hue alone (`filters`); the hue Add Ki
 each part that alone hides it (`BoardReading.reveal`, the domain's `revealing`, which the web's `BoardQuery.revealing`
 reads too), once the phone's copy holds the step, whether the Board then shows a list or nothing left.
 
-`Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which exists only where `-roadmap-coach on` launches a
-simulator's Debug build (`AppSettings.roadmapCoach`, `WM_ROADMAP_COACH_ENABLED`, never in Release): `RoadmapCoach` is the
-room's Coach, its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a
-roadmap gone into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
+`Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which every build carries, signed in and signed out, made with
+the room (`AppModel`) and bound to the engine's change of seat (`RoadmapBinding`): `RoadmapCoach` is the room's Coach,
+its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a roadmap gone
+into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
 recovered by its mark and a turn nobody ends ended stale, holding a question in the field while a turn is read back or the
 seat changes, each direct write offered in the room's band with its Undo, which records the receipt's fate, each turn's
 tool host kept while a write of it can still be undone, the conversation, History and its delete, held with the room's
@@ -257,7 +257,7 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
 one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving`, `heldDelete` or `gone`
 refusing every Apply; a model-server launch that plays no service asks a closed origin, so no fixture or unit test reaches
-the AI service. A board launched with Coach runs the
+the AI service. A board launched with `-coach-play` runs the
 phone's clock, and the model server's with it, on from the board's moment (`RunningBoardClock`), so turns asked one after
 another are said in that order; `-board roadmap-signed-out` is a phone never signed in that holds *Learn to sail* with
 three steps done, and `-board roadmap-coach-history` an account whose other phone had five conversations, today, yesterday
@@ -1696,13 +1696,12 @@ TEST_RUNNER_WM_PLAN_CAPTURE="$CAPTURES/de" xcodebuild test-without-building -xct
 ```
 
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
-of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. They launch with Coach in the room where the
-board draws it, and 12.1 also takes the Board as the room ships, with New step alone at its foot; 12.4 also takes the
-review's Graph, which no board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are
-taken on an iPhone 17; 12.3 also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an
-iPhone SE (3rd generation) zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in
-the simulator's Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after
-which SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
+of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. 12.4 also takes the review's Graph, which no
+board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are taken on an iPhone 17; 12.3
+also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an iPhone SE (3rd generation)
+zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in the simulator's
+Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after which
+SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.
 
 ## TestFlight releases
 

@@ -88,8 +88,6 @@ targets:
         TARGETED_DEVICE_FAMILY: "1"
         WM_SERVER_BASE_URL: https://windmill.works
         WM_APPLE_SIGN_IN_ENABLED: "NO"
-        # Roadmap Coach in the room: Debug builds carry it, and only `-roadmap-coach on` on a simulator turns it on.
-        WM_ROADMAP_COACH_ENABLED: "NO"
         IOS_SENTRY_DSN: ""
         WM_SOURCE_REVISION: ""
         WM_TELEMETRY_ENVIRONMENT: ""
@@ -104,7 +102,6 @@ targets:
       configs:
         Debug:
           CODE_SIGN_IDENTITY: "-"
-          WM_ROADMAP_COACH_ENABLED: "YES"
         Release:
           CODE_SIGN_IDENTITY: Apple Development
           CODE_SIGN_STYLE: Automatic
@@ -140,7 +137,6 @@ targets:
           - CFBundleURLName: works.windmill.workout
             CFBundleURLSchemes: [windmill]
         WMServerBaseURL: $(WM_SERVER_BASE_URL)
-        WMRoadmapCoachEnabled: $(WM_ROADMAP_COACH_ENABLED)
         NSCameraUsageDescription: Take a photo for Coach to read.
         UILaunchScreen:
           UIColorName: shell/canvas

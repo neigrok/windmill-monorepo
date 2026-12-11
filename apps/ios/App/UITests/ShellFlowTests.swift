@@ -148,8 +148,8 @@ import XCTest
     XCTAssertEqual(app.buttons["room-menu"].label, "Roadmap")
   }
 
-  // Roadmap · iOS 01.1 and 11.22a: the account's roadmap on its Board, Done folded, the switch, Find and the Board's
-  // tool live, and New step at the foot.
+  // Roadmap · iOS 01.1: the account's roadmap on its Board, Done folded, the switch, Find and the Board's tool live, and
+  // Coach's composer at the foot with New step at its end.
   func assertLearnToSailBoard(_ app: XCUIApplication, subtitle: String = "3 of 8 done", file: StaticString = #filePath,
                               line: UInt = #line) {
     let locked = app.buttons["roadmap-group-locked"]
@@ -174,6 +174,7 @@ import XCTest
     for control in [app.buttons["Find"], app.buttons["Sort and filter"]] {
       XCTAssertTrue(control.exists && control.isEnabled, file: file, line: line)
     }
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].exists, file: file, line: line)
     XCTAssertTrue(app.buttons["roadmap-new-step"].isEnabled, file: file, line: line)
     XCTAssertFalse(app.tabBars.firstMatch.exists, file: file, line: line)
   }

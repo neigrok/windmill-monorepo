@@ -958,7 +958,7 @@ extension RoadmapCoach {
     let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
                                door: { [weak host] in host?.door ?? "room" })
     #if DEBUG && targetEnvironment(simulator)
-    let played = PlayedAiService.asked()
+    let played = PlayedAiService.asked(plays: runtime.settings.playsCoach)
     #else
     let played: (any AiTransport)? = nil
     #endif

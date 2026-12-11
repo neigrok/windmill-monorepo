@@ -110,11 +110,11 @@ import XCTest
   // keychain empty, as a scenario's launch begins; every band stands ten minutes, so a slow runner cannot outlast an Undo
   // the case takes. Text `copying` names, the app copies itself at launch, as Paste Steps reads it without the system's
   // question.
-  func launch(signedIn account: Int? = 0, coach: Bool = false, copying copied: String? = nil, more: [String] = []) -> XCUIApplication {
+  func launch(signedIn account: Int? = 0, copying copied: String? = nil, more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", account == nil ? "gym-e2e-anonymous-roadmap" : "gym-e2e-roadmap", "-server", server,
                            "-telemetry", "-sentry-dsn", sentry, "-band-stands", "600"]
-      + (account.map { ["-code-file", accounts[$0].session] } ?? []) + (coach ? ["-roadmap-coach", "on"] : []) + more
+      + (account.map { ["-code-file", accounts[$0].session] } ?? []) + more
     app.launchEnvironment["WM_COPIED_STEPS"] = copied
     app.launch()
     let menu = app.buttons["room-menu"]

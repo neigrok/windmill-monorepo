@@ -19,6 +19,24 @@ import SyncTesting
     #expect(AppSettings(arguments: ["app"]).engineConfig.products(of: SyncSchema.registry) == ["gym", "journal", "roadmap"])
   }
 
+  // Roadmap Coach is every build's: a launch with no argument, as a Release build's, makes the room's Coach, and the engine
+  // awaits roadmap's binding as the seat changes, so a sign-in takes the draft typed under the seat before it (Coach D-10).
+  @Test(.timeLimit(.minutes(1))) func aLaunchWithNoArgumentMakesTheRoomsCoachAndTheEngineAwaitsItAtASignIn() async throws {
+    let server = JournalModelTransport(), identity = server.identity(email: "roadmap-coach@example.com")
+    let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+                                 service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
+    defer { try? runtime.tokens.delete(for: identity.account) }
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    let room = try #require(model.roadmap)
+    let coach = try #require(room.coach)
+    #expect(coach.room === room && runtime.roadmapBinding.coach === coach)
+    coach.field = "What’s next?"
+    try await model.signIn(identity)
+    #expect(coach.field.isEmpty)
+  }
+
   // One engine, two runners: a step deleted through roadmap's is held for Undo, and one deleted through the app's is gone.
   @Test func roadmapsRunnerHoldsARemovalWhileTheAppsRunnerRemovesAtOnce() throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)

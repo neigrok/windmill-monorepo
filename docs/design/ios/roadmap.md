@@ -1,8 +1,8 @@
 # Roadmap — iOS
 
-Status: 🚀 In production, in the TestFlight beta, but section 11, Coach in the room, which is 🔨 In dev while Roadmap
-Coach is off in Release. The owner approved every board on 2026-11-21, and the boards redrawn to what the room reads on
-2026-11-23; 01.7, the quests, is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
+Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, which is 🔨 In dev. The owner
+approved every board on 2026-11-21, and the boards redrawn to what the room reads on 2026-11-23; 01.7, the quests, is
+set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
 row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
 *Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
 its matches in their groups and *New Step “…”* where none matches, the Sort and filter menu with its order, its kind
@@ -127,7 +127,7 @@ turn that produces words or a proposal raises the conversation as a `.sheet` at 
 `.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live;
 *History* and *New Chat* are in the sheet's bar. A proposal's card offers *Reject* and *Review*; *Review*
 opens the one review sheet (the diff on the Graph, *Changes* one segment away), and *Apply* exists only
-there. Before Roadmap Coach opens to people the composer is absent and New step stays at the foot.
+there.
 
 ## Rules of the room
 

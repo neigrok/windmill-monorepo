@@ -383,15 +383,15 @@ final class RoadmapCaptures: DesignCapture {
   }
 
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
-  func learnToSail(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = [], copying copied: String? = nil) -> XCUIApplication {
-    let app = launch(board, look, arguments: arguments, copying: copied)
+  func learnToSail(_ look: Look, board: String = "roadmap-learn-to-sail", copying copied: String? = nil) -> XCUIApplication {
+    let app = launch(board, look, copying: copied)
     XCTAssertTrue(app.buttons["roadmap-group-upNext"].waitForExistence(timeout: 30))
     return app
   }
 
   // The page of the last step named, reached from the Board through a row of each page before it.
-  func stepPage(_ steps: [String], _ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
-    let app = learnToSail(look, board: board, arguments: arguments)
+  func stepPage(_ steps: [String], _ look: Look, board: String = "roadmap-learn-to-sail") -> XCUIApplication {
+    let app = learnToSail(look, board: board)
     for step in steps {
       reach(app.roadmapStep(step), app).tap()
       XCTAssertTrue(app.roadmapStepPage(step))
@@ -1353,20 +1353,12 @@ final class RoadmapCaptures: DesignCapture {
 
   // MARK: - Section 12: the largest text, a 320 pt screen and iOS 18
 
-  // Coach in the room, as the boards of section 12 draw it, its turns played by the service a Debug launch plays.
-  static let coached = ["-roadmap-coach", "on", "-coach-play"]
-
-  // 12.1: the Board at rest at the largest text, Coach's composer at its foot; and the Board as the room ships, with New
-  // step alone there. Each row's symbol leads its name, and the bar, the switch row and the foot keep their size.
+  // 12.1: the Board at rest at the largest text, Coach's composer at its foot. Each row's symbol leads its name, and the bar,
+  // the switch row and the foot keep their size.
   func testBoardAtLargestText() {
     captureBoard("12.1-roadmap-board", in: Look.bothAtAX5, settle: 1.5) { look in
-      let app = learnToSail(look, arguments: Self.coached)
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
-      targets([app.buttons["roadmap-find"], app.buttons["roadmap-board-tool"], app.buttons["roadmap-new-step"]])
-      return app
-    }
-    captureBoard("12.1-roadmap-board-without-coach", in: Look.bothAtAX5, settle: 1.5) { look in
       let app = learnToSail(look)
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       targets([app.buttons["roadmap-find"], app.buttons["roadmap-board-tool"], app.buttons["roadmap-new-step"]])
       return app
     }
@@ -1376,7 +1368,7 @@ final class RoadmapCaptures: DesignCapture {
   // over the Coach circle at the foot.
   func testStepPageAtLargestText() {
     captureBoard("12.2-roadmap-step-page", in: Look.bothAtAX5) { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace", arguments: Self.coached)
+      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
       targets([app.buttons["roadmap-complete"], app.buttons["roadmap-coach-circle"]])
       return app
     }
@@ -1410,7 +1402,7 @@ final class RoadmapCaptures: DesignCapture {
     let screen = XCUIApplication(bundleIdentifier: "com.apple.springboard").frame.width
     try XCTSkipUnless(screen == 320, "Board 12.5 needs a 320 pt screen, an iPhone SE (3rd generation) zoomed; this one is \(Int(screen)) pt.")
     captureBoard("12.5-roadmap-board", settle: 1.5) { look in
-      let app = learnToSail(look, board: "roadmap-long-name", arguments: Self.coached)
+      let app = learnToSail(look, board: "roadmap-long-name")
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       targets([app.buttons["roadmap-find"], app.buttons["roadmap-board-tool"], app.buttons["roadmap-new-step"]])
       return app
@@ -1421,7 +1413,7 @@ final class RoadmapCaptures: DesignCapture {
   func testBoardOnIOS18() throws {
     try requireIOS18(board: "12.6")
     captureBoard("12.6-roadmap-board", settle: 1.5) { look in
-      let app = learnToSail(look, arguments: Self.coached)
+      let app = learnToSail(look)
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30))
       return app
     }
@@ -1431,7 +1423,7 @@ final class RoadmapCaptures: DesignCapture {
   func testStepPageOnIOS18() throws {
     try requireIOS18(board: "12.7")
     captureBoard("12.7-roadmap-step-page") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace", arguments: Self.coached)
+      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
       XCTAssertTrue(app.buttons["roadmap-coach-circle"].waitForHittable(timeout: 10))
       return app
     }
@@ -1448,7 +1440,7 @@ final class RoadmapCaptures: DesignCapture {
   func testDeleteQuestionOnIOS18() throws {
     try requireIOS18(board: "12.9")
     captureBoard("12.9-roadmap-step-delete-question") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace", arguments: Self.coached)
+      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
       askDelete(app)
       return app
     }
