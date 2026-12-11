@@ -272,6 +272,17 @@ extension ListedRoadmap {
   var form: JSON { ["id": .string(id), "title": .of(title), "counts": counts?.form ?? .null, "updatedAt": .of(updatedAt), "hue": .of(hue)] }
 }
 
+extension OpenableRoadmap {
+  var form: JSON {
+    let owner: JSON = parent.map { ["tree": .string($0.tree), "step": .string($0.step)] } ?? .null
+    return ["id": .string(id), "title": .of(title), "parent": owner, "depth": JSON(depth), "counts": counts?.form ?? .null, "loops": .bool(loops)]
+  }
+}
+
+extension PointingSteps {
+  var form: JSON { ["tree": .string(tree), "steps": .strings(steps)] }
+}
+
 extension LegendRead {
   var form: JSON {
     let owners: [JSON] = hues.map { ["hue": .string($0.name), "id": .string($0.owner)] }
