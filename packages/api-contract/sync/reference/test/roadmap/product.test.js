@@ -20,6 +20,7 @@ const S = 't_0000000000000002';
 const S2 = 't_0000000000000003';
 const H = 't_0000000000000005';
 const Y = 't_0000000000000004';
+const F = 't_0000000000000007';
 const NEW = 't_00000000000000a1';
 const rowOf = (state, key, t, id) => state.rows[key]?.find((row) => row.t === t && jcs(row.id) === jcs(id));
 const valueAt = (state, key, t, id, field) => rowOf(state, key, t, id)?.f?.[field]?.[0];
@@ -113,10 +114,21 @@ test('a step\'s presence decides the reach of the branch under it, and a root\'s
     [{ inverse: { outcomes: [{ index: 0, s: 'applied' }] } }, 'public', 'public']);
   const partly = named('a revival leaves private a subtree whose own step is absent').expect.state;
   assert.deepEqual([S, S2].map((tree) => reachOf(partly, tree)), ['public', 'private']);
-  const { expect } = named('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it');
+  const { expect } = named('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it or a subtree under it; a step inside its branch that points at it dies with the branch');
   assert.deepEqual([R, S, S2, H, Y].map((tree) => expect.state.scopes[`tree:${tree}`].state), ['dead', 'dead', 'dead', 'dead', 'alive']);
-  assert.deepEqual(['rust', 'gone', 'other'].map((id) => lifeOf(expect.state, `tree:${Y}`, 'node', id)), ['dead', 'alive', 'alive']);
+  assert.deepEqual(['rust', 'gone', 'other'].map((id) => lifeOf(expect.state, `tree:${Y}`, 'node', id)), ['dead', 'alive', 'dead']);
+  assert.deepEqual([lifeOf(expect.state, `tree:${R}`, 'node', 'basics'), lifeOf(expect.state, `tree:${S}`, 'node', 'borrowing')], ['alive', 'alive']);
   assert.equal(expect.state.scopes[`acct:B/overlay/${R}`].state, 'dead');
+});
+
+test('a subtree\'s death, by the server\'s door or an Undo of its creation, deletes each step elsewhere whose pointer opens it or a subtree under it', () => {
+  const door = named('the server\'s door deletes a subtree with every subtree under it, and each step of the owner\'s other roadmaps, the root above it included, whose pointer opens one of them').expect.state;
+  assert.deepEqual([R, S, S2, Y].map((tree) => door.scopes[`tree:${tree}`].state), ['alive', 'dead', 'dead', 'alive']);
+  assert.deepEqual([...['rust', 'gone', 'other'].map((id) => lifeOf(door, `tree:${Y}`, 'node', id)), lifeOf(door, `tree:${R}`, 'node', 'basics')], ['alive', 'alive', 'dead', 'dead']);
+  const undone = named('undoCreateSubtree kills the subtree and deletes each step of the owner\'s other roadmaps whose pointer opens it').expect.state;
+  assert.deepEqual([undone.scopes[`tree:${NEW}`].state, ...['rust', 'other'].map((id) => lifeOf(undone, `tree:${Y}`, 'node', id))], ['dead', 'alive', 'dead']);
+  const uncreated = named('undoCreateRoadmap kills the roadmap and deletes each step of the owner\'s other roadmaps whose pointer opens it').expect.state;
+  assert.deepEqual([uncreated.scopes[`tree:${F}`].state, ...['rust', 'other'].map((id) => lifeOf(uncreated, `tree:${Y}`, 'node', id))], ['dead', 'alive', 'dead']);
 });
 
 test('a change to a step or a kind deleted elsewhere lands present', () => {
