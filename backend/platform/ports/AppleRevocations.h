@@ -26,9 +26,12 @@ struct AppleRevoker {
   virtual AppleRevokeAnswer revoke(const SealedSecret& refreshToken) = 0;
 };
 
-// One revoke a deleted Apple door owes, kept until Apple takes it or the backend gives it up. It holds the sealed token
-// alone: no account, subject or address.
+// One revoke a deleted Apple door owes, kept until Apple takes it or the backend gives it up, 30 days after it was
+// owed, whether or not this process can send it (RetentionStore). It holds the sealed token alone: no account, subject
+// or address.
 struct OwedAppleRevoke {
+  static constexpr std::int64_t kGivenUpAfterMs = 30LL * 24 * 60 * 60 * 1000;
+
   std::int64_t id = 0;
   SealedSecret refreshToken;
   Owed owed;
@@ -42,7 +45,7 @@ struct OwedAppleRevokes {
   virtual std::vector<OwedAppleRevoke> due(std::int64_t nowMs, int limit) = 0;
   // Still owed, as an attempt left it.
   virtual void keep(const OwedAppleRevoke& owed) = 0;
-  // Apple took it, or it was given up: the sealed token goes.
+  // Apple took it: the sealed token goes.
   virtual void settle(std::int64_t id) = 0;
 };
 

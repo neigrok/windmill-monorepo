@@ -2,6 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/domain/OAuth.h"
+#include "platform/ports/AppleRevocations.h"
 #include "platform/ports/Retention.h"
 
 #include <pqxx/pqxx>
@@ -46,6 +47,9 @@ public:
     report.signInLinks = pass.byExpiry("magic_links", "token_hash", "expires_ms", now);
     report.appleTickets = pass.byExpiry("apple_tickets", "token_hash", "expires_ms", now);
     report.accountClosures = pass.byExpiry("account_closures", "operation_id", "expires_ms", now);
+    // Whether or not this process holds the keys to send it.
+    report.appleRevokes = pass.byExpiry(
+        "owed_apple_revokes", "id", "owed_since_ms + " + std::to_string(OwedAppleRevoke::kGivenUpAfterMs), now);
     return report;
   }
 

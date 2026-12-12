@@ -10,12 +10,10 @@
 namespace wm {
 
 // Brings every revoke a deleted Apple door owes to Apple until Apple takes it (AUTH.md, Apple's tokens), on a thread of
-// its own: a pass as soon as an erasure commits, and one a minute, the longest owed first. A revoke owed 30 days is
-// given up after its last attempt, and its sealed token goes. Nothing it logs or reports names an account or a token.
+// its own: a pass as soon as an erasure commits, and one a minute, the longest owed first. Retention gives a revoke up
+// once it has been owed 30 days. Nothing it logs or reports names an account or a token.
 class AppleRevokeSweep final : public OwedSweep<OwedAppleRevoke> {
 public:
-  static constexpr std::int64_t kGiveUpAfterMs = 30LL * 24 * 60 * 60 * 1000;
-
   AppleRevokeSweep(OwedAppleRevokes& owed, AppleRevoker& apple, Clock& clock, OwedPace pace = {});
 
   // Armed a few seconds past boot, then every minute.
@@ -30,7 +28,7 @@ public:
   void pass();
 
 private:
-  // Taken or given up, the row deleted; still owed whatever else Apple answered. The pass goes on either way.
+  // Taken, the row deleted; still owed whatever else Apple answered. The pass goes on either way.
   bool deliver(const OwedAppleRevoke& revoke, Attempt& attempt) override;
 
   OwedAppleRevokes& owed_;

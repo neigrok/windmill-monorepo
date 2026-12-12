@@ -3,6 +3,7 @@
 #include "platform/adapters/oidc/AppleOAuthClient.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgOwedAppleRevokes.h"
+#include "platform/adapters/postgres/PgRetentionStore.h"
 #include "platform/application/WriteObservation.h"
 #include "test/PgTestPool.h"
 #include "test/platform/adapters/oidc/PlayedApple.h"
@@ -160,27 +161,6 @@ TEST(apple_revoke_sweep_settles_what_apple_took_or_never_knew_and_a_short_outage
   CHECK_EQ(lines.reports().requestIds, (std::vector<std::string>{lines.requestIds().at(3)}));
 }
 
-TEST(apple_revoke_sweep_gives_up_a_revoke_owed_thirty_days_and_reports_it_once) {
-  RevokeLines lines;
-  FakeClock clock;
-  FakeOwed owed;
-  FakeApple apple;
-  owed.rows.emplace(1, owedSince(1, clock.at() - 30 * kDay));
-  owed.rows.emplace(2, owedSince(2, clock.at() - 29 * kDay));
-  owed.rows.at(2).owed.reportedAtMs = clock.at() - 10 * kMinute;
-  apple.answers = {{false, "invalid_client"}, {false, "invalid_client"}};
-  AppleRevokeSweep sweep{owed, apple, clock};
-
-  sweep.pass();
-
-  REQUIRE_EQ(owed.rows.size(), std::size_t{1});
-  CHECK_EQ(owed.rows.at(2).owed.attempts, 1);
-  CHECK_EQ(lines.taken(), (std::vector<std::string>{"given-up/warn code=invalid_client", "owed/warn code=invalid_client"}));
-  CHECK_EQ(lines.reports().issues,
-           (std::vector<std::string>{"auth.apple.revoke given-up attempt=1 code=invalid_client"}));
-  CHECK_EQ(lines.reports().requestIds, (std::vector<std::string>{lines.requestIds().at(0)}));
-}
-
 TEST(apple_revoke_sweep_a_store_that_cannot_keep_an_attempt_fails_its_line_and_ends_the_pass) {
   RevokeLines lines;
   FakeClock clock;
@@ -270,6 +250,27 @@ TEST(pg_apple_revoke_the_store_hands_out_what_is_due_oldest_first_and_keeps_and_
   CHECK_EQ(owedAsText(), (std::vector<std::string>{"first-box attempts=1 next=61000 reported=-"}));
   CHECK(store.due(60'999, 10).empty());
   CHECK_EQ(store.due(61'000, 10).size(), std::size_t{1});
+  freshOwed();
+}
+
+TEST(pg_apple_revoke_retention_gives_up_a_revoke_owed_thirty_days_whatever_the_keys) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  freshOwed();
+  const std::int64_t now = wallMs();
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("INSERT INTO owed_apple_revokes (seal_key, refresh_token_sealed, owed_since_ms) VALUES "
+             "('k', 'thirty-days-box', $1), ('k', 'younger-box', $2)",
+             pqxx::params{now - 30 * kDay, now - 30 * kDay + kMinute});
+    txn.commit();
+  }
+  PgRetentionStore store{pgTestPool()};
+
+  const RetentionReport report = store.purge(RetentionWindows{}, now);
+
+  CHECK_EQ(report.appleRevokes, 1);
+  CHECK_EQ(owedAsText(), (std::vector<std::string>{"younger-box attempts=0 next=- reported=-"}));
   freshOwed();
 }
 

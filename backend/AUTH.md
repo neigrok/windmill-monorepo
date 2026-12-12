@@ -241,8 +241,8 @@ bound to the account that signed in on it (`platform/ai_installations/`); pendin
 address and go at their expiry; account-closure receipts retain their narrow result until their 35-day expiry; the
 owed unbind keeps the id alone until the subscription service takes it; the owed Apple revoke keeps the sealed token
 alone, no id, until Apple takes it or 30 days pass.
-The retention sweep collects both expiring kinds. `PgAuthRepositoryTest` inventories every table
-with an account-shaped column and fails on unexpected survivors.
+The retention sweep collects both expiring kinds, and the owed Apple revokes 30 days old. `PgAuthRepositoryTest`
+inventories every table with an account-shaped column and fails on unexpected survivors.
 
 Erasure reaches this database only. Events already forwarded to Amplitude, Sentry's issues and
 logs, Resend's delivery records and database backups keep what they hold until their own retention
@@ -422,8 +422,9 @@ revoke it owes Apple in `owed_apple_revokes`, through a trigger in the deleting 
 with no account id. A door moved to another account (the resolution ladder below) keeps its token and owes nothing.
 `AppleRevokeSweep` posts the token to Apple's `/auth/revoke` as soon as an erasure commits and every minute after, the
 longest owed first, the wait for each doubling from one minute to at most an hour. Apple's 200 and its
-`invalid_grant`, a token it holds no authorization for, settle it; any other answer, or none, keeps it owed; a revoke
-owed 30 days is given up and its token deleted. A revoke never holds up the erasure or the removal that owes it.
+`invalid_grant`, a token it holds no authorization for, settle it; any other answer, or none, keeps it owed. The
+retention sweep gives up a revoke owed 30 days and deletes its token, whether or not the keys to send it are set. A
+revoke never holds up the erasure or the removal that owes it.
 
 An account whose Apple door holds no token — every account that signed in before the server kept them, and every one
 while either key is unset — revokes nothing at erasure, and Windmill stays authorized in that person's Apple Account
@@ -433,8 +434,8 @@ With either key unset the server starts, both Apple doors answer as they do with
 none is revoked; one INFO `apple tokens: kept=no …` line at start says which setting is unset. A key set but malformed —
 a team id or key id that is not ten capital letters and digits, a `.p8` that is not a P-256 key, a seal key that is
 not 32 bytes, or a team id, key id or key set without the other two — refuses to start. A revoke owed while the keys
-were set waits for them. A token sealed under a seal key since replaced cannot be opened: its revoke stays owed as
-`unsealable` and is given up after 30 days.
+were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be opened: its revoke
+stays owed as `unsealable` and is given up after 30 days.
 
 ### The resolution ladder
 
