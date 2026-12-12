@@ -102,7 +102,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     #expect(try JSONSerialization.jsonObject(with: requests[0].body!) as? [String: String] == ["token": "abc_123", "sessionTransport": "bearer"])
   }
 
-  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearer() async throws {
+  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearerAndSendTheAppleCodeOnce() async throws {
     let success = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"body-session","created":true}"#
     let linked = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"linked-session","appleAttached":true}"#
     let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, "")])
@@ -111,7 +111,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     #expect(try await auth.createApple(ticket: ticket).account == "account")
     let identity = try await auth.verifyCode(email: "sam@example.com", code: "482913", appleTicket: ticket)
     #expect(identity.appleAttached && identity.email == "sam@example.com")
-    guard case .attached = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: nil, name: "Sam", token: identity.token) else { Issue.record("Expected attached"); return }
+    guard case .attached = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam", token: identity.token) else { Issue.record("Expected attached"); return }
     #expect(try await auth.signInMethods(token: identity.token) == [SignInMethod(kind: "email", email: "sam@example.com"), SignInMethod(kind: "apple", email: "relay@privaterelay.appleid.com", relay: true)])
     try await auth.removeApple(token: identity.token)
     let requests = AuthWireProtocol.state.withLock { $0.requests }
