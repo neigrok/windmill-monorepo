@@ -7,9 +7,9 @@ import SyncCore
 // Roadmap Coach §8, engine D-3: roadmap's profile for the Coach engine, as plain data. Its words are the contract's files,
 // which the app carries as they are (packages/api-contract/roadmap/coach); its tools are catalog roadmap/1's abilities: the
 // reads, `list_trees` in a conversation about all roadmaps, the direct writes in one about a roadmap of the person's own, and
-// `propose_roadmap_change` in both; or, in a turn asked from the New step form, the reads and `draft_step` alone. The model
-// class, effort, output and limits are §8's. It names no group: the tool host
-// keeps a turn to one proposal a roadmap (§8).
+// `propose_roadmap_change` in both; or, in a turn asked from the New step form, the reads and `draft_step` alone, each strict
+// as the catalog states it, since the AI service takes a tool that does not say as strict. The model class, effort, output and
+// limits are §8's. It names no group: the tool host keeps a turn to one proposal a roadmap (§8).
 struct CoachProfile {
   // The words a turn's model reads (first-content.json and refusals.json beside the prompt).
   struct Words: Decodable {
@@ -67,7 +67,7 @@ struct CoachProfile {
     }
     let tools: [JSON] = offered.map { ability in
       ["name": .string(ability.name), "description": .string(described[ability.name]?.description ?? ""),
-       "input": described[ability.name]?.input ?? ability.input, "countsAsWrite": .bool(ability.kind != .read)]
+       "input": described[ability.name]?.input ?? ability.input, "countsAsWrite": .bool(ability.kind != .read), "strict": .bool(ability.strict)]
     }
     let value: JSON = [
       "name": .string(Self.name), "version": JSON(Self.version), "system": [.string(prompt)],
