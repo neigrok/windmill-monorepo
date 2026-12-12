@@ -33,10 +33,10 @@ std::string refusal(const AppleSettings& settings) {
   return "started";
 }
 
-std::optional<AppleCodeGrant> exchanged(AppleOAuthClient& client, const std::string& code) {
-  auto promise = std::make_shared<std::promise<std::optional<AppleCodeGrant>>>();
+AppleCodeAnswer exchanged(AppleOAuthClient& client, const std::string& code) {
+  auto promise = std::make_shared<std::promise<AppleCodeAnswer>>();
   auto future = promise->get_future();
-  client.exchangeCode(code, [promise](std::optional<AppleCodeGrant> grant) { promise->set_value(std::move(grant)); });
+  client.exchangeCode(code, [promise](AppleCodeAnswer answer) { promise->set_value(std::move(answer)); });
   if (future.wait_for(std::chrono::seconds(15)) != std::future_status::ready) throw std::runtime_error("no answer");
   return future.get();
 }
@@ -119,8 +119,10 @@ TEST(apple_exchange_redeems_a_code_for_the_subject_its_identity_and_the_refresh_
   const auto client = AppleOAuthClient::configure(settings);
   const SecretSeal seal{settings.tokenSealKey};
 
-  const std::optional<AppleCodeGrant> grant = exchanged(*client, "played-code");
+  const AppleCodeAnswer answer = exchanged(*client, "played-code");
+  const std::optional<AppleCodeGrant>& grant = answer.grant;
 
+  CHECK_EQ(answer.answer, std::string("granted"));
   REQUIRE(grant);
   CHECK_EQ(grant->subject, std::string("001234.played-subject.0001"));
   REQUIRE(grant->refreshToken);
@@ -148,37 +150,38 @@ TEST(apple_exchange_redeems_a_code_for_the_subject_its_identity_and_the_refresh_
   CHECK_EQ(stringClaim(*secretClaims, "aud"), std::string("https://appleid.apple.com"));
 }
 
-TEST(apple_exchange_keeps_no_token_without_the_seal_and_grants_nothing_for_another_client_or_a_refusal) {
+TEST(apple_exchange_keeps_no_token_without_the_seal_and_grants_nothing_for_another_client_or_a_refusal_saying_why) {
   PlayedApple apple;
   Json::Value noAddress = claims("com.example.windmill");
   noAddress.removeMember("email");
   apple.answer({tokenReply(claims("com.example.windmill"), "played-refresh-token"),
                 tokenReply(noAddress, "played-refresh-token"),
                 tokenReply(claims("com.example.another"), "played-refresh-token"),
-                PlayedApple::reply(400, R"({"error":"invalid_grant"})"), PlayedApple::reply(200, "PRIVATE_NOT_JSON")});
+                PlayedApple::reply(400, R"({"error":"invalid_grant"})"), PlayedApple::reply(503, ""),
+                PlayedApple::reply(200, "PRIVATE_NOT_JSON")});
   AppleSettings unsealed = keptSettings(apple.origin());
   unsealed.tokenSealKey.clear();
   const auto withoutSeal = AppleOAuthClient::configure(unsealed);
   const auto kept = AppleOAuthClient::configure(keptSettings(apple.origin()));
 
-  const std::optional<AppleCodeGrant> notKept = exchanged(*withoutSeal, "played-code");
-  const std::optional<AppleCodeGrant> addressless = exchanged(*kept, "played-code");
-  const std::optional<AppleCodeGrant> foreign = exchanged(*kept, "played-code");
-  const std::optional<AppleCodeGrant> refused = exchanged(*kept, "played-code");
-  const std::optional<AppleCodeGrant> garbled = exchanged(*kept, "played-code");
+  const AppleCodeAnswer notKept = exchanged(*withoutSeal, "played-code");
+  const AppleCodeAnswer addressless = exchanged(*kept, "played-code");
+  std::vector<std::string> refusals;
+  for (int asked = 0; asked < 4; ++asked) {
+    const AppleCodeAnswer refused = exchanged(*kept, "played-code");
+    refusals.push_back(refused.answer + (refused.grant ? " granted" : " none"));
+  }
 
-  REQUIRE(notKept);
-  CHECK_EQ(notKept->refreshToken, std::nullopt);
-  REQUIRE(notKept->identity);
-  CHECK_EQ(notKept->identity->appleRefreshToken, std::nullopt);
-  REQUIRE(addressless);
-  CHECK_EQ(addressless->subject, std::string("001234.played-subject.0001"));
-  CHECK(addressless->refreshToken.has_value());
-  CHECK_EQ(addressless->identity, std::nullopt);
-  CHECK_EQ(foreign, std::nullopt);
-  CHECK_EQ(refused, std::nullopt);
-  CHECK_EQ(garbled, std::nullopt);
-  CHECK_EQ(apple.requests().size(), std::size_t{5});
+  REQUIRE(notKept.grant);
+  CHECK_EQ(notKept.grant->refreshToken, std::nullopt);
+  REQUIRE(notKept.grant->identity);
+  CHECK_EQ(notKept.grant->identity->appleRefreshToken, std::nullopt);
+  REQUIRE(addressless.grant);
+  CHECK_EQ(addressless.grant->subject, std::string("001234.played-subject.0001"));
+  CHECK(addressless.grant->refreshToken.has_value());
+  CHECK_EQ(addressless.grant->identity, std::nullopt);
+  CHECK_EQ(refusals, (std::vector<std::string>{"bad-reply none", "invalid_grant none", "503 none", "bad-reply none"}));
+  CHECK_EQ(apple.requests().size(), std::size_t{6});
 }
 
 TEST(apple_revoke_sends_the_opened_refresh_token_and_reads_each_answer_as_a_bounded_word) {

@@ -474,8 +474,9 @@ void AuthApi::apple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) 
 
   apple_->exchangeCode(
       code, observedHttpCallback(req, [auth = auth_, secure = secureCookies_, scopes = cookieScopes_, name, caller = caller.user, ctx,
-             callback = std::move(callback)](std::optional<AppleCodeGrant> grant) mutable {
-        respondApple(*auth, secure, scopes, grant ? grant->identity : std::nullopt, name, caller, ctx, callback);
+             callback = std::move(callback)](AppleCodeAnswer exchanged) mutable {
+        respondApple(*auth, secure, scopes, exchanged.grant ? exchanged.grant->identity : std::nullopt, name, caller,
+                     ctx, callback);
       }));
 }
 
@@ -504,7 +505,8 @@ void AuthApi::appleNative(const drogon::HttpRequestPtr& req, HttpCallback&& call
     return;
   }
   // The identity is the verified token's. Its code, redeemed after, only brings the refresh token Apple granted the
-  // same subject, kept sealed beside the door; a code Apple refuses, or one granted to another subject, keeps none.
+  // same subject, kept sealed beside the door; a code Apple refuses or leaves unanswered, or one granted to another
+  // subject, keeps none, and the warning says which.
   appleNative_->verify(token, nonce,
       observedHttpCallback(req, [req, apple = apple_, code, auth = auth_, secure = secureCookies_, scopes = cookieScopes_,
        name, caller = caller.user, ctx, callback = std::move(callback)](std::optional<ProviderIdentity> identity) mutable {
@@ -513,9 +515,11 @@ void AuthApi::appleNative(const drogon::HttpRequestPtr& req, HttpCallback&& call
           return;
         }
         apple->exchangeCode(code, observedHttpCallback(req, [auth, secure, scopes, name, caller, ctx,
-            identity = *identity, callback = std::move(callback)](std::optional<AppleCodeGrant> grant) mutable {
-          if (grant && grant->subject == identity.subject) identity.appleRefreshToken = grant->refreshToken;
-          else LOG_WARN << "apple native: the authorization code granted no token for the signed subject, none is kept";
+            identity = *identity, callback = std::move(callback)](AppleCodeAnswer exchanged) mutable {
+          const bool forSubject = exchanged.grant && exchanged.grant->subject == identity.subject;
+          if (forSubject) identity.appleRefreshToken = exchanged.grant->refreshToken;
+          else LOG_WARN << "apple native: the authorization code granted no token for the signed subject, none is kept "
+                        << "(cause=" << (exchanged.grant ? std::string("another-subject") : exchanged.answer) << ")";
           respondApple(*auth, secure, scopes, identity, name, caller, ctx, callback);
         }));
       }));

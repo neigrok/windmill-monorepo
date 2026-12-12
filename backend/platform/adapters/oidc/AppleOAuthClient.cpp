@@ -118,6 +118,16 @@ std::string appleError(const std::string& body) {
   return words.count(word) ? word : "400";
 }
 
+// Why Apple's reply to a call is no 200, in one bounded word: why no answer came, Apple's error word for a 400, or the
+// status.
+std::string refusalWord(drogon::ReqResult result, const drogon::HttpResponsePtr& response) {
+  if (result != drogon::ReqResult::Ok) return unansweredWord(result);
+  if (!response) return "bad-reply";
+  const int status = static_cast<int>(response->getStatusCode());
+  if (status != 400) return std::to_string(status);
+  return appleError(std::string(response->getBody()));
+}
+
 // What an Apple id_token grants, or nullopt when it is malformed or minted for another client. `sub` is Apple's stable
 // per-app key for this human and the only field allowed to resolve an account on its own; the identity comes with it
 // only when the token carries a verified address.
@@ -244,16 +254,15 @@ std::string AppleOAuthClient::clientSecret() const {
   return signingInput + "." + base64Url(signature);
 }
 
-void AppleOAuthClient::exchangeCode(const std::string& code,
-                                    std::function<void(std::optional<AppleCodeGrant>)> done) {
+void AppleOAuthClient::exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done) {
   if (!configured()) {
-    done(std::nullopt);
+    done(AppleCodeAnswer{std::nullopt, "unconfigured"});
     return;
   }
   const std::string secret = clientSecret();
   if (secret.empty()) {
     LOG_ERROR << "Apple client secret could not be signed — check APPLE_PRIVATE_KEY";
-    done(std::nullopt);
+    done(AppleCodeAnswer{std::nullopt, "unsigned"});
     return;
   }
 
@@ -270,20 +279,22 @@ void AppleOAuthClient::exchangeCode(const std::string& code,
       [client, clientId, seal, call, done = std::move(done)](drogon::ReqResult result,
                                                              const drogon::HttpResponsePtr& resp) mutable {
         if (!call.succeeded(result, resp)) {
-          done(std::nullopt);
+          done(AppleCodeAnswer{std::nullopt, refusalWord(result, resp)});
           return;
         }
+
         const std::optional<Json::Value> body = parseWhole(std::string(resp->getBody()));
         const bool object = body && body->isObject();
         std::optional<AppleCodeGrant> grant = object ? grantFrom(stringClaim(*body, "id_token"), clientId) : std::nullopt;
         if (!grant) {
-          done(std::nullopt);
+          done(AppleCodeAnswer{std::nullopt, "bad-reply"});
           return;
         }
+
         const std::string refreshToken = stringClaim(*body, "refresh_token");
         if (seal && !refreshToken.empty()) grant->refreshToken = seal->seal(refreshToken);
         if (grant->identity) grant->identity->appleRefreshToken = grant->refreshToken;
-        done(std::move(grant));
+        done(AppleCodeAnswer{std::move(grant), "granted"});
       },
       10.0);
 }
@@ -301,13 +312,10 @@ AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
   VendorCall call("apple", "revoke");
   const auto [result, response] = client->sendRequest(formPost("/auth/revoke", form), 10.0);
   call.succeeded(result, response);
-  if (result != drogon::ReqResult::Ok) return {false, unansweredWord(result)};
-  if (!response) return {false, "bad-reply"};
-  const int status = static_cast<int>(response->getStatusCode());
-  if (status == 200) return {true, "revoked"};
-  if (status != 400) return {false, std::to_string(status)};
-  const std::string error = appleError(std::string(response->getBody()));
-  return {error == "invalid_grant", error};
+  if (result == drogon::ReqResult::Ok && response && response->getStatusCode() == drogon::k200OK)
+    return {true, "revoked"};
+  const std::string refusal = refusalWord(result, response);
+  return {refusal == "invalid_grant", refusal};
 }
 
 AppleIdentityTokenVerifier::AppleIdentityTokenVerifier(bool enabled, std::string clientId, std::string origin)

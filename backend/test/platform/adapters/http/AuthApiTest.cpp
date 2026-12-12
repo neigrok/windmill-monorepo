@@ -50,19 +50,19 @@ struct FakeAppleVerifier : AppleIdentityVerifier {
 };
 
 // Apple's token endpoint as the native door redeems a code at it: keeping tokens, unless built without a seal, and
-// answering every code with `grant`.
+// answering every code with `answer`.
 struct FakeAppleCodes : AppleOAuthClient {
   explicit FakeAppleCodes(bool sealed)
       : AppleOAuthClient("com.example.windmill", "", "", "",
                          sealed ? std::optional<SecretSeal>(SecretSeal{"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"})
                                 : std::nullopt) {}
-  std::optional<AppleCodeGrant> grant =
-      AppleCodeGrant{"apple-subject", SealedSecret{"630dcd2966c43366", "first-box"}, std::nullopt};
+  AppleCodeAnswer answer{AppleCodeGrant{"apple-subject", SealedSecret{"630dcd2966c43366", "first-box"}, std::nullopt},
+                         "granted"};
   std::vector<std::string> codes;
   bool configured() const override { return true; }
-  void exchangeCode(const std::string& code, std::function<void(std::optional<AppleCodeGrant>)> done) override {
+  void exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done) override {
     codes.push_back(code);
-    done(grant);
+    done(answer);
   }
 };
 
@@ -890,7 +890,7 @@ TEST(auth_native_apple_keeps_the_sealed_token_a_code_brings_for_the_signed_subje
   const auto created = call(h, &AuthApi::appleCreate, request(drogon::Post, "/v1/auth/apple/create",
       R"({"appleTicket":")" + ticket + "\"}"));
   const auto afterCreate = h.authRepo.appleRefreshTokens;
-  apple->grant->refreshToken = SealedSecret{"630dcd2966c43366", "second-box"};
+  apple->answer.grant->refreshToken = SealedSecret{"630dcd2966c43366", "second-box"};
   const auto again = call(h, &AuthApi::appleNative, request(drogon::Post, "/v1/auth/apple/native",
       R"({"identityToken":"second-token","nonce":"fresh-nonce","authorizationCode":"second-code"})"));
 
@@ -944,8 +944,8 @@ TEST(auth_native_apple_signs_in_as_before_keeping_no_token_for_a_refused_foreign
         ProviderIdentity{Provider::apple, "apple-subject", Email{"sam@example.com"}, "", true, false}, account));
     auto verifier = std::make_shared<FakeAppleVerifier>();
     auto apple = std::make_shared<FakeAppleCodes>(body.find("unkept-code") == std::string::npos);
-    if (body.find("refused-code") != std::string::npos) apple->grant.reset();
-    if (body.find("foreign-code") != std::string::npos) apple->grant->subject = "another-subject";
+    if (body.find("refused-code") != std::string::npos) apple->answer = AppleCodeAnswer{std::nullopt, "invalid_grant"};
+    if (body.find("foreign-code") != std::string::npos) apple->answer.grant->subject = "another-subject";
     h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr, kApp, apple,
                                       verifier);
 

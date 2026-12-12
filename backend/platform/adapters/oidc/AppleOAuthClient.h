@@ -40,6 +40,14 @@ struct AppleCodeGrant {
   std::optional<ProviderIdentity> identity;
 };
 
+// Apple's answer to an authorization code: its grant, `granted`; or none, and why in one bounded word that names no
+// part of the reply: `unconfigured`, `unsigned`, why no answer came (`timeout`, `unreachable`, ...), Apple's error
+// word for a 400, another status, or `bad-reply` for a body that grants no subject to this client.
+struct AppleCodeAnswer {
+  std::optional<AppleCodeGrant> grant;
+  std::string answer;
+};
+
 // Windmill as an OAuth client to Apple: an authorization code redeemed at Apple's token endpoint, and a person's refresh
 // token revoked at its revoke endpoint once their Apple door goes. Apple's client_secret is a short-lived ES256 JWT
 // signed with the team's .p8 key, minted per call. Without the client id, team, key id and key, configured() is false;
@@ -71,7 +79,7 @@ public:
   }
   bool keepsTokens() const { return configured() && seal_.has_value(); }
 
-  virtual void exchangeCode(const std::string& code, std::function<void(std::optional<AppleCodeGrant>)> done);
+  virtual void exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done);
   // Blocks for Apple's answer, so never on this client's own loop: the revoke sweep's thread calls it.
   AppleRevokeAnswer revoke(const SealedSecret& refreshToken) override;
 
