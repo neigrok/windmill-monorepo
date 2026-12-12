@@ -41,6 +41,11 @@ import SyncCore
     #expect(form.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "draft_step"])
     #expect(form.tools.filter(\.countsAsWrite).map(\.name) == ["draft_step"])
     #expect(profile.context(draft: ["label": "Reef"]) == profile.words.contextLeads.newStep + "\n" + #"{"label":"Reef"}"#)
+    // Each tool says strict as the catalog states it: the AI service takes a tool that does not say as strict, and the provider
+    // refuses a request whose strict tools carry more than 24 optional parameters, as these ten do.
+    for offered in [roadmap, every, read, form] {
+      #expect(offered.tools.map(\.strict) == offered.tools.map { tool in Catalog.roadmap.abilities.first { $0.name == tool.name }?.strict })
+    }
   }
 
   @Test func theEarlierConversationIsItsMarkerThenTheMessagesInCanonicalFormEachUnderItsSpeaker() throws {
