@@ -18,7 +18,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
-  - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned buffer.
+  - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`.
     `Canonical::compare_record_ids` is the bytewise order records take by their ids.
   - `limits`: every constant `constants.json` holds, with durations as `std::time::Duration`, sizes as
     `ByteCount` and counts as `usize`, and the library's own bounds. A duration drops the corpus
@@ -33,15 +33,17 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - product, for a product's server rules, which that product's own server runs, never the library
     (S-2).
 
-  `corpus` reads each file once into a `Document` (vectors, constants, or a `.jsonl` script),
-  `names` holds `CorpusPath` and `VectorName`, `roles` reads the README's role table, `runner` holds
-  the runners and the answers of a run, `ledger` holds the standings and judges the runs, `families`
-  holds one runner per claimed family, and `errors` holds `CorpusError`.
+  `corpus` reads each file once into a `Document` (vectors, constants, or a `.jsonl` script).
+  `names` holds `CorpusPath` and `EntryName`, the name of a file's entry: a vector, or a constant of
+  `constants.json`. `roles` reads the README's role table. `runner` holds the runners and their runs,
+  each of which judges its own answers. `ledger` holds the standings and reconciles them with the files
+  and roles. `findings` holds `Finding`, `families` holds one runner per claimed family, and `errors`
+  holds `CorpusError`.
   The corpus README's role table is input: client holds exactly the client-role files, and the other
-  standings hold only all-role and server-role files. A runner only answers; the ledger compares each
+  standings hold only all-role and server-role files. A family only answers; its run compares each
   answer with the file's `expect` by JCS. The test fails on a corpus file with no standing, a standing
   for a file that is gone, a file the role table gives no single role, a standing outside its file's
-  role, and a claimed vector that is unanswered, answered twice or answered differently. Claimed:
+  role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
   `constants.json` and `jcs/`.
 
 ## Crates

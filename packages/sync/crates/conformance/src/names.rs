@@ -12,9 +12,9 @@ impl CorpusPath {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct VectorName(String);
+pub struct EntryName(String);
 
-impl VectorName {
+impl EntryName {
     pub fn new(name: &str) -> Self {
         Self(name.into())
     }

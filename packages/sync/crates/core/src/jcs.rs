@@ -10,13 +10,10 @@ pub struct Canonical(String);
 
 impl Canonical {
     pub fn new(value: &Json) -> Self {
-        let mut bytes = Vec::new();
-        Self::write(value, &mut bytes);
+        let mut text = String::new();
+        Self::write(value, &mut text);
 
-        match String::from_utf8(bytes) {
-            Ok(text) => Self(text),
-            Err(_) => unreachable!("the encoder writes UTF-8 only"),
-        }
+        Self(text)
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, CanonicalError> {
@@ -35,60 +32,63 @@ impl Canonical {
         a.as_str().as_bytes().cmp(b.as_str().as_bytes())
     }
 
-    pub fn write(value: &Json, out: &mut Vec<u8>) {
+    pub fn write(value: &Json, out: &mut String) {
         match value {
-            Json::Null => out.extend_from_slice(b"null"),
-            Json::Bool(true) => out.extend_from_slice(b"true"),
-            Json::Bool(false) => out.extend_from_slice(b"false"),
+            Json::Null => out.push_str("null"),
+            Json::Bool(true) => out.push_str("true"),
+            Json::Bool(false) => out.push_str("false"),
             Json::Number(number) => number.write(out),
             Json::String(text) => Self::write_str(text, out),
             Json::Array(items) => {
-                out.push(b'[');
+                out.push('[');
                 for (index, item) in items.iter().enumerate() {
                     if index > 0 {
-                        out.push(b',');
+                        out.push(',');
                     }
                     Self::write(item, out);
                 }
-                out.push(b']');
+                out.push(']');
             }
             Json::Object(object) => {
-                out.push(b'{');
+                out.push('{');
                 for (index, (key, item)) in object.members().iter().enumerate() {
                     if index > 0 {
-                        out.push(b',');
+                        out.push(',');
                     }
                     Self::write_str(key, out);
-                    out.push(b':');
+                    out.push(':');
                     Self::write(item, out);
                 }
-                out.push(b'}');
+                out.push('}');
             }
         }
     }
 
-    pub fn write_str(text: &str, out: &mut Vec<u8>) {
-        out.push(b'"');
+    pub fn write_str(text: &str, out: &mut String) {
+        out.push('"');
 
-        for &byte in text.as_bytes() {
-            match byte {
-                b'"' => out.extend_from_slice(b"\\\""),
-                b'\\' => out.extend_from_slice(b"\\\\"),
-                0x08 => out.extend_from_slice(b"\\b"),
-                b'\t' => out.extend_from_slice(b"\\t"),
-                b'\n' => out.extend_from_slice(b"\\n"),
-                0x0c => out.extend_from_slice(b"\\f"),
-                b'\r' => out.extend_from_slice(b"\\r"),
-                0x00..=0x1f => {
-                    out.extend_from_slice(b"\\u00");
-                    out.push(HEX_DIGITS[usize::from(byte >> 4)]);
-                    out.push(HEX_DIGITS[usize::from(byte & 0x0f)]);
+        for character in text.chars() {
+            match character {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\u{8}' => out.push_str("\\b"),
+                '\t' => out.push_str("\\t"),
+                '\n' => out.push_str("\\n"),
+                '\u{c}' => out.push_str("\\f"),
+                '\r' => out.push_str("\\r"),
+                '\0'..='\u{1f}' => {
+                    let code = character as u8;
+                    let high = HEX_DIGITS[usize::from(code >> 4)];
+                    let low = HEX_DIGITS[usize::from(code & 0x0f)];
+                    out.push_str("\\u00");
+                    out.push(char::from(high));
+                    out.push(char::from(low));
                 }
-                _ => out.push(byte),
+                _ => out.push(character),
             }
         }
 
-        out.push(b'"');
+        out.push('"');
     }
 
     pub fn as_str(&self) -> &str {
@@ -174,14 +174,14 @@ mod tests {
     #[test]
     fn writing_appends_to_the_callers_buffer() {
         let value = Json::parse(br#"{"b":[1.50,true],"a":null}"#).unwrap();
-        let mut page = b"[".to_vec();
+        let mut page = String::from("[");
 
         Canonical::write(&value, &mut page);
         Canonical::write(&value, &mut page);
 
         assert_eq!(
             page,
-            br#"[{"a":null,"b":[1.5,true]}{"a":null,"b":[1.5,true]}"#
+            r#"[{"a":null,"b":[1.5,true]}{"a":null,"b":[1.5,true]}"#
         );
     }
 

@@ -92,10 +92,10 @@ impl Number {
         Some(self.0 as i64)
     }
 
-    pub fn write(self, out: &mut Vec<u8>) {
+    pub fn write(self, out: &mut String) {
         let mut buffer = ryu_js::Buffer::new();
         let text = buffer.format_finite(self.0);
-        out.extend_from_slice(text.as_bytes());
+        out.push_str(text);
     }
 }
 

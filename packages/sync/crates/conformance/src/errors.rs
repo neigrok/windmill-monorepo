@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 use sync_core::errors::JsonError;
 
-use crate::names::{CorpusPath, VectorName};
+use crate::names::{CorpusPath, EntryName};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum CorpusError {
@@ -42,11 +42,11 @@ pub enum CorpusError {
     },
     RepeatedVector {
         path: CorpusPath,
-        name: VectorName,
+        name: EntryName,
     },
     MalformedInput {
         path: CorpusPath,
-        vector: VectorName,
+        vector: EntryName,
         reason: &'static str,
     },
 }

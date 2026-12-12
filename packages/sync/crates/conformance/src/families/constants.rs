@@ -10,7 +10,7 @@ use sync_core::limits::{
 };
 use sync_core::number::Number;
 
-use crate::names::VectorName;
+use crate::names::EntryName;
 
 // Each constant in the unit constants.json states it in, narrowed to u32 while the crate compiles.
 const STATED: [(&str, u32); 37] = [
@@ -71,8 +71,8 @@ const STATED: [(&str, u32); 37] = [
     ("MERGE_WORK_CELLS", stated(MERGE_WORK_CELLS as u128)),
 ];
 
-pub fn answers() -> Vec<(VectorName, Json)> {
-    STATED.map(|(name, value)| (VectorName::new(name), Json::Number(Number::from(value)))).into()
+pub fn answers() -> Vec<(EntryName, Json)> {
+    STATED.map(|(name, value)| (EntryName::new(name), Json::Number(Number::from(value)))).into()
 }
 
 // Evaluated in STATED only, so a constant beyond u32 fails the build rather than a run.

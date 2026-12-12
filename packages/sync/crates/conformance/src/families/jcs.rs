@@ -6,9 +6,9 @@ use sync_core::number::Number;
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
-use crate::names::VectorName;
+use crate::names::EntryName;
 
-pub fn answers(file: &CorpusFile) -> Result<Vec<(VectorName, Json)>, CorpusError> {
+pub fn answers(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
     let vectors = file.vectors()?;
     let mut answers = Vec::new();
 

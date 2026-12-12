@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use sync_core::json::{Json, Object};
 
 use crate::errors::CorpusError;
-use crate::names::{CorpusPath, VectorName};
+use crate::names::{CorpusPath, EntryName};
 
 pub const GOLDEN_CORPUS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -117,7 +117,7 @@ impl CorpusFile {
         }
     }
 
-    pub fn expectations(&self) -> Result<BTreeMap<VectorName, &Json>, CorpusError> {
+    pub fn expectations(&self) -> Result<BTreeMap<EntryName, &Json>, CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => {
                 Ok(vectors.iter().map(|vector| (vector.name().clone(), vector.expect())).collect())
@@ -125,7 +125,7 @@ impl CorpusFile {
             Document::Constants(constants) => Ok(constants
                 .members()
                 .iter()
-                .map(|(name, value)| (VectorName::new(name), value))
+                .map(|(name, value)| (EntryName::new(name), value))
                 .collect()),
             Document::Script(_) => Err(CorpusError::MalformedFile {
                 path: self.path.clone(),
@@ -145,6 +145,7 @@ impl Document {
     pub fn new(path: &CorpusPath, bytes: &[u8]) -> Result<Self, CorpusError> {
         if path.as_str().ends_with(".jsonl") {
             let mut lines = Vec::new();
+
             for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
                 if line.is_empty() {
                     continue;
@@ -173,25 +174,14 @@ impl Document {
                 let mut vectors = Vec::new();
 
                 for (index, item) in items.iter().enumerate() {
-                    let malformed = |field| CorpusError::MalformedVector {
-                        path: path.clone(),
-                        index,
-                        field,
-                    };
-
-                    let name =
-                        item.get("name").and_then(Json::as_str).ok_or_else(|| malformed("name"))?;
-                    let input = item.get("input").ok_or_else(|| malformed("input"))?;
-                    let expect = item.get("expect").ok_or_else(|| malformed("expect"))?;
-
-                    if !names.insert(name) {
+                    let vector = Vector::new(path, index, item)?;
+                    if !names.insert(vector.name().clone()) {
                         return Err(CorpusError::RepeatedVector {
                             path: path.clone(),
-                            name: VectorName::new(name),
+                            name: vector.name().clone(),
                         });
                     }
 
-                    let vector = Vector::new(VectorName::new(name), input.clone(), expect.clone());
                     vectors.push(vector);
                 }
 
@@ -208,21 +198,31 @@ impl Document {
 }
 
 pub struct Vector {
-    name: VectorName,
+    name: EntryName,
     input: Json,
     expect: Json,
 }
 
 impl Vector {
-    pub fn new(name: VectorName, input: Json, expect: Json) -> Self {
-        Self {
-            name,
-            input,
-            expect,
-        }
+    pub fn new(path: &CorpusPath, index: usize, item: &Json) -> Result<Self, CorpusError> {
+        let malformed = |field| CorpusError::MalformedVector {
+            path: path.clone(),
+            index,
+            field,
+        };
+
+        let name = item.get("name").and_then(Json::as_str).ok_or_else(|| malformed("name"))?;
+        let input = item.get("input").ok_or_else(|| malformed("input"))?;
+        let expect = item.get("expect").ok_or_else(|| malformed("expect"))?;
+
+        Ok(Self {
+            name: EntryName::new(name),
+            input: input.clone(),
+            expect: expect.clone(),
+        })
     }
 
-    pub fn name(&self) -> &VectorName {
+    pub fn name(&self) -> &EntryName {
         &self.name
     }
 
@@ -255,7 +255,7 @@ mod tests {
             document.err(),
             Some(CorpusError::RepeatedVector {
                 path,
-                name: VectorName::new("first"),
+                name: EntryName::new("first"),
             })
         );
     }

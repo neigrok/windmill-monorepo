@@ -125,14 +125,14 @@ packages/sync/
   an `f64` that is finite and not negative zero. Integers on the wire are safe integers (engine.md
   §9.1). The parser keeps any finite literal, and the typed decoder that reads an integer field checks
   `Number::safe_integer()`.
-- `Canonical` is a byte string that the JCS encoder (RFC 8785) produced. The encoder is its only
+- `Canonical` is the text that the JCS encoder (RFC 8785) produced. The encoder is its only
   constructor besides the checked `Canonical::parse`, which rejects any input that does not re-encode
   to itself. Object keys sort by UTF-16 code units, as RFC 8785 requires. Records sort by the UTF-8 bytes
   of their ids' JCS, as the corpus requires. These are two different orders, and each has its own named
   function and its own test.
 - Numbers serialize the ECMAScript way (`ryu-js`), so a stored row, its hash and every implementation
   agree on every byte.
-- The encoder writes into one caller-owned `Vec<u8>` and builds no intermediate strings.
+- The encoder writes into one caller-owned `String` and builds no intermediate strings.
 
 ### §4.2 Stamps, ids and the registry
 
