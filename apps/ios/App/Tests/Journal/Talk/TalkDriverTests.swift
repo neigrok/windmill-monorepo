@@ -1516,7 +1516,8 @@ extension Contract {
     #expect(!held.contains("bytes") && !held.contains("number") && !doors.contains("BBBBBBBBBB"))
   }
 
-  // The names, labels and counts a take sends, each as the app's privacy filter lets it leave.
+  // The names, labels and counts a take sends, each as the app's privacy filter lets it leave: how each was pressed and
+  // opened, each wait, a quick open refused before its take and a press let go while it was checked among them.
   @Test func whatATakeTellsLeavesThePrivacyFilterWhole() throws {
     let ended = Self.ended("bridge", code: "concurrency_exhausted", turns: 2, commits: 3, bridges: ["closed", "ping", "provider_failed"], seconds: "301-600")
     let entries: [TelemetryLog.Entry] = [
@@ -1530,7 +1531,12 @@ extension Contract {
       Self.ended("seat", readsFailed: 3), Self.refused("offline", code: "offline"),
     ] + TakeEnd.Cause.allCases.map { Self.ended($0.rawValue) } + TalkDriver.lengths.map { Self.ended("person", seconds: $0.label) }
       + TalkDriver.bridgeCauses.sorted().map { Self.ended("bridge", bridges: [$0, $0, $0]) }
+      + TalkDriver.waits.flatMap { [Self.started("slow", wait: $0.label), Self.started("quick", wait: $0.label)] }
+      + TalkPress.allCases.map { Self.ended("person", pressed: $0.rawValue, open: "quick") }
+      + [Self.ended("capture", seconds: nil, open: "quick"), Self.refused("busy", phase: "before", open: "quick"),
+         .event("journal_talk_cancelled", ["step": "checking"])]
     #expect(Self.filtered(entries) == Self.whole(entries))
+    #expect(TelemetryPrivacy.properties(["open": "instant", "wait": "0-1", "pressed": "swipe", "step": "private-marker"]) == [:])
     #expect(TelemetryPrivacy.properties(["cause": "bridge", "code": "concurrency_exhausted", "turns": "2", "commits": "3", "bridges": "3",
                                          "bridge_1": "closed", "bridge_2": "ping", "bridge_3": "provider_failed", "seconds": "301-600"])
               == ["cause": .label("bridge"), "code": .label("concurrency_exhausted"), "turns": .number(2), "commits": .number(3),
