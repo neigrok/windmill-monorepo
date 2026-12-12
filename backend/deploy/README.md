@@ -621,7 +621,7 @@ the grace that container was created with, so a changed value holds from the dep
 
 ## Coordinated client cutoff
 
-The repository registry is schema 16 / minimum 16. Every schema in that interval carries explicit gym
+The repository registry is schema 17 / minimum 16. Every schema in that interval carries explicit gym
 `other`, finite normalized loads with no registry kg cap (gym's binding holds a write to ±2,000 kg), nullable derived
 metrics and sets with neither a kind nor an RPE.
 
@@ -652,6 +652,9 @@ Web Deploy promotes each web push to `main` once the live hello admits it.
 - **Unverified:** queued client delivery and final native availability.
 
 The deployment guard requires exact acknowledgement for any further minimum change.
+
+Schema 17 adds roadmap's `folder` type and `tree.folder` (engine.md §2.4, A.1) and keeps minimum 16, so the promotion
+rule below admits a schema 17 web against a schema 16 server; no surface writes a folder yet.
 
 Schema 16 drops the gym set's `rpe` (engine.md §2.4). A client of 15 or older would still write it and be refused, so
 the minimum rises to 16 with it: a server at 16 answers a client of 15 or older `426 upgrade-required` at hello, push,

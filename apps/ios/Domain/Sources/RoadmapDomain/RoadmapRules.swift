@@ -76,13 +76,14 @@ public enum RoadmapRules {
 
   public static let book = RuleBook(
     registry: SyncSchema.registry,
-    entities: [RoadmapEntry.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,
+    entities: [RoadmapEntry.self, RoadmapFolder.self, RoadmapMeta.self, RoadmapStep.self, RoadmapLink.self, RoadmapKind.self, StepMark.self, StepPointer.self,
                Subtask.self, WorkspaceLink.self, StepNote.self, CoachThread.self, CoachMessage.self, CoachProposal.self, CoachWriteFate.self],
     rules: RoadmapSpecs.all.map { .local($0) } + [
       .local(RoadmapChecks.cycle, subject: RoadmapLink.type),
       .local(RoadmapChecks.wornHue, subject: RoadmapKind.type),
       .local(RoadmapChecks.opening, subject: StepMark.type),
       .local(RoadmapChecks.question, subject: CoachMessage.type),
+      .local(RoadmapChecks.takenName, subject: RoadmapFolder.type),
       .serverDecided("tree.root", codes: [Roadmap.Codes.notARoot], subject: RoadmapEntry.type),
       .serverDecided("tree.alive", codes: [.scopeDead], subject: RoadmapEntry.type),
       .serverDecided("tree.reach", codes: [.forbidden, .notFound], subject: RoadmapEntry.type),
@@ -115,6 +116,9 @@ public enum RoadmapSpecs {
   public static let title = TextSpec("meta.title", chars: 200)
   public static let guide = TextSpec("meta.guide", chars: 5000)
   public static let visibility = ChoiceSpec("meta.visibility", values: ["private", "public"])
+  public static let folder = TextSpec("tree.folder", chars: 18, min: 18)
+  public static let folderName = TextSpec("folder.name", chars: 200, min: 1, trim: true)
+  public static let folderGuide = TextSpec("folder.guide", chars: 5000)
   public static let label = TextSpec("node.label", chars: 200)
   public static let icon = TextSpec("node.icon", chars: 64)
   public static let color = ChoiceSpec("node.color", values: RoadmapRules.hues)
@@ -144,7 +148,7 @@ public enum RoadmapSpecs {
   public static let coachProposalId = TextSpec("coachMessage.proposalId", chars: 64, min: 8)
   public static let coachProposalChanges = CountSpec("coachProposal.changes", min: 1, max: 100)
 
-  static let all: [any ValueSpec] = [title, guide, visibility, label, icon, color, description, links, linkUrl, linkLabel, hue, recolourHue,
+  static let all: [any ValueSpec] = [title, guide, visibility, folder, folderName, folderGuide, label, icon, color, description, links, linkUrl, linkLabel, hue, recolourHue,
                                      kindLabel, kindDescription, mark, subtask, url, linkTitle, note, coachTreeId, coachTitle, coachStep, coachRole,
                                      coachReplica, coachText, coachRefusal, coachProposalId, coachPictures, coachPictureId, coachMediaType, coachProposalChanges]
 }
@@ -155,6 +159,7 @@ public enum RoadmapChecks {
   public static let wornHue = "kind.hue.worn"
   public static let opening = "progress.opening"
   public static let question = "coachMessage.question"
+  public static let takenName = "folder.name.taken"
 }
 
 // Roadmap's one refusal: every code its rules declare, mapped from the code, the subject, the path and a cap's detail.

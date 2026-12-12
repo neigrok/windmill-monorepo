@@ -43,6 +43,13 @@ public:
   virtual std::uint64_t count(SyncTxn&, const ScopeKey& scope, const FeedQuery& query) = 0;
   // §9.2: the rows feed answers with visibleOnly, tallied where they sit.
   virtual Tally tally(SyncTxn&, const ScopeKey& scope) = 0;
+  // The newest receipt (`ru`) among the rows the scope holds, a dead one its table keeps among them; none where it holds
+  // no row. A store that can answer it where the rows sit overrides this reading of the whole feed.
+  virtual std::optional<Ms> lastReceived(SyncTxn& txn, const ScopeKey& scope) {
+    std::optional<Ms> latest;
+    for (const Row& row : feed(txn, scope, FeedQuery{})) latest = std::max(latest.value_or(row.ru), row.ru);
+    return latest;
+  }
   // Step 11: the highest `field` among the alive rows whose fields hold `match`.
   virtual std::optional<std::int64_t> maxSerial(SyncTxn&, const ScopeKey& scope, const std::string& field,
                                                 const std::map<std::string, Json::Value>& match) = 0;

@@ -222,8 +222,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the snapshot's `pending`), the domain's `RoadmapAccount` reads them, and the open roadmap comes out as the room's tree data: present steps in authored order, each following what `FollowGraph` reads it follows through
   absent steps (D-5), a step's `opening` from the account's `openingsOf`, the kinds that own their hue (`LegendRead`),
   its name and `TreePlace` from where the account locates it, the owner's marks with the dates `RoadmapAccount.progress`
-  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides` (`useRoomGuide` asks the
-  server nothing), and the switcher's and the sheet's list in the order of `RoadmapAccount.list`. A reader's roadmap is
+  reads, the owner's workspace from the overlay, the guides above from `RoadmapAccount.guides`, the roadmaps' alone
+  (`useRoomGuide` asks the server nothing), and the switcher's and the sheet's list in the order of
+  `RoadmapAccount.list`. The account also holds the list's folders (`domain/folders.js`), which the room does not show. A reader's roadmap is
   read without its overlay: the room shows a reader the owner's marks. It decides nothing: a rule it would need belongs
   in `domain/`.
 - **Following.** Each publication of an observed scope is read once it has reached every observation; a roadmap whose

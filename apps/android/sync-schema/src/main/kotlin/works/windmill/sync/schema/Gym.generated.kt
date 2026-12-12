@@ -69,7 +69,7 @@ object Gym {
         listOf(
             "{",
             "  \"registry\": \"gym\",",
-            "  \"version\": 16,",
+            "  \"version\": 17,",
             "  \"minVersion\": 16,",
             "  \"products\": {",
             "    \"gym\": {",

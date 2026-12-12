@@ -7,6 +7,7 @@ public enum Roadmap {
 
   public enum Types {
     public static let tree = "tree"
+    public static let folder = "folder"
     public static let meta = "meta"
     public static let node = "node"
     public static let edge = "edge"
@@ -45,7 +46,13 @@ public enum Roadmap {
 
   public enum Defaults {
     public enum Tree {
+      public static let folder: String? = nil
       public static let parent: JSON = .null
+    }
+
+    public enum Folder {
+      public static let guide: String = ""
+      public static let name: String = ""
     }
 
     public enum Meta {
@@ -250,7 +257,7 @@ public enum Roadmap {
         "engine": "restore",
         "name": "roadmap.restore",
         "origins": ["replica"],
-        "predicts": ["coachThread", "coachMessage", "coachProposal", "coachWriteFate"],
+        "predicts": ["folder", "coachThread", "coachMessage", "coachProposal", "coachWriteFate"],
         "scope": "product:roadmap",
         "scopedEffects": true,
         "serverInternal": false,
@@ -333,6 +340,13 @@ public enum Roadmap {
       [
         "deadRows": "keep",
         "fields": [
+          "folder": [
+            "default": .null,
+            "domain": ["nullable": true, "type": "string"],
+            "kind": "lww",
+            "ref": "folder",
+            "writer": "client",
+          ],
           "parent": [
             "default": .null,
             "domain": [
@@ -360,6 +374,36 @@ public enum Roadmap {
         "revivable": false,
         "scope": "product:roadmap",
         "type": "tree",
+      ],
+      [
+        "deadRows": "keep",
+        "fields": [
+          "guide": [
+            "default": "",
+            "domain": ["type": "string"],
+            "kind": "lww",
+            "max": 5000,
+            "unit": "chars",
+            "writer": "client",
+          ],
+          "name": [
+            "default": "",
+            "domain": ["type": "string"],
+            "kind": "lww",
+            "max": 200,
+            "unit": "chars",
+            "writer": "client",
+          ],
+        ],
+        "idPattern": "^f_[0-9a-f]{16}$",
+        "idSpace": "global",
+        "identity": "minted",
+        "life": true,
+        "mint": ["alphabet": "0123456789abcdef", "length": 16, "prefix": "f_"],
+        "origins": ["replica", "server"],
+        "revivable": false,
+        "scope": "product:roadmap",
+        "type": "folder",
       ],
       [
         "fields": [
@@ -835,6 +879,6 @@ public enum Roadmap {
         "type": "coachWriteFate",
       ],
     ],
-    "version": 16,
+    "version": 17,
   ]
 }

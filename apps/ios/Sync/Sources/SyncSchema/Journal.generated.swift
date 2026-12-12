@@ -208,6 +208,6 @@ public enum Journal {
         "type": "journalState",
       ],
     ],
-    "version": 16,
+    "version": 17,
   ]
 }

@@ -553,7 +553,7 @@ TEST(the_gym_registry_reads_as_declared) {
   std::vector<std::string> deviceRows;
   for (const auto& [name, row] : device) deviceRows.push_back(name);
   CHECK_EQ(deviceRows, (std::vector<std::string>{"movement", "movementOrder", "offer", "picture", "rack", "runningRound", "runningTurn"}));
-  CHECK_EQ(gym.version(), 16);
+  CHECK_EQ(gym.version(), 17);
   CHECK_EQ(gym.minVersion(), 16);
   CHECK(gym.type("message")->fields.at("threadId").parent);
   CHECK_EQ(gym.type("message")->fields.at("state").kind, FieldKind::ranked);
@@ -580,14 +580,15 @@ TEST(the_gym_registry_reads_as_declared) {
 
 TEST(the_roadmap_registry_reads_as_declared) {
   const Registry& roadmap = wm::roadmap::engine::registry();
-  CHECK_EQ(namesOf(roadmap.types()), (std::vector<std::string>{"tree", "meta", "node", "edge", "kind", "progress", "pointer", "subtask", "stepLink",
-                                                              "stepNote", "coachThread", "coachMessage", "coachProposal", "coachWriteFate"}));
+  CHECK_EQ(namesOf(roadmap.types()), (std::vector<std::string>{"tree", "folder", "meta", "node", "edge", "kind", "progress", "pointer", "subtask",
+                                                              "stepLink", "stepNote", "coachThread", "coachMessage", "coachProposal",
+                                                              "coachWriteFate"}));
   CHECK_EQ(namesOf(roadmap.commands()), (std::vector<std::string>{"roadmap.createSubtree", "roadmap.recolourKind", "roadmap.undoCreateRoadmap",
                                                                  "roadmap.undoCreateSubtree", "roadmap.redoCreateSubtree", "roadmap.capture",
                                                                  "roadmap.captureTree", "roadmap.captureOverlay", "roadmap.restore", "roadmap.restoreTree",
                                                                  "roadmap.restoreOverlay"}));
   CHECK_EQ(roadmap.products().at("roadmap").codes, (std::vector<std::string>{"step-opens-a-tree", "depth-limit", "not-a-root", "turn-final"}));
-  CHECK_EQ(roadmap.version(), 16);
+  CHECK_EQ(roadmap.version(), 17);
   CHECK_EQ(roadmap.minVersion(), 16);
   CHECK_EQ(roadmap.governingType()->name, std::string("tree"));
   CHECK_EQ(roadmap.type("node")->cap, std::optional<std::int64_t>(10'000));
@@ -607,7 +608,7 @@ TEST(the_roadmap_registry_reads_as_declared) {
 TEST(the_deployment_composition_embeds_every_manifest_member_in_order) {
   const Json::Value composition = parseJson(compositionText());
   CHECK_EQ(productRegistry().name(), composition["composition"].asString());
-  CHECK_EQ(productRegistry().version(), 16);
+  CHECK_EQ(productRegistry().version(), 17);
   CHECK_EQ(productRegistry().minVersion(), 16);
   const std::vector<Registry> registries = productRegistries();
   const auto catalog = productCatalog();

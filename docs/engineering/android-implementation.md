@@ -39,7 +39,7 @@ fatal exception. Host timing is kept separate from device readiness and the comp
 
 The app model, rack acceptance, performed rows and saved-workout recovery have no set-kind API or
 control. Every set contributes to counters, totals, history, last-time prefill and early-finish rules.
-Sets carry no kind and no RPE (registry v16/minimum 16): no read, write or command argument names either.
+Sets carry no kind and no RPE (registry v17/minimum 16): no read, write or command argument names either.
 Debug and Release real-wire suites each pass 17 cases with zero skips. A further
 Debug run passes all 17 against the backend auth-receipt/schema prerequisite on main.
 
@@ -919,7 +919,7 @@ Web promotion checks the live sync interval before mkdir or rsync and retains a 
 source/schema/file-hash artifact first. The helper passes 33 script checks plus the final seven-case
 web class, including rejection of symlinks before hashing. An actual local anonymous hello at
 schema 10/minimum 10 admitted the matching client and held both mismatch directions, which
-proves the local decision and the modeled workflow boundary. Current source is registry 16 /
+proves the local decision and the modeled workflow boundary. Current source is registry 17 /
 minimum 16; the [coordinated cutoff](../../backend/deploy/README.md#coordinated-client-cutoff) records what production's hello advertises.
 
 The simplification pass keeps decimal normalization, exact estimate ordering, checked aggregates

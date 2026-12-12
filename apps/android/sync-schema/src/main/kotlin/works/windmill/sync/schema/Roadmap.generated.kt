@@ -8,6 +8,7 @@ object Roadmap {
     const val scope = "self/roadmap"
     object Types {
         const val `tree` = "tree"
+        const val `folder` = "folder"
         const val `meta` = "meta"
         const val `node` = "node"
         const val `edge` = "edge"
@@ -44,6 +45,11 @@ object Roadmap {
     object Defaults {
         object Tree {
             val `parent`: Json = Json.Null
+            val `folder`: String? = null
+        }
+        object Folder {
+            val `name`: String = ""
+            val `guide`: String = ""
         }
         object Meta {
             val `title`: String = ""
@@ -93,7 +99,7 @@ object Roadmap {
         listOf(
             "{",
             "  \"registry\": \"roadmap\",",
-            "  \"version\": 16,",
+            "  \"version\": 17,",
             "  \"minVersion\": 16,",
             "  \"products\": {",
             "    \"roadmap\": {",
@@ -285,6 +291,57 @@ object Roadmap {
             "            }",
             "          ],",
             "          \"default\": null",
+            "        },",
+            "        \"folder\": {",
+            "          \"kind\": \"lww\",",
+            "          \"writer\": \"client\",",
+            "          \"ref\": \"folder\",",
+            "          \"domain\": {",
+            "            \"type\": \"string\",",
+            "            \"nullable\": true",
+            "          },",
+            "          \"default\": null",
+            "        }",
+            "      }",
+            "    },",
+            "    {",
+            "      \"type\": \"folder\",",
+            "      \"scope\": \"product:roadmap\",",
+            "      \"identity\": \"minted\",",
+            "      \"idSpace\": \"global\",",
+            "      \"idPattern\": \"^f_[0-9a-f]{16}\$\",",
+            "      \"mint\": {",
+            "        \"prefix\": \"f_\",",
+            "        \"alphabet\": \"0123456789abcdef\",",
+            "        \"length\": 16",
+            "      },",
+            "      \"life\": true,",
+            "      \"revivable\": false,",
+            "      \"deadRows\": \"keep\",",
+            "      \"origins\": [",
+            "        \"replica\",",
+            "        \"server\"",
+            "      ],",
+            "      \"fields\": {",
+            "        \"name\": {",
+            "          \"kind\": \"lww\",",
+            "          \"writer\": \"client\",",
+            "          \"unit\": \"chars\",",
+            "          \"max\": 200,",
+            "          \"domain\": {",
+            "            \"type\": \"string\"",
+            "          },",
+            "          \"default\": \"\"",
+            "        },",
+            "        \"guide\": {",
+            "          \"kind\": \"lww\",",
+            "          \"writer\": \"client\",",
+            "          \"unit\": \"chars\",",
+            "          \"max\": 5000,",
+            "          \"domain\": {",
+            "            \"type\": \"string\"",
+            "          },",
+            "          \"default\": \"\"",
             "        }",
             "      }",
             "    },",
@@ -1583,6 +1640,7 @@ object Roadmap {
             "      \"scopedEffects\": true,",
             "      \"args\": {},",
             "      \"predicts\": [",
+            "        \"folder\",",
             "        \"coachThread\",",
             "        \"coachMessage\",",
             "        \"coachProposal\",",

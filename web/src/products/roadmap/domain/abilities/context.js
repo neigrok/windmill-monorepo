@@ -117,8 +117,8 @@ function guides(roadmap) {
   const { title, guide } = roadmap.header;
   const { account } = roadmap.roadmaps;
   if (!roadmap.tree.own) return guide === '' ? [] : [{ treeId: roadmap.id, title, text: guide, yours: false }];
-  return account.guides(roadmap.id).map(({ tree, title: above, text, own }) => ({ treeId: tree, title: above, text,
-    yours: own && account.trees.get(tree)?.own === true }));
+  return /** @type {import('../account.js').TreeGuide[]} */ (account.guides(roadmap.id)).map(({ tree, title: above, text, own }) => ({ treeId: tree,
+    title: above, text, yours: own && account.trees.get(tree)?.own === true }));
 }
 
 // §5 The diagnostics in summary: how many entries each list of get_diagnostics' report holds, and its smells, each

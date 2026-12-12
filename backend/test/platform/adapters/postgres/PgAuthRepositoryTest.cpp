@@ -242,6 +242,7 @@ INSERT INTO sync_scopes (key, kind, owner) VALUES ('acct:SAM/gym', 'product', 'S
 INSERT INTO sync_scopes (key, kind, owner) VALUES ('acct:SAM/roadmap', 'product', 'SAM');
 INSERT INTO sync_scopes (key, kind, owner, governed_by) VALUES ('tree:t_erase_sam_engine', 'tree', 'SAM', 'acct:SAM/roadmap#tree#t_erase_sam_engine');
 INSERT INTO roadmap_trees (scope_key, id, seq, rc, ru, born, life, life_stamp) VALUES ('acct:SAM/roadmap', 't_erase_sam_engine', 1, 1, 1, '1:0:a', 'alive', '1:0:a');
+INSERT INTO roadmap_folders (scope_key, id, seq, rc, ru, born, life, life_stamp, name) VALUES ('acct:SAM/roadmap', 'f_e7a5e5a3000000aa', 1, 1, 1, '1:0:a', 'alive', '1:0:a', 'Sam');
 INSERT INTO roadmap_nodes (scope_key, id, seq, rc, ru, born, life, life_stamp, label) VALUES ('tree:t_erase_sam_engine', 'n1', 1, 1, 1, '1:0:a', 'alive', '1:0:a', 'Sam');
 INSERT INTO roadmap_coach_threads (scope_key, id, seq, rc, ru, born, life_stamp, tree_id) VALUES ('acct:SAM/roadmap', 'erase-roadmap-thread', 1, 1, 1, '1:0:a', '1:0:a', 't_erase_sam');
 INSERT INTO roadmap_coach_proposals (scope_key, id, seq, rc, ru, born, life_stamp, tree_id) VALUES ('acct:SAM/roadmap', 'erase-roadmap-proposal', 1, 1, 1, '1:0:a', '1:0:a', 't_erase_sam');
@@ -346,6 +347,7 @@ INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES
   CHECK_EQ(count("sync_spent WHERE scope_key = 'acct:SAM/gym'"), 0);
   // Roadmap's engine rows go with the account's scopes (db/schema.sql, Roadmap on the engine).
   CHECK_EQ(count("roadmap_trees WHERE scope_key = 'acct:SAM/roadmap'"), 0);
+  CHECK_EQ(count("roadmap_folders WHERE scope_key = 'acct:SAM/roadmap'"), 0);
   CHECK_EQ(count("roadmap_nodes WHERE scope_key = 'tree:t_erase_sam_engine'"), 0);
   // Its roadmaps' activity, cards and the marks other accounts made on them go with them, as their old rows do.
   CHECK_EQ(count("tree_ops WHERE tree_id = 't_erase_sam_engine'"), 0);

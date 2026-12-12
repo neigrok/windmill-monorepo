@@ -30,12 +30,6 @@ int hueRank(const std::string& hue) {
   return -1;
 }
 
-std::string asciiLower(std::string text) {
-  for (char& letter : text)
-    if (letter >= 'A' && letter <= 'Z') letter = static_cast<char>(letter - 'A' + 'a');
-  return text;
-}
-
 }
 
 LegendRead::LegendRead(const RoadmapTree& tree) {

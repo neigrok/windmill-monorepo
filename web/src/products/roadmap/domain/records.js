@@ -11,7 +11,8 @@ import { HUES, RoadmapScopes } from './roadmapRules.js';
 /** @typedef {{node:string,present:boolean,opens:string,setAt?:string|null}} Pointer */
 /** @typedef {{tree:string,step:string}} Parent */
 /** @typedef {{title:string,guide:string,guideInherited:boolean,root:string,depth:number,visibility:string,reach:string,forkedFrom:string|null}} Metadata */
-/** @typedef {{id:string,present?:boolean,read?:'loaded'|'unread',own?:boolean,updatedAt?:number|null,stampedAt?:number|null,parent?:Parent|null,meta?:Partial<Metadata>|null,nodes?:StepInput[],edges?:Edge[],kinds?:KindInput[],marks?:MarkInput[],pointers?:Pointer[]}} TreeInput */
+/** @typedef {{id:string,present?:boolean,read?:'loaded'|'unread',own?:boolean,folder?:string|null,updatedAt?:number|null,stampedAt?:number|null,parent?:Parent|null,meta?:Partial<Metadata>|null,nodes?:StepInput[],edges?:Edge[],kinds?:KindInput[],marks?:MarkInput[],pointers?:Pointer[]}} TreeInput */
+/** @typedef {{id:string,present?:boolean,born?:string|null,name?:string,guide?:string}} FolderInput */
 
 export class Step {
   /** @param {StepInput} input */
@@ -131,7 +132,8 @@ export class TreeIndex {
   }
 }
 
-// A roadmap's normalized records. `own` says it is in the person's own list; `updatedAt` is when the server last received
+// A roadmap's normalized records. `own` says it is in the person's own list; `folder` is the folder its record is filed
+// in, null for none, which the account reads for a root alone; `updatedAt` is when the server last received
 // any record of it, null where it has received none; `stampedAt` is the time of the newest engine stamp the device holds of
 // it, null where it holds none; `meta` is null while its tree scope holds no meta, and its `forkedFrom` names the roadmap a
 // fork was copied from, null for one that is no fork.
@@ -142,6 +144,7 @@ export class RoadmapTree {
     this.present = input.present ?? true;
     this.read = input.read ?? 'loaded';
     this.own = input.own ?? false;
+    this.folder = input.folder ?? null;
     this.updatedAt = input.updatedAt ?? null;
     this.stampedAt = input.stampedAt ?? null;
     this.parent = input.parent ? { ...input.parent } : null;
@@ -175,11 +178,12 @@ export class RoadmapTree {
     return hueOf(present.reduce((first, step) => (compareText(step.id, first.id) < 0 ? step : first)));
   }
 
-  // The tree as the plain data it is constructed from, every field spelled.
+  // The tree as the plain data it is constructed from, every field spelled, and its folder where it is filed in one.
   /** @returns {TreeInput & {meta: Metadata|null}} */
   get json() {
     return {
-      id: this.id, present: this.present, read: /** @type {'loaded'|'unread'} */ (this.read), own: this.own, updatedAt: this.updatedAt,
+      id: this.id, present: this.present, read: /** @type {'loaded'|'unread'} */ (this.read), own: this.own, ...(this.folder === null ? {} : { folder: this.folder }),
+      updatedAt: this.updatedAt,
       stampedAt: this.stampedAt,
       parent: this.parent && { ...this.parent }, meta: this.meta && { ...this.meta },
       nodes: this.nodes.map((step) => ({ ...step, links: step.links.map((link) => ({ ...link })) })),
@@ -188,6 +192,20 @@ export class RoadmapTree {
       marks: [...this.marks.values()].map((mark) => ({ ...mark })),
       pointers: [...this.pointers.values()].map((pointer) => ({ ...pointer })),
     };
+  }
+}
+
+// A folder of the person's roadmaps, normalized: `present` while its record is alive, `born` its engine stamp, unset where
+// nothing says.
+export class RoadmapFolder {
+  /** @param {FolderInput} input */
+  constructor({ id, present = true, born = null, name = '', guide = '' }) {
+    this.id = id;
+    this.present = present;
+    this.born = born ?? Stamp.UNSET;
+    this.name = name;
+    this.guide = guide;
+    Object.freeze(this);
   }
 }
 

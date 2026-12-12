@@ -16,7 +16,7 @@ and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journa
 `windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
 server and the C++ binding.
 
-**Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
+**Registry contract:** The composed source registry is version 17 with minimum version 16. Gym's
 finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
 (A.2, Load bound), and a load stored past it stands. Exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
@@ -406,7 +406,8 @@ version. Version 14, minimum 11, declares `values` on a restore that brings a ke
 client sends them only while the replica's latest hello served as its account advertised schema 14 or later, and
 otherwise the life alone, which every server admits. Version 15 narrows roadmap's `meta.visibility` and `meta.reach` to
 private and public, and `reach` opens at public alone (A.1): a rule enforced by clients changes, so version 15 requires
-minimum 15. Sets without an `rpe` field require version 16 / minimum 16.
+minimum 15. Sets without an `rpe` field require version 16 / minimum 16. Version 17 declares roadmap's `folder` type and
+`tree.folder` (A.1); both are additive, so the minimum stays 16.
 
 - **Types:** `scope` (`product:<name>`, `tree` or `overlay`), `identity`, `idSpace`, `idPattern` or `idDomain`,
   `key` (a keyed type's natural key: an id of another type, or a tuple of such ids, whose types, and
@@ -3657,7 +3658,7 @@ as ≤200 chars is a bound in that unit, the field's, or its domain's when neste
 
 ### A.1 Roadmap
 
-**Scopes:** `self/roadmap` (the person's roadmaps and Roadmap Coach's records), `tree/<T>` (one roadmap) and
+**Scopes:** `self/roadmap` (the person's roadmaps, their folders and Roadmap Coach's records), `tree/<T>` (one roadmap) and
 `self/overlay/<T>` (a person's marks; the owner's pointers and workspace). **Device scope** `device/roadmap`,
 with rows `landing:<T>` (`{nodes, edges, revived, names?}`: the device's own new steps and links, the steps its
 own changes revived, and the name of each step it linked from, until the person has been told,
@@ -3672,7 +3673,7 @@ roadmap and its subtrees are subscribed explicitly as the person opens them (Roa
 **Adoption:** the cutover of Roadmap on the sync engine §8.1. **Binding:** the JS reference model server
 (`packages/api-contract/sync/reference/roadmap/`) and the C++ server's (`backend/products/roadmap/sync/`).
 
-`tree` mints `t_` and 16 of `0-9a-f`. `node` and `kind` take ids by `idDomain`, 1–128 chars (§2.4), mint 16 of `0-9a-z` and derive with the fallbacks `step` and `kind` (D-26). `subtask` and
+`tree` mints `t_` and 16 of `0-9a-f`, `folder` `f_` and 16 of `0-9a-f`. `node` and `kind` take ids by `idDomain`, 1–128 chars (§2.4), mint 16 of `0-9a-z` and derive with the fallbacks `step` and `kind` (D-26). `subtask` and
 `stepLink` mint 16 base-62 characters in their overlay's id space, matching `^[A-Za-z0-9_-]{8,64}$`; Coach's
 four types mint the same, globally, seeded (D-8: a seed of at most 58 characters, `n ≤ 99 999`). A
 roadmap's *place* is its `tree.parent`; a *subtree* has one and a *root* does not; *the subtrees under* a
@@ -3681,7 +3682,8 @@ type** (§9.2): `tree`. No type is the headline.
 
 | Type | Scope | Identity | Life | Fields | Rules |
 |---|---|---|---|---|---|
-| `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | A replica-origin delete of a subtree's record → `not-a-root`. Its death, a root's or a subtree's, kills every subtree under it, the Coach conversations and proposals about each, and each step of the owner's roadmaps that stay alive whose alive pointer opens one of them and that owns no subtree. |
+| `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8); lww: `folder` `ref<folder>` or null (null) | A replica-origin delete of a subtree's record → `not-a-root`. Its death, a root's or a subtree's, kills every subtree under it, the Coach conversations and proposals about each, and each step of the owner's roadmaps that stay alive whose alive pointer opens one of them and that owns no subtree. |
+| `folder` | self/roadmap | minted g | terminal, keep | lww: `name` ≤200 chars, `guide` ≤5 000 chars | None: a `folder` on a subtree's record is admitted, and a `folder` naming a dead or unknown folder too; the reads decide what either means (Roadmap on the sync engine §4). |
 | `meta` | tree | singleton | — | lww: `title` ≤200 chars, `guide` ≤5 000 chars, `visibility` ∈ {private, public} (private); lww server: `guideInherited` (false), `reach` ∈ {private, public}, which `opens` at {public} (private); const server: `root` `ref<tree>`, unset on a root, which reads its own id; `parent` as `tree.parent`; `depth` 0–8 (0); `forkedFrom` a tree id | A delta writing `visibility` on a subtree's `meta` → `not-a-root`. A changed `guide` register clears `guideInherited` unless the intent writes it. `reach` is the root's `visibility` while the subtree stands, and `private` otherwise; a root's is its `visibility`. |
 | `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A change carrying an alive life that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
 | `edge` | tree | keyed `[from, to]`, `ref<node>` each | yes, keep | — | Cap 20 000. A loop is admitted. |
@@ -3746,7 +3748,7 @@ Undo of a creation reads them to skip while any stands, so only a delete and a s
   Otherwise the kind's `hue := hue`, reviving it when dead, and every `node`, alive or dead, whose `color`
   (terracotta unset) was the kind's hue takes `color := hue` with its stored life: no step revives. Write `[]`.
 - **Capture and restore** (replica origin, §6.4): `roadmap.capture`, `roadmap.captureTree` (predicts `meta`,
-  so a visibility's write predicts the branch's reach), `roadmap.captureOverlay`; `roadmap.restore` (restores `coachThread`, `coachMessage`, `coachProposal`,
+  so a visibility's write predicts the branch's reach), `roadmap.captureOverlay`; `roadmap.restore` (restores `folder`, `coachThread`, `coachMessage`, `coachProposal`,
   `coachWriteFate`), `roadmap.restoreTree` (`meta`, `node`, `edge`, `kind`) and `roadmap.restoreOverlay`
   (`progress`, `pointer`, `subtask`, `stepLink`, `stepNote`). A restored node life counts for *reach*, and a
   restored `visibility` for *Visibility*: Undo of a visibility is this generic restore.

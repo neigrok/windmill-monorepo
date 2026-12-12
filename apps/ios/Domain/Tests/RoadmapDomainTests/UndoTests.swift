@@ -217,7 +217,7 @@ struct UndoScene {
 
   // What a scene reads back, each minted id named by the first role holding it, any other minted id `<new>`.
   func named(_ value: JSON) -> JSON {
-    let minted = /t_[0-9a-f]{16}|[0-9a-z]{16}/
+    let minted = /[tf]_[0-9a-f]{16}|[0-9a-z]{16}/
     var known: [(id: String, path: String)] = []
     func walk(_ found: JSON, _ path: String) {
       switch found {

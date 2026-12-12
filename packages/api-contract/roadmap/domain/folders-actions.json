@@ -1,0 +1,4919 @@
+[
+  {
+    "name": "a new folder writes its record with its name and guide, and its Undo deletes it again while nothing else changed it",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "Work",
+        "guide": "Ship weekly."
+      },
+      "scopes": {},
+      "ids": [
+        "f_0000000000000001"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "create",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "Ship weekly.",
+                      "name": "Work"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "createdRecord",
+                  "restoreCommand": "roadmap.restore",
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  }
+                }
+              ]
+            }
+          ],
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder's name is written without the white space around it, and a folder made with no guide holds an empty one",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "  Work  "
+      },
+      "scopes": {},
+      "ids": [
+        "f_0000000000000001"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "create",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "",
+                      "name": "Work"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "createdRecord",
+                  "restoreCommand": "roadmap.restore",
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  }
+                }
+              ]
+            }
+          ],
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "a blank name is refused before anything is written",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "   "
+      },
+      "scopes": {},
+      "ids": [
+        "f_0000000000000001"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name",
+            "path": "name",
+            "reason": "blank"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a name past 200 characters is refused",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "scopes": {},
+      "ids": [
+        "f_0000000000000001"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name",
+            "path": "name",
+            "reason": "tooLong",
+            "max": 200,
+            "unit": "chars",
+            "measured": 201
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a guide past 5,000 characters is refused",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "Work",
+        "guide": "ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg"
+      },
+      "scopes": {},
+      "ids": [
+        "f_0000000000000001"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.guide",
+            "path": "guide",
+            "reason": "tooLong",
+            "max": 5000,
+            "unit": "chars",
+            "measured": 5001
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "renaming writes the name alone, without the white space around it, and its Undo writes the name it held back",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "  Job  "
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "name": "Job"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a guide is written beside the name, and the name the folder holds writes nothing",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "Work",
+        "guide": "Rest on Sundays."
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "Rest on Sundays."
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "guide"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "the name a folder holds writes nothing",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "Work"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "unchanged": {
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a blank name is refused",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": " "
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name",
+            "path": "name",
+            "reason": "blank"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder the device holds as deleted is not changed: it is gone",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "Job"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "gone": {
+            "subject": {
+              "t": "folder",
+              "id": "f_0000000000000001"
+            },
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "filing a root writes its folder, and answers the folder it was in, none here: a filing back to it is its Undo",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": "f_0000000000000001"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "moving a root to another folder answers the folder it left",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000002"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": "f_0000000000000002"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "the Undo of filing a root into a folder from none files it back to none, as the filing answered: its folder is written null",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": null
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": null
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "the folder a root is in writes nothing, and answers that folder",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "unchanged": {
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "a root filed in a deleted folder is in none: filing it answers none",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": "f_0000000000000001"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a subtree is not filed: it is where its root is",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000002",
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "n1"
+                  },
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "notARoot": {
+            "code": "not-a-root",
+            "subject": {
+              "t": "tree",
+              "id": "t_0000000000000002"
+            },
+            "detail": null,
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a root is not filed in a folder the device holds as deleted: it is gone",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000003"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "gone": {
+            "subject": {
+              "t": "folder",
+              "id": "f_0000000000000003"
+            },
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder another device deleted, which the device knows only by its spent id, is gone",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000004"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ],
+          "spent": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "born": "1000:0:r_aaaaaaaaaaaa"
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "gone": {
+            "subject": {
+              "t": "folder",
+              "id": "f_0000000000000004"
+            },
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder the device never knew is gone",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000004"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "gone": {
+            "subject": {
+              "t": "folder",
+              "id": "f_0000000000000004"
+            },
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a roadmap the device does not hold is gone",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000005",
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "gone": {
+            "subject": {
+              "t": "tree",
+              "id": "t_0000000000000005"
+            },
+            "path": "predicted"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "deleting a folder no roadmap is in is held and writes its death alone",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  }
+                ],
+                "atomic": false,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "deleting a folder takes in its one hold each root the device reads in it, as deleting that roadmap does: its record, the conversations about it and every subtree under it and the proposals about them, in id order, and at once the device's rows of each and the photos those conversations kept; a root in another folder or in none stays, and so does a subtree whose own record names the folder",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "n1"
+                  },
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000002",
+                    "step": "n2"
+                  },
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000007",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000004",
+                    "step": "n4"
+                  },
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachThread",
+              "id": "thread0001",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "stepId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "title": [
+                  "What should I do next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachThread",
+              "id": "thread0002",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "stepId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "title": [
+                  "What should I do next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachThread",
+              "id": "thread0003",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "stepId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "title": [
+                  "What should I do next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachThread",
+              "id": "thread0004",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "stepId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "title": [
+                  "What should I do next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachThread",
+              "id": "thread0005",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "stepId": [
+                  null,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "title": [
+                  "What should I do next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachProposal",
+              "id": "proposal01",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "threadId": [
+                  "thread0004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "messageId": [
+                  "message0001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "state": [
+                  "pending",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachProposal",
+              "id": "proposal02",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "threadId": [
+                  "thread0003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "messageId": [
+                  "message0001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "state": [
+                  "pending",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachProposal",
+              "id": "proposal03",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "treeId": [
+                  "t_0000000000000003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "threadId": [
+                  "thread0005",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "messageId": [
+                  "message0001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "state": [
+                  "pending",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachMessage",
+              "id": "message0001",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "threadId": [
+                  "thread0001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "role": [
+                  "person",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "text": [
+                  "What next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "at": [
+                  1000,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "pictures": [
+                  [
+                    {
+                      "id": "picture1",
+                      "mediaType": "image/png",
+                      "localOnly": true
+                    }
+                  ],
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "coachMessage",
+              "id": "message0002",
+              "seq": 2,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "threadId": [
+                  "thread0003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "role": [
+                  "person",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "text": [
+                  "What next?",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "at": [
+                  1000,
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "pictures": [
+                  [
+                    {
+                      "id": "picture2",
+                      "mediaType": "image/png",
+                      "localOnly": true
+                    }
+                  ],
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000001": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000002": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000003": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 3",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000004": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 4",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000005": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 5",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000006": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 6",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000007": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 7",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0,
+      "device": {
+        "landing:t_0000000000000001": {
+          "nodes": [
+            "n9"
+          ],
+          "edges": [],
+          "revived": [],
+          "names": []
+        },
+        "made:t_0000000000000001": {},
+        "made:t_0000000000000003": {},
+        "made:t_0000000000000005": {},
+        "made:t_0000000000000004": {},
+        "picture:picture1": {
+          "mediaType": "image/png",
+          "width": 4,
+          "height": 3,
+          "original": "iVBORw0KGgo=",
+          "model": "/9j/4AAQ"
+        },
+        "picture:picture2": {
+          "mediaType": "image/png",
+          "width": 4,
+          "height": 3,
+          "original": "iVBORw0KGgo=",
+          "model": "/9j/4AAQ"
+        }
+      }
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000003"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "coachThread",
+                    "id": "thread0001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "coachThread",
+                    "id": "thread0002"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "coachThread",
+                    "id": "thread0005"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "coachProposal",
+                    "id": "proposal01"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "coachProposal",
+                    "id": "proposal03"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": [
+                  {
+                    "key": "landing:t_0000000000000001",
+                    "value": null
+                  },
+                  {
+                    "key": "made:t_0000000000000001",
+                    "value": null
+                  },
+                  {
+                    "key": "made:t_0000000000000003",
+                    "value": null
+                  },
+                  {
+                    "key": "made:t_0000000000000005",
+                    "value": null
+                  },
+                  {
+                    "key": "picture:picture1",
+                    "value": null
+                  }
+                ]
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a root another device filed in the folder, which this device does not yet read there, stays: once the folder is gone it reads as in none",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            }
+          ]
+        },
+        "tree/t_0000000000000001": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000002": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000001"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "deleting a folder takes only the roots the list shows in it: a root whose tree scope holds no meta does not stand, so it stays, and reads as in no folder once the folder is gone",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000002": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000002"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder the device no longer draws is not deleted again",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "unchanged": {
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a new folder is refused a name another folder holds, compared trimmed and with A to Z folded",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "  WORK "
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "ids": [
+        "f_0000000000000002"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name.taken",
+            "path": "name",
+            "reason": "custom",
+            "custom": "taken"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a name past A to Z is compared exactly: a new folder may hold the name another holds in other capitals of it",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "école"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "École",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "ids": [
+        "f_0000000000000002"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "create",
+                    "t": "folder",
+                    "id": "f_0000000000000002",
+                    "f": {
+                      "guide": "",
+                      "name": "école"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "createdRecord",
+                  "restoreCommand": "roadmap.restore",
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  }
+                }
+              ]
+            }
+          ],
+          "result": "f_0000000000000002"
+        }
+      }
+    }
+  },
+  {
+    "name": "a new folder may take the name of a deleted one",
+    "input": {
+      "action": "CreateFolder",
+      "input": {
+        "name": "Work"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "ids": [
+        "f_0000000000000002"
+      ],
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "create",
+                    "t": "folder",
+                    "id": "f_0000000000000002",
+                    "f": {
+                      "guide": "",
+                      "name": "Work"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "createdRecord",
+                  "restoreCommand": "roadmap.restore",
+                  "record": {
+                    "scope": "self/roadmap",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  }
+                }
+              ]
+            }
+          ],
+          "result": "f_0000000000000002"
+        }
+      }
+    }
+  },
+  {
+    "name": "a rename to the name another folder holds is refused",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000002",
+        "name": "work"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name.taken",
+            "path": "name",
+            "reason": "custom",
+            "custom": "taken"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a rename that changes only the capitals or spacing of the folder's own name is written",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "WORK"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "name": "WORK"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a rename to a deleted folder's name is written",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "old"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Old",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "name": "old"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a guide written through a younger twin lands on the eldest, the folder that is read",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000002",
+        "guide": "Ship weekly."
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "Ship weekly."
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "guide"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "renaming a folder with twins in other capitals writes the name on each of them: the twins are compared as one folder",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000001",
+        "name": "WORK"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "name": "WORK"
+                    }
+                  },
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000002",
+                    "f": {
+                      "name": "WORK"
+                    }
+                  }
+                ],
+                "atomic": true,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                },
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000002",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "renaming a folder through a younger twin writes the new name on every twin, so they stay one folder, and its Undo writes back each name",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000002",
+        "name": "Job",
+        "guide": "Ship it."
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Rest.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "Ship it.",
+                      "name": "Job"
+                    }
+                  },
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000002",
+                    "f": {
+                      "name": "Job"
+                    }
+                  }
+                ],
+                "atomic": true,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              },
+              "undo": [
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    },
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000001",
+                        "slot": {
+                          "kind": "field",
+                          "name": "guide"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                },
+                {
+                  "kind": "fields",
+                  "restoreCommand": "roadmap.restore",
+                  "targets": [
+                    {
+                      "target": {
+                        "scope": "self/roadmap",
+                        "t": "folder",
+                        "id": "f_0000000000000002",
+                        "slot": {
+                          "kind": "field",
+                          "name": "name"
+                        }
+                      },
+                      "defaultValue": ""
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a rename of a folder with twins to another folder's name is refused",
+    "input": {
+      "action": "ChangeFolder",
+      "input": {
+        "folder": "f_0000000000000002",
+        "name": "play"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "refuse": {
+          "invalid": {
+            "rule": "folder.name.taken",
+            "path": "name",
+            "reason": "custom",
+            "custom": "taken"
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "filing a root that reads in a twin answers the eldest, the folder the account reads it in, so the filing back that is its Undo lands once the twins are settled",
+    "input": {
+      "action": "FileRoadmap",
+      "input": {
+        "roadmap": "t_0000000000000001",
+        "folder": "f_0000000000000004"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": "f_0000000000000004"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": "f_0000000000000001"
+        }
+      }
+    }
+  },
+  {
+    "name": "settling twins files each root filed in a younger twin into the eldest, gives the eldest the guide of the next-born that has one where its own is empty, and writes each younger twin's death, held as a folder's death is; a subtree, whatever its record names, is left",
+    "input": {
+      "action": "SettleFolderTwins",
+      "input": {},
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "3000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "WORK",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Rest on Sundays.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  " work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "500:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "parent": [
+                  {
+                    "tree": "t_0000000000000001",
+                    "step": "n1"
+                  },
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000005",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ]
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000006",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000001",
+                    "f": {
+                      "folder": "f_0000000000000001"
+                    }
+                  },
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000002",
+                    "f": {
+                      "folder": "f_0000000000000001"
+                    }
+                  },
+                  {
+                    "op": "update",
+                    "t": "folder",
+                    "id": "f_0000000000000001",
+                    "f": {
+                      "guide": "Ship weekly."
+                    }
+                  }
+                ],
+                "atomic": true,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            },
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000003"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "settling keeps the eldest's own guide",
+    "input": {
+      "action": "SettleFolderTwins",
+      "input": {},
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship it.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "Ship weekly.",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "update",
+                    "t": "tree",
+                    "id": "t_0000000000000002",
+                    "f": {
+                      "folder": "f_0000000000000001"
+                    }
+                  }
+                ],
+                "atomic": false,
+                "hold": false,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            },
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  }
+                ],
+                "atomic": false,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "settling twins no roadmap is in writes their deaths alone",
+    "input": {
+      "action": "SettleFolderTwins",
+      "input": {},
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  }
+                ],
+                "atomic": false,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "with no twins, settling writes nothing",
+    "input": {
+      "action": "SettleFolderTwins",
+      "input": {},
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000003",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "unchanged": {
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "deleting a folder with twins takes the twins and every root read in any of them, in the one hold",
+    "input": {
+      "action": "DeleteFolder",
+      "input": {
+        "folder": "f_0000000000000002"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000001": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 1",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000002": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 2",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        },
+        "tree/t_0000000000000003": {
+          "drawn": [
+            {
+              "t": "meta",
+              "id": "meta",
+              "seq": 1,
+              "f": {
+                "title": [
+                  "Roadmap 3",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "tree",
+                    "id": "t_0000000000000002"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "ungrouping a folder writes its death and its twins', held nine seconds, and nothing else: its roadmaps stay, filed in a folder that is gone",
+    "input": {
+      "action": "UngroupFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000002",
+              "seq": 1,
+              "born": "2000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "folder",
+              "id": "f_0000000000000004",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Play",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000002",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000002",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000003",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000004",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "write": {
+          "segments": [
+            {
+              "scope": "self/roadmap",
+              "gesture": {
+                "changes": [
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000001"
+                  },
+                  {
+                    "op": "delete",
+                    "t": "folder",
+                    "id": "f_0000000000000002"
+                  }
+                ],
+                "atomic": true,
+                "hold": true,
+                "guards": [],
+                "retire": [],
+                "cmd": null,
+                "predict": [],
+                "local": []
+              }
+            }
+          ],
+          "result": null
+        }
+      }
+    }
+  },
+  {
+    "name": "a folder the device no longer draws is not ungrouped again",
+    "input": {
+      "action": "UngroupFolder",
+      "input": {
+        "folder": "f_0000000000000001"
+      },
+      "scopes": {
+        "self/roadmap": {
+          "drawn": [
+            {
+              "t": "folder",
+              "id": "f_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "dead",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "name": [
+                  "Work",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ],
+                "guide": [
+                  "",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            },
+            {
+              "t": "tree",
+              "id": "t_0000000000000001",
+              "seq": 1,
+              "born": "1000:0:r_aaaaaaaaaaaa",
+              "life": [
+                "alive",
+                "1000:0:r_aaaaaaaaaaaa"
+              ],
+              "f": {
+                "folder": [
+                  "f_0000000000000001",
+                  "1000:0:r_aaaaaaaaaaaa"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "now": 1800000000000,
+      "offsetSeconds": 0
+    },
+    "expect": {
+      "decision": {
+        "unchanged": {
+          "result": null
+        }
+      }
+    }
+  }
+]

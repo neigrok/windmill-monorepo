@@ -257,7 +257,7 @@ class RegistryCompositionTests {
         assertEquals(parts.flatMap { it.products.keys }.toSet(), composed.products.keys)
         assertEquals(parts.flatMap { it.types.map(TypeDef::json) }, composed.types.map(TypeDef::json))
         assertEquals(parts.flatMap { it.commands }, composed.commands)
-        assertEquals(16L, composed.version)
+        assertEquals(17L, composed.version)
         assertEquals(16L, composed.minVersion)
     }
 

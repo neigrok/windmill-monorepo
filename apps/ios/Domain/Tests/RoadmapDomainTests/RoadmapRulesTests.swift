@@ -13,7 +13,7 @@ struct RoadmapRulesTests {
   }
 
   @Test func everyCodeMapsAndEveryLocalRuleHasVectors() throws {
-    let actions = ["roadmaps", "steps", "kinds", "progress", "workspace", "landing", "conversation"].map { "roadmap/domain/\($0)-actions.json" }
+    let actions = ["roadmaps", "folders", "steps", "kinds", "progress", "workspace", "landing", "conversation"].map { "roadmap/domain/\($0)-actions.json" }
     try RuleBookCheck.check(RoadmapRules.book, refusal: RoadmapRefusal.self, vectors: "roadmap/domain/values.json", actionVectors: actions)
   }
 
@@ -29,7 +29,9 @@ struct RoadmapRulesTests {
     let (book, registry) = (RoadmapRules.book, SyncSchema.registry)
     let tree = ID<RoadmapEntry>("t_0000000000000001")
     let basics = ID<RoadmapStep>("basics")
-    try RegistryCheck.entity(RoadmapEntry.self, sample: RoadmapEntry(id: tree), book: book, registry: registry)
+    try RegistryCheck.entity(RoadmapEntry.self, sample: RoadmapEntry(id: tree, folder: "f_0000000000000001"), book: book, registry: registry)
+    try RegistryCheck.entity(RoadmapFolder.self, sample: RoadmapFolder(id: ID("f_0000000000000001"), name: "Work", guide: "Ship weekly."),
+                             book: book, registry: registry)
     try RegistryCheck.entity(RoadmapMeta.self, sample: RoadmapMeta(title: "Learn Rust", guide: "One step a day.", visibility: "public"),
                              book: book, registry: registry)
     let step = RoadmapStep(id: basics, label: "Basics", icon: "book", color: "olive", ord: "a0", description: "Start here.",

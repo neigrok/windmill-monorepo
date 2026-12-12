@@ -66,7 +66,7 @@ Source sourceOf(const roadmap::RoadmapRows& rows, sync::SyncTxn& txn, const Tree
   std::vector<read::RoadmapTree> roadmaps;
   for (const auto& [id, record] : found.owner.trees) {
     TreeRows treeRows = rows.tree(txn, id, std::nullopt);
-    roadmaps.emplace_back(roadmap::recordsOf(treeRows, found.owner));
+    roadmaps.emplace_back(roadmap::recordsOf(treeRows, found.owner, forker));
     found.trees.emplace(id, std::move(treeRows));
   }
   const read::RoadmapAccount account(std::move(roadmaps));

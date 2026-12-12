@@ -85,13 +85,16 @@ ToolResult refusedByEngine(const Json::Value& result, const TreeId& tree) {
 struct Reading {
   TreeRows rows;
   AccountRows trees;
+  bool writer = false;
   read::RoadmapAccount owner;
   read::RoadmapTree mine;
-  bool writer = false;
 
   Reading(TreeRows rows, AccountRows trees, std::vector<read::RoadmapTree> roadmaps, bool writer)
-      : rows(std::move(rows)), trees(std::move(trees)), owner(std::move(roadmaps)),
-        mine(read::RoadmapTree(roadmap::recordsOf(this->rows, this->trees))), writer(writer) {}
+      : rows(std::move(rows)), trees(std::move(trees)), writer(writer), owner(std::move(roadmaps)),
+        mine(read::RoadmapTree(roadmap::recordsOf(this->rows, this->trees, reader()))) {}
+
+  // Whose own the roadmap reads as: its owner's where the owner reads it, no one's for any other reader.
+  std::optional<UserId> reader() const { return writer ? std::optional<UserId>(trees.owner) : std::nullopt; }
 
   read::Location location() const { return owner.locationOf(rows.tree); }
   bool readable() const {
@@ -126,15 +129,16 @@ struct Reading {
 // is its owner.
 std::vector<read::RoadmapTree> roadmapsOf(const RoadmapRows& rows, sync::SyncTxn& txn, const AccountRows& trees,
                                           const TreeRows& tree, bool writer) {
+  const std::optional<UserId> reader = writer ? std::optional<UserId>(trees.owner) : std::nullopt;
   std::vector<read::RoadmapTree> roadmaps;
   for (const auto& [id, record] : trees.trees) {
     if (id == tree.tree && writer) {
-      roadmaps.emplace_back(roadmap::recordsOf(tree, trees));
+      roadmaps.emplace_back(roadmap::recordsOf(tree, trees, reader));
       continue;
     }
-    roadmaps.emplace_back(roadmap::recordsOf(rows.tree(txn, id, trees.owner), trees));
+    roadmaps.emplace_back(roadmap::recordsOf(rows.tree(txn, id, trees.owner), trees, reader));
   }
-  if (!trees.tree(tree.tree)) roadmaps.emplace_back(roadmap::recordsOf(tree, trees));
+  if (!trees.tree(tree.tree)) roadmaps.emplace_back(roadmap::recordsOf(tree, trees, reader));
   return roadmaps;
 }
 
@@ -449,7 +453,7 @@ Marked markSteps(Call& call, const TreeId& tree, const UserId& caller, const std
       deltas.append(roadmap::Written{.type = "progress", .id = Json::Value(mark.node.str()), .fields = fields}.json());
       after[mark.node.str()] = read::Mark{mark.node.str(), status, mark.outOfOrder, std::nullopt, std::nullopt, Hlc{1, 0, "door"}};
     }
-    read::TreeRecords withMarks = roadmap::recordsOf(reading->rows, reading->trees);
+    read::TreeRecords withMarks = roadmap::recordsOf(reading->rows, reading->trees, reading->reader());
     withMarks.marks.clear();
     for (const auto& [node, mark] : after) withMarks.marks.push_back(mark);
     reading->mine = read::RoadmapTree(std::move(withMarks));
@@ -688,7 +692,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
       std::map<std::string, TreeRows> held;
       for (const auto& [id, record] : trees.trees) {
         TreeRows rows = door_.rows().tree(txn, id, caller);
-        roadmaps.emplace_back(roadmap::recordsOf(rows, trees));
+        roadmaps.emplace_back(roadmap::recordsOf(rows, trees, caller));
         held.emplace(id, std::move(rows));
       }
       const read::RoadmapAccount account(std::move(roadmaps));
@@ -1010,7 +1014,7 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         // What the death takes, read before it lands: every standing subtree under it and their steps, and each step the
         // cascade deletes with it (read::RoadmapAccount::openersOf).
         std::vector<read::RoadmapTree> roadmaps;
-        for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(door_.rows().tree(txn, id, caller), mine));
+        for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(door_.rows().tree(txn, id, caller), mine, caller));
         const read::RoadmapAccount account(std::move(roadmaps));
         int subtrees = 0;
         int steps = 0;

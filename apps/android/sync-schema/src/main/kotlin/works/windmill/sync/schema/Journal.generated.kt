@@ -29,7 +29,7 @@ object Journal {
         listOf(
             "{",
             "  \"registry\": \"journal\",",
-            "  \"version\": 16,",
+            "  \"version\": 17,",
             "  \"minVersion\": 16,",
             "  \"products\": {",
             "    \"journal\": {",

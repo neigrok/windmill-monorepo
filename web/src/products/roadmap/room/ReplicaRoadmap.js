@@ -9,6 +9,7 @@ import { FixedZone, Instant, Moment } from '../../../platform/domain-kit/time.js
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapAccount } from '../domain/account.js';
 import { LegendRead } from '../domain/reads.js';
+import { readFolder } from '../domain/folders.js';
 import { readRoadmap, roadmapIsRead } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { StepLink, StepNote, Subtask } from '../domain/workspace.js';
@@ -97,20 +98,25 @@ function openingOf(opening, { title, home, namesake }, told) {
 // The roadmaps the replica holds, as the domain's account reads them, and each in the room's shapes, the open one first
 // among them. `held` is every roadmap of the account's list and every other roadmap the room reads (the open one, and the
 // roadmaps above it); `listRead` says the device has read the account's list, so a roadmap missing from it is someone
-// else's. The account is read on first asking, so a reading still waiting on the open roadmap's pull reads no roadmap.
+// else's; `folders` are the folder records the account's list holds. The account is read on first asking, so a reading
+// still waiting on the open roadmap's pull reads no roadmap.
 export class ReplicaRoadmap {
   #account = null;
   #names = null;
 
-  constructor(registry, treeId, held, { listRead = true } = {}) {
+  constructor(registry, treeId, held, { listRead = true, folders = [] } = {}) {
     this.registry = registry;
     this.treeId = treeId;
     this.held = new Map(held.map((roadmap) => [roadmap.id, roadmap]));
     this.listRead = listRead;
+    this.folders = folders;
     Object.freeze(this);
   }
 
-  get account() { return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)))); }
+  get account() {
+    return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)),
+      { folders: this.folders.map((record) => readFolder(record)) }));
+  }
 
   get open() { return this.held.get(this.treeId); }
 
@@ -210,9 +216,10 @@ export class ReplicaRoadmap {
 
   get workspace() { return this.open.workspace(this.registry); }
 
-  // The guides above the open roadmap and its own, farthest first, in the shape the guide's read answers.
+  // The guides of the roadmaps above the open one and its own, farthest first, in the shape the guide's read answers; the
+  // room shows no folder's guide.
   get guides() {
-    return { guides: this.account.guides(this.treeId).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text })) };
+    return { guides: this.account.guides(this.treeId).flatMap((guide) => ('tree' in guide ? [{ treeId: guide.tree, title: guide.title, text: guide.text }] : [])) };
   }
 
   // One of the person's roadmaps that stand, a root or a subtree, as a card names it: null for any other.

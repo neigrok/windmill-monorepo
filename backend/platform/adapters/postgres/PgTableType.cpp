@@ -284,6 +284,12 @@ Tally PgTableType::tally(SyncTxn& txn, const ScopeKey& scope) {
   return tallyOf(txn, map_.table + where, params);
 }
 
+std::optional<Ms> PgTableType::lastReceived(SyncTxn& txn, const ScopeKey& scope) {
+  const pqxx::result result = sqlOf(txn).exec("select max(ru) as latest from " + map_.table + " where scope_key = $1", pqxx::params{scope.text()});
+  if (result[0]["latest"].is_null()) return std::nullopt;
+  return result[0]["latest"].as<Ms>();
+}
+
 std::optional<std::int64_t> PgTableType::maxSerial(SyncTxn& txn, const ScopeKey& scope, const std::string& field,
                                                    const std::map<std::string, Json::Value>& match) {
   pqxx::params params{scope.text()};
