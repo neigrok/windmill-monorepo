@@ -79,6 +79,7 @@ public:
   }
   bool keepsTokens() const { return configured() && seal_.has_value(); }
 
+  // A person waits on it, so Apple has 3 s to answer.
   virtual void exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done);
   // Blocks for Apple's answer, so never on this client's own loop: the revoke sweep's thread calls it.
   AppleRevokeAnswer revoke(const SealedSecret& refreshToken) override;

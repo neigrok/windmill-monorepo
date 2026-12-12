@@ -184,6 +184,21 @@ TEST(apple_exchange_keeps_no_token_without_the_seal_and_grants_nothing_for_anoth
   CHECK_EQ(apple.requests().size(), std::size_t{6});
 }
 
+TEST(apple_exchange_an_apple_that_never_answers_is_given_up_within_three_seconds_as_a_timeout) {
+  PlayedApple apple;
+  apple.answer({});
+  const auto client = AppleOAuthClient::configure(keptSettings(apple.origin()));
+
+  const auto asked = std::chrono::steady_clock::now();
+  const AppleCodeAnswer silent = exchanged(*client, "played-code");
+  const auto waited = std::chrono::steady_clock::now() - asked;
+
+  CHECK_EQ(silent.answer, std::string("timeout"));
+  CHECK(!silent.grant);
+  CHECK(waited >= std::chrono::milliseconds(2'900));
+  CHECK(waited < std::chrono::milliseconds(6'000));
+}
+
 TEST(apple_revoke_sends_the_opened_refresh_token_and_reads_each_answer_as_a_bounded_word) {
   PlayedApple apple;
   apple.answer({PlayedApple::reply(200, ""), PlayedApple::reply(400, R"({"error":"invalid_grant"})"),

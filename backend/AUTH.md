@@ -262,7 +262,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
-| Apple refused, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
+| Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
 `session` is the same secret as the cookie, returned in the body so a native client can keep it and
@@ -283,8 +283,9 @@ nonce here. `name` is optional and seeds a new account only.
 `authorizationCode` is optional and never a reason to refuse. Where the server keeps Apple's tokens, it redeems the
 code at Apple's token endpoint once the identity token verifies, and the refresh token Apple grants the same subject
 travels with the identity, sealed: onto the door, or onto the Apple ticket until the person answers it
-([Apple's tokens](#apples-tokens)). A code that is absent, not a string, longer than 1024 bytes, refused by Apple or
-granted to another subject keeps nothing, and the sign-in answers as it would without one.
+([Apple's tokens](#apples-tokens)). A code that is absent, not a string, longer than 1024 bytes, refused by Apple,
+unanswered within 3 s or granted to another subject keeps nothing, and the sign-in answers as it would without one.
+Apple's keys and its token endpoint each have 3 s, so a sign-in's two calls to Apple stay inside the 8 s the app waits.
 Apple redeems a code once, so the app sends each code once: a sign-in it replays after a paused session, once the
 person has confirmed the account by email, carries no code, and the token the first redemption sealed onto the Apple
 ticket follows it to the door it attaches.

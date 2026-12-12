@@ -31,6 +31,10 @@ namespace wm {
 namespace {
 constexpr const char* kIssuer = "https://appleid.apple.com";
 constexpr long kSecretLifetimeSeconds = 3600;  // Apple allows six months; an hour is all we need
+// A person signing in waits on Apple's keys and token endpoints, and the app gives up after 8 s without a reply: each
+// call has 3 s, so a native sign-in's two stay inside 6 s. A revoke runs on the sweep's thread, where no one waits.
+constexpr double kSignInCallSeconds = 3.0;
+constexpr double kRevokeCallSeconds = 10.0;
 
 std::string urlEncode(const std::string& in) {
   static const char* hex = "0123456789ABCDEF";
@@ -296,7 +300,7 @@ void AppleOAuthClient::exchangeCode(const std::string& code, std::function<void(
         if (grant->identity) grant->identity->appleRefreshToken = grant->refreshToken;
         done(AppleCodeAnswer{std::move(grant), "granted"});
       },
-      10.0);
+      kSignInCallSeconds);
 }
 
 AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
@@ -310,7 +314,7 @@ AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
 
   auto client = drogon::HttpClient::newHttpClient(origin_, loop_.getLoop());
   VendorCall call("apple", "revoke");
-  const auto [result, response] = client->sendRequest(formPost("/auth/revoke", form), 10.0);
+  const auto [result, response] = client->sendRequest(formPost("/auth/revoke", form), kRevokeCallSeconds);
   call.succeeded(result, response);
   if (result == drogon::ReqResult::Ok && response && response->getStatusCode() == drogon::k200OK)
     return {true, "revoked"};
@@ -399,7 +403,7 @@ void AppleIdentityTokenVerifier::verify(const std::string& identityToken, const 
         const UnixMs now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
         done(keys ? verifiedIdentity(identityToken, nonce, clientId, *keys, now) : std::nullopt);
-      }, 10.0);
+      }, kSignInCallSeconds);
 }
 
 }
