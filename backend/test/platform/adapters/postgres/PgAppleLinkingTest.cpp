@@ -2,9 +2,11 @@
 #include "test/PgTestPool.h"
 #include "test/testing.h"
 
-#include <future>
 #include <chrono>
+#include <future>
+#include <string>
 #include <thread>
+#include <vector>
 
 using namespace wm;
 
@@ -23,6 +25,7 @@ struct Fixture {
     txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM user_identities WHERE subject LIKE 'pg-apple-%'");
+    txn.exec("DELETE FROM owed_apple_revokes WHERE seal_key LIKE 'pg-apple-%'");
     txn.commit();
   }
   User create(const std::string& email) {
@@ -48,7 +51,28 @@ struct Fixture {
     txn.exec("DELETE FROM users WHERE email LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-apple-%'");
     txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-apple-%'");
+    txn.exec("DELETE FROM owed_apple_revokes WHERE seal_key LIKE 'pg-apple-%'");
     txn.commit();
+  }
+  // The sealed refresh token `subject`'s door keeps, as `key/box`, or `-` for none.
+  static std::string kept(const std::string& subject) {
+    PgLease lease{*pgTestPool()};
+    pqxx::read_transaction txn{*lease};
+    const pqxx::result rows = txn.exec_params(
+        "SELECT coalesce(seal_key || '/' || refresh_token_sealed, '-') FROM user_identities "
+        "WHERE provider='apple' AND subject=$1", subject);
+    return rows.empty() ? "no door" : rows[0][0].as<std::string>();
+  }
+  // Every revoke owed for this fixture's tokens, as `key/box attempts=n`, oldest first.
+  static std::vector<std::string> owed() {
+    PgLease lease{*pgTestPool()};
+    pqxx::read_transaction txn{*lease};
+    const pqxx::result rows = txn.exec(
+        "SELECT seal_key || '/' || refresh_token_sealed || ' attempts=' || attempts FROM owed_apple_revokes "
+        "WHERE seal_key LIKE 'pg-apple-%' ORDER BY id");
+    std::vector<std::string> text;
+    for (pqxx::result::size_type at = 0; at < rows.size(); ++at) text.push_back(rows[at][0].as<std::string>());
+    return text;
   }
   void ticket(const std::string& digest = "pg-apple-ticket") {
     repo.insertAppleTicket(digest, {identity, now + AuthPolicy::appleTicketLifetimeMs});
@@ -424,4 +448,78 @@ TEST(pg_apple_takeover_waits_for_a_first_progress_write_then_rechecks_the_commit
   CHECK(!takeover.get());
   CHECK(f.repo.findUserById(f.other.id));
   CHECK_EQ(f.repo.findIdentity(Provider::apple, f.identity.subject), std::optional<UserId>{f.other.id});
+}
+
+TEST(pg_apple_a_door_keeps_the_newest_sealed_token_and_a_sign_in_that_brings_none_keeps_what_it_has) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
+  Fixture f;
+  auto first = f.identity;
+  first.appleRefreshToken = SealedSecret{"pg-apple-key", "first-box"};
+  auto second = f.identity;
+  second.appleRefreshToken = SealedSecret{"pg-apple-key", "second-box"};
+
+  REQUIRE(f.repo.signInApple(first, f.mine.id, "pg-apple-s1", sessionExpiry(f.now), "", "", f.now));
+  const std::string afterFirst = Fixture::kept(f.identity.subject);
+  REQUIRE(f.repo.signInApple(second, f.mine.id, "pg-apple-s2", sessionExpiry(f.now), "", "", f.now));
+  const std::string afterSecond = Fixture::kept(f.identity.subject);
+  REQUIRE(f.repo.signInApple(f.identity, f.mine.id, "pg-apple-s3", sessionExpiry(f.now), "", "", f.now));
+  const std::string afterNone = Fixture::kept(f.identity.subject);
+  const bool boundElsewhere = f.repo.tryBindIdentity(first, f.other.id);
+
+  CHECK_EQ(afterFirst, std::string("pg-apple-key/first-box"));
+  CHECK_EQ(afterSecond, std::string("pg-apple-key/second-box"));
+  CHECK_EQ(afterNone, std::string("pg-apple-key/second-box"));
+  CHECK(!boundElsewhere);
+  CHECK_EQ(Fixture::kept(f.identity.subject), std::string("pg-apple-key/second-box"));
+  CHECK(Fixture::owed().empty());
+}
+
+TEST(pg_apple_a_ticket_carries_its_sealed_token_to_the_door_and_a_spent_ticket_keeps_none) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
+  Fixture f;
+  f.identity.appleRefreshToken = SealedSecret{"pg-apple-key", "ticket-box"};
+  f.ticket();
+  const auto stored = f.repo.findAppleTicket("pg-apple-ticket", f.now);
+
+  const auto result = f.redeem();
+
+  REQUIRE(stored);
+  CHECK_EQ(stored->identity.appleRefreshToken, f.identity.appleRefreshToken);
+  REQUIRE(result.user);
+  CHECK(result.outcome == AppleTicketOutcome::completed);
+  CHECK_EQ(Fixture::kept(f.identity.subject), std::string("pg-apple-key/ticket-box"));
+  PgLease lease{*pgTestPool()};
+  pqxx::read_transaction txn{*lease};
+  CHECK_EQ(txn.exec("SELECT count(*)::int FROM apple_tickets WHERE token_hash='pg-apple-ticket' AND consumed_ms IS NOT NULL "
+                    "AND seal_key IS NULL AND refresh_token_sealed IS NULL")[0][0].as<int>(), 1);
+}
+
+TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_a_door_moved_or_holding_none_owes_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
+  Fixture f;
+  auto moved = f.identity;
+  moved.subject = "pg-apple-moved";
+  moved.appleRefreshToken = SealedSecret{"pg-apple-key", "moved-box"};
+  auto bare = f.identity;
+  bare.subject = "pg-apple-bare";
+  f.identity.appleRefreshToken = SealedSecret{"pg-apple-key", "unbound-box"};
+  CHECK(f.repo.tryBindIdentity(f.identity, f.mine.id));
+  CHECK(f.repo.tryBindIdentity(moved, f.other.id));
+  CHECK(f.repo.tryBindIdentity(bare, f.other.id));
+
+  CHECK(f.repo.unbindIdentity(Provider::apple, f.mine.id));
+  const std::vector<std::string> afterUnbind = Fixture::owed();
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("DELETE FROM user_identities WHERE subject='pg-apple-bare'");
+    txn.commit();
+  }
+  const auto revoked = f.repo.takeOverIdentity(moved, f.other.id, f.mine.id);
+
+  CHECK_EQ(afterUnbind, (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));
+  REQUIRE(revoked);
+  CHECK(!f.repo.findUserById(f.other.id));
+  CHECK_EQ(Fixture::kept("pg-apple-moved"), std::string("pg-apple-key/moved-box"));
+  CHECK_EQ(Fixture::owed(), (std::vector<std::string>{"pg-apple-key/unbound-box attempts=0"}));
 }

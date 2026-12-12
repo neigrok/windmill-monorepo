@@ -84,7 +84,7 @@ std::string privacySafeLogBody(const std::string& body, const std::string& sourc
       "FeedbackApi.cpp", "OAuthApi.cpp", "ForkSignup.cpp", "EchoSweep.cpp", "NudgeSweep.cpp",
       "EchoDerivations.cpp", "AppleOAuthClient.cpp", "OwnerFollows.cpp", "GalleryApi.cpp",
       "DoorForks.cpp", "FeedFollower.cpp", "UnbindSweep.cpp", "AiServiceClient.cpp", "GrantSweep.cpp",
-      "ServerEventResender.cpp"};
+      "ServerEventResender.cpp", "AppleRevokeSweep.cpp", "AuthApi.cpp"};
   const std::string safeSource = privacySafeLogSource(source);
   const auto colon = safeSource.rfind(':');
   const std::string filename = safeSource.substr(0, colon);

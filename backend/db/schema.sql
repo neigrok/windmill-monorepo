@@ -361,6 +361,51 @@ create table if not exists apple_tickets (
   consumed_ms bigint
 );
 
+-- Apple's refresh token beside each Apple door, sealed under the server's seal key (adapters/crypto/SecretSeal):
+-- `seal_key` names the key, `refresh_token_sealed` holds the box. It is kept so the person's authorization is revoked
+-- when the door goes (AUTH.md, Apple's tokens), and is null on a door that came with no authorization code or while
+-- no key is set. A ticket carries the token of the sign-in it holds until it is spent, and drops it then.
+alter table user_identities add column if not exists refresh_token_sealed text;
+alter table user_identities add column if not exists seal_key text;
+alter table apple_tickets add column if not exists refresh_token_sealed text;
+alter table apple_tickets add column if not exists seal_key text;
+do $$ begin
+  if not exists (select 1 from pg_constraint
+                 where conrelid = 'user_identities'::regclass and conname = 'user_identities_sealed_token_check') then
+    alter table user_identities add constraint user_identities_sealed_token_check
+      check ((refresh_token_sealed is null) = (seal_key is null));
+  end if;
+  if not exists (select 1 from pg_constraint
+                 where conrelid = 'apple_tickets'::regclass and conname = 'apple_tickets_sealed_token_check') then
+    alter table apple_tickets add constraint apple_tickets_sealed_token_check
+      check ((refresh_token_sealed is null) = (seal_key is null));
+  end if;
+end $$;
+
+-- The revoke each deleted Apple door owes Apple: written by the trigger below in the transaction that deletes a door
+-- holding a token, whatever deletes it — its account's erasure, through the users row's cascade, or the person removing
+-- the door — and deleted once Apple takes it, or once the backend gives it up after 30 days owed (AppleRevokeSweep). It
+-- keeps the sealed token alone: no account, subject or address. A null `next_attempt_ms` is due at once; each attempt
+-- Apple did not take counts in `attempts` and waits until `next_attempt_ms`, and `reported_at_ms` is when the revoke was
+-- last reported while owed.
+create table if not exists owed_apple_revokes (
+  id                   bigint generated always as identity primary key,
+  seal_key             text not null,
+  refresh_token_sealed text not null,
+  owed_since_ms        bigint not null default (extract(epoch from clock_timestamp()) * 1000)::bigint,
+  attempts             integer not null default 0 check (attempts >= 0),
+  next_attempt_ms      bigint,
+  reported_at_ms       bigint
+);
+create or replace function owe_apple_revoke() returns trigger language plpgsql as $$
+begin
+  insert into owed_apple_revokes (seal_key, refresh_token_sealed) values (old.seal_key, old.refresh_token_sealed);
+  return old;
+end $$;
+create or replace trigger user_identities_owe_apple_revoke after delete on user_identities
+  for each row when (old.provider = 'apple' and old.refresh_token_sealed is not null)
+  execute function owe_apple_revoke();
+
 -- Long-lived per-user bearer tokens for OAuth-less MCP clients, keyed by the digest of the secret;
 -- the raw token is never stored. `id` is the public per-key handle. expires_ms null = never expires.
 create table if not exists mcp_keys (

@@ -96,6 +96,7 @@ add_library(windmill_platform
   platform/domain/sync/Shape.cpp
   platform/domain/sync/Admit.cpp
   platform/domain/sync/Restore.cpp
+  platform/application/AppleRevokeSweep.cpp
   platform/application/AuthService.cpp
   platform/application/Entitlements.cpp
   platform/application/LiveSessions.cpp
@@ -373,6 +374,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
+  platform/adapters/postgres/PgOwedAppleRevokes.cpp
   platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
   platform/adapters/postgres/PgMcpKeyRepository.cpp
@@ -380,6 +382,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgFeedbackRepository.cpp
   platform/adapters/postgres/PgServerErrorRepository.cpp
   platform/adapters/crypto/OpenSslTokenGenerator.cpp
+  platform/adapters/crypto/SecretSeal.cpp
   platform/adapters/email/ResendClient.cpp
   platform/adapters/email/ResendEmailSender.cpp
   platform/adapters/email/ResendSignature.cpp
@@ -530,6 +533,11 @@ set_tests_properties(server_stop PROPERTIES TIMEOUT 900 RUN_SERIAL TRUE)
 add_test(NAME retired_routes COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/retired_routes_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+# The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
+# WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
+add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/apple_settings_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(apple_settings PROPERTIES TIMEOUT 600)
 add_test(NAME auth_differential COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/e2e/auth_differential_test.py)
 add_test(NAME gym_http COMMAND ${Python3_EXECUTABLE}
@@ -631,6 +639,7 @@ add_executable(windmill_adapters_tests
   test/platform/subscriptions/SubscriptionApiTest.cpp
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
+  test/platform/application/AppleRevokeSweepTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
   test/platform/adapters/json/JsonSchemaTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp
@@ -645,9 +654,11 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/LogFormatTest.cpp
   test/third_party/drogon/PatchesTest.cpp
   test/platform/adapters/crypto/OpenSslTokenGeneratorTest.cpp
+  test/platform/adapters/crypto/SecretSealTest.cpp
   test/platform/adapters/email/ResendEmailSenderTest.cpp
   test/platform/adapters/email/ResendSignatureTest.cpp
   test/platform/adapters/email/ResendWebhookApiTest.cpp
+  test/platform/adapters/oidc/AppleOAuthClientTest.cpp
   test/platform/adapters/oidc/IdTokenTest.cpp
   test/platform/adapters/sentry/LogTeeTest.cpp
   test/platform/adapters/sentry/ObservedToolTest.cpp

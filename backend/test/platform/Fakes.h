@@ -169,6 +169,7 @@ struct FakeAuthRepository : AuthRepository {
   std::map<std::pair<std::string, std::string>, SignInMethod> identityMethods;
   std::map<std::string, StoredAppleTicket> appleTickets;
   std::set<std::string> spentAppleTickets;
+  std::map<std::string, SealedSecret> appleRefreshTokens;  // subject -> the sealed token its Apple door keeps
   struct CloseRow { UserId account; AccountClosure operation; ClosureReceipt receipt; };
   std::map<std::string, CloseRow> closures;
   bool failClosure = false;
@@ -284,9 +285,12 @@ struct FakeAuthRepository : AuthRepository {
   }
   bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) override {
     const auto owner = findIdentity(identity.provider, identity.subject);
-    if (owner) return *owner == userId;
-    bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
-    identityMethods.at({toString(identity.provider), identity.subject}).relay = trustOf(identity) == AddressTrust::appOnly;
+    if (owner && *owner != userId) return false;
+    if (!owner) {
+      bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
+      identityMethods.at({toString(identity.provider), identity.subject}).relay = trustOf(identity) == AddressTrust::appOnly;
+    }
+    if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
     return true;
   }
   std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
@@ -311,6 +315,7 @@ struct FakeAuthRepository : AuthRepository {
     for (auto row = identities.begin(); row != identities.end();) {
       if (row->second == userId && row->first.first == toString(provider)) {
         identityMethods.erase(row->first);
+        appleRefreshTokens.erase(row->first.second);
         row = identities.erase(row);
         removed = true;
       } else ++row;
@@ -321,6 +326,7 @@ struct FakeAuthRepository : AuthRepository {
       const ProviderIdentity& identity, const UserId& from, const UserId& to) override {
     if (refuseTakeOver || findIdentity(identity.provider, identity.subject) != std::optional<UserId>{from}) return std::nullopt;
     identities.at({toString(identity.provider), identity.subject}) = to;
+    if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
     return deleteUser(from);
   }
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override {

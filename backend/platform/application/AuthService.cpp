@@ -186,7 +186,11 @@ AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
     return AttachOutcome::refused;
 
   const std::optional<UserId> bound = repo_.findIdentity(identity.provider, identity.subject);
-  if (bound && *bound == userId) return AttachOutcome::alreadyMine;
+  if (bound && *bound == userId) {
+    // The door is the caller's already: a refresh token this sign-in brought replaces the one it keeps.
+    if (identity.appleRefreshToken) repo_.tryBindIdentity(identity, userId);
+    return AttachOutcome::alreadyMine;
+  }
   if (bound) {
     if (identity.provider != Provider::apple || footprint_.anyData(*bound)) return AttachOutcome::takenByAnother;
     const auto revoked = repo_.takeOverIdentity(identity, *bound, userId);

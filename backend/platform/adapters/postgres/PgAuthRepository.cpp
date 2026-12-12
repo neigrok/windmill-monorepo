@@ -35,6 +35,25 @@ std::vector<std::string> digestsOf(const pqxx::result& rows) {
   for (const auto& row : rows) digests.push_back(row["token_hash"].template as<std::string>());
   return digests;
 }
+// Binds the Apple door ($1 subject) to the account ($2) unless another account holds it, answering the account when it
+// did. A sealed refresh token ($5 key, $6 box) replaces the one the door kept; a sign-in that brought none keeps it.
+const char* kBindAppleDoor =
+    "INSERT INTO user_identities(provider,subject,user_id,email_at_link,relay,seal_key,refresh_token_sealed) "
+    "VALUES('apple',$1,$2::uuid,$3,$4,$5,$6) "
+    "ON CONFLICT(provider,subject) DO UPDATE SET user_id=excluded.user_id, "
+    "seal_key=coalesce(excluded.seal_key,user_identities.seal_key), "
+    "refresh_token_sealed=coalesce(excluded.refresh_token_sealed,user_identities.refresh_token_sealed) "
+    "WHERE user_identities.user_id=excluded.user_id RETURNING user_id";
+std::optional<std::string> sealKeyOf(const std::optional<SealedSecret>& token) {
+  return token ? std::optional{token->key} : std::nullopt;
+}
+std::optional<std::string> sealedBoxOf(const std::optional<SealedSecret>& token) {
+  return token ? std::optional{token->box} : std::nullopt;
+}
+std::optional<SealedSecret> sealedTokenFrom(const auto& row) {
+  if (row["refresh_token_sealed"].is_null()) return std::nullopt;
+  return SealedSecret{row["seal_key"].template as<std::string>(), row["refresh_token_sealed"].template as<std::string>()};
+}
 }
 
 std::optional<User> PgAuthRepository::findUserByEmail(const Email& email) {
@@ -250,12 +269,9 @@ void PgAuthRepository::bindIdentity(Provider provider, const std::string& subjec
 bool PgAuthRepository::tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  const auto rows = txn.exec_params(
-      "INSERT INTO user_identities(provider,subject,user_id,email_at_link,relay) VALUES('apple',$1,$2::uuid,$3,$4) "
-      "ON CONFLICT(provider,subject) DO UPDATE SET user_id=excluded.user_id "
-      "WHERE user_identities.user_id=excluded.user_id RETURNING user_id",
-      identity.subject, userId.str(), identity.email.value,
-      trustOf(identity) == AddressTrust::appOnly);
+  const auto rows = txn.exec_params(kBindAppleDoor, identity.subject, userId.str(), identity.email.value,
+      trustOf(identity) == AddressTrust::appOnly, sealKeyOf(identity.appleRefreshToken),
+      sealedBoxOf(identity.appleRefreshToken));
   txn.commit();
   return !rows.empty();
 }
@@ -266,11 +282,9 @@ std::optional<User> PgAuthRepository::signInApple(const ProviderIdentity& identi
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   if (txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str()).empty()) return std::nullopt;
-  const auto bound = txn.exec_params(
-      "INSERT INTO user_identities(provider,subject,user_id,email_at_link,relay) VALUES('apple',$1,$2::uuid,$3,$4) "
-      "ON CONFLICT(provider,subject) DO UPDATE SET user_id=excluded.user_id "
-      "WHERE user_identities.user_id=excluded.user_id RETURNING user_id",
-      identity.subject, userId.str(), identity.email.value, trustOf(identity) == AddressTrust::appOnly);
+  const auto bound = txn.exec_params(kBindAppleDoor, identity.subject, userId.str(), identity.email.value,
+      trustOf(identity) == AddressTrust::appOnly, sealKeyOf(identity.appleRefreshToken),
+      sealedBoxOf(identity.appleRefreshToken));
   if (bound.empty()) return std::nullopt;
   const auto users = txn.exec_params("UPDATE users SET deleted_at=NULL, closes_at=NULL WHERE id=$1::uuid RETURNING " + std::string(kUserColumns), userId.str());
   txn.exec_params("INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5,$6)",
@@ -312,8 +326,11 @@ std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
   const auto accounts = txn.exec_params("SELECT id FROM users WHERE id IN ($1::uuid,$2::uuid) ORDER BY id FOR UPDATE", from.str(), to.str());
   if (accounts.size() != 2 || footprint_->lockAndCheck(txn, from)) return std::nullopt;
   const auto moved = txn.exec_params(
-      "UPDATE user_identities SET user_id=$3::uuid WHERE provider='apple' AND subject=$1 AND user_id=$2::uuid RETURNING user_id",
-      identity.subject, from.str(), to.str());
+      "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
+      "refresh_token_sealed=coalesce($5,refresh_token_sealed) "
+      "WHERE provider='apple' AND subject=$1 AND user_id=$2::uuid RETURNING user_id",
+      identity.subject, from.str(), to.str(), sealKeyOf(identity.appleRefreshToken),
+      sealedBoxOf(identity.appleRefreshToken));
   if (moved.empty()) return std::nullopt;
   const auto sessions = txn.exec_params("DELETE FROM sessions WHERE user_id=$1::uuid RETURNING token_hash", from.str());
   txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
@@ -324,9 +341,11 @@ std::optional<std::vector<std::string>> PgAuthRepository::takeOverIdentity(
 void PgAuthRepository::insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params("INSERT INTO apple_tickets(token_hash,subject,email,relay,name,expires_ms) VALUES($1,$2,$3,$4,$5,$6)",
+  txn.exec_params("INSERT INTO apple_tickets(token_hash,subject,email,relay,name,expires_ms,seal_key,refresh_token_sealed) "
+      "VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
       digest, ticket.identity.subject, ticket.identity.email.value, ticket.identity.relayEmail,
-      ticket.identity.name, static_cast<long long>(ticket.expiresAt));
+      ticket.identity.name, static_cast<long long>(ticket.expiresAt), sealKeyOf(ticket.identity.appleRefreshToken),
+      sealedBoxOf(ticket.identity.appleRefreshToken));
   txn.commit();
 }
 
@@ -334,12 +353,14 @@ std::optional<StoredAppleTicket> PgAuthRepository::findAppleTicket(const std::st
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const auto rows = txn.exec_params(
-      "SELECT subject,email,relay,name,expires_ms FROM apple_tickets WHERE token_hash=$1 AND consumed_ms IS NULL AND expires_ms>$2",
+      "SELECT subject,email,relay,name,expires_ms,seal_key,refresh_token_sealed FROM apple_tickets "
+      "WHERE token_hash=$1 AND consumed_ms IS NULL AND expires_ms>$2",
       digest, static_cast<long long>(now));
   if (rows.empty()) return std::nullopt;
   const auto& row = rows[0];
   return StoredAppleTicket{{Provider::apple, row["subject"].as<std::string>(), Email{row["email"].as<std::string>()},
-      row["name"].as<std::string>(), true, row["relay"].as<bool>()}, static_cast<UnixMs>(row["expires_ms"].as<long long>())};
+      row["name"].as<std::string>(), true, row["relay"].as<bool>(), sealedTokenFrom(row)},
+      static_cast<UnixMs>(row["expires_ms"].as<long long>())};
 }
 
 AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest, UnixMs now,
@@ -353,7 +374,8 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   // Every redemption takes the subject mutex before locking any ticket row.
   txn.exec_params("SELECT pg_advisory_xact_lock(hashtext('apple-ticket'),hashtext($1))", subjects[0][0].as<std::string>());
   const auto tickets = txn.exec_params(
-      "SELECT subject,email,relay FROM apple_tickets WHERE token_hash=$1 AND consumed_ms IS NULL AND expires_ms>$2 FOR UPDATE",
+      "SELECT subject,email,relay,seal_key,refresh_token_sealed FROM apple_tickets "
+      "WHERE token_hash=$1 AND consumed_ms IS NULL AND expires_ms>$2 FOR UPDATE",
       digest, static_cast<long long>(now));
   if (tickets.empty()) return {AppleTicketOutcome::expired, std::nullopt};
   const auto& ticket = tickets[0];
@@ -383,18 +405,16 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
         "INSERT INTO users(id,email,name) VALUES(gen_random_uuid(),$1,$2) ON CONFLICT(email) DO NOTHING RETURNING id::text",
         ticket["email"].as<std::string>(), name);
     if (added.empty()) {
-      txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2 WHERE token_hash=$1", digest, static_cast<long long>(now));
+      txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE token_hash=$1", digest, static_cast<long long>(now));
       txn.commit();
       return {AppleTicketOutcome::expired, std::nullopt};
     }
     created = true;
     account = added[0][0].as<std::string>();
   }
-  const auto bound = txn.exec_params(
-      "INSERT INTO user_identities(provider,subject,user_id,email_at_link,relay) VALUES('apple',$1,$2::uuid,$3,$4) "
-      "ON CONFLICT(provider,subject) DO UPDATE SET user_id=excluded.user_id "
-      "WHERE user_identities.user_id=excluded.user_id RETURNING user_id",
-      ticket["subject"].as<std::string>(), account, ticket["email"].as<std::string>(), ticket["relay"].as<bool>());
+  const std::optional<SealedSecret> token = sealedTokenFrom(ticket);
+  const auto bound = txn.exec_params(kBindAppleDoor, ticket["subject"].as<std::string>(), account,
+      ticket["email"].as<std::string>(), ticket["relay"].as<bool>(), sealKeyOf(token), sealedBoxOf(token));
   if (bound.empty()) {
     if (linking) txn.commit();
     return {AppleTicketOutcome::identityTaken, std::nullopt};
@@ -404,10 +424,10 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   txn.exec_params("INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5,$6)",
       sessionDigest, account, static_cast<long long>(expiresAt), userAgent, ip, static_cast<long long>(now));
   if (created)
-    txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2 WHERE subject=$1 AND consumed_ms IS NULL",
+    txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE subject=$1 AND consumed_ms IS NULL",
         ticket["subject"].as<std::string>(), static_cast<long long>(now));
   else
-    txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2 WHERE token_hash=$1", digest, static_cast<long long>(now));
+    txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE token_hash=$1", digest, static_cast<long long>(now));
   txn.commit();
   return {AppleTicketOutcome::completed, userFrom(users[0]), created};
 }

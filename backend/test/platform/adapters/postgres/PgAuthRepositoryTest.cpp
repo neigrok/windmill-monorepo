@@ -143,6 +143,7 @@ void eraseLeftovers(PgAuthRepository& repo) {
   PgLease c{*pgTestPool()};
   pqxx::work w{*c};
   w.exec(withAccounts("DELETE FROM owed_subscription_unbinds WHERE account_id IN ('SAM', 'EVE')"));
+  w.exec("DELETE FROM owed_apple_revokes WHERE seal_key = 'erase-pgtest-key'");
   w.exec("DELETE FROM period_grants WHERE period_id = '6e7a5e00-0000-4000-8000-0000000e7a5e'");
   w.commit();
 }
@@ -206,7 +207,8 @@ TEST(pg_auth_erasing_a_closed_account_leaves_no_row_any_product_keys_to_it) {
   unbindsOwed = 0;
   // Kept on purpose: the AI relations keep an opaque account id with no address or content (AUTH.md); sign-in
   // credentials and closure receipts are collected at their own expiry; the unbind the erasure owes the subscription
-  // service keeps the id until the service takes it (subscriptions.md §6.4).
+  // service keeps the id until the service takes it (subscriptions.md §6.4). The revoke it owes Apple keeps the sealed
+  // token alone, no id, so no account-shaped column finds it.
   const std::set<std::string> kept = {"ai_installation_accounts", "magic_links", "apple_tickets", "account_closures",
                                       "owed_subscription_unbinds"};
   {
@@ -230,6 +232,7 @@ INSERT INTO reminder_week (user_id, slot_date, decision, reason, tree_id) VALUES
 INSERT INTO sessions (token_hash, user_id, expires_ms) VALUES ('erase-session', 'SAM', 9000000000000);
 INSERT INTO account_closures (operation_id, account_id, proof_hash, requested_ms, closes_ms, expires_ms) VALUES ('e7a50000-0000-4000-8000-000000000001', 'SAM', repeat('a',64), 1, 2, 3);
 INSERT INTO user_identities (provider, subject, user_id) VALUES ('google', 'erase-subject', 'SAM');
+INSERT INTO user_identities (provider, subject, user_id, seal_key, refresh_token_sealed) VALUES ('apple', 'erase-apple-subject', 'SAM', 'erase-pgtest-key', 'erase-pgtest-box');
 INSERT INTO mcp_keys (token_hash, user_id, created_ms) VALUES ('erase-key', 'SAM', 1);
 INSERT INTO oauth_grants (user_id, client_id, granted_ms) VALUES ('SAM', 'erase-client', 1);
 INSERT INTO oauth_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, expires_ms) VALUES ('erase-code', 'erase-client', 'SAM', 'https://a/cb', 'c', 'r', 1);
@@ -359,6 +362,8 @@ INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES
   CHECK_EQ(count("ai_installation_accounts WHERE account_id = 'SAM' AND device_id = 'erase-pgtest-device'"), 1);
   CHECK_EQ(count("account_closures WHERE account_id = 'SAM'"), 1);
   CHECK_EQ(count("owed_subscription_unbinds WHERE account_id = 'SAM' AND attempts = 0 AND next_attempt_ms IS NULL"), 1);
+  CHECK_EQ(count("owed_apple_revokes WHERE seal_key = 'erase-pgtest-key' AND refresh_token_sealed = 'erase-pgtest-box' "
+                 "AND attempts = 0 AND next_attempt_ms IS NULL"), 1);
   // The account's grant outlives it without its account, owed a close in the AI service (subscriptions.md §6.4).
   CHECK_EQ(count("period_grants WHERE period_id = '6e7a5e00-0000-4000-8000-0000000e7a5e' AND account_id IS NULL "
                  "AND erased_at_ms IS NOT NULL AND owed_since_ms IS NOT NULL"), 1);

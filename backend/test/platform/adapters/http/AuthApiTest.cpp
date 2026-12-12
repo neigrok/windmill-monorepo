@@ -1,5 +1,6 @@
 #include "platform/adapters/http/AuthApi.h"
 #include "platform/adapters/http/WriteRoutes.h"
+#include "platform/adapters/oidc/AppleOAuthClient.h"
 
 #include "test/DrogonLoopback.h"
 #include "test/platform/Fakes.h"
@@ -8,6 +9,8 @@
 #include <json/json.h>
 
 #include <algorithm>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -43,6 +46,23 @@ struct FakeAppleVerifier : AppleIdentityVerifier {
   void verify(const std::string& token, const std::string& nonce, Completion done) override {
     calls.emplace_back(token, nonce);
     done(identity);
+  }
+};
+
+// Apple's token endpoint as the native door redeems a code at it: keeping tokens, unless built without a seal, and
+// answering every code with `grant`.
+struct FakeAppleCodes : AppleOAuthClient {
+  explicit FakeAppleCodes(bool sealed)
+      : AppleOAuthClient("com.example.windmill", "", "", "",
+                         sealed ? std::optional<SecretSeal>(SecretSeal{"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"})
+                                : std::nullopt) {}
+  std::optional<AppleCodeGrant> grant =
+      AppleCodeGrant{"apple-subject", SealedSecret{"630dcd2966c43366", "first-box"}, std::nullopt};
+  std::vector<std::string> codes;
+  bool configured() const override { return true; }
+  void exchangeCode(const std::string& code, std::function<void(std::optional<AppleCodeGrant>)> done) override {
+    codes.push_back(code);
+    done(grant);
   }
 };
 
@@ -855,6 +875,60 @@ TEST(auth_native_apple_attaches_to_the_bearer_caller_and_preserves_an_account_wi
   CHECK_EQ(refused->getStatusCode(), drogon::k409Conflict);
   CHECK_EQ((*refused->getJsonObject())["code"].asString(), std::string("identity-taken"));
   CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), caller.str());
+}
+
+TEST(auth_native_apple_keeps_the_sealed_token_a_code_brings_for_the_signed_subject_and_the_newest_one_after) {
+  Harness h;
+  auto verifier = std::make_shared<FakeAppleVerifier>();
+  auto apple = std::make_shared<FakeAppleCodes>(true);
+  h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr, kApp, apple,
+                                    verifier);
+
+  const auto first = call(h, &AuthApi::appleNative, request(drogon::Post, "/v1/auth/apple/native",
+      R"({"identityToken":"signed-token","nonce":"raw-nonce","authorizationCode":"first-code"})"));
+  const std::string ticket = (*first->getJsonObject())["appleTicket"].asString();
+  const auto created = call(h, &AuthApi::appleCreate, request(drogon::Post, "/v1/auth/apple/create",
+      R"({"appleTicket":")" + ticket + "\"}"));
+  const auto afterCreate = h.authRepo.appleRefreshTokens;
+  apple->grant->refreshToken = SealedSecret{"630dcd2966c43366", "second-box"};
+  const auto again = call(h, &AuthApi::appleNative, request(drogon::Post, "/v1/auth/apple/native",
+      R"({"identityToken":"second-token","nonce":"fresh-nonce","authorizationCode":"second-code"})"));
+
+  CHECK_EQ(first->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(created->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(again->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(apple->codes, (std::vector<std::string>{"first-code", "second-code"}));
+  CHECK_EQ(afterCreate, (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "first-box"}}}));
+  CHECK_EQ(h.authRepo.appleRefreshTokens,
+           (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "second-box"}}}));
+}
+
+TEST(auth_native_apple_signs_in_as_before_keeping_no_token_for_a_refused_foreign_absent_or_unkept_code) {
+  const std::string signIn = R"({"identityToken":"signed-token","nonce":"raw-nonce")";
+  for (const std::string& body : {signIn + R"(,"authorizationCode":"refused-code"})",
+                                  signIn + R"(,"authorizationCode":"foreign-code"})", signIn + "}",
+                                  signIn + R"(,"authorizationCode":42})",
+                                  signIn + R"(,"authorizationCode":")" + std::string(1025, 'c') + "\"}",
+                                  signIn + R"(,"authorizationCode":"unkept-code"})"}) {
+    Harness h;
+    const UserId account = h.signIn("s-seed", "sam@example.com");
+    CHECK(h.authRepo.tryBindIdentity(
+        ProviderIdentity{Provider::apple, "apple-subject", Email{"sam@example.com"}, "", true, false}, account));
+    auto verifier = std::make_shared<FakeAppleVerifier>();
+    auto apple = std::make_shared<FakeAppleCodes>(body.find("unkept-code") == std::string::npos);
+    if (body.find("refused-code") != std::string::npos) apple->grant.reset();
+    if (body.find("foreign-code") != std::string::npos) apple->grant->subject = "another-subject";
+    h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr, kApp, apple,
+                                      verifier);
+
+    const auto signedIn = call(h, &AuthApi::appleNative, request(drogon::Post, "/v1/auth/apple/native", body));
+
+    CHECK_EQ(signedIn->getStatusCode(), drogon::k200OK);
+    CHECK_EQ((*signedIn->getJsonObject())["user"]["id"].asString(), account.str());
+    CHECK(h.authRepo.appleRefreshTokens.empty());
+    const bool redeemed = body.find("refused-code") != std::string::npos || body.find("foreign-code") != std::string::npos;
+    CHECK_EQ(apple->codes.size(), std::size_t{redeemed ? 1u : 0u});
+  }
 }
 
 TEST(auth_the_google_door_bounces_into_the_app_until_it_is_configured) {

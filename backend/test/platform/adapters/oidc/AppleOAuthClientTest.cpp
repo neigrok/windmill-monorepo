@@ -1,0 +1,228 @@
+#include "platform/adapters/oidc/AppleOAuthClient.h"
+
+#include "platform/adapters/oidc/IdToken.h"
+#include "test/platform/adapters/oidc/PlayedApple.h"
+#include "test/testing.h"
+
+#include <chrono>
+#include <future>
+#include <map>
+#include <memory>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+// The Sign in with Apple client against Apple's /auth endpoints played on loopback: the settings it starts from, the
+// code it redeems for a sealed refresh token, and the revoke that refresh token is owed.
+using namespace wm;
+using namespace wm::test;
+
+namespace {
+AppleSettings keptSettings(const std::string& origin) {
+  return AppleSettings{"com.example.windmill", "TEAM123456", "KEY1234567", playedAppleKeyPem(),
+                       "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8", origin};
+}
+
+std::string refusal(const AppleSettings& settings) {
+  try {
+    AppleOAuthClient::configure(settings);
+  } catch (const std::invalid_argument& refused) {
+    return refused.what();
+  }
+  return "started";
+}
+
+std::optional<AppleCodeGrant> exchanged(AppleOAuthClient& client, const std::string& code) {
+  auto promise = std::make_shared<std::promise<std::optional<AppleCodeGrant>>>();
+  auto future = promise->get_future();
+  client.exchangeCode(code, [promise](std::optional<AppleCodeGrant> grant) { promise->set_value(std::move(grant)); });
+  if (future.wait_for(std::chrono::seconds(15)) != std::future_status::ready) throw std::runtime_error("no answer");
+  return future.get();
+}
+
+Json::Value claims(const std::string& audience) {
+  Json::Value claims(Json::objectValue);
+  claims["iss"] = "https://appleid.apple.com";
+  claims["aud"] = audience;
+  claims["sub"] = "001234.played-subject.0001";
+  claims["email"] = "played@privaterelay.appleid.com";
+  claims["email_verified"] = "true";
+  claims["is_private_email"] = true;
+  return claims;
+}
+
+std::string tokenReply(const Json::Value& idClaims, const std::string& refreshToken) {
+  Json::Value body(Json::objectValue);
+  body["access_token"] = "played-access";
+  body["token_type"] = "Bearer";
+  body["expires_in"] = 3600;
+  body["id_token"] = PlayedApple::idToken(idClaims);
+  if (!refreshToken.empty()) body["refresh_token"] = refreshToken;
+  Json::StreamWriterBuilder writer;
+  writer["indentation"] = "";
+  return PlayedApple::reply(200, Json::writeString(writer, body));
+}
+}
+
+TEST(apple_settings_unset_start_a_client_that_keeps_no_token_and_set_whole_one_that_does) {
+  const std::shared_ptr<AppleOAuthClient> unset = AppleOAuthClient::configure(AppleSettings{});
+  AppleSettings noSeal = keptSettings(kAppleOrigin);
+  noSeal.tokenSealKey.clear();
+  AppleSettings sealAlone;
+  sealAlone.tokenSealKey = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8";
+
+  const auto signsWithoutSeal = AppleOAuthClient::configure(noSeal);
+  const auto sealWithoutKey = AppleOAuthClient::configure(sealAlone);
+  const auto kept = AppleOAuthClient::configure(keptSettings(kAppleOrigin));
+
+  CHECK(!unset->configured());
+  CHECK(!unset->keepsTokens());
+  CHECK(signsWithoutSeal->configured());
+  CHECK(!signsWithoutSeal->keepsTokens());
+  CHECK(!sealWithoutKey->configured());
+  CHECK(!sealWithoutKey->keepsTokens());
+  CHECK(kept->configured());
+  CHECK(kept->keepsTokens());
+  CHECK_EQ(unset->revoke(SealedSecret{"630dcd2966c43366", "box"}).answer, std::string("unconfigured"));
+}
+
+TEST(apple_settings_a_key_set_but_malformed_refuses_to_start_naming_its_variable_and_none_of_its_value) {
+  const AppleSettings whole = keptSettings(kAppleOrigin);
+  AppleSettings teamAlone;
+  teamAlone.clientId = whole.clientId;
+  teamAlone.teamId = whole.teamId;
+  AppleSettings lowerTeam = whole;
+  lowerTeam.teamId = "team123456";
+  AppleSettings shortKeyId = whole;
+  shortKeyId.keyId = "KEY123456";
+  AppleSettings notPem = whole;
+  notPem.privateKey = "-----BEGIN PRIVATE KEY-----\nPRIVATE-NOT-A-KEY\n-----END PRIVATE KEY-----\n";
+  AppleSettings shortSeal = whole;
+  shortSeal.tokenSealKey = "PRIVATE-SHORT";
+
+  CHECK_EQ(refusal(teamAlone),
+           std::string("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are set together or not at all"));
+  CHECK_EQ(refusal(lowerTeam), std::string("APPLE_TEAM_ID must be the ten-character Apple team identifier"));
+  CHECK_EQ(refusal(shortKeyId),
+           std::string("APPLE_KEY_ID must be the ten-character identifier of the Sign in with Apple key"));
+  CHECK_EQ(refusal(notPem),
+           std::string("APPLE_PRIVATE_KEY must be the Sign in with Apple key's .p8, a PKCS#8 P-256 key"));
+  CHECK_EQ(refusal(shortSeal), std::string("APPLE_TOKEN_SEAL_KEY must be 32 random bytes as unpadded base64url"));
+  CHECK_EQ(refusal(whole), std::string("started"));
+}
+
+TEST(apple_exchange_redeems_a_code_for_the_subject_its_identity_and_the_refresh_token_sealed) {
+  PlayedApple apple;
+  apple.answer({tokenReply(claims("com.example.windmill"), "played-refresh-token")});
+  const AppleSettings settings = keptSettings(apple.origin());
+  const auto client = AppleOAuthClient::configure(settings);
+  const SecretSeal seal{settings.tokenSealKey};
+
+  const std::optional<AppleCodeGrant> grant = exchanged(*client, "played-code");
+
+  REQUIRE(grant);
+  CHECK_EQ(grant->subject, std::string("001234.played-subject.0001"));
+  REQUIRE(grant->refreshToken);
+  CHECK_EQ(grant->refreshToken->key, seal.keyId());
+  CHECK_EQ(seal.open(*grant->refreshToken), std::optional<std::string>("played-refresh-token"));
+  REQUIRE(grant->identity);
+  CHECK(grant->identity->provider == Provider::apple);
+  CHECK_EQ(grant->identity->subject, grant->subject);
+  CHECK_EQ(grant->identity->email.value, std::string("played@privaterelay.appleid.com"));
+  CHECK(grant->identity->relayEmail);
+  CHECK_EQ(grant->identity->appleRefreshToken, grant->refreshToken);
+
+  const std::vector<std::string> requests = apple.requests();
+  REQUIRE_EQ(requests.size(), std::size_t{1});
+  CHECK_EQ(PlayedApple::path(requests[0]), std::string("/auth/token"));
+  std::map<std::string, std::string> form = PlayedApple::form(requests[0]);
+  const std::string secret = form["client_secret"];
+  form.erase("client_secret");
+  CHECK_EQ(form, (std::map<std::string, std::string>{{"client_id", "com.example.windmill"}, {"code", "played-code"},
+                                                     {"grant_type", "authorization_code"}}));
+  const std::optional<Json::Value> secretClaims = idTokenClaims(secret);
+  REQUIRE(secretClaims);
+  CHECK_EQ(stringClaim(*secretClaims, "iss"), std::string("TEAM123456"));
+  CHECK_EQ(stringClaim(*secretClaims, "sub"), std::string("com.example.windmill"));
+  CHECK_EQ(stringClaim(*secretClaims, "aud"), std::string("https://appleid.apple.com"));
+}
+
+TEST(apple_exchange_keeps_no_token_without_the_seal_and_grants_nothing_for_another_client_or_a_refusal) {
+  PlayedApple apple;
+  Json::Value noAddress = claims("com.example.windmill");
+  noAddress.removeMember("email");
+  apple.answer({tokenReply(claims("com.example.windmill"), "played-refresh-token"),
+                tokenReply(noAddress, "played-refresh-token"),
+                tokenReply(claims("com.example.another"), "played-refresh-token"),
+                PlayedApple::reply(400, R"({"error":"invalid_grant"})"), PlayedApple::reply(200, "PRIVATE_NOT_JSON")});
+  AppleSettings unsealed = keptSettings(apple.origin());
+  unsealed.tokenSealKey.clear();
+  const auto withoutSeal = AppleOAuthClient::configure(unsealed);
+  const auto kept = AppleOAuthClient::configure(keptSettings(apple.origin()));
+
+  const std::optional<AppleCodeGrant> notKept = exchanged(*withoutSeal, "played-code");
+  const std::optional<AppleCodeGrant> addressless = exchanged(*kept, "played-code");
+  const std::optional<AppleCodeGrant> foreign = exchanged(*kept, "played-code");
+  const std::optional<AppleCodeGrant> refused = exchanged(*kept, "played-code");
+  const std::optional<AppleCodeGrant> garbled = exchanged(*kept, "played-code");
+
+  REQUIRE(notKept);
+  CHECK_EQ(notKept->refreshToken, std::nullopt);
+  REQUIRE(notKept->identity);
+  CHECK_EQ(notKept->identity->appleRefreshToken, std::nullopt);
+  REQUIRE(addressless);
+  CHECK_EQ(addressless->subject, std::string("001234.played-subject.0001"));
+  CHECK(addressless->refreshToken.has_value());
+  CHECK_EQ(addressless->identity, std::nullopt);
+  CHECK_EQ(foreign, std::nullopt);
+  CHECK_EQ(refused, std::nullopt);
+  CHECK_EQ(garbled, std::nullopt);
+  CHECK_EQ(apple.requests().size(), std::size_t{5});
+}
+
+TEST(apple_revoke_sends_the_opened_refresh_token_and_reads_each_answer_as_a_bounded_word) {
+  PlayedApple apple;
+  apple.answer({PlayedApple::reply(200, ""), PlayedApple::reply(400, R"({"error":"invalid_grant"})"),
+                PlayedApple::reply(400, R"({"error":"invalid_client"})"),
+                PlayedApple::reply(400, R"({"error":"PRIVATE_UNKNOWN_WORD"})"),
+                PlayedApple::reply(400, "PRIVATE_NOT_JSON"), PlayedApple::reply(503, ""),
+                PlayedApple::reply(429, "")});
+  const AppleSettings settings = keptSettings(apple.origin());
+  const auto client = AppleOAuthClient::configure(settings);
+  const SealedSecret sealed = SecretSeal{settings.tokenSealKey}.seal("played-refresh-token");
+
+  std::vector<std::string> answers;
+  for (int asked = 0; asked < 7; ++asked) {
+    const AppleRevokeAnswer answer = client->revoke(sealed);
+    answers.push_back(answer.answer + (answer.settled ? " settled" : " owed"));
+  }
+
+  CHECK_EQ(answers, (std::vector<std::string>{"revoked settled", "invalid_grant settled", "invalid_client owed",
+                                              "400 owed", "400 owed", "503 owed", "429 owed"}));
+  const std::vector<std::string> requests = apple.requests();
+  REQUIRE_EQ(requests.size(), std::size_t{7});
+  CHECK_EQ(PlayedApple::path(requests[0]), std::string("/auth/revoke"));
+  std::map<std::string, std::string> form = PlayedApple::form(requests[0]);
+  CHECK(idTokenClaims(form["client_secret"]).has_value());
+  form.erase("client_secret");
+  CHECK_EQ(form, (std::map<std::string, std::string>{{"client_id", "com.example.windmill"},
+                                                     {"token", "played-refresh-token"},
+                                                     {"token_type_hint", "refresh_token"}}));
+}
+
+TEST(apple_revoke_an_apple_nobody_answers_is_unreachable_and_a_token_another_key_sealed_never_leaves) {
+  PlayedApple apple;
+  const AppleSettings settings = keptSettings(apple.origin());
+  const auto client = AppleOAuthClient::configure(settings);
+  const SealedSecret sealed = SecretSeal{settings.tokenSealKey}.seal("played-refresh-token");
+  const SealedSecret foreign = SecretSeal{"Hx4dHBsaGRgXFhUUExIREA8ODQwLCgkIBwYFBAMCAQA"}.seal("played-refresh-token");
+
+  const AppleRevokeAnswer down = client->revoke(sealed);
+  const AppleRevokeAnswer unsealable = client->revoke(foreign);
+
+  CHECK(!down.settled);
+  CHECK_EQ(down.answer, std::string("unreachable"));
+  CHECK(!unsealable.settled);
+  CHECK_EQ(unsealable.answer, std::string("unsealable"));
+}

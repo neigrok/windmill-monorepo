@@ -12,8 +12,9 @@ struct FakeAppleCodeVerifier : AppleOAuthClient {
   explicit FakeAppleCodeVerifier(std::shared_ptr<FakeAppleIdentityVerifier> v)
       : AppleOAuthClient("", "", "", ""), verifier(std::move(v)) {}
   bool configured() const override { return verifier->configured(); }
-  void exchangeCode(const std::string&, std::function<void(std::optional<ProviderIdentity>)> done) override {
-    done(verifier->identity);
+  void exchangeCode(const std::string&, std::function<void(std::optional<AppleCodeGrant>)> done) override {
+    if (!verifier->identity) return done(std::nullopt);
+    done(AppleCodeGrant{verifier->identity->subject, std::nullopt, verifier->identity});
   }
 };
 struct HttpFixture : AppleLinkingFixture {
