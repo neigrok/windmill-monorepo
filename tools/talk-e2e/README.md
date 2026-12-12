@@ -181,7 +181,8 @@ the case names, since a browser closed sooner drops the events it still holds:
   the press opens no session.
 - `press`: the room at rest; a first press opens slow, Connecting while its live door is held at the origin and Stop in
   Talk's place, then Listening; quick presses after it open the microphone at the touch before any session: a hold
-  raised 54 px locks and runs on with Stop, at the desktop's width and at 390, and a hold let go ends its take.
+  raised 54 px locks and runs on with Stop, at the desktop's width and at 390, a hold let go ends its take, and Enter
+  presses Talk as a tap with no lock and ends the take on Stop, which keeps the focus.
 
 The suite's browser allows the microphone already (`--use-fake-ui-for-media-stream`, so the permission query answers
 `granted`), but `blocked`'s, so a press after a check that passed opens quick, as a returning browser's does: the second

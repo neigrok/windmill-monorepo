@@ -545,7 +545,8 @@ async function askingCase(browser) {
 // and one held and let go, which ends the take.
 async function pressCase(browser) {
   const token = await begin('press', [...take({ cause: 'person' }), ...take({ open: 'quick', pressed: 'lock', cause: 'person' }),
-    ...take({ open: 'quick', pressed: 'lock', cause: 'person' }), ...take({ open: 'quick', pressed: 'hold', cause: 'person' })]);
+    ...take({ open: 'quick', pressed: 'lock', cause: 'person' }), ...take({ open: 'quick', pressed: 'hold', cause: 'person' }),
+    ...take({ open: 'quick', cause: 'person' })]);
   const context = await contextFor(browser, token);
   const page = await room(context);
   await shots(page, 'at-rest');
@@ -626,7 +627,17 @@ async function pressCase(browser) {
   await pause(1_000);
   assert.deepEqual([...new Set(await tracks(page))], ['ended']);
   check('a hold let go ends its take as Stop does, and every microphone track has ended');
-  assert.deepEqual(await control('/case/press/end'), { sessions: 4, settled: 4, open: 0, charges: 4, boundSeconds: 60 });
+
+  const keyed = await parts();
+  await talk(page).focus();
+  await page.keyboard.press('Enter');
+  await stop(page).waitFor({ timeout: 5_000 });
+  assert.equal(await page.locator('.journal-talk-lock').count(), 0);
+  await until('a turn of the keyed take settling', async () => (await parts()) > keyed);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  check('a key presses Talk as a tap with no lock, and the same key ends it on Stop, which keeps the focus');
+  assert.deepEqual(await control('/case/press/end'), { sessions: 5, settled: 5, open: 0, charges: 5, boundSeconds: 60 });
   await finish('press', context);
 }
 
