@@ -20,6 +20,7 @@
 #include <trantor/utils/Logger.h>
 
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <memory>
 #include <set>
@@ -87,12 +88,28 @@ std::string es256(EVP_PKEY* key, const std::string& message) {
   return raw;
 }
 
-// The P-256 key a .p8 PEM holds, read as OpenSSL reads any PEM; null for anything else, an encrypted key included: no
-// passphrase is ever asked for.
+// The P-256 key a .p8 PEM holds, the PEM as the file holds it or with its line breaks removed, the way one .env line
+// carries it: the base64 between the PKCS#8 armour is wrapped again at 64 characters, as OpenSSL reads it. Null for
+// anything else, an encrypted key included: no passphrase is ever asked for.
 std::shared_ptr<EVP_PKEY> signingKeyFrom(const std::string& pem) {
-  if (pem.empty()) return nullptr;
-  const std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())),
-                                                      &BIO_free);
+  const std::string header = "-----BEGIN PRIVATE KEY-----";
+  const std::string footer = "-----END PRIVATE KEY-----";
+  const std::size_t first = pem.find_first_not_of(" \t\r\n");
+  const std::size_t last = pem.find_last_not_of(" \t\r\n");
+  if (first == std::string::npos) return nullptr;
+  const std::string armoured = pem.substr(first, last - first + 1);
+  if (armoured.size() < header.size() + footer.size() || !armoured.starts_with(header) || !armoured.ends_with(footer))
+    return nullptr;
+
+  std::string base64;
+  for (const char character : armoured.substr(header.size(), armoured.size() - header.size() - footer.size()))
+    if (!std::isspace(static_cast<unsigned char>(character))) base64.push_back(character);
+  std::string wrapped = header + "\n";
+  for (std::size_t at = 0; at < base64.size(); at += 64) wrapped += base64.substr(at, 64) + "\n";
+  wrapped += footer + "\n";
+
+  const std::unique_ptr<BIO, decltype(&BIO_free)> bio(
+      BIO_new_mem_buf(wrapped.data(), static_cast<int>(wrapped.size())), &BIO_free);
   if (!bio) return nullptr;
   pem_password_cb* noPassphrase = [](char*, int, int, void*) { return 0; };
   std::shared_ptr<EVP_PKEY> key(PEM_read_bio_PrivateKey(bio.get(), nullptr, noPassphrase, nullptr), &EVP_PKEY_free);

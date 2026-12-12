@@ -26,7 +26,7 @@ struct AppleSettings {
   std::string clientId;      // APPLE_CLIENT_ID: the app's bundle identifier
   std::string teamId;        // APPLE_TEAM_ID
   std::string keyId;         // APPLE_KEY_ID: the Sign in with Apple key's identifier
-  std::string privateKey;    // APPLE_PRIVATE_KEY: that key's .p8 PEM
+  std::string privateKey;    // APPLE_PRIVATE_KEY: that key's .p8 PEM, as is or with its line breaks removed
   std::string tokenSealKey;  // APPLE_TOKEN_SEAL_KEY: 32 random bytes as unpadded base64url
   std::string origin = kAppleOrigin;
 };

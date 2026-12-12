@@ -435,11 +435,12 @@ until they stop it there.
 
 With either key unset the server starts, both Apple doors answer as they do without tokens, no token is kept and
 none is revoked; one INFO `apple tokens: kept=no …` line at start says which setting is unset. A key set but malformed —
-a team id or key id that is not ten capital letters and digits, a `.p8` that is not an unencrypted P-256 key, a seal
-key that is not 32 bytes, or a team id, key id or key set without the other two — refuses to start. A revoke owed
-while the keys were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be
-opened: its revoke stays owed as `unsealable`, should the old key come back, is reported once rather than hourly,
-since every attempt answers alike, and is given up after 30 days.
+a team id or key id that is not ten capital letters and digits, a `.p8` that is not an unencrypted PKCS#8 P-256 key,
+a seal key that is not 32 bytes, or a team id, key id or key set without the other two — refuses to start. The `.p8`
+is read as its file holds it or with its line breaks removed, the form one `.env` line carries. A revoke owed while
+the keys were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be opened:
+its revoke stays owed as `unsealable`, should the old key come back, is reported once rather than hourly, since every
+attempt answers alike, and is given up after 30 days.
 
 ### The resolution ladder
 
@@ -595,7 +596,7 @@ its session secret; an insert failure rolls back the binding and revival.
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |
 | `APPLE_TEAM_ID` · `APPLE_KEY_ID` | The team, and the id of the Sign-in-with-Apple key | — |
-| `APPLE_PRIVATE_KEY` | The `.p8` key's PEM contents, used to sign each ES256 client secret | — |
+| `APPLE_PRIVATE_KEY` | The `.p8` key's PEM contents, as is or with its line breaks removed, used to sign each ES256 client secret | — |
 | `APPLE_TOKEN_SEAL_KEY` | 32 random bytes as unpadded base64url, the key Apple's refresh tokens are sealed under ([Apple's tokens](#apples-tokens)) | — |
 
 The authorization-code door stays dark until all four Apple inputs land: `configured()` is false

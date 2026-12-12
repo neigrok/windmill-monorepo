@@ -128,17 +128,28 @@ TEST(apple_settings_a_key_set_but_malformed_refuses_to_start_naming_its_variable
   CHECK_EQ(refusal(whole), std::string("started"));
 }
 
-TEST(apple_settings_refuse_a_p8_on_another_256_bit_curve_or_an_encrypted_one) {
+TEST(apple_settings_read_the_p8_as_its_file_holds_it_or_on_one_line_and_refuse_another_curve_or_an_encrypted_one) {
   const AppleSettings whole = keptSettings(kAppleOrigin);
+  AppleSettings oneLine = whole;
+  std::erase_if(oneLine.privateKey, [](char character) { return character == '\n' || character == '\r'; });
+  AppleSettings windowsLines = whole;
+  windowsLines.privateKey.clear();
+  for (const char character : whole.privateKey)
+    windowsLines.privateKey += character == '\n' ? std::string("\r\n") : std::string(1, character);
   AppleSettings otherCurve = whole;
   otherCurve.privateKey = playedAppleKeyPem(NID_secp256k1);
   AppleSettings encrypted = whole;
   encrypted.privateKey = encryptedPem(whole.privateKey);
+  AppleSettings encryptedOneLine = encrypted;
+  std::erase_if(encryptedOneLine.privateKey, [](char character) { return character == '\n'; });
 
-  const std::vector<std::string> refusals{refusal(whole), refusal(otherCurve), refusal(encrypted)};
+  const std::vector<std::string> refusals{refusal(whole), refusal(oneLine), refusal(windowsLines),
+                                          refusal(otherCurve), refusal(encrypted), refusal(encryptedOneLine)};
 
+  REQUIRE_EQ(oneLine.privateKey.find('\n'), std::string::npos);
+  CHECK(oneLine.privateKey.starts_with("-----BEGIN PRIVATE KEY-----MI"));
   const std::string refused = "APPLE_PRIVATE_KEY must be the Sign in with Apple key's .p8, a PKCS#8 P-256 key";
-  CHECK_EQ(refusals, (std::vector<std::string>{"started", refused, refused}));
+  CHECK_EQ(refusals, (std::vector<std::string>{"started", "started", "started", refused, refused, refused}));
 }
 
 TEST(apple_exchange_redeems_a_code_for_the_subject_its_identity_and_the_refresh_token_sealed) {
