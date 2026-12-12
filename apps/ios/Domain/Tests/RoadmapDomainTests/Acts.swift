@@ -11,7 +11,7 @@ struct RoadmapAct {
   let run: (ActionRunner) throws -> ActOutcome<JSON, RoadmapRefusal>
 
   init<A: ActAction>(_ act: A, result: @escaping (A.Result) -> JSON) where A.Refusal == RoadmapRefusal {
-    decide = { vector in try ProductCorpus(RoadmapRules.book).act(act, vector, result: result, refusal: \.form) }
+    decide = { vector in try ProductCorpus(RoadmapRules.book).act(Scened(act: act, input: vector.input), vector, result: result, refusal: \.form) }
     run = { runner in
       switch try runner.runAct(act) {
       case .committed(let value, let receipt): .committed(result(value), receipt)
@@ -146,4 +146,71 @@ struct RoadmapAct {
     case let name: throw ContractError("no roadmap act \(name)")
     }
   }
+}
+
+// An act read through a roadmap scene: the kit's, each scope's reader also answering whether the copy is the phone's own
+// signed out (`anonymous`) and how far its log stands clean (`checkpoint`, `{epoch, cleanSeq}`), which the kit's act scene
+// does not state; absent, a bound copy with no clean checkpoint, as the kit's reads.
+struct Scened<A: ActAction>: ActAction {
+  let act: A
+  let input: JSON
+
+  func load(_ read: ActReader) throws -> A.Loaded {
+    let scened = ActReader(try RoadmapScene(input, now: read.moment.now.ms), registry: RoadmapRules.book.registry, moment: read.moment)
+    defer { scened.end() }
+    return try act.load(scened)
+  }
+
+  func decide(_ loaded: A.Loaded, ids: ActIDSource) throws(Violation) -> ActDecision<A.Result, A.Refusal> {
+    try act.decide(loaded, ids: ids)
+  }
+}
+
+final class RoadmapScene: ActContext {
+  let kit: VectorScene
+  let isAnonymous: Bool
+  let proof: ScopeCheckpoint
+  var now: Int64 { kit.now }
+  var replica: String { kit.replica }
+  var actor: String { kit.actor }
+
+  init(_ input: JSON, now: Int64) throws {
+    kit = try VectorScene(input, now: now, registry: RoadmapRules.book.registry)
+    isAnonymous = try input["anonymous"]?.asBool() ?? false
+    let checkpoint = input["checkpoint"]
+    proof = ScopeCheckpoint(epoch: try checkpoint?["epoch"].flatMap { $0.isNull ? nil : try $0.asString() },
+                            cleanSeq: try checkpoint?["cleanSeq"].flatMap { $0.isNull ? nil : try $0.asInteger() })
+  }
+
+  func inScope<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
+    try kit.inScope(scope) { try body(StatedReader(rows: $0, isAnonymous: isAnonymous, proof: proof)) }
+  }
+
+  func finishLoad() throws { try kit.finishLoad() }
+  func mintID(_ type: String, in scope: ScopeRef) throws -> RecordID { try kit.mintID(type, in: scope) }
+  func opaqueID() throws -> String { try kit.opaqueID() }
+  func stage(_ scope: ScopeRef, _ segment: (any CommitContext) throws -> Gesture) throws -> StagedRefusal? { try kit.stage(scope, segment) }
+  func beginPart() throws { try kit.beginPart() }
+}
+
+struct StatedReader: ScopeReader {
+  let rows: any ScopeReader
+  let isAnonymous: Bool
+  let proof: ScopeCheckpoint
+
+  func checkpoint() throws -> ScopeCheckpoint { proof }
+  func drawn(_ type: String, _ id: RecordID) throws -> Record? { try rows.drawn(type, id) }
+  func stored(_ type: String, _ id: RecordID) throws -> Record? { try rows.stored(type, id) }
+  func drawn(_ type: String) throws -> [Record] { try rows.drawn(type) }
+  func stored(_ type: String) throws -> [Record] { try rows.stored(type) }
+  func records(_ type: String, in view: ViewMode) throws -> [Record] { try rows.records(type, in: view) }
+  func drawn(_ type: String, where field: String, is id: RecordID) throws -> [Record] { try rows.drawn(type, where: field, is: id) }
+  func stored(_ type: String, where field: String, is id: RecordID) throws -> [Record] { try rows.stored(type, where: field, is: id) }
+  func spentBorn(_ type: String, _ id: RecordID) throws -> Stamp? { try rows.spentBorn(type, id) }
+  func spentSeq(_ type: String, _ id: RecordID) throws -> Int64? { try rows.spentSeq(type, id) }
+  func device(_ key: String) throws -> JSON? { try rows.device(key) }
+  func devices(prefix: String) throws -> JSON.Object { try rows.devices(prefix: prefix) }
+  func firstPullComplete() throws -> Bool { try rows.firstPullComplete() }
+  func freshness() throws -> SyncFreshness { try rows.freshness() }
+  func confirmed(_ type: String, _ id: RecordID) throws -> Record? { try rows.confirmed(type, id) }
 }

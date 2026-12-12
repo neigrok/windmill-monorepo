@@ -33,7 +33,8 @@ pass on. A test gives `roadmapCoachOf(engine, { installation })` another.
 The room calls `coach.settleApplying()` as it mounts on a seat, which settles a row found `applying` (`SettleApplying`,
 §7: its Apply landed in a tab that closed since). A screen subscribes with
 `useSyncExternalStore(coach.listen, coach.getSnapshot)` and calls `coach.start()` once for each seat it sees
-(`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message names and reads
+(`snapshot.seat`): start reads back or ends the turns a closed tab left, sweeps the pictures no message names from a copy
+caught up with its log (`SweepPictures`) and reads
 the allowance; each minute after it settles the turns a tab has left by closing since, and ends a turn no write has
 reached for thirty minutes of server time.
 

@@ -5,7 +5,7 @@
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../../src/platform/domain-kit/time.js';
-import { translateUndo } from '../../../../src/platform/domain-kit/translation.js';
+import { translate, translateUndo } from '../../../../src/platform/domain-kit/translation.js';
 import { Registry } from '../../../../../packages/api-contract/sync/reference/core/registry.js';
 import { CreateRoadmap, CreateSubtree, DeleteRoadmap, Roadmap, SetVisibility, WriteRoadmap, readRoadmap, redoCreateSubtree } from '../../../../src/products/roadmap/domain/roadmaps.js';
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
@@ -23,8 +23,8 @@ import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../.
 import { AddAsRoadmap, AddBack, CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, DiscardKeptPart, KeptNotice, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, FailTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
-import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
-import { precondition } from '../../../../src/platform/domain-kit/values.js';
+import { ActDecision, ActIDSource, ActReader } from '../../../../src/platform/domain-kit/acts.js';
+import { Fault, Violation, precondition } from '../../../../src/platform/domain-kit/values.js';
 import { ProposalAbilities } from '../../../../src/products/roadmap/domain/abilities/proposals.js';
 import { readReached } from '../../../../src/products/roadmap/domain/abilities/standing.js';
 import { RoadmapKind } from '../../../../src/products/roadmap/domain/kinds.js';
@@ -43,17 +43,63 @@ export const roadmapBook = new RoadmapRules(roadmapRegistry).book;
 
 // A scope's records as the corpus README states them: `confirmed`, the server's copy as the device pulled it, defaults
 // to `stored`, so a record the device writes that the server has not yet taken is one `confirmed` leaves out or holds
-// otherwise; each keeps its row's `seq`, as the engine's confirmed records do.
+// otherwise; each keeps its row's `seq`, as the engine's confirmed records do. The scene says, too, whether the copy is
+// the device's own signed out (`anonymous`) and how far its log stands clean (`checkpoint`).
 class RoadmapCorpus extends ProductCorpus {
   /** @param {Vector} vector @param {string} scope @param {(type: string) => import('../../../../src/platform/domain-kit/entities.js').RecordID} mintId */
   views(vector, scope, mintId) {
-    const { device = {}, firstPullComplete = true } = vector.input;
+    const { device = {}, firstPullComplete = true, anonymous = false, checkpoint = { epoch: null, cleanSeq: null } } = vector.input;
     const records = this.records(vector, scope);
     const confirmed = /** @type {any[]} */ (records.confirmed ?? records.stored ?? records.drawn ?? []);
     return Views.ofRecords(this.book.registry, { drawn: viewRecords(records.drawn), stored: viewRecords(records.stored ?? records.drawn),
       confirmed: viewRecords(confirmed).map((record, index) => ({ ...record, ...(confirmed[index]?.seq === undefined ? {} : { seq: confirmed[index].seq }),
         ...(confirmed[index]?.ru === undefined ? {} : { ru: confirmed[index].ru }) })),
-      spent: records.spent ?? [], devices: device, firstPullComplete, replica: VECTOR_REPLICA, mintId });
+      spent: records.spent ?? [], devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint, replica: VECTOR_REPLICA, mintId });
+  }
+
+  // An act's case as the kit's corpus decides it, each scope's reader also answering the scene's `anonymous` and
+  // `checkpoint`, which the kit's act scene does not hand on.
+  /**
+   * @template L,T,R
+   * @param {import('../../../../src/platform/domain-kit/acts.js').ActAction<L,T,R>} action
+   * @param {Vector} vector
+   * @param {(result: T) => Json} resultForm
+   * @param {(refusal: R) => Json} refusalForm
+   */
+  act(action, vector, resultForm, refusalForm) {
+    const mint = this.mints(vector);
+    const moment = momentOf(vector.input);
+    /** @type {import('../../../../src/platform/domain-kit/acts.js').ActContext} */
+    const context = {
+      now: moment.now.ms,
+      finishLoad() {},
+      inScope: (scope, body) => {
+        const views = this.views(vector, scope, mint);
+        return body({ drawn: views.drawn, stored: views.stored, confirmed: views.confirmed, spent: this.records(vector, scope).spent ?? [],
+          devices: views.devices, firstPullComplete: views.firstPullComplete, isAnonymous: views.isAnonymous, checkpoint: views.checkpoint,
+          replica: views.replica, now: moment.now.ms });
+      },
+      mintID: (type) => mint(type),
+      stage: () => { throw new Fault('an act case decides one act, and stages nothing'); },
+      beginPart: () => { throw new Fault('an act case decides one act, and has no second part'); },
+      opaqueID: () => { throw new Fault('an act case mints no opaque id'); },
+    };
+    const reader = new ActReader(context, this.book.registry, moment);
+    const loaded = action.load(reader);
+    reader.end();
+    /** @type {ActDecision<T, R>} */
+    let decided;
+    try {
+      decided = action.decide(loaded, new ActIDSource(context));
+    } catch (error) {
+      if (!(error instanceof Violation)) throw error;
+      decided = ActDecision.refuse(action.refusals.ofViolation(error));
+    }
+    if (decided.kind === 'refuse') return { decision: { refuse: refusalForm(decided.refusal) } };
+    if (decided.kind === 'unchanged') return { decision: { unchanged: { result: resultForm(decided.result) } } };
+    const segments = decided.plan.segments.map((segment) => ({ scope: segment.scope,
+      gesture: /** @type {Json} */ (/** @type {unknown} */ (translate(segment.plan, segment.scope, this.book.registry))) }));
+    return { decision: { write: { segments, result: resultForm(decided.result) } } };
   }
 }
 const corpus = new RoadmapCorpus(roadmapBook, RoadmapRules.spec);

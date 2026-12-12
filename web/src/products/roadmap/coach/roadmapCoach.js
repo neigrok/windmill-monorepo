@@ -16,7 +16,7 @@ import { Id } from '../../../platform/domain-kit/entities.js';
 import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { SettleApplying } from '../domain/apply.js';
-import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';
+import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures, caughtUpWithItsLog } from '../domain/conversation.js';
 import { RoadmapLimits, RoadmapScopes } from '../domain/roadmapRules.js';
 import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteFate, RecoverMark, coachRowsAtSignOut, threadAnswering, writersOwn }
   from '../domain/turnRecords.js';
@@ -59,9 +59,6 @@ function openAlone(open) {
     decide: (loaded, ids) => (loaded.busy ? ActDecision.refuse({ kind: 'busy' }) : open.decide(loaded.open, ids)),
   };
 }
-
-// A replica caught up with its log: one behind it cannot tell a message gone from one not yet arrived.
-const caughtUp = (read) => read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null);
 
 export class RoadmapCoach {
   constructor({ engine, ai, telemetry, runtime = browserRuntime(), profile = new RoadmapProfile(), zone = DEVICE_ZONE,
@@ -238,7 +235,8 @@ export class RoadmapCoach {
   // replica has not ended is read back where its last round's answer can still be read, and ended `interrupted`
   // otherwise, as the engine decides. One whose lock another tab holds is that tab's for as long as it holds it: `tried`
   // names the turns this pass asked for, and no pass remembers them for the next. With none left to read back, the
-  // pictures no message names any more leave the device. `wait` false asks the opening lock without waiting.
+  // pictures no message names any more leave a device caught up with its log. `wait` false asks the opening lock without
+  // waiting.
   async settleLeft({ wait = true, tried = new Set() } = {}) {
     return this.runtime.withLock(OPENING, { ifAvailable: !wait }, async (acquired) => {
       if (!acquired || this.running) return;
@@ -249,7 +247,7 @@ export class RoadmapCoach {
         const id = new Id(row.message, CoachMessage);
         const named = records.read(RoadmapScopes.account, (read) => {
           const message = read.repository(CoachMessage).find(id, 'drawn');
-          return { message, own: message !== null && writersOwn(message, read.replica, true), caughtUp: caughtUp(read) };
+          return { message, own: message !== null && writersOwn(message, read.replica, true), caughtUp: caughtUpWithItsLog(read) };
         });
         if (named.message === null ? named.caughtUp : !named.own) await records.act(new ForgetRunningTurn(id));
         if (!named.own || tried.has(row.message)) continue;
@@ -261,8 +259,6 @@ export class RoadmapCoach {
         await lease.held;
         return;
       }
-      // A replica behind its log sweeps no picture.
-      if (!records.read(RoadmapScopes.account, caughtUp)) return;
       const swept = await records.act(new SweepPictures());
       if (swept.kind === 'refused') this.tells.fault('sweep', new Error('the picture sweep was refused'));
     });
