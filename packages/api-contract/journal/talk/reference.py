@@ -267,6 +267,9 @@ class Take:
                 self.out.do.append({'close': self.current.call})
                 self.current.door = False
             self.store.save(None, None, None)
+        # An end the person owed after the speech kept is lost with it: the drop speaks for the take.
+        if self.end_owed:
+            self.cause = None
         self.microphone, self.kept, self.end_owed = False, [], False
         self.stop(cause, code)
 
@@ -568,7 +571,8 @@ class Take:
         if self.phase != 'ending':
             waits += [(self.day_ends - END_WAIT, 'dayEnd', None), (self.pressed + TAKE_MAX, 'limit', None)]
         if not self.opened():
-            waits.append((self.pressed + OPEN_WAIT, 'openWait', None))
+            # A quick open keeps BRIDGE_WAIT of audio at most, as far as the service reads ahead of `started`.
+            waits.append((self.pressed + (BRIDGE_WAIT if self.quick else OPEN_WAIT), 'openWait', None))
         if self.bridge_ends is not None:
             waits.append((self.bridge_ends, 'bridgeWait', None))
         if self.retry_at is not None:

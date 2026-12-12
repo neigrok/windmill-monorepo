@@ -88,8 +88,11 @@ PINS = {
         '§5.1 a quick open ended before `started`, a hold lifted (D-6)': ['quick-hold-lifted-before-the-check', 'quick-hold-lifted-before-started'],
         '§5.1 a quick open ended before `started` with no speech kept': ['quick-ended-before-the-check-without-speech',
                                                                           'quick-ended-before-started-without-speech'],
-        '§5.1 a quick open refused by §4, a first `failed`, a loss or OPEN_WAIT': ['quick-refused-by-the-check', 'quick-first-failed',
-                                                                                    'quick-lost-before-started', 'quick-no-started'],
+        '§5.1 a quick open refused by §4, a first `failed`, a loss or no `started` within BRIDGE_WAIT': [
+            'quick-refused-by-the-check', 'quick-first-failed', 'quick-lost-before-started', 'quick-no-started'],
+        '§5.1 a quick open a hold lifted with speech kept, then dropped before `started`, ends as the drop does': [
+            'quick-lift-then-failed', 'quick-lift-then-unopened', 'quick-lift-then-lost', 'quick-lift-then-no-started',
+            'quick-lift-then-the-day-ends-at-the-check'],
         '§5.1 a quick open leaving the foreground': ['quick-background-drops-what-it-kept'],
         '§5.1 a quick open whose microphone does not open': ['quick-microphone-not-opened'],
         '§5.1 a quick open\'s step 5 and page refusals, before the microphone opens': ['quick-near-day-end', 'quick-page-full',
@@ -595,7 +598,10 @@ def negative_probes(documents, reasons=None):
         'kept audio sent before `started`': lambda docs: out(docs, 'quick-open-and-end', 1).update(send=[{'audio': [1, 13]}]),
         'kept audio dropped at `started`': lambda docs: out(docs, 'quick-open-and-end', 4).update(send=[]),
         'a quick open that opens the microphone again at `started`': lambda docs: out(docs, 'quick-open-and-end', 4).update(do=[{'microphone': 'open'}]),
-        'a quick open\'s OPEN_WAIT counted from its check': lambda docs: out(docs, 'quick-no-started', 2).update(wakeAt=story(docs, 'quick-no-started')['steps'][2]['at'] + reference.OPEN_WAIT),
+        'a quick open\'s wait counted from its check': lambda docs: out(docs, 'quick-no-started', 2).update(wakeAt=story(docs, 'quick-no-started')['steps'][2]['at'] + reference.BRIDGE_WAIT),
+        'a quick open that waits OPEN_WAIT, past what the service reads ahead': lambda docs: out(docs, 'quick-no-started', 0).update(
+            wakeAt=story(docs, 'quick-no-started')['steps'][0]['at'] + reference.OPEN_WAIT),
+        'a lifted take\'s dropped speech told as the person\'s end': lambda docs: story(docs, 'quick-lift-then-failed')['end'].update(cause='person'),
         'kept audio sent after a refusal': lambda docs: out(docs, 'quick-refused-by-the-check', 2).update(send=[{'audio': [1, 22]}]),
         'kept speech dropped at a lift': lambda docs: out(docs, 'quick-hold-lifted-before-the-check', 4).update(send=[{'type': 'end'}]),
         'a session opened for kept audio with no speech': lambda docs: out(docs, 'quick-ended-before-the-check-without-speech', 3).update(

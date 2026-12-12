@@ -345,7 +345,8 @@ export class Take {
     if (this.phase === 'ended') return [];
     const due = this.reading.deadlines(this.sessions.map((session) => session.callId));
     if (this.phase !== 'ending') due.push(new Deadline(this.dayEndsAt - Take.endWait, 'dayEnd'), new Deadline(this.pressedAt + Take.takeMax, 'limit'));
-    if (!this.hasStarted) due.push(new Deadline(this.pressedAt + Take.openWait, 'openWait'));
+    // A quick open waits BRIDGE_WAIT, no more audio than the service reads ahead of `started` (LIVE_BURST).
+    if (!this.hasStarted) due.push(new Deadline(this.pressedAt + (this.quick ? Take.bridgeWait : Take.openWait), 'openWait'));
     if (this.bridge !== null) due.push(new Deadline(this.bridge.endsAt, 'bridgeWait'));
     if (this.bridge?.retryAt != null) due.push(new Deadline(this.bridge.retryAt, 'retry'));
     if (this.endSentAt !== null) due.push(new Deadline(Math.min(this.endSentAt + Take.endWait, this.dayEndsAt), 'endWait'));
@@ -381,10 +382,12 @@ export class Take {
   }
 
   // A take that ends before its first `started` recorded nothing that reaches the page: the microphone closes, what it kept is
-  // dropped unsent, an opening door closes and the mark it wrote is cleared.
+  // dropped unsent, an opening door closes and the mark it wrote is cleared. An end the person owed after the speech kept
+  // is lost with it, so the drop speaks for the take.
   /** @param {number} at @param {EndCause} cause @param {Effects} effects @param {string | null} [code] */
   drop(at, cause, effects, code = null) {
     this.closeMicrophone(at, effects);
+    if (this.kept.endOwed) this.cause = null;
     this.kept = new Kept();
     if (this.sessions.length > 0) {
       this.closeDoor(effects);

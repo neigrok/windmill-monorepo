@@ -81,14 +81,18 @@ import WindmillPlatform
   // open's wait of them, and after it a bridge's, at most (§5.1, §5.5 step 1). Printed, dumped or named in a failed test,
   // they show how many they are (INV-1, INV-4).
   struct HeldFrames: LengthsOnly {
+    // BRIDGE_WAIT of frames, as much as the service reads ahead of a `started`: a quick open's before its first, a
+    // bridge's after it (§5.1, §5.5 step 1).
+    static let most = Int(Take.bridgeWait / Take.frame)
+
     var frames: [(number: Int, bytes: [UInt8])] = []
 
     var count: Int { frames.count }
     var isEmpty: Bool { frames.isEmpty }
 
-    mutating func hold(_ bytes: [UInt8], as number: Int, atMost holds: Int) {
+    mutating func hold(_ bytes: [UInt8], as number: Int) {
       frames.append((number, bytes))
-      if frames.count > holds { frames.removeFirst(frames.count - holds) }
+      if frames.count > Self.most { frames.removeFirst(frames.count - Self.most) }
     }
 
     // The frames a send names, taken out in order, and whether it named one no longer held.
@@ -179,10 +183,6 @@ import WindmillPlatform
 
   // LIVENESS (§11), the live connection's own check.
   nonisolated static let liveness: Int64 = 2_000
-  // The frames held unsent at most: a quick open's wait of them before its first `started`, a bridge's after it (§5.1,
-  // §5.5 step 1).
-  nonisolated static let openHolds = Int(Take.openWait / Take.frame)
-  nonisolated static let bridgeHolds = Int(Take.bridgeWait / Take.frame)
   // `journal_talk_ended`'s words: a take's length in seconds from the press to its microphone's last close as a bucket
   // (each bucket's last second and its label), and what began a bridge, the kind of the loss or the provider's failure.
   nonisolated static let lengths: [(upTo: Int64, label: String)] = [(10, "0-10"), (30, "11-30"), (60, "31-60"), (120, "61-120"),
@@ -494,7 +494,7 @@ import WindmillPlatform
     let step = talk.step(input, at: at, offsetSeconds: zone.offsetSeconds(at: Instant(ms: at)), held: held, minting: mint)
     if reading, case .result(let callId, .message) = input { counted.answered.insert(callId) }
     if let frame, let take = talk.take, take.captured != numbered {
-      unsent.hold(frame.bytes, as: take.captured, atMost: take.hasStarted ? Self.bridgeHolds : Self.openHolds)
+      unsent.hold(frame.bytes, as: take.captured)
     }
     var committed: [SaveSpoken] = []
     for save in step.saves {

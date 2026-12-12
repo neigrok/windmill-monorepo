@@ -281,7 +281,8 @@ public struct Take: Sendable, LengthsOnly {
     if phase != .ending {
       due += [Deadline(at: dayEndsAt - Self.endWait, kind: .dayEnd), Deadline(at: pressedAt + Self.takeMax, kind: .limit)]
     }
-    if !hasStarted { due.append(Deadline(at: pressedAt + Self.openWait, kind: .openWait)) }
+    // A quick open waits BRIDGE_WAIT, no more audio than the service reads ahead of `started` (LIVE_BURST).
+    if !hasStarted { due.append(Deadline(at: pressedAt + (quick ? Self.bridgeWait : Self.openWait), kind: .openWait)) }
     if let bridge { due.append(Deadline(at: bridge.endsAt, kind: .bridgeWait)) }
     if let retryAt = bridge?.retryAt { due.append(Deadline(at: retryAt, kind: .retry)) }
     if let endSentAt { due.append(Deadline(at: min(endSentAt + Self.endWait, dayEndsAt), kind: .endWait)) }
@@ -312,9 +313,11 @@ public struct Take: Sendable, LengthsOnly {
   }
 
   // A take that ends before its first `started` recorded nothing that reaches the page: the microphone closes, what it kept is
-  // dropped unsent, an opening door closes and the mark it wrote is cleared.
+  // dropped unsent, an opening door closes and the mark it wrote is cleared. An end the person owed after the speech kept
+  // is lost with it, so the drop speaks for the take.
   mutating func drop(_ at: Int64, because cause: TakeEnd.Cause, code: String? = nil, _ effects: inout Effects) {
     closeMicrophone(at, &effects)
+    if kept.endOwed { self.cause = nil }
     kept = Kept()
     if !sessions.isEmpty {
       closeDoor(&effects)

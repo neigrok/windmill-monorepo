@@ -179,17 +179,21 @@ it starts both together and reads the rows once both have answered. It stops at 
 
 **A quick open** (D-7) opens the microphone at the press, before step 1, and Talk shows that it
 listens. Steps 1 to 5 run as written while the device keeps what it captures in memory, at most
-`OPEN_WAIT` of it, and sends none of it until `started`. (R-22)
+`BRIDGE_WAIT` of it, and sends none of it until `started`. (R-22)
 
 - At `started` the device sends what it kept, then the live audio, as §5.5 step 3 sends a bridge's.
-  Kept audio longer than the service's `LIVE_BURST` reaches it at the service's pace, and the words
-  run that much behind until the take ends.
+  The service forwards no more audio than the time since `started` plus its `LIVE_BURST`, which is
+  `BRIDGE_WAIT` ([AI service](ai-service.md)): kept audio any longer would stay unread for the whole
+  take and back the session up until it is cut.
 - A take the person ends before `started` is answered the same way: at `started` the kept audio is
   sent, then `end`. When the kept audio holds no speech frame (§5.2), no session is opened or the
   one opening is closed, and the take ends as one that wrote nothing.
 - A row of §4 that holds, a first message `failed`, a first session lost, or no `started` within
-  `OPEN_WAIT` closes the microphone, drops what it kept unsent, and ends the take as step 3 ends a
-  refused one. Leaving the foreground drops it too (INV-3, R-8).
+  `BRIDGE_WAIT` of the press closes the microphone, drops what it kept unsent, and ends the take as
+  step 3 ends a refused one, a take the person had already ended among them: its kept speech is
+  dropped, so the drop, not the person's end, says why nothing was written. The day's end or a full
+  page found at the check ends it the same way, as step 5 refuses a press. Leaving the foreground
+  drops it too (INV-3, R-8).
 - A microphone allowed but not opened at the press, none found or held by another app, ends the take
   as capture failing ends one (§5.4), before any check is read.
 - Step 5's refusals, and that of a page with no room (§5.3), are made before the microphone opens.
@@ -509,8 +513,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
 | `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
-| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN`; also the most audio a quick open keeps | Talk's |
-| `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
+| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
+| `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST`; also the most audio a quick open keeps, and its wait for `started`, since the service reads no further ahead of `started` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |
 | `BRIDGE_RETRY` | 2 s | Talk's |
 | `END_WAIT` | 15 s, over the service's `LIVE_CLOSE_WAIT` | Talk's |
