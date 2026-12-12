@@ -472,11 +472,14 @@ person's next Undo takes back their own act.
 - A change Coach makes is the person's own on the wire and in the room's Activity; the receipt in
   the conversation is what says Coach made it. (R-7)
 - A direct write leaves a receipt and offers Undo in the room's band for 6 s. Undo reverts that one
-  act and spares anything written since: for a change to structure, a later write of the same
-  field; for a subtask it added, the person's change of the item since, and otherwise the item goes
-  again; for a mark, a mark the person has set on the step since, and otherwise the step's mark goes
-  back to what it was, a completion's first date not restored. An Undo a later write stood in the way
-  of is skipped, and says so. The means to undo live in the process's memory.
+  act. Signed in, it spares anything written since: for a change to structure, a later write of the
+  same field; for a subtask it added, the person's change of the item since, and otherwise the item
+  goes again; for a mark, a mark the person has set on the step since, and otherwise the step's mark
+  goes back to what it was, a completion's first date not restored. An Undo a later write stood in the
+  way of is skipped, and says so. Signed out, where no server settles an Undo, it writes back what the
+  act replaced even over a later write; sparing it there is the node `signed-out-undo-spares-later-writes`
+  of the Roadmap Coach roadmap tree (`t_0a2c521ceb13e900`). The means to undo live in the process's
+  memory.
 - A message's receipts are final once its turn has ended. What became of a write afterwards, that it
   was undone or that the server refused it, is a record of its own (§9), so the receipt can read
   "Undone" on every device. Signed out, no server settles an Undo, so a write is undone as the device
