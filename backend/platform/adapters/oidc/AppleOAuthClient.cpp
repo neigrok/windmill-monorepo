@@ -13,6 +13,7 @@
 #include <openssl/bn.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
@@ -86,14 +87,20 @@ std::string es256(EVP_PKEY* key, const std::string& message) {
   return raw;
 }
 
-// The P-256 key a .p8 PEM holds, read as OpenSSL reads any PEM; null for anything else.
+// The P-256 key a .p8 PEM holds, read as OpenSSL reads any PEM; null for anything else, an encrypted key included: no
+// passphrase is ever asked for.
 std::shared_ptr<EVP_PKEY> signingKeyFrom(const std::string& pem) {
   if (pem.empty()) return nullptr;
   const std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())),
                                                       &BIO_free);
   if (!bio) return nullptr;
-  std::shared_ptr<EVP_PKEY> key(PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr), &EVP_PKEY_free);
-  if (!key || EVP_PKEY_base_id(key.get()) != EVP_PKEY_EC || EVP_PKEY_bits(key.get()) != 256) return nullptr;
+  pem_password_cb* noPassphrase = [](char*, int, int, void*) { return 0; };
+  std::shared_ptr<EVP_PKEY> key(PEM_read_bio_PrivateKey(bio.get(), nullptr, noPassphrase, nullptr), &EVP_PKEY_free);
+  if (!key || EVP_PKEY_base_id(key.get()) != EVP_PKEY_EC) return nullptr;
+  char curve[64] = {};
+  std::size_t curveLength = 0;
+  if (EVP_PKEY_get_group_name(key.get(), curve, sizeof curve, &curveLength) != 1) return nullptr;
+  if (OBJ_sn2nid(curve) != NID_X9_62_prime256v1) return nullptr;
   return key;
 }
 

@@ -129,15 +129,15 @@ private:
   std::vector<std::string> requests_;
 };
 
-// A fresh P-256 key as a .p8's PKCS#8 PEM, the shape of a Sign in with Apple key.
-inline std::string playedAppleKeyPem() {
+// A fresh key on `curve` as a .p8's PKCS#8 PEM: on P-256, the shape of a Sign in with Apple key.
+inline std::string playedAppleKeyPem(int curve = NID_X9_62_prime256v1) {
   const std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> context(EVP_PKEY_CTX_new_id(EVP_PKEY_EC, nullptr),
                                                                             &EVP_PKEY_CTX_free);
   EVP_PKEY* generated = nullptr;
   if (!context || EVP_PKEY_keygen_init(context.get()) != 1 ||
-      EVP_PKEY_CTX_set_ec_paramgen_curve_nid(context.get(), NID_X9_62_prime256v1) != 1 ||
+      EVP_PKEY_CTX_set_ec_paramgen_curve_nid(context.get(), curve) != 1 ||
       EVP_PKEY_keygen(context.get(), &generated) != 1)
-    throw std::runtime_error("no P-256 key");
+    throw std::runtime_error("no key on the curve asked for");
   const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(generated, &EVP_PKEY_free);
   const std::unique_ptr<BIO, decltype(&BIO_free)> bio(BIO_new(BIO_s_mem()), &BIO_free);
   PEM_write_bio_PrivateKey(bio.get(), key.get(), nullptr, nullptr, 0, nullptr, nullptr);

@@ -41,6 +41,22 @@ AppleCodeAnswer exchanged(AppleOAuthClient& client, const std::string& code) {
   return future.get();
 }
 
+// The same key sealed under a passphrase, as an encrypted PKCS#8 PEM.
+std::string encryptedPem(const std::string& pem) {
+  const std::unique_ptr<BIO, decltype(&BIO_free)> plain(BIO_new_mem_buf(pem.data(), static_cast<int>(pem.size())),
+                                                        &BIO_free);
+  const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
+      PEM_read_bio_PrivateKey(plain.get(), nullptr, nullptr, nullptr), &EVP_PKEY_free);
+  const std::unique_ptr<BIO, decltype(&BIO_free)> sealed(BIO_new(BIO_s_mem()), &BIO_free);
+  char passphrase[] = "played-passphrase";
+  if (!key || PEM_write_bio_PKCS8PrivateKey(sealed.get(), key.get(), EVP_aes_256_cbc(), passphrase,
+                                            sizeof passphrase - 1, nullptr, nullptr) != 1)
+    throw std::runtime_error("no encrypted key");
+  char* bytes = nullptr;
+  const long length = BIO_get_mem_data(sealed.get(), &bytes);
+  return std::string(bytes, static_cast<std::size_t>(length));
+}
+
 Json::Value claims(const std::string& audience) {
   Json::Value claims(Json::objectValue);
   claims["iss"] = "https://appleid.apple.com";
@@ -110,6 +126,19 @@ TEST(apple_settings_a_key_set_but_malformed_refuses_to_start_naming_its_variable
            std::string("APPLE_PRIVATE_KEY must be the Sign in with Apple key's .p8, a PKCS#8 P-256 key"));
   CHECK_EQ(refusal(shortSeal), std::string("APPLE_TOKEN_SEAL_KEY must be 32 random bytes as unpadded base64url"));
   CHECK_EQ(refusal(whole), std::string("started"));
+}
+
+TEST(apple_settings_refuse_a_p8_on_another_256_bit_curve_or_an_encrypted_one) {
+  const AppleSettings whole = keptSettings(kAppleOrigin);
+  AppleSettings otherCurve = whole;
+  otherCurve.privateKey = playedAppleKeyPem(NID_secp256k1);
+  AppleSettings encrypted = whole;
+  encrypted.privateKey = encryptedPem(whole.privateKey);
+
+  const std::vector<std::string> refusals{refusal(whole), refusal(otherCurve), refusal(encrypted)};
+
+  const std::string refused = "APPLE_PRIVATE_KEY must be the Sign in with Apple key's .p8, a PKCS#8 P-256 key";
+  CHECK_EQ(refusals, (std::vector<std::string>{"started", refused, refused}));
 }
 
 TEST(apple_exchange_redeems_a_code_for_the_subject_its_identity_and_the_refresh_token_sealed) {

@@ -435,11 +435,11 @@ until they stop it there.
 
 With either key unset the server starts, both Apple doors answer as they do without tokens, no token is kept and
 none is revoked; one INFO `apple tokens: kept=no …` line at start says which setting is unset. A key set but malformed —
-a team id or key id that is not ten capital letters and digits, a `.p8` that is not a P-256 key, a seal key that is
-not 32 bytes, or a team id, key id or key set without the other two — refuses to start. A revoke owed while the keys
-were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be opened: its revoke
-stays owed as `unsealable`, should the old key come back, is reported once rather than hourly, since every attempt
-answers alike, and is given up after 30 days.
+a team id or key id that is not ten capital letters and digits, a `.p8` that is not an unencrypted P-256 key, a seal
+key that is not 32 bytes, or a team id, key id or key set without the other two — refuses to start. A revoke owed
+while the keys were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be
+opened: its revoke stays owed as `unsealable`, should the old key come back, is reported once rather than hourly,
+since every attempt answers alike, and is given up after 30 days.
 
 ### The resolution ladder
 
