@@ -946,6 +946,9 @@ impl Live {
         } else {
             Stop::Cut
         };
+        if self.transcript.failure_kind == Some(FailureKind::KeyOrAccount) {
+            telemetry::report_failure(Failure::ProviderTranscription, "provider_credentials", None);
+        }
         let charged = settle(
             self.service.clone(),
             self.call.clone(),

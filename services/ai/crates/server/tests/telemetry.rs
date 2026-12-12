@@ -768,6 +768,158 @@ fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_
 }
 
 #[test]
+fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_credentials_and_its_other_errors_do_not()
+ {
+    let errors = [
+        json!({"type":"invalid_request_error","code":"invalid_api_key"}),
+        json!({"type":"server_error","code":null}),
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let disposable = runtime.block_on(Database::new());
+    let provider_listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let provider_address = provider_listener.local_addr().unwrap();
+    let played = errors.clone();
+    let provider = runtime.spawn(async move {
+        for error in played {
+            let (socket, _) = provider_listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            loop {
+                let message = socket.next().await.unwrap().unwrap();
+                if !message.is_text() {
+                    continue;
+                }
+                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if value["type"] == "session.update" {
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"session.updated","session":value["session"]})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+                if value["type"] == "input_audio_buffer.append" {
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"error","event_id":"event_1","error":error})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                    break;
+                }
+            }
+            let _ = socket.close(None).await;
+        }
+    });
+    let service = Arc::new(runtime.block_on(disposable.service(
+        support::policy(),
+        None,
+        Some(support::live_client(
+            format!("ws://{provider_address}/v1/realtime?intent=transcription"),
+            "fixture",
+        )),
+    )));
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = public_router(service.clone());
+    let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let pass = support::sign(
+        json!({"aud":"ai","env":"development","iat":support::NOW,"exp":support::NOW+600_000,"sub":{"account":"refused"},"plan":"one","ownerGrant":true,"client":"ios"}),
+    );
+    let sessions = errors
+        .iter()
+        .enumerate()
+        .map(|(index, error)| {
+            let mut failed = Value::Null;
+            let events = sentry::test::with_captured_events(|| {
+                failed = runtime.block_on(async {
+                    let mut request = format!(
+                        "ws://{address}/v1/calls/a_session_refused_after_it_opened_{index}/transcription?label=talk"
+                    )
+                    .into_client_request()
+                    .unwrap();
+                    request.headers_mut().insert(
+                        header::AUTHORIZATION,
+                        format!("Bearer {pass}").parse().unwrap(),
+                    );
+                    request.headers_mut().insert(
+                        header::SEC_WEBSOCKET_PROTOCOL,
+                        "wm-live.v1".parse().unwrap(),
+                    );
+                    let (mut caller, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+                    tokio::time::timeout(Duration::from_secs(10), async {
+                        loop {
+                            let message = caller.next().await.unwrap().unwrap();
+                            if !message.is_text() {
+                                continue;
+                            }
+                            let value: Value =
+                                serde_json::from_str(message.to_text().unwrap()).unwrap();
+                            if value["type"] != "started" {
+                                break value;
+                            }
+                            caller
+                                .send(Message::Binary(vec![0; 48000].into()))
+                                .await
+                                .unwrap();
+                        }
+                    })
+                    .await
+                    .expect("the session sent no terminal within ten seconds")
+                });
+            });
+            (
+                error["code"].clone(),
+                failed["code"].clone(),
+                events
+                    .iter()
+                    .filter(|event| event.message.as_deref() == Some("provider.transcription"))
+                    .map(|event| {
+                        (
+                            event.level,
+                            event
+                                .fingerprint
+                                .iter()
+                                .map(|part| part.to_string())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    server.abort();
+    runtime.block_on(provider).unwrap();
+    service.drain.cancel();
+    drop(service);
+    runtime.block_on(disposable.finish());
+    assert_eq!(
+        sessions,
+        vec![
+            (
+                json!("invalid_api_key"),
+                json!("provider_failed"),
+                vec![(
+                    sentry::Level::Error,
+                    vec![
+                        "provider.transcription".to_owned(),
+                        "provider_credentials".to_owned(),
+                    ],
+                )]
+            ),
+            (Value::Null, json!("provider_failed"), vec![]),
+        ]
+    );
+}
+
+#[test]
 fn every_operation_the_server_reports_keeps_the_name_its_alerts_watch() {
     fn ledger(operation: LedgerOperation) -> &'static str {
         match operation {
