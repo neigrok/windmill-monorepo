@@ -167,11 +167,13 @@ import WindmillPlatform
     let relay: Relay
   }
 
-  // A signed-in phone on the model server with *Learn to sail* open, two of its steps done, and Coach on the played service;
-  // `seat` reads the seat a turn runs under, the account's by default, and `textEvery` how often an answer's words are written.
-  func phone(allowance: PlayedAiService.Allowance = .ok, online: Bool = true, seat read: (@MainActor () throws -> Agent.Seat)? = nil,
-             installation: @escaping @MainActor () async throws -> Void = {}, textEvery: Duration = .zero) async throws -> Phone {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: "acct-1",
+  // A phone on the model server, signed in as `account` or signed out when nil, with *Learn to sail* open, two of its steps
+  // done, and Coach on the played service; `seat` reads the seat a turn runs under, the account's by default, and `textEvery`
+  // how often an answer's words are written.
+  func phone(account: String? = "acct-1", allowance: PlayedAiService.Allowance = .ok, online: Bool = true,
+             seat read: (@MainActor () throws -> Agent.Seat)? = nil, installation: @escaping @MainActor () async throws -> Void = {},
+             textEvery: Duration = .zero) async throws -> Phone {
+    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: 1, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let replica = FaultyReplica(engine.replica)
     let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
@@ -282,6 +284,24 @@ import WindmillPlatform
     await settle(phone) { phone.room.band?.says == .coachUndone }
     #expect(try subtasks(phone) == [])
     #expect(phone.room.band?.says == .coachUndone && phone.room.band?.says.words == "Undone")
+    let fates = try #require(phone.coach.conversation?.fates)
+    #expect(fates.map(\.receipt) == [0] && fates.map(\.fate) == ["undone"])
+    #expect(events(phone, "roadmap_coach_write_undone") == [["ability": "update_node", "outcome": "undone"]])
+    #expect(phone.coach.hosts.isEmpty, "an Undo told leaves no tool host open")
+  }
+
+  // Signed out, the phone's own copy sends nothing until a sign-in adds its work: the band's Undo of Coach's write is told at
+  // once as the phone draws it, so the receipt reads Undone with no server to wait for.
+  @Test func aSignedOutUndoOfCoachsWriteIsFinalAsThePhoneDrawsItAndItsReceiptReadsUndone() async throws {
+    let phone = try await phone(account: nil, seat: { Agent.Seat(kind: .anon, key: "installation") })
+    let read = step("read", of: phone)
+    phone.coach.open(in: phone.room, about: read, from: .row)
+    await phone.coach.send("add a subtask: note the wind direction")
+    #expect(try subtasks(phone) == ["Note the wind direction"])
+
+    phone.room.undo()
+    #expect(try subtasks(phone) == [])
+    #expect(phone.room.band?.says == .coachUndone)
     let fates = try #require(phone.coach.conversation?.fates)
     #expect(fates.map(\.receipt) == [0] && fates.map(\.fate) == ["undone"])
     #expect(events(phone, "roadmap_coach_write_undone") == [["ability": "update_node", "outcome": "undone"]])
@@ -1037,14 +1057,22 @@ import WindmillPlatform
     #expect(phone.coach.conversation?.messages.first?.pictures == [picture] && phone.coach.kept(picture) == nil && phone.coach.image(picture) == nil)
   }
 
-  // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone.
+  // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone,
+  // once its copy has caught up with its log: before, a message naming it may not have arrived yet, and it stays.
   @Test func coachStartingSweepsThePhotosNoMessageNames() async throws {
     let phone = try await phone()
+    let kept = { try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } != nil }
     _ = try phone.runner.runAct(StrayPicture(id: "stray0000000001"))
-    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } != nil)
+    #expect(try kept())
+
     phone.coach.start()
     phone.coach.stopSweeping()
-    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } == nil)
+    #expect(try kept(), "a copy behind its log forgets no photo")
+
+    phone.engine.sync()
+    phone.coach.start()
+    phone.coach.stopSweeping()
+    #expect(try !kept())
   }
 
   // MARK: - The New step form (Roadmap · iOS 05.9 to 05.15)
@@ -1204,7 +1232,7 @@ import WindmillPlatform
   @Test func aLaterFillOfTheTurnLandsAfterAHandEditAndUndoKeepsThePersonsWords() async throws {
     let phone = try await phone()
     let draft = try form(phone)
-    let tools = RoadmapToolHost(runner: phone.runner, about: phone.planted.tree.description) { _, _ in }
+    let tools = RoadmapToolHost(runner: phone.runner, about: phone.planted.tree.description, settles: true) { _, _ in }
     let tree = JSON.string(phone.planted.tree.description)
     draft.asked("two calls", answeredBy: ID(RecordID("m_review")))
     guard case .success(let first) = try tools.draft(["treeId": tree, "label": "Reefing"], into: draft.drafted) else { Issue.record("refused"); return }

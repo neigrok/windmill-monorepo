@@ -55,16 +55,26 @@ export class ProductCorpus {
     return scopes === undefined ? single : scopes[scope] ?? { drawn: [] };
   }
 
+  // A case's `checkpoint`, `{epoch, cleanSeq}`: how far the scope's log stands clean, each part null where the case gives
+  // none.
+  /** @param {Vector} vector */
+  checkpoint(vector) {
+    const { checkpoint } = vector.input;
+    return { epoch: checkpoint?.epoch ?? null, cleanSeq: checkpoint?.cleanSeq ?? null };
+  }
+
   // A case's records in one scope as the kit's views, with its device rows: a single scene's under `records.device`, a
-  // scene of several scopes' under `device`. `ids` are minted in order, opaque ones included.
+  // scene of several scopes' under `device`. `ids` are minted in order, opaque ones included. `anonymous` says the copy is
+  // the device's own signed out, by default not, and `checkpoint` how far the scope's log stands clean.
   /** @param {Vector} vector @param {string} scope @param {(type: string) => import('../../../src/platform/domain-kit/entities.js').RecordID} mintId */
   views(vector, scope, mintId) {
-    const { firstPullComplete = true } = vector.input;
+    const { firstPullComplete = true, anonymous = false } = vector.input;
     const records = this.records(vector, scope);
     const device = (vector.input.scopes === undefined ? records.device : vector.input.device) ?? {};
     const stored = viewRecords(records.stored ?? records.drawn);
     return Views.ofRecords(this.book.registry, { drawn: viewRecords(records.drawn), stored, confirmed: stored, spent: records.spent ?? [],
-      devices: device, firstPullComplete, replica: VECTOR_REPLICA, mintId, opaqueID: () => String(mintId('an opaque identity')) });
+      devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint: this.checkpoint(vector), replica: VECTOR_REPLICA, mintId,
+      opaqueID: () => String(mintId('an opaque identity')) });
   }
 
   /** @param {Vector} vector */
@@ -101,7 +111,8 @@ export class ProductCorpus {
       inScope: (scope, body) => {
         const views = this.views(vector, scope, mint);
         return body({ drawn: views.drawn, stored: views.stored, confirmed: views.confirmed, spent: this.records(vector, scope).spent ?? [],
-          devices: views.devices, firstPullComplete: views.firstPullComplete, replica: views.replica, now: moment.now.ms });
+          devices: views.devices, firstPullComplete: views.firstPullComplete, isAnonymous: views.isAnonymous, checkpoint: views.checkpoint,
+          replica: views.replica, now: moment.now.ms });
       },
       mintID: (type) => mint(type),
       stage: () => { throw new Fault('an act case decides one act, and stages nothing'); },

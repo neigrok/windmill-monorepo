@@ -103,6 +103,7 @@ public struct ProductCorpus {
     let (moment, ids) = (try Moment(form: input), try (input["ids"]?.asArray() ?? []).map { try RecordID(json: $0) })
     let firstPullComplete = try input["firstPullComplete"]?.asBool() ?? true
     let reader = VectorReader(records: records, now: moment.now.ms, ids: ids, firstPullComplete: firstPullComplete,
+                              isAnonymous: try input["anonymous"]?.asBool() ?? false, checkpoint: try ScopeCheckpoint(form: input["checkpoint"]),
                               scope: (scope, book.registry))
     return (reader, moment)
   }
@@ -113,6 +114,15 @@ extension Moment {
   init(form: JSON) throws {
     let offset = Int(try form["offsetSeconds"]?.asInteger() ?? 0)
     self.init(now: Instant(ms: try form["now"]?.asInteger() ?? 1_800_000_000_000), zone: FixedZone(offsetSeconds: offset))
+  }
+}
+
+extension ScopeCheckpoint {
+  // A scene's `checkpoint`, `{epoch, cleanSeq}`: how far the scope's log stands clean, each part null where the case gives none.
+  package init(form: JSON?) throws {
+    let epoch = try form?["epoch"].flatMap { $0.isNull ? nil : try $0.asString() }
+    let cleanSeq = try form?["cleanSeq"].flatMap { $0.isNull ? nil : try $0.asInteger() }
+    self.init(epoch: epoch, cleanSeq: cleanSeq)
   }
 }
 
@@ -199,17 +209,20 @@ package final class VectorReader: CommitContext {
   package let now: Int64
   package let replica = "rp_00000000000000000000000000000001"
   package var actor: String { replica }
-  package let isAnonymous = false
+  package let isAnonymous: Bool
   var ids: [RecordID]
   let pulled: Bool
+  let scopeCheckpoint: ScopeCheckpoint
   let scope: (ref: ScopeRef, registry: Registry)?
 
-  package init(records: VectorRecords, now: Int64, ids: [RecordID] = [], firstPullComplete: Bool = true,
-               scope: (ref: ScopeRef, registry: Registry)? = nil) {
+  package init(records: VectorRecords, now: Int64, ids: [RecordID] = [], firstPullComplete: Bool = true, isAnonymous: Bool = false,
+               checkpoint: ScopeCheckpoint = ScopeCheckpoint(), scope: (ref: ScopeRef, registry: Registry)? = nil) {
     self.records = records
     self.now = now
     self.ids = ids
     pulled = firstPullComplete
+    self.isAnonymous = isAnonymous
+    scopeCheckpoint = checkpoint
     self.scope = scope
   }
 
@@ -243,7 +256,7 @@ package final class VectorReader: CommitContext {
   package func device(_ key: String) throws -> JSON? { records.device[key] }
   package func firstPullComplete() throws -> Bool { pulled }
   package func confirmed(_ type: String, _ id: RecordID) throws -> Record? { find(records.confirmed, try lives(type), id) }
-  package func checkpoint() throws -> ScopeCheckpoint { ScopeCheckpoint() }
+  package func checkpoint() throws -> ScopeCheckpoint { scopeCheckpoint }
   package func devices(prefix: String) throws -> JSON.Object {
     JSON.Object(uniqueKeysWithValues: records.device.members.filter { $0.key.hasPrefix(prefix) }.map { ($0.key, $0.value) })
   }
@@ -268,7 +281,8 @@ package final class VectorReader: CommitContext {
   }
 }
 
-// An act's scene: each scope's records as the engine's readers of that scope answer them, and the ids it lists, minted in
+// An act's scene: each scope's records as the engine's readers of that scope answer them, whether the copy is the device's
+// own signed out (`anonymous`) and how far each scope's log stands clean (`checkpoint`), and the ids it lists, minted in
 // order across scopes and no other.
 package final class VectorScene: ActContext {
   let input: JSON
@@ -278,12 +292,15 @@ package final class VectorScene: ActContext {
   package let now: Int64
   package let replica = "rp_00000000000000000000000000000001"
   package var actor: String { replica }
-  package let isAnonymous = false
+  package let isAnonymous: Bool
+  let scopeCheckpoint: ScopeCheckpoint
 
   package init(_ input: JSON, now: Int64, registry: Registry) throws {
     self.input = input
     self.registry = registry
     pulled = try input["firstPullComplete"]?.asBool() ?? true
+    isAnonymous = try input["anonymous"]?.asBool() ?? false
+    scopeCheckpoint = try ScopeCheckpoint(form: input["checkpoint"])
     ids = try (input["ids"]?.asArray() ?? []).map { (id: JSON) throws -> RecordID in try RecordID(json: id) }
     self.now = now
   }
@@ -292,7 +309,8 @@ package final class VectorScene: ActContext {
 
   package func inScope<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
     let records = try VectorRecords(input, in: scope, registry: registry)
-    return try body(VectorReader(records: records, now: now, firstPullComplete: pulled, scope: (scope, registry)))
+    return try body(VectorReader(records: records, now: now, firstPullComplete: pulled, isAnonymous: isAnonymous, checkpoint: scopeCheckpoint,
+                                 scope: (scope, registry)))
   }
 
   package func mintID(_ type: String, in scope: ScopeRef) throws -> RecordID {

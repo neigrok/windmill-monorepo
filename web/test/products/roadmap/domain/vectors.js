@@ -43,17 +43,19 @@ export const roadmapBook = new RoadmapRules(roadmapRegistry).book;
 
 // A scope's records as the corpus README states them: `confirmed`, the server's copy as the device pulled it, defaults
 // to `stored`, so a record the device writes that the server has not yet taken is one `confirmed` leaves out or holds
-// otherwise; each keeps its row's `seq`, as the engine's confirmed records do.
+// otherwise; each keeps its row's `seq`, as the engine's confirmed records do. It reads the scene's `anonymous` and
+// `checkpoint` as the kit's views do.
 class RoadmapCorpus extends ProductCorpus {
   /** @param {Vector} vector @param {string} scope @param {(type: string) => import('../../../../src/platform/domain-kit/entities.js').RecordID} mintId */
   views(vector, scope, mintId) {
-    const { device = {}, firstPullComplete = true } = vector.input;
+    const { device = {}, firstPullComplete = true, anonymous = false } = vector.input;
     const records = this.records(vector, scope);
     const confirmed = /** @type {any[]} */ (records.confirmed ?? records.stored ?? records.drawn ?? []);
     return Views.ofRecords(this.book.registry, { drawn: viewRecords(records.drawn), stored: viewRecords(records.stored ?? records.drawn),
       confirmed: viewRecords(confirmed).map((record, index) => ({ ...record, ...(confirmed[index]?.seq === undefined ? {} : { seq: confirmed[index].seq }),
         ...(confirmed[index]?.ru === undefined ? {} : { ru: confirmed[index].ru }) })),
-      spent: records.spent ?? [], devices: device, firstPullComplete, replica: VECTOR_REPLICA, mintId });
+      spent: records.spent ?? [], devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint: this.checkpoint(vector), replica: VECTOR_REPLICA,
+      mintId });
   }
 }
 const corpus = new RoadmapCorpus(roadmapBook, RoadmapRules.spec);

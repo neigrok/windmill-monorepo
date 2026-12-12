@@ -93,8 +93,11 @@ class ProductCorpus(val book: RuleBook) {
     private fun scene(vector: Vector, scope: ScopeRef): VectorReader = VectorReader(records(vector, scope), moment(vector.input).now.ms,
         vector.input["ids"]?.arr()?.map(::RecordID) ?: emptyList(), vector.input["firstPullComplete"]?.bool() ?: true, scope, book.registry)
     // A case's records in one scope: its `records`, or, in a scene of several scopes, `scopes[scope]`, with the scene's device rows.
+    // A scene that states its copy signed out (`anonymous`) or its log's `checkpoint` fails, since this kit answers neither yet.
     private fun records(vector: Vector, scope: ScopeRef): VectorRecords {
         val input = vector.input
+        val unanswered = listOf("anonymous", "checkpoint").filter { input[it] != null }
+        if (unanswered.isNotEmpty()) throw ContractError("the Kotlin kit answers no scene's ${unanswered.joinToString(" or ")}")
         val rows = input["scopes"]?.let { it[scope.text] ?: Json.objectOf("drawn" to Json.array()) } ?: input.member("records")
         return VectorRecords(rows["drawn"], rows["stored"] ?: rows["drawn"], book.registry, rows["device"] ?: input["device"])
     }

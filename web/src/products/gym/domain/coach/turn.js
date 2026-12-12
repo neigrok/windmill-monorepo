@@ -518,8 +518,7 @@ export class ForgetUnclaimedPictures {
   /** @param {Reader} read */
   load(read) {
     const rows = Object.keys(read.devices(CoachPictureRow.prefix));
-    const caughtUp = read.isAnonymous || (read.firstPullComplete() && read.checkpoint().cleanSeq !== null);
-    if (rows.length === 0 || !caughtUp) return { rows: [], claimed: new Set(), unreadable: false };
+    if (rows.length === 0 || !read.caughtUpWithItsLog()) return { rows: [], claimed: new Set(), unreadable: false };
     const messages = drawnMessages(read);
     return { rows, claimed: new Set(messages.flatMap((message) => message?.pictures ?? []).map((picture) => CoachPictureRow.key(picture.id))),
       unreadable: messages.includes(null) };

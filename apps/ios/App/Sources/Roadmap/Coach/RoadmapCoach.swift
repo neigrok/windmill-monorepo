@@ -339,13 +339,17 @@ import WindmillPlatform
   func send(_ words: String? = nil) async {
     guard running == nil, !holds, !TextSpec.isBlank(words ?? field) || (words == nil && picture != nil) else { return }
     guard online() else { return refuse(.offline) }
+    // An anonymous seat asks on the installation's credential, taken first. The seat is read again after it: a sign-in while
+    // it was taken changes the copy the turn writes to, and whether a server settles its Undos.
     let seat: Agent.Seat
-    do { seat = try self.seat() } catch {
+    do {
+      if try self.seat().kind == .anon {
+        do { try await installation() } catch { return refuse(online() ? .signIn : .offline) }
+      }
+      seat = try self.seat()
+    } catch {
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
-    }
-    if seat.kind == .anon {
-      do { try await installation() } catch { return refuse(online() ? .signIn : .offline) }
     }
     // The question and its photo as the draft holds them once the phone may ask: a photo removed while the installation was
     // taken is not sent, and one added meanwhile goes with it.
@@ -376,7 +380,12 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
     }
-    let tools = RoadmapToolHost(runner: runner, about: about.treeId) { [weak self] receipt, undo in self?.told(receipt, undo, of: turn.coach) }
+    // A server settles the Undos of an account's copy. The phone's own copy signed out sends nothing until a sign-in adds its
+    // work, so its Undos are told as the phone draws them, though the server may still skip one once that work reaches it. A
+    // seat change closes every host, so the turn's seat holds for its host's life.
+    let tools = RoadmapToolHost(runner: runner, about: about.treeId, settles: seat.kind == .bound) { [weak self] receipt, undo in
+      self?.told(receipt, undo, of: turn.coach)
+    }
     hosts[turn.coach] = Host(tools: tools)
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, draftStep: form?.step.description)
     asked = (question, picture, self.about, form)
@@ -527,9 +536,10 @@ import WindmillPlatform
 
   // MARK: - Receipts and their Undo
 
-  // The band's Undo of a receipt: the tool host takes the write back, and what it came to is told as the engine settles it.
-  // An Undo asked again of a write it is taking back asks nothing; one whose host has closed brought nothing back. An Undo
-  // that throws reports under the room's own write failure (§13).
+  // The band's Undo of a receipt: the tool host takes the write back, and what it came to is told as the engine settles it,
+  // or at once, as the phone draws it, on its own copy signed out, which sends nothing until a sign-in adds its work. An Undo
+  // asked again of a write it is taking back asks nothing; one whose host has closed brought nothing back. An Undo that
+  // throws reports under the room's own write failure (§13).
   func undo(_ write: CoachWrite) {
     guard let host = hosts[write.message] else {
       room?.show(.init(unrestored: .coachWrote(write.facts)))
@@ -553,7 +563,7 @@ import WindmillPlatform
 
   // The tool host of a turn told what an Undo of one of its writes came to: the band says so, and an Undo that took the write
   // back is the receipt's fate, so it reads Undone on every device.
-  func told(_ receipt: WriteReceipt, _ undo: WriteReceipt.Undo, of message: ID<CoachMessage>) {
+  func told(_ receipt: WriteReceipt, _ undo: UndoOutcome, of message: ID<CoachMessage>) {
     telemetry.event("roadmap_coach_write_undone", properties: ["ability": receipt.ability, "outcome": undo.rawValue])
     guard let index = hosts[message]?.undoing.firstIndex(where: { $0.receipt == receipt }), let write = hosts[message]?.undoing.remove(at: index) else {
       return

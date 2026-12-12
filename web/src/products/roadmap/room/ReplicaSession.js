@@ -39,8 +39,8 @@ function receiptOf(written) {
 
 // §5 Undo: what an Undo or a Redo came to, once the engine answers: `applied` where it changed what the device holds,
 // `skipped` where it changed nothing, a write the device had not seen standing in its way, `unavailable` where there was
-// nothing to take back, and `pending` while the server still settles it. A copy whose Undos no server settles (`settles`
-// false), a signed-out one, which sends nothing, has its Undo final as the device draws it.
+// nothing to take back, and `pending` while the server still settles it. A signed-out copy (`settles` false) sends nothing
+// until a sign-in adds its work, so its Undo is told as the device draws it, though the server may still skip it then.
 function inverseOutcome(result, settles) {
   if (result === null || result.kind === 'unavailable') return 'unavailable';
   if (result.kind === 'pending' && settles) return 'pending';
@@ -68,7 +68,8 @@ export function importedStep(step) {
 export class ReplicaSession {
   // `roadmap` reads the room's roadmap as the replica holds it now (`ReplicaRoadmap`); `say` shows the room's toast;
   // `onStatus` tells the room's status line that its receipts changed; `settles` answers whether a server settles the
-  // Undos of the copy the room writes, which it does of an account's and not of the signed-out browser's own.
+  // Undos of the copy the room writes, as it does an account's, where the signed-out browser's own sends nothing until a
+  // sign-in adds its work.
   constructor({ treeId, runner, roadmap, say, settles, onStatus = () => {}, report = reportRoadmapFailure, track = trackEvent }) {
     this.treeId = treeId;
     this.runner = runner;
@@ -357,8 +358,9 @@ export class ReplicaSession {
 
   // Takes back what the receipt wrote, leaving alone anything written since, and lets the receipt go; Redo cannot bring
   // it back. False where the room holds no such receipt, else what its Undo came to once the engine has settled it
-  // (`inverseOutcome`): one the server settles waits for the server, and one of a copy no server settles is final as the
-  // device draws it. Its act is kept while the engine still settles it, or until the room closes.
+  // (`inverseOutcome`): one the server settles waits for the server, and one of a copy that sends nothing until a sign-in
+  // adds its work is told as the device draws it, though the server may still skip it then. Its act is kept while the
+  // engine still settles it, or until the room closes.
   revert(receipt) {
     if (!this.letGo(receipt)) return false;
     return this.inverse(receipt).then(async (inverse) => {

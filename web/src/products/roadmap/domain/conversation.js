@@ -587,7 +587,8 @@ export function forgetPictures(plan, messages) {
 }
 
 // The rows of pictures no message on this device names any more, forgotten: those of a conversation deleted on another
-// device, whose messages left by a pull. Coach runs it as it starts. It answers their ids.
+// device, whose messages left by a pull. A copy behind its log cannot tell a message gone from one not yet arrived, so it
+// forgets none. Coach runs it as it starts. It answers their ids.
 export class SweepPictures {
   constructor() {
     this.refusals = RoadmapRefusals;
@@ -596,10 +597,13 @@ export class SweepPictures {
 
   /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => ({
-      rows: Object.keys(account.devices(CoachPicture.rowKey(''))).sort(),
-      named: new Set(account.repository(CoachMessage).all('stored').flatMap((message) => message.pictures.map((picture) => CoachPicture.rowKey(picture.id)))),
-    }));
+    return read.inScope(RoadmapScopes.account, (account) => {
+      if (!account.caughtUpWithItsLog()) return { rows: [], named: new Set() };
+      return {
+        rows: Object.keys(account.devices(CoachPicture.rowKey(''))).sort(),
+        named: new Set(account.repository(CoachMessage).all('stored').flatMap((message) => message.pictures.map((picture) => CoachPicture.rowKey(picture.id)))),
+      };
+    });
   }
 
   /** @param {ReturnType<SweepPictures['load']>} loaded */

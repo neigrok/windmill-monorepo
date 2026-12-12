@@ -365,7 +365,7 @@ test('a signed-out browser asks on its installation credential, minting nothing 
   });
 });
 
-test('a signed-out browser\'s band Undo takes back the step Coach added and its receipt reads Undone, though no server settles an Undo of the browser\'s copy', async (t) => {
+test('a signed-out browser\'s band Undo takes back the step Coach added and its receipt reads Undone as the browser draws it, since its copy sends nothing until a sign-in adds its work', async (t) => {
   room.reset();
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
