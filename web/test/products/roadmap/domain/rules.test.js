@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Roadmap, RoadmapMeta, RoadmapMetaValue, RoadmapValue } from '../../../../src/products/roadmap/domain/roadmaps.js';
+import { Folder, FolderValue } from '../../../../src/products/roadmap/domain/folders.js';
 import { RoadmapLink, RoadmapLinkValue, RoadmapStep, RoadmapStepValue } from '../../../../src/products/roadmap/domain/steps.js';
 import { RoadmapKind, RoadmapKindValue } from '../../../../src/products/roadmap/domain/kinds.js';
 import { StepMark, StepMarkValue, StepPointer, StepPointerValue } from '../../../../src/products/roadmap/domain/progress.js';
@@ -18,10 +19,12 @@ import { roadmapBook } from './vectors.js';
 
 const book = roadmapBook;
 const T = 't_0000000000000001';
+const F = 'f_0000000000000001';
 
 test('every roadmap entity agrees with the registry, its sample setting every field it writes', () => {
   const samples = [
-    [Roadmap, new RoadmapValue(new Id(T, Roadmap))],
+    [Roadmap, new RoadmapValue(new Id(T, Roadmap), { folder: F })],
+    [Folder, new FolderValue(new Id(F, Folder), { name: 'Work', guide: 'Ship weekly.' })],
     [RoadmapMeta, new RoadmapMetaValue(new Id('meta', RoadmapMeta), { title: 'Learn Rust', guide: 'One step a day.' })],
     [RoadmapStep, new RoadmapStepValue(new Id('basics', RoadmapStep), { label: 'Basics', icon: 'book', color: 'olive', ord: 'a0', description: 'Start here.',
       links: [{ url: 'https://doc.rust-lang.org', label: 'Docs' }] })],
@@ -49,7 +52,7 @@ test('the rule book is the one pinned in rules.json', () => {
 });
 
 test('every rule has its vector and every code maps to a roadmap refusal on both paths', () => {
-  const actions = ['roadmaps', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation'].map((name) => `roadmap/domain/${name}-actions.json`);
+  const actions = ['roadmaps', 'folders', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation'].map((name) => `roadmap/domain/${name}-actions.json`);
   RuleBookCheck.check(book, RoadmapRefusals, 'roadmap/domain/values.json', actions);
 });
 

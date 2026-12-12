@@ -65,8 +65,8 @@ ID byte order.
 its meta with the server's `parent`, `depth`, `reach`, `guideInherited` and `forkedFrom` (the roadmap a fork was copied from, null for
 one that is no fork), null where the scope holds none; its kinds; and, from its owner's
 overlay, the marks and pointers (a roadmap someone else owns takes no overlay). Its record in the person's
-list, where there is one, makes it `own`, says whether it is present and where it sits; without one the meta
-says where. A roadmap is read once the device holds the server's whole copy of it (`read`: the first pull of every
+list, where there is one, makes it `own`, says whether it is present, where it sits and the folder it is filed in;
+without one the meta says where, and it is filed in none. A roadmap is read once the device holds the server's whole copy of it (`read`: the first pull of every
 scope it is read through has ended), or where it holds records of its tree scope and the device made it: it holds the
 `made:<T>` row (`made`), or the server has sent none of the records, nor of its overlay (none carries an `ru`). A
 roadmap the device made so reads as read while its scopes boot, in whatever order; of any other, a pull under way leaves

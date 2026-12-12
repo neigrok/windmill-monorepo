@@ -204,7 +204,7 @@ export class CarryRoadmap {
     const scope = RoadmapScopes.tree(String(this.id.record));
     const { meta, kinds, units } = this.carried;
     const account = new Plan();
-    account.create(new Valid(new RoadmapValue(this.id), moment));
+    account.create(new Valid(RoadmapValue.born(this.id), moment));
     account.device(RoadmapScopes.made(String(this.id.record)), {});
     const opening = new Plan();
     opening.create(meta, { fields: meta.value.guide === '' ? ['title'] : ['title', 'guide'] });
@@ -919,7 +919,7 @@ export class AddAsRoadmap extends PlaceKept {
   /** @param {KeptSubroadmap} part @param {string} tree @param {Moment} moment */
   planting(part, tree, moment) {
     const account = new Plan();
-    account.create(new Valid(new RoadmapValue(new Id(tree, Roadmap)), moment));
+    account.create(new Valid(RoadmapValue.born(new Id(tree, Roadmap)), moment));
     account.device(RoadmapScopes.made(tree), {});
     const meta = new Valid(RoadmapMetaValue.blank().with({ title: part.title }), moment, ['title']);
     const opening = new Plan();

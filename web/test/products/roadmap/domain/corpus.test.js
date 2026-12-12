@@ -7,8 +7,9 @@ import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
 import { Contract, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
 import { roadmapBook, runAction, runRead, runScene } from './vectors.js';
 
-const READS = ['account', 'activity', 'board', 'diagnostics', 'effects', 'graph', 'guides', 'landing', 'legend', 'pointers', 'progress', 'replica', 'search'].map((name) => `${name}.json`);
-const ACTIONS = ['carry', 'roadmaps', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation', 'apply'].map((name) => `${name}-actions.json`);
+const READS = ['account', 'activity', 'board', 'diagnostics', 'effects', 'folders', 'graph', 'guides', 'landing', 'legend', 'pointers', 'progress', 'replica', 'search']
+  .map((name) => `${name}.json`);
+const ACTIONS = ['carry', 'roadmaps', 'folders', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation', 'apply'].map((name) => `${name}-actions.json`);
 // A turn's records beyond its opening and end run in turnRecords.test.js.
 const TURN = ['turn-records-actions.json'];
 const SCENES = ['undo.json'];

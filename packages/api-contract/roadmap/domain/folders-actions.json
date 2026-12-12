@@ -475,7 +475,7 @@
     }
   },
   {
-    "name": "a folder the device holds as deleted is gone",
+    "name": "a folder the device holds as deleted is not changed: it is gone",
     "input": {
       "action": "ChangeFolder",
       "input": {
@@ -1243,7 +1243,7 @@
     }
   },
   {
-    "name": "a folder the device holds as deleted is gone",
+    "name": "a root is not filed in a folder the device holds as deleted: it is gone",
     "input": {
       "action": "FileRoadmap",
       "input": {

@@ -13,6 +13,7 @@ import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { stagedMarks } from '../demo/demoStage.js';
 import { ClearLanding, landingOf } from '../domain/landing.js';
+import { Folder } from '../domain/folders.js';
 import { Roadmap, RoadmapMeta } from '../domain/roadmaps.js';
 import { RoadmapScopes } from '../domain/roadmapRules.js';
 import { HttpTreeRepository } from '../persistence/HttpTreeRepository.js';
@@ -391,13 +392,15 @@ export class ReplicaReading {
   roadmap() {
     const list = this.observe(RoadmapScopes.account);
     const listed = new Map(list.drawn.filter((record) => record.t === Roadmap.type).map((record) => [String(record.id), record]));
+    const folders = list.drawn.filter((record) => record.t === Folder.type);
     const ids = this.treeId === null || listed.has(this.treeId) ? [...listed.keys()] : [...new Set([...this.lineage(), ...listed.keys()])];
     const rows = this.engine.readDeviceRows('roadmap');
     const held = ids.map((id) => this.holding(id, listed.get(id) ?? null, Object.hasOwn(rows, RoadmapScopes.made(id))));
     const listRead = list.firstPullComplete && list.loaded;
     if (this.last && this.last.listRead === listRead && this.last.held.length === held.length
-      && this.last.held.every((roadmap, index) => roadmap === held[index])) return this.last.roadmap;
-    this.last = { listRead, held, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead }) };
+      && this.last.held.every((roadmap, index) => roadmap === held[index]) && this.last.folders.length === folders.length
+      && this.last.folders.every((folder, index) => folder === folders[index])) return this.last.roadmap;
+    this.last = { listRead, held, folders, roadmap: new ReplicaRoadmap(this.engine.registry, this.treeId, held, { listRead, folders }) };
     return this.last.roadmap;
   }
 

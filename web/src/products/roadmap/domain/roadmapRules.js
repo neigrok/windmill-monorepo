@@ -69,6 +69,9 @@ export const RoadmapSpecs = Object.freeze({
   hue: new ChoiceSpec('kind.hue', [...HUES]),
   recolourHue: new ChoiceSpec('roadmap.recolourKind.hue', [...HUES]),
   visibility: new ChoiceSpec('meta.visibility', ['private', 'public']),
+  folder: chars('tree.folder', 18, { min: 18 }),
+  folderName: chars('folder.name', 200, { min: 1, trim: true }),
+  folderGuide: chars('folder.guide', 5000),
   kindLabel: chars('kind.label', 24),
   kindDescription: chars('kind.description', 80),
   mark: new ChoiceSpec('progress.mark.status', ['complete', 'none']),
@@ -217,9 +220,10 @@ export function full(capacity, growth, subject) {
 
 // K-3: each scope kind's restore command, and the value equivalent to unset of each client field a restore may
 // write back, as the registry declares it. `ord` has none: every create writes it.
-export const Restore = Object.freeze({ tree: 'roadmap.restoreTree', overlay: 'roadmap.restoreOverlay' });
+export const Restore = Object.freeze({ account: 'roadmap.restore', tree: 'roadmap.restoreTree', overlay: 'roadmap.restoreOverlay' });
 
 export const UNSET = Object.freeze({
+  folder: Object.freeze({ name: '', guide: '' }),
   meta: Object.freeze({ title: '', guide: '', visibility: 'private' }),
   node: Object.freeze({ label: '', icon: '', color: 'terracotta', description: '', links: Object.freeze([]) }),
   kind: Object.freeze({ hue: 'terracotta', label: '', description: '' }),

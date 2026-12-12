@@ -28,26 +28,36 @@ function placeIn(f) {
   return placed ? { tree: String(parent.tree), step: String(parent.step) } : null;
 }
 
-// A roadmap in the person's list: the `tree` record that governs its scope. The client writes its birth
-// and its death; its place under a step is the server's.
+// A roadmap in the person's list: the `tree` record that governs its scope. The client writes its birth, the folder a
+// root is filed in and its death; its place under a step is the server's. A roadmap is born in no folder and its birth
+// writes no field (`born`), so its folder is the registry's null until a filing writes it.
 export class RoadmapValue {
   /**
    * @param {Id<RoadmapValue>} id
-   * @param {RoadmapParent | null} parent
+   * @param {{ parent?: RoadmapParent | null, folder?: string | null, born?: boolean }} [held]
    */
-  constructor(id, parent = null) {
+  constructor(id, { parent = null, folder = null, born = false } = {}) {
     this.id = id;
     this.parent = parent;
+    this.folder = folder;
+    this.born = born;
     Object.freeze(this);
   }
 
-  fields() { return {}; }
+  /** @param {Id<RoadmapValue>} id */
+  static born(id) { return new RoadmapValue(id, { born: true }); }
+
+  /** @param {string | null} folder */
+  filedIn(folder) { return new RoadmapValue(this.id, { parent: this.parent, folder }); }
+
+  fields() { return this.born ? {} : { folder: this.folder }; }
 }
 
 /** @type {EntityType<RoadmapValue, string>} */
 export const Roadmap = new EntityType({
-  type: 'tree', scope: RoadmapScopes.account, heldRemoval: true, checks: [],
-  decode: (f) => new RoadmapValue(new Id(f.id, Roadmap), placeIn(f)),
+  type: 'tree', scope: RoadmapScopes.account, heldRemoval: true,
+  decode: (f) => new RoadmapValue(new Id(f.id, Roadmap), { parent: placeIn(f), folder: f.optionalString('folder') }),
+  checks: [new Check('folder', (roadmap) => roadmap.filedIn(RoadmapSpecs.folder.applyOptional(roadmap.folder, new Path('folder'))))],
 });
 
 // A roadmap's own words and a root's visibility, the singleton of its tree scope. Its place, its reach, whether its guide
@@ -103,8 +113,8 @@ export const RoadmapMeta = new EntityType({
 // links as `readTree` reads them, absent ones included, its meta, with the roadmap a fork was copied from, and its kinds. `overlay` reads its owner's overlay for
 // the marks and pointers, null where the reader takes none (a roadmap someone else owns); `queued` are the overlay's
 // records an entry the device still queues changes. `listed` is its record in the person's own list, null where it is
-// not theirs, and says whether it is present and where it sits; without it the meta says where. Whether it is read is
-// `roadmapIsRead`'s.
+// not theirs, and says whether it is present, where it sits and the folder it is filed in; without it the meta says where,
+// and it is filed in none. Whether it is read is `roadmapIsRead`'s.
 // §5 Dates: the server has received a mark once no entry the device queues still changes it, and its time is its
 // record's `ru`, the server's; a mark an entry still changes is the device's, timed by its stamp. A roadmap was last
 // changed when the server last received a record of it: the newest `ru` among its record, its tree scope's and its
@@ -129,6 +139,7 @@ export function readRoadmap(id, { listed = null, tree, overlay = null, queued = 
   const steps = readTree(id, tree);
   const records = /** @type {ReceivedRecord[]} */ ([...tree.views.drawn.values()]);
   const overlaid = /** @type {ReceivedRecord[]} */ (overlay ? [...overlay.views.drawn.values()] : []);
+  const roadmap = listed ? Roadmap.decode(Fields.record(listed)) : null;
   const metaRecord = tree.repository(RoadmapMeta).record('meta', 'drawn');
   const meta = metaRecord ? RoadmapMeta.decode(Fields.record(metaRecord)) : RoadmapMetaValue.blank();
   const alive = (/** @type {ReceivedRecord} */ record) => record.life?.[0] === 'alive';
@@ -146,7 +157,8 @@ export function readRoadmap(id, { listed = null, tree, overlay = null, queued = 
     own: listed !== null,
     updatedAt,
     stampedAt,
-    parent: listed ? placeIn(Fields.record(listed)) : meta.parent,
+    parent: roadmap ? roadmap.parent : meta.parent,
+    folder: roadmap?.folder ?? null,
     meta: metaRecord ? { title: meta.title, guide: meta.guide, guideInherited: meta.guideInherited, root: meta.root ?? id, depth: meta.depth,
       visibility: meta.visibility, reach: meta.reach, forkedFrom: meta.forkedFrom } : null,
     nodes: steps.nodes,
@@ -208,7 +220,7 @@ export class CreateRoadmap {
       : this.kinds.map((_, index) => this.legendKind(index, ids.mint(RoadmapKind, scope), moment));
     const imported = new StepsImport(this.steps, new RoadmapTree({ id: String(id.record) }), null).planned(moment, ids, scope);
     const account = new Plan();
-    account.create(new Valid(new RoadmapValue(id), moment));
+    account.create(new Valid(RoadmapValue.born(id), moment));
     account.device(RoadmapScopes.made(String(id.record)), {});
     account.undoBy(UndoRecipe.command('roadmap.undoCreateRoadmap', { tree: String(id.record) },
       { unchangedCreatedRecords: [{ id, scope: null }], unchangedCreatedScopes: [scope] }));
@@ -249,11 +261,69 @@ export class CreateRoadmap {
   }
 }
 
-// §5 Delete a roadmap: held nine seconds, and permanent once the hold ends (R-7). A subtree goes with the step
-// that owns it, so only a root's record is deleted here. The device's rows of the roadmap and of every subtree under it,
-// its notes (§6) and that it made them, go at once, and an Undo within the hold does not bring them back. Roadmap Coach §9: the conversations about
-// the roadmap and about every subtree under it, and the proposals about them, go in the same hold; the server's rule
-// takes their messages and write fates. The photos those conversations kept on this device go at once, as the notes do.
+// What deleting the roots `roots` takes with them, as the device draws the account: every subtree under them, which goes
+// with the step that owns it. The device's rows of each, its notes (§6) and that it made it, go at once, and an Undo within
+// the hold does not bring them back. Roadmap Coach §9: the conversations about any of them and the proposals about them go
+// in the same hold, in id order, conversations first; the server's rule takes their messages and write fates. The photos
+// those conversations kept on this device go at once, as the notes do. A Coach record this build cannot read names no
+// roadmap it can tell, so the delete leaves it to the server's rule (engine A.1) and goes on.
+export class RoadmapRemoval {
+  /**
+   * @param {Reader} account
+   * @param {Id<RoadmapValue>[]} roots
+   */
+  static read(account, roots) {
+    const roadmaps = account.repository(Roadmap).all('drawn');
+    const under = roots.map((root) => String(root.record));
+    for (const id of under) {
+      for (const each of roadmaps) {
+        const subtree = String(each.id.record);
+        if (each.parent?.tree === id && !under.includes(subtree)) under.push(subtree);
+      }
+    }
+    /** @template {{ id: Id<any>, treeId: string | null }} E @param {EntityType<E, string>} type */
+    const about = (type) => account.views.visible('drawn', type.type).flatMap((record) => {
+      try {
+        const value = type.decode(Fields.record(record));
+        return value.treeId !== null && under.includes(value.treeId) ? [value.id] : [];
+      } catch (error) {
+        if (error instanceof DecodeError) return [];
+        throw error;
+      }
+    }).sort(Id.compare);
+    const conversations = about(CoachThread);
+    return new RoadmapRemoval(roots, {
+      rows: under.flatMap((tree) => [RoadmapScopes.landing(tree), RoadmapScopes.made(tree)]).filter((key) => account.device(key) !== null),
+      conversations,
+      messages: conversations.flatMap((thread) => account.repository(CoachMessage).children(thread, 'threadId', 'stored')),
+      proposals: about(CoachProposal),
+    });
+  }
+
+  /**
+   * @param {Id<RoadmapValue>[]} roots
+   * @param {{ rows: string[], conversations: Id<any>[], messages: import('./conversation.js').CoachMessageValue[], proposals: Id<any>[] }} taken
+   */
+  constructor(roots, { rows, conversations, messages, proposals }) {
+    this.roots = roots;
+    this.rows = rows;
+    this.conversations = conversations;
+    this.messages = messages;
+    this.proposals = proposals;
+    Object.freeze(this);
+  }
+
+  // Each root's death, then each conversation's and proposal's, in `plan`; the device's rows and photos let go at once.
+  /** @param {Plan} plan */
+  writeTo(plan) {
+    for (const id of [...this.roots, ...this.conversations, ...this.proposals]) plan.remove(id);
+    for (const key of this.rows) plan.device(key, null);
+    forgetPictures(plan, this.messages);
+  }
+}
+
+// §5 Delete a roadmap: held nine seconds, and permanent once the hold ends (R-7). A subtree goes with the step that owns
+// it, so only a root's record is deleted here, and with it what `RoadmapRemoval` reads.
 export class DeleteRoadmap {
   /** @param {string} tree */
   constructor(tree) {
@@ -264,47 +334,18 @@ export class DeleteRoadmap {
 
   /** @param {import('../../../platform/domain-kit/acts.js').ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => {
-      const roadmaps = account.repository(Roadmap).all('drawn');
-      const under = [String(this.id.record)];
-      for (const id of under) {
-        for (const each of roadmaps) {
-          const subtree = String(each.id.record);
-          if (each.parent?.tree === id && !under.includes(subtree)) under.push(subtree);
-        }
-      }
-      // The drawn Coach records of a type about the roadmap or a subtree under it, in id order. A record this build cannot
-      // read names no roadmap it can tell, so the delete leaves it to the server's rule (engine A.1) and goes on.
-      /** @template {{ id: Id<any>, treeId: string | null }} E @param {EntityType<E, string>} type */
-      const about = (type) => account.views.visible('drawn', type.type).flatMap((record) => {
-        try {
-          const value = type.decode(Fields.record(record));
-          return value.treeId !== null && under.includes(value.treeId) ? [value.id] : [];
-        } catch (error) {
-          if (error instanceof DecodeError) return [];
-          throw error;
-        }
-      }).sort(Id.compare);
-      const conversations = about(CoachThread);
-      return {
-        roadmap: account.repository(Roadmap).find(this.id, 'drawn'),
-        rows: under.flatMap((tree) => [RoadmapScopes.landing(tree), RoadmapScopes.made(tree)]).filter((key) => account.device(key) !== null),
-        conversations,
-        messages: conversations.flatMap((thread) => account.repository(CoachMessage).children(thread, 'threadId', 'stored')),
-        proposals: about(CoachProposal),
-      };
-    });
+    return read.inScope(RoadmapScopes.account, (account) => ({
+      roadmap: account.repository(Roadmap).find(this.id, 'drawn'),
+      removal: RoadmapRemoval.read(account, [this.id]),
+    }));
   }
 
   /** @param {ReturnType<DeleteRoadmap['load']>} loaded */
-  decide({ roadmap, rows, conversations, messages, proposals }) {
+  decide({ roadmap, removal }) {
     if (roadmap === null) return ActDecision.unchanged(null);
     if (roadmap.parent !== null) return ActDecision.refuse(RoadmapRefusals.ofRefused(new Refused('not-a-root', this.id.ref, null, 'predicted')));
     const plan = new Plan();
-    plan.remove(this.id);
-    for (const id of [...conversations, ...proposals]) plan.remove(id);
-    for (const key of rows) plan.device(key, null);
-    forgetPictures(plan, messages);
+    removal.writeTo(plan);
     return writeIn(RoadmapScopes.account, plan, null);
   }
 }
