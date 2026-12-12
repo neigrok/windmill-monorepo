@@ -77,13 +77,17 @@ class PauseRule:
     def __init__(self):
         self.blocks, self.block, self.speech, self.quiet = [], [], 0, 0
 
-    def commits_after(self, level):
+    # Takes one frame into the blocks, and answers whether it is speech.
+    def speaks(self, level):
         floor = min(self.blocks[-10:], default=0)
         self.block.append(level)
         if len(self.block) == 10:
             self.blocks.append(sum(self.block) // 10)
             self.block = []
-        if level >= 10 * floor and level >= SPEECH_MIN:
+        return level >= 10 * floor and level >= SPEECH_MIN
+
+    def commits_after(self, level):
+        if self.speaks(level):
             self.speech, self.quiet = self.speech + 1, 0
         else:
             self.quiet += 1
@@ -96,6 +100,12 @@ class PauseRule:
 def commits(energies):
     rule = PauseRule()
     return [number for number, level in enumerate(energies, 1) if rule.commits_after(level)]
+
+
+# §5.1: whether audio a quick open kept holds a speech frame, judged as a session's first frames would be.
+def holds_speech(energies):
+    rule = PauseRule()
+    return any(rule.speaks(level) for level in energies)
 
 
 # The day's page and the mark as the device holds them, written as SaveSpoken writes them. A page that holds no text
@@ -194,7 +204,7 @@ class Take:
     def __init__(self, store, offset, calls, out):
         self.store, self.offset, self.calls, self.out = store, offset, calls, out
         self.phase, self.sessions, self.reading = None, [], Reading()
-        self.frames, self.kept, self.microphone, self.end_owed = 0, [], False, False
+        self.frames, self.kept, self.microphone, self.end_owed, self.quick = 0, [], False, False, False
         self.cause, self.code, self.bridges, self.full, self.wrote = None, None, 0, False, False
         # Whether a save of its own has written the page; until one has, the store's word gives it its head again.
         self.page_saved = False
@@ -202,15 +212,63 @@ class Take:
 
     def press(self, at):
         self.pressed, self.day, self.day_number = at, local_day(at, self.offset), (at + self.offset * 1000) // DAY
-        self.given, self.before, self.view = self.store.found(), self.store.text(), self.store.found()
-        self.head, self.written = self.before.rstrip(WHITESPACE), self.before
-        if at >= self.day_ends - END_WAIT:
-            return self.stop('dayEnd')
-        if self.head and utf8(self.head) + 3 > PAGE_MAX:
-            return self.stop('pageFull')
+        refused = self.refusal_at(at)
+        if refused:
+            return self.stop(refused)
         self.open_session(at)
         self.store.save(None, None, self.mark())
         self.phase = 'connecting'
+
+    # D-7, R-22: a quick open's microphone opens at the press, before the room's save, the pull and §4's reads, and the
+    # take keeps what it captures; the day's end and a page with no room refuse it before the microphone opens.
+    def listen(self, at):
+        self.pressed, self.day, self.day_number = at, local_day(at, self.offset), (at + self.offset * 1000) // DAY
+        refused = self.refusal_at(at)
+        if refused:
+            return self.stop(refused)
+        self.quick, self.microphone, self.phase = True, True, 'connecting'
+        self.out.do.append({'microphone': 'open'})
+
+    # §4's check of a quick open. Passed, the take reads its head only now, as a slow press does, writes the mark and
+    # opens its door; refused, or with its day's end near or no room on the page, it drops what it kept.
+    def checked(self, at, passed):
+        refused = self.refusal_at(at) if passed else 'refused'
+        if refused:
+            return self.drop(refused)
+        self.open_session(at)
+        self.store.save(None, None, self.mark())
+
+    # The page read as the take's head, and the press's own refusals: within END_WAIT of its day's end, or no room for
+    # the blank line and one byte.
+    def refusal_at(self, at):
+        self.given, self.before, self.view = self.store.found(), self.store.text(), self.store.found()
+        self.head, self.written = self.before.rstrip(WHITESPACE), self.before
+        if at >= self.day_ends - END_WAIT:
+            return 'dayEnd'
+        if self.head and utf8(self.head) + 3 > PAGE_MAX:
+            return 'pageFull'
+        return None
+
+    # A quick open that §4's check has not answered.
+    def awaits_check(self):
+        return self.quick and not self.sessions and self.phase != 'ended'
+
+    # Whether the take's first session has said `started`.
+    def opened(self):
+        return bool(self.sessions) and self.sessions[0].started
+
+    # A take that ends before its first `started` recorded nothing that reaches the page: the microphone closes, what a
+    # quick open kept is dropped unsent, an opening door closes and the mark it wrote is cleared.
+    def drop(self, cause, code=None):
+        if self.microphone:
+            self.out.do.append({'microphone': 'closed'})
+        if self.sessions:
+            if self.current.door:
+                self.out.do.append({'close': self.current.call})
+                self.current.door = False
+            self.store.save(None, None, None)
+        self.microphone, self.kept, self.end_owed = False, [], False
+        self.stop(cause, code)
 
     # Its day's end: the phone's midnight that ends the day of its press, by the offset of the step it is in, less DAY_MARGIN.
     @property
@@ -222,12 +280,14 @@ class Take:
     def leave_day(self):
         if self.phase in (None, 'ended'):
             return
+        if not self.sessions:
+            return self.drop('dayEnd')
         self.because('dayEnd')
         if self.microphone:
             self.out.do.append({'microphone': 'closed'})
         if self.phase == 'listening':
             self.out.send.append({'type': 'end'})
-        if self.current.door:
+        if self.sessions and self.current.door:
             self.out.do.append({'close': self.current.call})
             self.current.door = False
         for session in self.sessions:
@@ -325,12 +385,18 @@ class Take:
     def end(self, at, cause):
         if cause == 'background' and self.bridge_ends is not None:
             return self.leave_bridge()
+        if cause == 'background' and self.quick and self.phase != 'ended' and not self.opened():
+            return self.drop(cause)
         if self.phase in ('ending', 'ended'):
             return
         if self.phase == 'connecting':
-            self.out.do.append({'close': self.current.call})
-            self.store.save(None, None, None)
-            return self.stop(cause)
+            # A quick open's kept audio that holds speech is sent at `started`, then `end`, as a bridge's is.
+            if not self.quick or not holds_speech([level for _, level in self.kept]):
+                return self.drop(cause)
+            self.because(cause)
+            self.out.do.append({'microphone': 'closed'})
+            self.phase, self.microphone, self.end_owed = 'ending', False, True
+            return
         self.because(cause)
         self.out.do.append({'microphone': 'closed'})
         self.phase, self.microphone = 'ending', False
@@ -397,7 +463,7 @@ class Take:
             return self.defect(session)
         session.started = True
         self.bridge_ends = self.retry_at = self.refusal = None
-        if len(self.sessions) == 1:
+        if len(self.sessions) == 1 and not self.quick:
             self.out.do.append({'microphone': 'open'})
             self.phase, self.microphone = 'listening', True
             return
@@ -428,8 +494,7 @@ class Take:
 
     def give_up(self, session, code):
         if len(self.sessions) == 1:
-            self.store.save(None, None, None)
-            return self.stop('refused', code)
+            return self.drop('refused', code)
         session.answered = True
         self.because('bridge', code)
         self.finish()
@@ -443,9 +508,9 @@ class Take:
 
     def defect(self, session):
         self.out.do.append({'close': session.call})
-        if self.phase == 'connecting':
-            self.store.save(None, None, None)
-            return self.stop('defect')
+        session.door = False
+        if not self.opened():
+            return self.drop('defect')
         session.lost = True
         self.because('defect')
         self.finish()
@@ -459,9 +524,8 @@ class Take:
             return
         session = self.current
         session.lost, session.door = True, False
-        if self.phase == 'connecting':
-            self.store.save(None, None, None)
-            return self.stop('refused')
+        if not self.opened():
+            return self.drop('refused')
         if self.end_sent is not None:
             return self.finish()
         self.bridge(at, written=False)
@@ -503,7 +567,7 @@ class Take:
         waits = [(at, 'poll', call) for call, at in self.reading.polls.items()]
         if self.phase != 'ending':
             waits += [(self.day_ends - END_WAIT, 'dayEnd', None), (self.pressed + TAKE_MAX, 'limit', None)]
-        if self.phase == 'connecting':
+        if not self.opened():
             waits.append((self.pressed + OPEN_WAIT, 'openWait', None))
         if self.bridge_ends is not None:
             waits.append((self.bridge_ends, 'bridgeWait', None))
@@ -514,9 +578,11 @@ class Take:
         return waits
 
     def fire(self, at, kind, call):
-        session = self.current
         if kind in ('dayEnd', 'limit'):
             return self.end(at, kind)
+        if kind == 'openWait':
+            return self.drop('refused')
+        session = self.current
         if kind == 'poll':
             del self.reading.polls[call]
             return self.out.do.append({'read': call})
@@ -526,9 +592,6 @@ class Take:
             return self.out.do.append({'open': session.call})
         if session.door:
             self.out.do.append({'close': session.call})
-        if kind == 'openWait':
-            self.store.save(None, None, None)
-            return self.stop('refused')
         if kind == 'bridgeWait':
             session.answered = True
             self.because('bridge', self.refusal)
@@ -537,6 +600,9 @@ class Take:
         self.finish()
 
     def shows(self):
+        # A quick open that has not read its head shows the page as stored.
+        if self.quick and not self.sessions:
+            return {'text': self.store.text(), 'unsettled': []}
         if self.phase == 'ended' or self.full:
             return {'text': self.view['body'] if self.view else '', 'unsettled': []}
         words = [word for session in self.sessions for word in session.shown()]
@@ -696,21 +762,22 @@ class Driver:
         self.ledger = (self.store.leaves, self.now.taken)
         return self.out(name)
 
+    # Every part's deadlines take effect: a quick open keeps while a recovery still reads, until its press ends that.
     def advance(self, at):
-        part = self.acting
-        if part is None:
-            return
-        if part is self.recovery:
-            part.check_day(at)
+        if self.recovery is not None:
+            self.recovery.check_day(at)
         marked = [session['callId'] for session in (self.store.mark or {'sessions': []})['sessions']]
         while True:
-            due = [(instant, DEADLINES.index(kind), marked.index(call) if call in marked else 0, kind, call)
-                   for instant, kind, call in part.deadlines() if instant <= at]
+            due = [(instant, DEADLINES.index(kind), marked.index(call) if call in marked else 0, index, kind, call)
+                   for index, part in enumerate(self.parts()) for instant, kind, call in part.deadlines() if instant <= at]
             if not due:
                 break
-            instant, _, _, kind, call = min(due)
-            part.fire(instant, kind, call)
+            instant, _, _, index, kind, call = min(due)
+            self.parts()[index].fire(instant, kind, call)
         self.collect()
+
+    def parts(self):
+        return [part for part in (self.take, self.recovery) if part is not None]
 
     # A save of the step before did not land: those that landed are every save up to the last that leaves the store as it is
     # held, what the others changed is taken back, the latest first, and then a recovery reads by the stored mark.
@@ -743,7 +810,8 @@ class Driver:
         recovery = self.recovery
         if recovery is not None and recovery.phase == 'recovering' and not recovery.names(self.store.mark):
             flying = {call for call in recovery.reading.calls if call not in recovery.reading.polls}
-            self.recovery = self.acting = Recovery(self.store, self.offset, at, self.now, flying)
+            self.recovery = Recovery(self.store, self.offset, at, self.now, flying)
+            self.acting = self.recovery if self.acting is recovery else self.acting
 
     # A step outside the take's day writes no page: a take running or ending ends there, and its Undo is offered no more.
     def keep_to_day(self, at):
@@ -753,29 +821,34 @@ class Driver:
         if self.take is not None and self.take.day != today:
             self.take.leave_day()
 
-    # An ended take hands its Undo to the driver.
+    # An ended take hands its Undo to the driver, and a take that ended having opened no session leaves a recovery that
+    # still reads acting.
     def collect(self):
         if self.take is not None and self.take.offer is not None:
             self.offer, self.take.offer = self.take.offer, None
+        take, recovery = self.take, self.recovery
+        if take is not None and take.phase == 'ended' and not take.sessions and recovery is not None and recovery.phase == 'recovering':
+            self.acting = recovery
 
     def hand(self, at, name, value):
         take, recovery = self.take, self.recovery
         running = take is not None and take.phase != 'ended'
-        if name == 'press':
+        if name in ('press', 'listen'):
             if running:
                 return
-            pressed = Take(self.store, self.offset, self.calls, self.now)
-            pressed.press(at)
-            self.take = pressed
+            pressed = self.take = Take(self.store, self.offset, self.calls, self.now)
+            pressed.press(at) if name == 'press' else pressed.listen(at)
             # A press that opens no take changes nothing else: the Undo offered stays, and a recovery stays acting.
             if pressed.phase == 'ended':
                 if self.acting is None or self.acting is not recovery:
                     self.acting = pressed
                 return
-            self.offer = None
-            if recovery is not None and recovery.phase == 'recovering':
-                recovery.end('press')
             self.acting = pressed
+            self.opened()
+        elif name == 'checked':
+            if running and take.awaits_check():
+                take.checked(at, value)
+                self.opened()
         elif name == 'recover':
             if running or (recovery is not None and recovery.phase == 'recovering'):
                 return
@@ -785,9 +858,12 @@ class Driver:
         elif name == 'undo':
             self.undo()
         elif name == 'result':
-            recovery = self.acting if self.acting is self.recovery else None
+            recovery = self.recovery if self.recovery is not None and self.recovery.phase == 'recovering' else None
+            part = recovery or take
+            if part is None:
+                return
             before = (len(self.store.leaves), recovery.state(), (self.offer or {}).get('guard')) if recovery is not None else None
-            written = self.acting.result(at, value)
+            written = part.result(at, value)
             # A recovery moves an Undo's guard only when every session it reads is the take's own.
             if written is not None and self.offer is not None and all(call in self.offer['calls'] for call, _ in recovery.sessions):
                 self.offer['guard'] = written
@@ -808,6 +884,15 @@ class Driver:
             take.unopened(value['callId'], value['code'])
         elif name == 'unreadable':
             take.unreadable(value['callId'])
+
+    # §5.1 step 2: a take that opens its first session withdraws the Undo offered and ends a recovery under way. A quick
+    # open does so only once its check has passed.
+    def opened(self):
+        if not self.take.sessions:
+            return
+        self.offer = None
+        if self.recovery is not None and self.recovery.phase == 'recovering':
+            self.recovery.end('press')
 
     # §5.4 step 4: offered while the page differs from the page the take found, and taken once; it writes only while the
     # page's text is as the take or the recovery after it last saved it, clears the mark and ends a recovery under way.
@@ -831,7 +916,7 @@ class Driver:
         if name != 'changed':
             self.shown = part.shows()
         return {'phase': part.phase, 'do': listed(self.now.do), 'send': self.now.send, 'page': self.shown, 'saved': self.store.page,
-                'mark': self.store.mark, 'wakeAt': min((instant for instant, _, _ in part.deadlines()), default=None)}
+                'mark': self.store.mark, 'wakeAt': min((instant for each in self.parts() for instant, _, _ in each.deadlines()), default=None)}
 
 
 def play(story):
