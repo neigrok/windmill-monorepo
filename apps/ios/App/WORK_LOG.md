@@ -101,6 +101,14 @@ The retained `ios-dsyms-22` artifact contains the app and workout widget DWARF s
 for 30 days. Export reported the nonblocking warning *Upload Symbols Failed. The archive did not
 include a dSYM for the Sentry.framework*. Production Sentry symbolication is not verified.
 
+Release **0.2.0 (55)**, source `4aeadb59e` (merge of PR #661), is uploaded to App Store Connect by
+[iOS release run 55](https://github.com/neigrok/windmill-monorepo/actions/runs/48968086815) on 2026-12-12. Apple
+confirmed *Upload succeeded* at 11:33:59 UTC; the status step read processing `VALID`, internal state
+`IN_BETA_TESTING` and external state `READY_FOR_BETA_SUBMISSION`. The run was dispatched without a reference pair, so
+group membership stays unverified, and no groups or distribution changed. It carries the roadmap opened from many
+places (Roadmap · iOS section 14). [Main-source iOS CI](https://github.com/neigrok/windmill-monorepo/actions/runs/48968044601)
+passes on the same commit.
+
 Anonymous Coach uses one installation boundary, durable request records retained per conversation
 and one domain import Action. The import validates every routine before one engine Plan commits routines and replay metadata.
 Installation issuance is coalesced across account transitions; its Keychain record is separate from
