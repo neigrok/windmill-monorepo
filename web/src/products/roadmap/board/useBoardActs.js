@@ -156,7 +156,6 @@ export class BoardActs {
     if ((step.opens ?? '') === opens) return { ok: true };
     const view = c.active ? 'board' : 'graph';
     const mark = c.progress.completed.has(id) ? 'kept' : 'none';
-    const attach = step.opens ? 'change' : 'attach';
     let receipt = null;
     let failed = false;
     try {
@@ -168,9 +167,12 @@ export class BoardActs {
     }
     if (!receipt) {
       c.showToast(TREE_TOAST.failed, { act: 'notice' });
-      const outcome = failed ? 'failed' : 'refused';
-      if (opens) c.track('roadmap_tree_attach', { step: attach, band: c.band, view, place: c.place, mark, target, outcome });
-      else c.track('roadmap_tree_attach', { step: 'detach', band: c.band, view, place: c.place, mark, outcome });
+      if (opens) {
+        c.track('roadmap_tree_attach', { step: step.opens ? 'change' : 'attach', band: c.band, view, place: c.place, mark,
+          target: target === 'subtree' ? 'subtree' : 'root', outcome: failed ? 'failed' : 'refused' });
+      } else {
+        c.track('roadmap_tree_attach', { step: 'detach', band: c.band, view, place: c.place, mark, outcome: failed ? 'failed' : 'refused' });
+      }
       return { ok: false };
     }
     const detached = mark === 'kept' ? TREE_TOAST.detachedMarkBack : TREE_TOAST.detached;
@@ -184,7 +186,7 @@ export class BoardActs {
           onFailure: (error) => this.collaborators.report('roadmap-tree-attach', error),
         }),
       });
-      if (opens) c.track('roadmap_tree_attach', { step: attach, band: c.band, view, place: c.place, mark, target });
+      if (opens) c.track('roadmap_tree_attach', { step: step.opens ? 'change' : 'attach', band: c.band, view, place: c.place, mark, target: target === 'subtree' ? 'subtree' : 'root' });
       else c.track('roadmap_tree_attach', { step: 'detach', band: c.band, view, place: c.place, mark });
     });
     return { ok: true };

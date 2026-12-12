@@ -174,15 +174,17 @@ function readParsedEvents(parsedSources) {
   return found;
 }
 
-const parsedSources = Promise.all(sources.map(async ({ path, text }) => {
+async function parseSource(path, text) {
   const { code: plain } = await transformWithEsbuild(text, path, { loader: 'jsx' });
   return { path, ast: parse(plain, { ecmaVersion: 'latest', sourceType: 'module' }) };
-}));
+}
 
-test('every prop of every event fits one row of its event in OBSERVABILITY.md, and none reads what someone wrote', async () => {
-  const rows = documentedRows();
-  const { calls, problems } = readParsedEvents(await parsedSources);
-  assert.ok(calls.length > 150, `read ${calls.length} events`);
+const parsedSources = Promise.all(sources.map(({ path, text }) => parseSource(path, text)));
+
+// The events the sources emit, and every way one breaks the table: a prop or a value no row of its event takes, a spread
+// no forwarder hands on, or content.
+function auditEvents(parsed, rows) {
+  const { calls, problems } = readParsedEvents(parsed);
   for (const { path, ast, events, props, partial } of calls) {
     const shape = propsOf(props, events[0]);
     const buckets = bucketNames(ast);
@@ -194,7 +196,29 @@ test('every prop of every event fits one row of its event in OBSERVABILITY.md, a
     const fits = events.some((event) => (rows.get(event) ?? []).some((row) => fitsRow(shape, row, { partial: partial || shape.spreads.length > 0, buckets })));
     if (!fits) problems.push(`${path}: ${events.join(' or ')} { ${[...shape.keys.keys()].join(', ')} } fits no row`);
   }
+  return { calls, problems };
+}
+
+test('every prop of every event fits one row of its event in OBSERVABILITY.md, and none reads what someone wrote', async () => {
+  const { calls, problems } = auditEvents(await parsedSources, documentedRows());
+  assert.ok(calls.length > 150, `read ${calls.length} events`);
   assert.deepEqual(problems, []);
+});
+
+test('a tree attach’s step, outcome and target are read where the call writes them, so a value their row lacks fails the audit', async () => {
+  const path = 'src/products/roadmap/board/useBoardActs.js';
+  const { text } = sources.find((source) => source.path === path);
+  const audit = async (written) => auditEvents([await parseSource(path, written)], documentedRows()).problems;
+  const unfit = (...keys) => keys.map((each) => `${path}: roadmap_tree_attach { ${each} } fits no row`);
+  const attach = 'step, band, view, place, mark, target, outcome';
+  const landed = 'step, band, view, place, mark, target';
+  const detach = 'step, band, view, place, mark, outcome';
+  assert.deepEqual({
+    written: await audit(text),
+    step: await audit(text.replaceAll("'change' : 'attach'", "'change' : 'swap'")),
+    outcome: await audit(text.replaceAll("'failed' : 'refused'", "'failed' : 'dropped'")),
+    target: await audit(text.replaceAll("'subtree' : 'root'", "'subtree' : 'top'")),
+  }, { written: [], step: unfit(attach, landed), outcome: unfit(attach, detach), target: unfit(attach, landed) });
 });
 
 // Four props take their value from running code, where the audit above cannot read them: each is held to one list.
