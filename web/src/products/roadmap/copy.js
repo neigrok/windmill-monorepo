@@ -333,7 +333,9 @@ export function deleteStepsAction({ count }) {
   return t('roadmap.bulk.deleteSteps', { count, shown: formatCount(count) });
 }
 
-export function deleteCostLine(childCount) {
+// What a step's delete removes: the step, with the subtree it owns where it owns one, and how many branches resplice.
+export function deleteCostLine(childCount, { subtree = false } = {}) {
+  if (subtree) return childCount <= 0 ? t('roadmap.step.deleteCostSubtree') : t('roadmap.step.deleteCostSubtreeResplice', { count: childCount });
   if (childCount <= 0) return t('roadmap.step.deleteCost');
   return t('roadmap.step.deleteCostResplice', { count: childCount });
 }
@@ -455,11 +457,15 @@ export function openTreeLabel(opening) {
 }
 
 // The card's pill and the phone Graph's bar: done of total, or the one thing in the way, after a lead where there is
-// one to say: the tree's title on a pill, the step's column on the bar. Null where nothing was read of the tree.
-export function treeLine(opening, lead = null) {
+// one to say: the tree's title on a pill, the step's column on the bar. A count led by a title can follow the roadmap
+// the tree stands in (`home`). Null where nothing was read of the tree.
+export function treeLine(opening, lead = null, home = null) {
   const done = formatCount(opening.done);
   const total = formatCount(opening.total);
-  const count = () => (lead ? t('roadmap.tree.line.countLed', { lead, done, total }) : t('roadmap.tree.line.count', { done, total }));
+  const count = () => {
+    if (lead && home !== null) return t('roadmap.tree.line.countHome', { home, name: lead, done, total });
+    return lead ? t('roadmap.tree.line.countLed', { lead, done, total }) : t('roadmap.tree.line.count', { done, total });
+  };
   const lines = {
     open: count,
     complete: count,
@@ -471,13 +477,15 @@ export function treeLine(opening, lead = null) {
   return lines[opening.face]();
 }
 
-// The step's meta line and the Graph's dock: how far the tree is, in full. `roadmap` is the title of the one being read. A
-// subtree with no step yet says so.
+// The step's meta line and the Graph's dock: how far the tree is, in full, after the roadmap it stands in where a pointer
+// opens a subtree. `roadmap` is the title of the one being read. A subtree with no step yet says so.
 export function treeState(opening, roadmap) {
   if (opening.owned && opening.read && opening.total === 0) return t('roadmap.subtree.noSteps');
+  const done = () => (opening.home === null ? treeProgress(opening)
+    : t('roadmap.tree.state.doneHome', { home: opening.home, name: opening.title, done: formatCount(opening.done), total: formatCount(opening.total) }));
   const states = {
-    open: () => treeProgress(opening),
-    complete: () => treeProgress(opening),
+    open: done,
+    complete: done,
     empty: () => treeProgress(opening),
     loop: () => t('roadmap.tree.state.loop', { done: formatCount(opening.done), total: formatCount(opening.total), roadmap }),
     missing: () => t('roadmap.tree.state.missing'),

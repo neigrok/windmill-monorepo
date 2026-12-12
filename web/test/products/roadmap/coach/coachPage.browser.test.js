@@ -1,5 +1,5 @@
-// Coach's page on a phone, in Chromium, on the room that reads the device's copy with Coach switched on: the page takes an
-// address of its own on the room's, through the shell's navigation, and each Back returns to where the page was opened.
+// Coach's page on a phone, in Chromium, on the room that reads the device's copy: the page takes an address of its own on
+// the room's, through the shell's navigation, and each Back returns to where the page was opened.
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';

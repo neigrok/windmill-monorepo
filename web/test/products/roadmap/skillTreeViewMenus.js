@@ -44,7 +44,7 @@ export function menuCases({ browserType, width }) {
         await headMore(page)[input]();
         assert.deepEqual(await page.getByRole('menu').locator('[role="menuitem"], [role="separator"]').evaluateAll((rows) => rows.map((row) => (row.getAttribute('role') === 'separator' ? '—' : row.textContent))),
           width < 760
-            ? ['New step', ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
+            ? ['New step', 'Coach', ROADMAP_VERBS.shareRoadmap, '—', ROADMAP_VERBS.activity, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [ROADMAP_VERBS.keyboardShortcuts] : [])]
             : [`${ROADMAP_VERBS.activity}A`, ROADMAP_VERBS.export, ROADMAP_VERBS.settings, ...(fine ? [`${ROADMAP_VERBS.keyboardShortcuts}?`] : [])]);
         await page.keyboard.press('Escape');
         await page.getByRole('menu').waitFor({ state: 'detached' });
@@ -55,6 +55,17 @@ export function menuCases({ browserType, width }) {
           await page.keyboard.press('Escape');
           await share.waitFor({ state: 'detached' });
           await backOnMore();
+          // Coach tells its own opening, not a verb's.
+          await headMore(page)[input]();
+          await page.getByRole('menu').getByRole('menuitem', { name: 'Coach', exact: true })[input]();
+          const coach = page.getByRole('dialog', { name: 'Coach', exact: true });
+          await coach.waitFor();
+          await page.keyboard.press('Escape');
+          await coach.waitFor({ state: 'detached' });
+          await backOnMore();
+          assert.deepEqual(await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened')), [
+            { name: 'roadmap_coach_opened', props: { entry: 'more', frame: 'sheet' } },
+          ]);
         }
 
         await pick('activity', ROADMAP_VERBS.activity);

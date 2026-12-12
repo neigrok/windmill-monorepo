@@ -104,10 +104,10 @@ tabs that do not fit beside the head's ends scroll, the current room's in view.
 
 **The head's verbs.** `room/useHeadVerbs.js` publishes the room's verbs through the Shell's room-actions lease
 (`shell/roomActions.jsx`) once the room stands on a roadmap it has read, and releases the lease as the room leaves. An
-owner gets Share (an icon), Coach's ✦ where its switch has Coach (an icon, its tooltip naming ⌘K) and the
+owner gets Share (an icon), Coach's ✦ (an icon, its tooltip naming ⌘K) and the
 labelled New step, with Activity (A), Export, Settings and Keyboard shortcuts behind the head's ⋯, Keyboard
-shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦ where
-its switch has Coach. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
+shortcuts only while a fine pointer may be present. A visitor gets Share and the labelled Fork, after Coach's ✦, which
+the demo has none of. Under 760px the head's ⋯ holds them all. An owner's Share hangs `ShareDialog` from the icon that chose it; from a row of the ⋯, which is gone
 as it runs, it stands as the dialog. A visitor's Share copies the link and says so. Settings opens the settings
 page on the roadmap's section (`/app/settings#roadmap`). New step's composer and Coach return focus to the
 head's control that opened them, or the ⋯ that held it; Activity closes back to the ⋯ (`focusRoomAction`). Share says it
@@ -431,8 +431,8 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     events. The page's Coach (`coach/roadmapCoach.js`) builds one host for each turn it runs, over the room that handed
     itself to it (`enterRoom`): the room's reading, the steps under its Board's held delete, which the copy still draws
     until the hold ends, and a reader's marks make the standing roadmap the host reads (`coach/roomStanding.js`), and its
-    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen. Coach
-    stands behind `COACH_ON` (`coach/coachSwitch.js`), where the room draws it ([Roadmap Coach in the room](#roadmap-coach-in-the-room)).
+    session takes the writes. `coach/README.md` says how a turn runs and what the page's Coach offers a screen, and
+    [Roadmap Coach in the room](#roadmap-coach-in-the-room) how the room draws it.
   - The room draws no presence: the engine reconnects, and its lineage rule takes what the device holds at sign-in.
 - **Export.** The head's Export writes the room's picture (below), here `ReplicaRoadmap.seed` and the owner's marks.
   Settings' export (`readReplicaRoadmaps` in `settings/exportArchive.js`) opens a reading of no roadmap, which subscribes and
@@ -497,8 +497,8 @@ holder (`useRoomHolder` in `room/useRoomAuthority.js`, the one answer to who hol
 engine's binding answers (whether the active replica is bound): the owner's roadmap in the browser's anon replica is
 whoever's at the device (`place: 'device'`) until a sign-in's lineage rule takes it to an account, and one in a replica
 bound to the account is the account's (`place: 'account'`), with no connection and through a lapse too, as its copy is.
-The way back shows where the holder's list on the device's copy holds the roadmap it leads to, under its title there
-(`heldCard`, the reading's `card`). Without a holder, anywhere a reader, there is no way back, no carried view or step,
+The way back shows where the device's copy holds the holder's roadmap it leads to, a top-level one or a subtree, under
+its title there (`heldCard`, the reading's `card`), or as an untitled roadmap where it has none. Without a holder, anywhere a reader, there is no way back, no carried view or step,
 no door into a tree by a pointer and no event; a subtree's are anyone's who reads it (A subtree, below). An arrival is settled as the room
 opens: the step and the view leave the entry, which keeps the roadmap it was reached from, so a reload shows the way
 back and is otherwise an ordinary visit. The identity row shows the way back as a chip in its first slot from 744px, and
@@ -530,11 +530,23 @@ no write, so nothing is attached, changed or detached there.
 
 The doors lead into a subtree for anyone who reads the roadmap, holder or not (`useTreeVisit` with `visitor`: a room that
 reads a tree that is not its own, demo aside): on the app's address for the app's rooms, on the share's (`#/t/<id>`)
-for a share's. The entries record that the step owns the tree gone into (`subtree`), and the subtree's way back is where
+for a share's. The entries record that the step owns the tree gone into (`subtree`). The way back is the way the person
+came, as the step gone through decides: a subtree its holder went into by a pointer or by the guide note's door goes back
+through the history to the step or the tree gone in from, as any tree those doors open does, never up to its home.
+Reached any other way, its way back is where
 it sits: the chip names its parent (`TreePlace.up`), and its press goes back through the history where the person came
 down that step, else up to the parent with that step open, arrived at as a return through it is. So a link to a
-subtree leads up to its owning step. Going in emits `roadmap_subtree_open` and coming back up `roadmap_subtree_back`,
-each with `role`.
+subtree leads up to its owning step. Going in by its owning step emits `roadmap_subtree_open` and coming back up
+`roadmap_subtree_back`, each with `role`; a pointer's or the guide's way in and back are `roadmap_tree_open` and `roadmap_tree_back`.
+
+Any number of the person's steps, in any of their roadmaps, may point at a subtree of theirs, as at any roadmap they
+hold (Attaching, below); each is done exactly when the subtree is. Such a step names the subtree by its owning step's
+label, and its page says where the subtree stands, in the meta line (*My year › Learn to sail · 3 of 8 done*,
+`Opening.home`); its card's pill says so only where another of the person's roadmaps carries the same name (`namesake`,
+*My year › Learn to sail · 3 of 8*), and else reads as any pointer's. Deleting the step that owns the subtree takes the
+subtree, and the step page's question says so every time (*Removes this step and its subtree*); where steps elsewhere
+open it (`openersOf` on the device's copy, read as the switcher's delete reads it), a neutral line says they will show
+*Not found*, as they stay, opening a roadmap that no longer stands.
 
 Inside a subtree the room offers no switcher, no roadmap sheet, no Share and no Fork, and a milestone offers no share:
 a subtree is shared and forked as its root is. Its name is its owning step's label, which only the parent's room writes:
@@ -549,15 +561,22 @@ for that person and null for anyone else, so a reader sees no control. `trees` r
 copy (`place`). With it ⋯ offers Attach a tree on a
 step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
 
-Attach a tree and Change tree open `TreePicker`: a nested dialog over the step page from 744px and a full-screen page over the Shell
-on phones, with the field and the commit in the reach band. `TreeChoices` is its model: the person's roadmaps on the
-device's copy but the one they are in, in the switcher's order, one choice, the tree the step opens arriving chosen, and
-Find a tree narrowing by title as the prerequisites picker does; on the browser's anon replica each is tagged *on this
-device* as the switcher tags them, and with nobody signed in the closing line says what signing in adds where the fork
+Attach a tree and Change tree open `TreePicker`: a 560px dialog over the step page from 744px, anchored at its top so an
+opened tree grows it downward, and a full-screen page over the Shell
+on phones, with the field and the commit in the reach band. `TreeChoices` is its model, over what the account reads that
+a step of the roadmap may open (`RoadmapAccount.openable`, the room's `heldTrees.openable`): each of the person's
+top-level roadmaps in the switcher's order, the subtrees under it depth first. A row's name chooses and a separate
+leading chevron opens it one level (→ and ← from the keyboard); a subtree carries the tree mark and indents a level. A
+roadmap a pointer from here would close a loop with stands dimmed with how, *This tree*, *Holds this tree* (one this
+roadmap stands under) or *Opens this tree*, takes focus and no choice, and keeps its chevron. One choice, the tree the
+step opens arriving chosen with the trees above it open and the rest closed; the context line counts the top-level
+trees. Find a tree matches titles at every depth and shows each match under the trees above it, open; on the browser's
+anon replica each row is tagged *on this device* as the switcher tags them, and with nobody signed in the closing line says what signing in adds where the fork
 line stands. Attach acts only on a chosen row
 on screen. Only this app's address (`pastedTreeId`: `<origin>/t/<id>` or `<origin>/#/app/<id>`, the scheme and a step
 optional) or a bare tree id (`t_` and sixteen lowercase hex characters, the id the server mints) names a roadmap; any
-other text only filters and sends nothing. One of theirs selects its row. Any other is read once it was pasted or the
+other text only filters and sends nothing. One of theirs selects its row, as a press on it would: one that would close a
+loop selects nothing, and its dimmed row, under the trees above it, open, takes focus with its reason. Any other is read once it was pasted or the
 field has been still for 300 ms, and once per id, from the copy (Reading the device's copy): a read that answered stands
 for its id, and an id asked again before its read answers shares that one reading. A roadmap they can only read is the one blocked row
 and Fork tree is the only commit, and one they cannot read says so. Fork runs `ForkDoor`, which hands the copy back
@@ -617,8 +636,8 @@ remains available to assistive technology while closed. Presses emit `roadmap_gr
 **Keys.** From 744px `/` focuses *Find a step* on either view, and G switches Board and Graph for owners and
 readers when the Graph is available. On the Graph, L and M turn the legend and the minimap on or off where the room's
 width shows them, as Display's switches do. Without WebGL2, G does nothing and its Board / Graph help row is absent.
-A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K opens Coach where its
-switch has it, and does nothing elsewhere. A opens
+A non-empty Graph search hands off to the Board with its query and field focus kept. ⌘K opens Coach in every room
+but the demo's, where it does nothing. A opens
 Activity from 744px when its destination is available; on phones it does nothing. `boardKey` in `shortcuts/shortcutMap.js` owns the
 Board's keys and their shared typing and covered-layer refusal: a step open over either view, a dialog or the
 composer prevents them acting. C completes a focused Up next card, or says what completes one that opens a tree; Backspace and Delete start a nine-second
@@ -758,15 +777,15 @@ in that menu and route. Delete completions remove from the current list, preserv
 permits one pending delete; a held Enter cannot confirm or repeat it, and a fresh activation can retry a failed request.
 
 **The switcher's delete.** A row's trash turns the row into its confirmation: the question (*Delete Learn to sail?
-This can’t be undone*), then Delete and Keep. A list that knows which steps in the person's other trees open a tree
-carries `openers` on its row: one `{ treeId, steps }` per such tree, `[]` where there are none; the device's copy's list
-carries none. Where the confirming row's `openers` holds an entry, one line stands between the question and the buttons
-and says what goes with the tree (`deleteCost` in `identity/deleteCost.js`): the steps summed, the first two of those
-trees by title in the menu's own order and how many more; an opener the menu does not hold counts among the trees and is
-never named. The row then aligns to its top, the ring on the question's first line, and Delete is described by the line.
-A row without the field, or with `[]`, asks the question alone, centred. Nothing in the row is cut: the question and the
-line wrap. A delete in the open menu takes the tree's row and its place among the other rows' openers, as its steps went
-with it.
+This can’t be undone*), then Delete and Keep. What goes with the tree is read from the device's copy as the row asks
+(`openersOf`, the account's `openersOf`): one `{ treeId, title, steps, subtrees }` per roadmap of the person's whose
+steps open the tree or a subtree under it, a hidden one with no title. Where it holds an entry, one line stands between
+the question and the buttons and says what goes with the tree (`deleteCost` in `model/deleteCost.js`): the steps summed,
+the first two of those trees by title in the menu's own order and how many more, a hidden tree counted among the trees
+and never named, and where a counted step opens a subtree, that the steps open it or its subtrees. The row then aligns
+to its top, the ring on the question's first line, and Delete is described by the line. A tree nothing opens, or one the
+copy cannot say of yet, asks the question alone, centred: the copy says what goes only once it has read the person's list
+and every roadmap of theirs that is alive, as a step that opens the tree may stand in any of them. Nothing in the row is cut: the question and the line wrap.
 
 **A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap
@@ -972,7 +991,7 @@ the state in ink, the kind's dot and name (the owner's opens the roadmap's kinds
 step still owes, which opens Requires; how far the tree a step opens is; the owner's subtasks to go); the step's one verb
 at the meta row's end (Complete, Reset with its preview tooltip, or Open tree / Open subtree); the description; the
 shared links; the owner's private layer; and the relation line. Below 744px the column has 16px gutters and the verb is
-pinned in a reach band at the bottom (with Coach's ✦ beside it while Coach is on), which a locked step and a reader
+pinned in a reach band at the bottom (with Coach's ✦ beside it where the room has Coach), which a locked step and a reader
 without a verb do not have and which gives way while a field of the page is being written in. The description and the
 note read as the roadmap's Markdown (`<Markdown>`, P.10), up to 16,000 code points (`node.description` in
 `domain/roadmapRules.js`), at 17/28, 16/26 on a phone with a text heading at 18/26. A `?step=` link in them opens its
@@ -984,7 +1003,7 @@ beneath it, several at once; one with nothing to show is absent, but an owner's 
 requirements, today's prerequisite picker. Rows are links to their steps. Opens adds what completing the step would
 make Up next where it would; Branch (owner, not on a locked step) counts the steps that lead here and follow, with Show
 on Board scoping the Board to the branch; History groups alike deeds in a row and shows ten rows before Show all. Ask
-Coach ends the line while Coach is on, and Coach docks beside the room only while open; the page draws no Coach slot of
+Coach ends the line where the room has Coach, and Coach docks beside the room only while open; the page draws no Coach slot of
 its own.
 
 `StepFacts` derives status, relationships, the branch and completion outcomes from the whole tree. Complete and Reset
@@ -1168,8 +1187,8 @@ takes an earlier receipt's toast with it when ⌘Z undoes that write.
 
 ## Roadmap Coach in the room
 
-Where `COACH_ON` (`coach/coachSwitch.js`), `SkillTreeView` gives the room a Coach through one hook and one mount. The
-demo has no Coach. `coach/useRoomCoach.js` hands the room to the page's Coach while it
+`SkillTreeView` gives every room a Coach through one hook and one mount, signed in and signed out, but the demo, which
+has none. `coach/useRoomCoach.js` hands the room to the page's Coach while it
 stands on a roadmap it has read (`enterRoom`, the Board's held delete and a reader's marks read as a turn needs them),
 holds which conversation shows, keeps the frame and the address in step, and offers a turn's direct writes their Undo in
 the room's band. `coach/RoomCoach.jsx` draws it.
@@ -1196,8 +1215,8 @@ and What Coach Read as each takes the conversation's place, and stays in History
 closes Coach from there too.
 
 **The page's address.** The route table and the room's step address read `…/coach` as the room beneath it
-(`roomHashOf`), whatever the switch says, so the room stays mounted under the page and reads no step from the page's
-address; with Coach off the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
+(`roomHashOf`), so the room stays mounted under the page and reads no step from the page's address; in the demo, which
+has no Coach, the address opens the room. The page is pushed with `roadmapCoach: { pushed: true }` in its
 history state, and Back traverses to the entry that opened it; a page reached by a link replaces its address with the
 room's, keeping `?step`. A `?step` that names no step of the room asks about the roadmap. A share opened by its path
 has no hash to stand on, and its page is held in the room's state.

@@ -796,7 +796,8 @@
   margin: 0;
 }
 
-/* The tree picker (28.55, 28.56, 28.62, 28.63): single-choice rows, the lines under them and the fork line by the commit. */
+/* The tree picker (28.55, 28.56, 28.62, 28.63, 58.01–58.04): single-choice rows, the lines under them and the fork line
+   by the commit. */
 .st-board-tree-picker .st-board-picker-context {
   line-height: 18px;
 }
@@ -808,46 +809,117 @@
   padding-top: 16px;
   border-top: 1px solid var(--border-default);
 }
-.st-board-tree-picker-rows {
+/* The trees as menu rows (58 · Picker row): the name and count choose, the leading chevron opens one level, a subtree
+   carries the tree mark and indents 20px a level, and a row that would close a loop is dimmed with its reason. */
+.st-tree-picker-rows,
+.st-tree-picker-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
   flex-shrink: 0;
 }
-.st-board-tree-picker-row {
-  padding: 3px 4px 3px 16px;
-  font-family: var(--font-text);
+.st-tree-picker-group {
+  animation: st-tree-picker-unfold var(--duration-fast) var(--ease-standard);
 }
-.st-board-tree-picker-row strong {
-  font-size: 15px;
+@keyframes st-tree-picker-unfold {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: none; }
 }
-.st-board-tree-picker-row[aria-checked="true"] {
-  border-color: var(--border-strong);
-  box-shadow: inset 0 0 0 .5px var(--border-strong);
-}
-.st-board-tree-picker-row.is-blocked {
-  padding-right: 16px;
-  color: var(--text-primary);
-}
-.st-board-tree-picker-row:focus-visible {
-  outline: 2px solid var(--color-brand);
-  outline-offset: 2px;
-}
-.st-board-tree-picker-choice {
+.st-tree-picker-item {
   display: flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 44px;
-  height: 44px;
-  color: var(--text-primary);
-}
-.st-board-tree-picker-radio {
+  gap: 6px;
   box-sizing: border-box;
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--border-strong);
-  border-radius: 50%;
+  min-height: 48px;
+  padding: 6px 12px 6px calc(6px + var(--st-tree-depth, 0) * 20px);
+  border-radius: var(--radius-mark);
+  font-family: var(--font-text);
+  cursor: pointer;
+}
+.st-tree-picker-item:hover,
+.st-tree-picker-item.is-chosen {
+  background: var(--surface-hover);
+}
+.st-tree-picker-item.is-loop {
+  cursor: default;
+}
+.st-tree-picker-item.is-loop:hover {
+  background: transparent;
+}
+.st-tree-picker-item:has(> .st-tree-picker-choice:focus-visible) {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+}
+.st-tree-picker-disclosure {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-mark);
+  background: transparent;
+  color: var(--text-secondary);
+}
+button.st-tree-picker-disclosure {
+  cursor: pointer;
+}
+.st-tree-picker-disclosure svg {
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+.st-tree-picker-disclosure[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.st-tree-picker-mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-secondary);
+}
+.st-tree-picker-choice {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+.st-tree-picker-name {
+  overflow-wrap: anywhere;
+  color: var(--text-primary);
+  font: 500 14px/20px var(--font-text);
+}
+.st-tree-picker-count,
+.st-tree-picker-note {
+  color: var(--text-tertiary);
+  font: 400 12px/16px var(--font-text);
+}
+.st-tree-picker-item.is-loop .st-tree-picker-name {
+  color: var(--text-tertiary);
+}
+.st-tree-picker-note {
+  flex: none;
+}
+.st-tree-picker-check {
+  flex: none;
+  color: var(--color-brand);
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-tree-picker-group {
+    animation: none;
+  }
+  .st-tree-picker-disclosure svg {
+    transition: none;
+  }
+}
+.st-tree-picker-item.is-blocked {
+  cursor: default;
 }
 .st-board-tree-picker-line {
   margin: 0;
@@ -883,12 +955,11 @@
 .st-board-tree-picker.st-board-picker--phone .st-board-picker-results {
   padding-top: 8px;
 }
-.st-board-picker--phone .st-board-tree-picker-rows {
-  gap: 8px;
-}
-.st-board-picker--phone .st-board-tree-picker-row {
-  padding-top: 7px;
-  padding-bottom: 7px;
+/* On a phone the chevron is a 44px target over the row's 24px slot. */
+.st-board-picker--phone .st-tree-picker-disclosure {
+  width: 44px;
+  height: 44px;
+  margin: -10px;
 }
 .st-board-picker--phone .st-board-tree-picker-line {
   padding-top: 0;

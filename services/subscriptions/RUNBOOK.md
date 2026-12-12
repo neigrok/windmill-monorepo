@@ -312,6 +312,6 @@ Create these six alert rules in Sentry (scoped to `environment:production`):
 1. **Subscriptions · Door failures**: Issue Alert — `level:error` AND `tags[operation]` in `store.notification`, `store.claim`, `store.refresh`, `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
 2. **Subscriptions · Refused delivery rate**: Issue Alert — `level:warning` AND `tags[operation]:store.notification` AND `tags[code]:refused_rate`.
 3. **Subscriptions · Inbox backlog**: Issue Alert — `level:warning` AND `tags[operation]:sweep.inbox` AND `tags[code]:backlog`.
-4. **Subscriptions · Missed hourly sweep**: Cron Monitor Alert on slug `subscriptions-hourly-sweep` (alert on Missed, Failed/Error, or Timed Out check-in; enable once `SUBSCRIPTIONS_APP_STORE_API_*` is live).
+4. **Subscriptions · Missed hourly sweep**: Cron Monitor Alert on slug `subscriptions-hourly-sweep` (alert on Missed, Failed/Error, or Timed Out check-in).
 5. **Subscriptions · Follower stalled / restored**: Issue Alert — `tags[operation]` in `subscription.follow.stalled`, `subscription.follow.restored`, `subscription.follow.unknown_word`, `subscription.follow`, `subscription.unbind`, `subscription.grant.deliver`.
 6. **Subscriptions · State drift**: Issue Alert — `level:warning` AND `tags[operation]:sweep.drift` AND `tags[code]:drift`.

@@ -64,6 +64,57 @@ for (const width of [1440, 744, 390]) {
   });
 }
 
+hostTest('Chromium: a browser that holds nothing in its storage has Coach in the room, its ✦ in the head and ⌘K opening it, for an owner signed in and signed out and for a reader; the demo has neither, nor does its step page at 1440 or 390, where no Ask Coach, no ✦ and no row of the head\'s ⋯ stands and Coach\'s address opens nothing', async () => {
+  const visit = async (options) => {
+    const { page, errors } = await openHost({ width: 1440, shell: true, ...options });
+    try {
+      const doors = await page.getByRole('banner').locator('[data-room-action]').evaluateAll((controls) => controls.map((control) => control.dataset.roomAction));
+      await page.keyboard.press('Meta+k');
+      if (doors.includes('coach')) await page.getByRole('complementary', { name: 'Coach', exact: true }).waitFor();
+      else await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+      return { doors, coach: await page.locator('.st-coach').count(),
+        opened: await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened').map(({ props }) => props)), errors };
+    } finally { await page.close(); }
+  };
+  // The demo's step page: the controls of the page and of a phone's reach band, the verbs of the head (its ⋯'s rows where
+  // the ⋯ holds them all), and what ⌘K and Coach's own address of the room leave.
+  const demoStep = async (width) => {
+    const { page, errors } = await openHost({ role: 'reader', demo: true, shell: true, step: 'wind', width });
+    try {
+      await page.locator('.st-step-article').waitFor();
+      const controls = await page.locator('.st-step-article, .st-step-reach-band').getByRole('button')
+        .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('aria-label') ?? button.textContent));
+      const head = width < 760
+        ? await headMore(page).click().then(() => page.getByRole('menu').getByRole('menuitem').allTextContents())
+        : await page.getByRole('banner').locator('[data-room-action]').evaluateAll((verbs) => verbs.map((verb) => verb.dataset.roomAction));
+      if (width < 760) await page.keyboard.press('Escape');
+      await page.keyboard.press('Meta+k');
+      await page.evaluate(() => { location.hash = '#/app/t_5a11000000000001/coach'; });
+      await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+      return { controls, head, coach: await page.locator('.st-coach, .st-step-ask-coach, .st-step-band-coach').count(),
+        opened: await page.evaluate(() => window.events.filter(({ name }) => name === 'roadmap_coach_opened').length), errors };
+    } finally { await page.close(); }
+  };
+  const opened = [{ entry: 'key', frame: 'docked' }];
+  const relations = ['1 step to go', 'Requires1', 'Opens1'];
+  assert.deepEqual({
+    signedIn: await visit({ role: 'owner' }),
+    signedOut: await visit({ role: 'owner', auth: 'ghost' }),
+    reader: await visit({ role: 'reader' }),
+    demo: await visit({ role: 'reader', demo: true }),
+    demoStep: { desk: await demoStep(1440), phone: await demoStep(390) },
+  }, {
+    signedIn: { doors: ['share', 'coach', 'newStep'], coach: 1, opened, errors: [] },
+    signedOut: { doors: ['share', 'coach', 'newStep'], coach: 1, opened, errors: [] },
+    reader: { doors: ['coach', 'share', 'fork'], coach: 1, opened, errors: [] },
+    demo: { doors: ['share', 'fork'], coach: 0, opened: [], errors: [] },
+    demoStep: {
+      desk: { controls: relations, head: ['share', 'fork'], coach: 0, opened: 0, errors: [] },
+      phone: { controls: relations, head: [ROADMAP_VERBS.fork, ROADMAP_VERBS.shareRoadmap], coach: 0, opened: 0, errors: [] },
+    },
+  });
+});
+
 hostTest('Chromium: the head says Share opens a dialog, and Share says whether its dialog stands open and is pressed while it does, as the ⋯ is while Activity is open', async () => {
   const { page, errors } = await openHost({ width: 1440, surface: 'tree', shell: true });
   try {

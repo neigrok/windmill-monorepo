@@ -11,7 +11,6 @@ import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
-import { COACH_ON } from './coach/coachSwitch.js';
 import { rewriteDeviceValue } from './domain/carryLedger.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
 
@@ -20,6 +19,13 @@ const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ 
 
 // Roadmap's part in a sign-in, a sign-out and an account change, loaded when one comes.
 const accountChange = () => import('./carry/accountChange.js');
+
+// Whether the account's replica keeps a row of Coach's, of one of these kinds, that the seat change must act on; with
+// none, nothing of Coach is loaded. A browser that never asked Coach keeps none.
+function coachKeeps(engine, kinds) {
+  return Object.keys(engine.readDeviceRows('roadmap')).some((key) => kinds.some((kind) => key.startsWith(kind)));
+}
+const roadmapCoach = () => import('./coach/roadmapCoach.js');
 
 const importSkillTreeApp = () => import('./index.js').then((m) => ({ default: m.SkillTreeApp }));
 const SkillTreeApp = lazy(importSkillTreeApp);
@@ -40,8 +46,8 @@ function landingAfterSignIn(forkedTree) {
   return `#/app/${forkedTree}`;
 }
 
-// Coach's page on a phone stands on its room's address with one more segment, and names the same roadmap: where Coach is
-// off, its address opens the room.
+// Coach's page on a phone stands on its room's address with one more segment, and names the same roadmap: in the demo,
+// which has no Coach, its address opens the room.
 export function appTarget(hash) {
   const path = roomHashOf(hash).split('?')[0];
   if (path.startsWith('#/demo')) return { treeId: DEMO_TREE_ID, birth: false, start: false, demo: true };
@@ -111,13 +117,12 @@ export const roadmapRoutes = {
     adoptionAnswer: async (engine, due) => (await accountChange()).adoptionAnswer(engine, due),
     signInWords: async (engine, due) => (await accountChange()).signInWords(engine, due),
     signOutWords: async (engine, question) => (await accountChange()).signOutWords(engine, question),
-    // Where Coach is on (coach/coachSwitch.js), a running turn ends before the seat changes, and a finished sign-out takes
-    // the rows Coach kept on the account's replica.
-    ...(COACH_ON ? {
-      signOutBegins: async (engine) => (await accountChange()).coachSignOutBegins(engine),
-      signOutForgets: async (engine) => (await accountChange()).coachSignOutForgets(engine),
-      seatWillChange: async (engine) => (await accountChange()).coachSeatWillChange(engine),
-    } : {}),
+    // Coach as the seat changes (Coach engine §5, Roadmap Coach §11): a turn the device marks ends as a sign-out begins,
+    // the turn this page runs ends before any seat changes, and a finished sign-out takes the turns' marks and the pictures
+    // Coach kept on the account's replica.
+    signOutBegins: (engine) => (coachKeeps(engine, ['runningTurn:']) ? roadmapCoach().then((coach) => coach.coachSignOutBegins(engine)) : null),
+    signOutForgets: (engine) => (coachKeeps(engine, ['runningTurn:', 'picture:']) ? roadmapCoach().then((coach) => coach.coachRowsToForget(engine)) : null),
+    seatWillChange: (engine) => (coachKeeps(engine, ['runningTurn:']) ? roadmapCoach().then((coach) => coach.coachSeatWillChange(engine)) : null),
   },
   label: t('roadmap.product.name'),
   switchHash: '#/app',

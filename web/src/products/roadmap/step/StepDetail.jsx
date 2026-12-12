@@ -11,6 +11,8 @@ import { hueOf } from '../theme.js';
 import { hueName } from '../model/Legend.js';
 import { SAFE_URL } from '../domain/roadmapRules.js';
 import { readEffects } from '../model/domainReads.js';
+import { deleteCost } from '../model/deleteCost.js';
+import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { handleMenuKey } from '../board/BoardControls.jsx';
 import { boardFocusTarget } from '../board/traversal.js';
 import { useTreeDoor } from '../room/useTreeVisit.js';
@@ -34,8 +36,8 @@ const DOUBLE_PRESS_MS = 500;
 // Only the owner receives the private layer and write actions; readers share the text, its relations and its history.
 // `onNotify(message, options)` speaks in the room's toast and `onWithdraw(leaves)` takes back the toast `leaves(toast)`
 // names. `onOpenStep(id, door)` opens another step, by its relation row (`step`) or a link in the text (`link`). `onAskCoach(id,
-// opener)` is the room's Coach asked about this step, where Coach is on. `cameFrom` names the page a visit began on, which
-// its first Back returns to in the roadmap's place.
+// opener)` is the room's Coach asked about this step, where the room has Coach. `cameFrom` names the page a visit began on,
+// which its first Back returns to in the roadmap's place.
 export function StepDetail({
   tree,
   completed,
@@ -426,9 +428,12 @@ export function StepDetail({
     leaveRef.current();
   };
   const cancelDelete = () => { setDeleting(false); onDeletePrompt?.('cancel'); };
+  // A step that owns a subtree takes it with it, and the steps elsewhere that open it will show Not found.
+  const subtree = facts.opening?.owned ? facts.opening.treeId : null;
   const confirm = deleting ? {
     title: deleteConfirm({ step: titleOf(facts.step) }),
-    cost: deleteCostLine(readEffects(tree, [id]).follow.length),
+    cost: deleteCostLine(readEffects(tree, [id]).follow.length, { subtree: subtree !== null }),
+    openers: subtree === null ? null : deleteCost(treeActs?.trees.openersOf(subtree), { untitled: t('roadmap.common.untitled') }),
     cancel: cancelDelete,
     remove: () => {
       onDeletePrompt?.('confirm');
@@ -753,6 +758,27 @@ function StepMenu({ items, phone, confirm, control }) {
   );
 }
 
+// What the steps elsewhere that open a step's subtree will show once it goes: they are not removed, so the line is neutral.
+// It names the subtrees where a step it counts opens one under it, as the switcher's cost line does.
+function notFoundLine(cost) {
+  const shown = formatCount(cost.steps);
+  const { first, second } = cost;
+  if (cost.form === 'one') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesOne', { count: cost.steps, shown, tree: cost.tree })
+      : t('roadmap.step.deleteOpenersOne', { count: cost.steps, shown, tree: cost.tree });
+  }
+  if (cost.form === 'two') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesTwo', { count: cost.steps, shown, first, second })
+      : t('roadmap.step.deleteOpenersTwo', { count: cost.steps, shown, first, second });
+  }
+  if (cost.form === 'more') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesMore', { count: cost.steps, shown, first, second, more: cost.more })
+      : t('roadmap.step.deleteOpenersMore', { count: cost.steps, shown, first, second, more: cost.more });
+  }
+  return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesUnnamed', { count: cost.steps, shown, trees: cost.trees })
+    : t('roadmap.step.deleteOpenersUnnamed', { count: cost.steps, shown, trees: cost.trees });
+}
+
 // Delete's question: anchored to ⋯ from 744px, a bottom sheet over a scrim on a phone, where Cancel is the widest target
 // and Delete the secondary slot. Everything else is inert while it asks; Escape cancels.
 function DeleteConfirmation({ confirm, phone = false }) {
@@ -798,7 +824,10 @@ function DeleteConfirmation({ confirm, phone = false }) {
           wrapTab(event, ref.current);
         }}>
         <h3 id={title}>{confirm.title}</h3>
-        <p id={description}>{confirm.cost}</p>
+        <div id={description} className="st-step-confirm-cost">
+          <p>{confirm.cost}</p>
+          {confirm.openers && <p className="st-step-confirm-openers"><OpeningGlyph face="open" size={14} />{notFoundLine(confirm.openers)}</p>}
+        </div>
         <div className="st-step-confirm-buttons">
           <Button variant="secondary" size={phone ? 'lg' : 'sm'} full={phone} onClick={confirm.cancel}>{DELETE_CONFIRM.cancel}</Button>
           <Button variant="danger" size={phone ? 'lg' : 'sm'} onClick={confirm.remove}>{DELETE_CONFIRM.delete}</Button>

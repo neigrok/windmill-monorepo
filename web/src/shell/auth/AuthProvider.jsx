@@ -71,7 +71,7 @@ export default function AuthProvider({ children }) {
     reportWillChange: (product, outcome, error) => captureError('auth', 'auth-seat-will-change', error?.stack ?? '', '/auth', { product, outcome }),
   }));
   const [productQuestions] = useState(() => new ProductQuestions(PRODUCTS,
-    (question, error) => captureError('auth', 'auth-product-words', error?.stack ?? '', '/auth', { question })));
+    (question, product, error) => captureError('auth', 'auth-product-words', error?.stack ?? '', '/auth', { question, product })));
   const [dataScope] = useState(() => new DocumentDataScope({
     invalidate: () => {
       for (const product of PRODUCTS) {

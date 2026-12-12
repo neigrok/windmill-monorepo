@@ -165,7 +165,7 @@ export function TabletEditor({ node, state, prerequisites = [], unlocks = [], co
           onClick={() => onDelete(node.id)}
         >
           <Icon name="trash-2" size={16} color="var(--color-bark)" />
-          {deleteCostLine(unlocks.length)}
+          {deleteCostLine(unlocks.length, { subtree: Boolean(node.opening?.owned) })}
         </button>
       )}
 

@@ -46,12 +46,12 @@ for (const width of phones) {
     } finally { await page.close(); }
   });
 
-  hostTest(`§2.5 Share on phones: a reader's ⋯ holds Share and Fork at ${width}px`, async () => {
+  hostTest(`§2.5 Share on phones: a reader's ⋯ holds Share and Fork, and Coach after them, at ${width}px`, async () => {
     const { page, errors } = await openHost({ width, role: 'reader', shell: true });
     try {
       assert.equal(await page.locator('.st-roadmap-title-button').count(), 0);
       await headMore(page).click();
-      assert.deepEqual(await page.getByRole('menu').getByRole('menuitem').allTextContents(), [ROADMAP_VERBS.fork, ROADMAP_VERBS.shareRoadmap]);
+      assert.deepEqual(await page.getByRole('menu').getByRole('menuitem').allTextContents(), [ROADMAP_VERBS.fork, ROADMAP_VERBS.shareRoadmap, 'Coach']);
       assert.deepEqual(errors, []);
     } finally { await page.close(); }
   });

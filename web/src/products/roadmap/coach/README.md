@@ -4,13 +4,11 @@ How a Coach turn runs on the web's roadmap room and what the page's Coach offers
 [Roadmap Coach](../../../../../docs/foundation/roadmap-coach.md); the engine a turn runs on is
 [platform/agent](../../../platform/agent/README.md) and its AI client [platform/ai](../../../platform/ai/README.md).
 
-Coach stands behind `COACH_ON` (`coachSwitch.js`): either the build sets `VITE_ROADMAP_COACH=on` or this browser's
-`localStorage['windmill:roadmap-coach']` is `on`. Everything of Coach a person could see or reach branches on it where
-the room is composed. A browser test pins the module in its Vite plugin.
+Every room but the demo's has Coach, signed in and signed out: `SkillTreeView` composes it for an owner, and for a reader
+with its reads alone.
 
 | File | What it holds |
 |---|---|
-| `coachSwitch.js` | `COACH_ON` |
 | `profile.js` | `RoadmapProfile`: catalog roadmap/1 and the contract's words as the engine's profile, by seat, scope and whether the person may write; the earlier conversation and the context put into words |
 | `roomStanding.js` | `roomStanding(reading, { held, heldIn, marks })`: the standing roadmap (D-2) from a reading of the device's copy |
 | `toolHost.js` | `RoadmapToolHost`: one turn's abilities over the standing roadmap, its writes through the room's doors |
@@ -185,8 +183,10 @@ still writes answers in the conversation. The engine then runs the turn through 
   them with its code as `outcome`; a call for an ability the conversation is not offered is recorded as `unoffered`,
   since the engine hands the host no such call. A receipt's `fields` are the fields whose value the write changed.
 
-Before a seat changes, `sync.signOutBegins` and `sync.seatWillChange` (`routes.js`, where `COACH_ON`) end the running
-turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a finished sign-out takes.
+Before a seat changes, `sync.signOutBegins` and `sync.seatWillChange` (`routes.js`) end the running
+turn `interrupted`, and `sync.signOutForgets` names the marks and the pictures a finished sign-out takes. Each first
+reads only the keys of roadmap's device rows, and loads this folder's code only where a turn's mark or a picture stands
+there, so a browser that never asked Coach loads none of it as its seat changes.
 
 ## Playing a turn in a test
 
@@ -216,7 +216,7 @@ A round is a function of the engine's request (`request.tools`, `request.message
 what `onText` streams, never the `ended` message's parts.
 
 A browser test opens the room on `test/products/roadmap/coach/coachRoomHost.js`, whose Vite plugin swaps
-`/platform/ai/client.js` for a played client and pins `coachSwitch.js`. `room.ownersRoom(t, DESK)`
+`/platform/ai/client.js` for a played client. `room.ownersRoom(t, DESK)`
 opens the owner's room on a fresh server, the roadmap planted, in a context of the test's (`DESK` and `PHONE` are its
 windows); `play(page, ...rounds)` gives the played service its next rounds, `ask(page, question)` asks in Coach's field,
 `log(page)` reads the conversation, `settled(page)` waits for the turn the page runs to end and `told(page, prefix)` reads

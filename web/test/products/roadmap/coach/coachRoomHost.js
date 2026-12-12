@@ -1,10 +1,9 @@
 // The host of Roadmap Coach's screens for their browser tests: the roadmap room on the device's copy, reached through
-// roadmap's own route table inside the Shell's frame, with Coach switched on, the real browser engine syncing with the
-// JavaScript reference server under roadmap's binding, and a played AI service. The roadmap is the boards' fixture,
-// Learn to sail: eight steps, three of them done.
+// roadmap's own route table inside the Shell's frame, the real browser engine syncing with the JavaScript reference
+// server under roadmap's binding, and a played AI service. The roadmap is the boards' fixture, Learn to sail: eight
+// steps, three of them done.
 //   /room?account=u_owner|u_reader   who is signed in; none is the signed-out browser
 //   &seed       plants Learn to sail in the engine's replica as the page opens (an account's syncs before the room mounts)
-//   &coach=off  the room with the switch off
 //   &theme=dark|light  &offline
 // A test plays the AI service through `window.aiRounds`: each round `{ text }` or `{ chunks }` streams an answer;
 // `{ calls: [{ name, input }] }` asks for abilities; `{ failure }` answers the service's failure. `pause` holds a round
@@ -196,7 +195,6 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
     if (id.endsWith('/telemetry/beacon.js')) return '\0coach-room-events';
     if (id.endsWith('/telemetry/sentry.js')) return '\0coach-room-issues';
     if (id.endsWith('/platform/ai/client.js')) return '\0coach-room-ai';
-    if (id.endsWith('/coach/coachSwitch.js')) return '\0coach-room-switch';
   },
   load(id) {
     if (id === '\0coach-room-entry') return entry;
@@ -207,7 +205,6 @@ const pluginFor = (realScene) => ({ name: 'roadmap-coach-room-host', enforce: 'p
     if (id === '\0coach-room-events') return beacon;
     if (id === '\0coach-room-issues') return 'export function captureError(product, operation) { window.issues.push(operation); }';
     if (id === '\0coach-room-ai') return playedAi;
-    if (id === '\0coach-room-switch') return "export const COACH_ON = new URLSearchParams(location.search).get('coach') !== 'off';";
   },
 });
 
@@ -280,7 +277,7 @@ export async function startCoachRoom({ realScene = false } = {}) {
       return room.open(context, { account: 'u_owner', seed: true, ...open });
     },
     // The room in a context of its own, once its roadmap shows; every page error and console error is kept in `failures`.
-    async open(context, { account = '', address = `#/app/${TREE}`, seed = false, coach = true, theme = 'dark', offline = false } = {}) {
+    async open(context, { account = '', address = `#/app/${TREE}`, seed = false, theme = 'dark', offline = false } = {}) {
       const page = await context.newPage();
       page.setDefaultTimeout(30000);
       page.failures = [];
@@ -289,7 +286,6 @@ export async function startCoachRoom({ realScene = false } = {}) {
       const params = new URLSearchParams({ theme });
       if (account) params.set('account', account);
       if (seed) params.set('seed', '1');
-      if (!coach) params.set('coach', 'off');
       if (offline) params.set('offline', '1');
       await page.goto(`${origin}/room?${params}${address}`);
       await page.locator('.st-roadmap-progress').waitFor({ timeout: 60000 });

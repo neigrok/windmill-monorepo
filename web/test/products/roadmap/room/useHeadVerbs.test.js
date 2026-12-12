@@ -33,7 +33,7 @@ const settings = { ...plain, id: 'settings', label: ROADMAP_VERBS.settings, icon
 const shortcuts = { ...plain, id: 'shortcuts', label: ROADMAP_VERBS.keyboardShortcuts, icon: 'Keyboard', overflow: true, keys: '?', onSelect: 'select:shortcuts' };
 const standingOpen = (action) => ({ ...action, expanded: true });
 
-test('an owner\'s head carries Share, ✦ where Coach is on, and New step, with Activity, Export, Settings and Keyboard shortcuts behind its ⋯', () => {
+test('an owner\'s head carries Share, ✦ where the room has Coach, and New step, with Activity, Export, Settings and Keyboard shortcuts behind its ⋯', () => {
   assert.deepEqual(published({ coachOn: true }), [share, coach, newStep, activity, exporting, settings, shortcuts]);
   assert.deepEqual(published({}), [share, newStep, activity, exporting, settings, shortcuts], 'without Coach, no ✦');
   assert.deepEqual(published({ pointerFine: false }), [share, newStep, activity, exporting, settings],
@@ -50,7 +50,7 @@ test('Share says it opens a dialog, and Share, ✦ and Activity each say whether
     [standingOpen(coach), standingOpen(share), fork], 'a reader\'s too');
 });
 
-test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where Coach is on, and nothing stands while the roadmap loads', () => {
+test('a visitor\'s head carries Share and the labelled Fork, Coach\'s ✦ before them where the room has Coach, and nothing stands while the roadmap loads', () => {
   const visitor = { owner: false, canAddStep: false, activityEnabled: false, forkable: true };
   assert.deepEqual(published(visitor), [share, fork]);
   assert.deepEqual(published({ ...visitor, coachOn: true }), [coach, share, fork], 'a reader reaches Coach from the head as an owner does');

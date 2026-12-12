@@ -316,7 +316,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   });
 });
 
-test('a link to a Coach page about a step the room does not hold asks about the roadmap; opened in a wide window it docks and leaves the page\'s address; with the switch off it opens the room', async (t) => {
+test('a link to a Coach page about a step the room does not hold asks about the roadmap; opened in a wide window it docks and leaves the page\'s address', async (t) => {
   const first = await room.ownersRoom(t, PHONE);
   await first.close();
   const page = await room.open(first.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=nowhere` });
@@ -337,14 +337,11 @@ test('a link to a Coach page about a step the room does not hold asks about the 
   await desk.waitForFunction(() => !location.hash.includes('/coach'));
   const docked = { ...await at(desk), events: await told(desk, 'roadmap_coach_opened') };
 
-  const off = await room.open(wide, { account: 'u_owner', address: `#/app/${TREE}/coach`, coach: false });
-  const without = { board: (await boardColumns(off)).length, coach: await off.locator('.st-coach, [data-room-action="coach"]').count() };
-
-  assert.deepEqual({ fresh, asked, docked, without, failures: [page.failures, desk.failures, off.failures] }, {
+  assert.deepEqual({ fresh, asked, docked, failures: [page.failures, desk.failures] }, {
     fresh: { scope: 'Learn to sail', questions: ['What should I do next?', 'Is my plan realistic?', 'What am I missing?'] },
     asked: { scope: 'Learn to sail', notices: 0, fault: null },
     docked: { hash: `#/app/${TREE}`, coach: null, events: ['roadmap_coach_opened {"entry":"link","frame":"docked"}'] },
-    without: { board: 3, coach: 0 }, failures: [[], [], []],
+    failures: [[], []],
   });
 });
 

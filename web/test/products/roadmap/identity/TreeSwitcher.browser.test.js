@@ -336,6 +336,7 @@ for (const engine of ['Chromium', 'WebKit']) {
         await page.keyboard.press('Enter');
         await page.getByText(heading, { exact: true }).waitFor();
         await focused(next);
+        await page.waitForFunction(() => [...document.querySelectorAll('.st-switcher-row:focus-within kbd')].every((kbd) => getComputedStyle(kbd).opacity === '0'));
         const { heading: counted, rows: listed, focus } = await searchMenu(page);
         deleted.push({ heading: counted, listed, focus });
       }

@@ -141,6 +141,44 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
   });
 }
 
+for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+  test(`Chromium ${viewport.width}: deleting a step that owns a subtree says the subtree goes too, and where steps elsewhere open it or a subtree under it, that they will show Not found`, async () => {
+    await start();
+    const errors = [];
+    const nodes = learnToSailNodes.map((node) => (node.id === 'wind' ? { ...node, subtree: { id: 't_wind', done: 2, total: 5, state: 'open' } } : node));
+    const opener = (treeId, title, steps, subtrees = false) => ({ treeId, title, steps, subtrees });
+    const asked = [];
+    for (const openers of [{ t_wind: [opener('t_holidays', 'Holidays', 1), opener('t_work', 'Work', 2)] }, { t_wind: [] }, { t_wind: [opener('t_gone', null, 1)] },
+      { t_wind: [opener('t_holidays', 'Holidays', 1), opener('t_work', 'Work', 2, true)] }, { t_wind: [opener('t_holidays', 'Holidays', 1, true)] }]) {
+      const page = await openRoom({ viewport, nodes, openers, start: '#/app/sail?step=wind' }, errors);
+      try {
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Delete step' }).click();
+        const question = page.getByRole('alertdialog', { name: 'Delete Read the wind?' });
+        asked.push(await question.evaluate((dialog) => ({
+          lines: [...dialog.querySelectorAll('p')].map((line) => line.textContent),
+          described: document.getElementById(dialog.getAttribute('aria-describedby')).textContent,
+          neutral: [...dialog.querySelectorAll('.st-step-confirm-openers')].map((line) => getComputedStyle(line).backgroundColor !== getComputedStyle(dialog).backgroundColor),
+        })));
+        await question.getByRole('button', { name: 'Cancel' }).click();
+        await question.waitFor({ state: 'detached' });
+        assert.deepEqual(await calls(page), []);
+      } finally { await page.context().close(); }
+    }
+    const cost = 'Removes this step and its subtree · 1 branch resplices';
+    assert.deepEqual(asked, [
+      { lines: [cost, '3 steps that open it, in Holidays and Work, will show Not found'], described: `${cost}3 steps that open it, in Holidays and Work, will show Not found`, neutral: [true] },
+      { lines: [cost], described: cost, neutral: [] },
+      { lines: [cost, 'The step that opens it, in another of your trees, will show Not found'], described: `${cost}The step that opens it, in another of your trees, will show Not found`, neutral: [true] },
+      { lines: [cost, '3 steps that open it or its subtrees, in Holidays and Work, will show Not found'],
+        described: `${cost}3 steps that open it or its subtrees, in Holidays and Work, will show Not found`, neutral: [true] },
+      { lines: [cost, 'The step that opens one of its subtrees, in Holidays, will show Not found'],
+        described: `${cost}The step that opens one of its subtrees, in Holidays, will show Not found`, neutral: [true] },
+    ]);
+    assert.deepEqual(errors, []);
+  });
+}
+
 test('Chromium: Delete hands focus to the card in view nearest the deleted one, drops the step from the URL, and restoring the step reopens nothing', async () => {
   await start();
   const errors = [];

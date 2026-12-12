@@ -43,8 +43,8 @@ window.openStep = ({ steps, completed, opens = {}, facts = {}, holder = true, pl
       trees: {
         place: where,
         signedIn,
-        list: async () => {
-          call('list');
+        openable: async (from) => {
+          call('list ' + from);
           if (window.listFails > 0) {
             window.listFails -= 1;
             return { rows: [], authoritative: false };
@@ -60,7 +60,7 @@ window.openStep = ({ steps, completed, opens = {}, facts = {}, holder = true, pl
       },
       set: (id, chosen) => {
         const treeId = chosen?.id ?? '';
-        call('set ' + id + ' ' + (treeId || 'none'));
+        call('set ' + id + ' ' + (treeId || 'none') + (chosen?.parent ? ' subtree' : ''));
         if (window.setRefused) return { ok: false };
         setNodes((current) => current.map((node) => (node.id === id ? { ...node, opens: treeId || undefined } : node)));
         setRead((current) => {
@@ -133,11 +133,13 @@ const myYear = (sail = {}) => [
   { id: 'coast', label: 'Sail the coast', prerequisites: ['sail'], color: 'sky' },
   { id: 'maya', label: 'Take Maya sailing', prerequisites: ['sail'], color: 'gold' },
 ];
+// The person's trees as the device's copy lists what a step of My year may open: My year itself among them, as a loop.
+const topTree = (id, title, done, total, loops = false) => ({ id, title, parent: null, depth: 0, done, total, loops });
 const ownTrees = () => [
-  { id: 't_sail', title: 'Learn to sail', done: 3, total: 8, updatedAt: 5 },
-  { id: 't_7ead000000000002', title: 'Reading list', done: 12, total: 12, updatedAt: 4 },
-  { id: 't_year', title: 'My year', done: 3, total: 6, updatedAt: 3 },
-  { id: 't_empty', title: '  ', done: 0, total: 0, updatedAt: 2 },
+  topTree('t_sail', 'Learn to sail', 3, 8),
+  topTree('t_7ead000000000002', 'Reading list', 12, 12),
+  topTree('t_year', 'My year', 3, 6, true),
+  topTree('t_empty', '  ', 0, 0),
 ];
 const FACTS = {
   t_sail: { title: 'Learn to sail', state: 'open', done: 3, total: 8, loop: false },
@@ -184,10 +186,20 @@ const picker = (page) => page.evaluate(() => {
   const region = document.querySelector('.st-board-tree-picker');
   if (!region) return null;
   const text = (selector) => [...region.querySelectorAll(selector)].map((node) => node.textContent);
+  // A row as it reads: indented by its depth, its chevron open or shut, chosen or not, its count, and the note of a loop.
+  const row = (radio) => {
+    const item = radio.closest('.st-tree-picker-item');
+    const disclosure = item.querySelector('button.st-tree-picker-disclosure');
+    const chevron = disclosure ? `${disclosure.getAttribute('aria-expanded') === 'true' ? '▾' : '▸'} ` : '';
+    const note = item.querySelector('.st-tree-picker-note')?.textContent;
+    return `${'  '.repeat(Number(item.style.getPropertyValue('--st-tree-depth') || 0))}${chevron}${radio.getAttribute('aria-checked') === 'true' ? '●' : '○'} `
+      + `${radio.querySelector('.st-tree-picker-name').textContent} · ${radio.querySelector('.st-tree-picker-count').textContent}`
+      + `${note ? ` · ${note}` : ''}${item.classList.contains('is-blocked') ? ' · blocked' : ''}`;
+  };
   return {
     title: region.querySelector('h2').textContent,
     context: region.querySelector('.st-board-picker-context').textContent,
-    rows: [...region.querySelectorAll('[role="radio"]')].map((row) => `${row.getAttribute('aria-checked') === 'true' ? '●' : '○'} ${row.querySelector('strong').textContent} · ${row.querySelector('.st-board-picker-row-text > span').textContent}${row.getAttribute('aria-disabled') === 'true' ? ' · blocked' : ''}`),
+    rows: [...region.querySelectorAll('[role="radio"]')].map(row),
     lines: text('.st-board-tree-picker-line'),
     said: text('.st-board-picker-empty h3, .st-board-picker-empty p, .st-board-tree-picker-unread p'),
     fork: text('.st-board-tree-picker-fork'),
@@ -196,7 +208,7 @@ const picker = (page) => page.evaluate(() => {
 });
 const attachATree = (page) => treeMenu(page, 'Attach a tree');
 const listed = (page) => page.locator('.st-board-tree-picker [role="radio"]').first().waitFor();
-const SAIL_ROWS = ['○ Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'];
+const SAIL_ROWS = ['○ Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ My year · 3 of 6 done · This tree', '○ Untitled roadmap · No steps'];
 const FORK_LINE = ['Someone else’s roadmap? Fork it first — the copy is yours.'];
 
 for (const viewport of [DESKTOP, PHONE]) {
@@ -210,7 +222,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await attachATree(page);
     await listed(page);
     assert.deepEqual(await picker(page), {
-      title: 'Attach a tree', context: 'For Learn to sail · 3 trees', rows: SAIL_ROWS,
+      title: 'Attach a tree', context: 'For Learn to sail · 4 trees', rows: SAIL_ROWS,
       lines: ['Your Done mark is set aside while it opens a tree, so 2 steps lock again.'], said: [], fork: FORK_LINE, commit: ['Attach (disabled)'],
     });
     assert.equal(await page.getByRole('dialog', { name: 'Attach a tree' }).count(), 1);
@@ -219,9 +231,12 @@ for (const viewport of [DESKTOP, PHONE]) {
 
     await page.getByRole('radio', { name: /Reading list/ }).click();
     assert.deepEqual((await picker(page)).lines, ['Your Done mark is set aside while it opens a tree.'], 'a complete tree keeps the step done');
+    await page.getByRole('radio', { name: /My year/ }).click({ force: true });
+    assert.deepEqual((await picker(page)).rows[2], '○ My year · 3 of 6 done · This tree', 'the tree the step stands in takes no choice');
+    assert.equal(await page.getByRole('radio', { name: /My year/ }).evaluate((radio) => document.getElementById(radio.getAttribute('aria-describedby')).textContent), 'This tree');
     await page.getByRole('radio', { name: /Learn to sail/ }).click();
     assert.deepEqual({ rows: (await picker(page)).rows, commit: (await picker(page)).commit, lines: (await picker(page)).lines }, {
-      rows: ['● Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'], commit: ['Attach'],
+      rows: ['● Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ My year · 3 of 6 done · This tree', '○ Untitled roadmap · No steps'], commit: ['Attach'],
       lines: ['Your Done mark is set aside while it opens a tree, so 2 steps lock again.'],
     });
 
@@ -229,7 +244,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
     await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
     assert.deepEqual(await treeSection(page), { count: '3 of 8 done', verb: 'Open tree', menu: ['Change tree', 'Detach tree'] });
-    assert.deepEqual(await calls(page), ['list', 'set sail t_sail']);
+    assert.deepEqual(await calls(page), ['list t_year', 'set sail t_sail']);
     assert.deepEqual(await events(page), [`roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`]);
     assert.deepEqual(errors, []);
     await page.context().close();
@@ -263,7 +278,7 @@ for (const viewport of [DESKTOP, PHONE]) {
       await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
       assert.equal(await page.locator('.st-board-step-layer').count(), 1);
     }
-    assert.deepEqual((await calls(page)).filter((line) => line !== 'list'), []);
+    assert.deepEqual((await calls(page)).filter((line) => line !== 'list t_year'), []);
 
     await page.keyboard.press('Escape');
     await page.locator('.st-board-step-layer').waitFor({ state: 'detached' });
@@ -280,7 +295,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await treeMenu(page, 'Change tree');
     await listed(page);
     assert.deepEqual({ rows: (await picker(page)).rows, commit: (await picker(page)).commit, lines: (await picker(page)).lines }, {
-      rows: ['● Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'], commit: ['Attach (disabled)'],
+      rows: ['● Learn to sail · 3 of 8 done', '○ Reading list · 12 of 12 done', '○ My year · 3 of 6 done · This tree', '○ Untitled roadmap · No steps'], commit: ['Attach (disabled)'],
       lines: ['Your Done mark is set aside while it opens a tree.'],
     });
     await page.getByRole('radio', { name: /Reading list/ }).click();
@@ -291,7 +306,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await treeMenu(page, 'Detach tree');
     await page.waitForFunction(() => document.activeElement.getAttribute('aria-label') === 'More');
     assert.deepEqual(await treeSection(page), { count: null, verb: 'Reset', menu: ['Attach a tree'] });
-    assert.deepEqual(await calls(page), ['list', 'set sail t_7ead000000000002', 'set sail none']);
+    assert.deepEqual(await calls(page), ['list t_year', 'set sail t_7ead000000000002', 'set sail none']);
     assert.deepEqual(await events(page), [`roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`]);
     assert.deepEqual(errors, []);
     await page.context().close();
@@ -302,7 +317,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     const card = { id: 't_7eef000000000004', title: 'Reefing course', author: null, steps: 4, mine: false };
     const page = await openStep(viewport, { cards: { t_7eef000000000004: card } }, errors);
     await page.route('**/v1/trees/t_7eef000000000004/fork', async (route) => {
-      await page.evaluate(() => { window.rows = [{ id: 't_c09e000000000006', title: 'Reefing course', done: 0, total: 4, updatedAt: 9 }, ...window.rows]; });
+      await page.evaluate(() => { window.rows = [{ id: 't_c09e000000000006', title: 'Reefing course', parent: null, depth: 0, done: 0, total: 4, loops: false }, ...window.rows]; });
       await route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': origin, 'access-control-allow-credentials': 'true' }, body: JSON.stringify({ data: { id: 't_c09e000000000006' } }) });
     });
     await attachATree(page);
@@ -325,7 +340,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.locator('.st-board-tree-picker .is-blocked').waitFor({ state: 'detached' });
     await listed(page);
     assert.deepEqual(await picker(page), {
-      title: 'Attach a tree', context: 'For Learn to sail · 4 trees', rows: ['○ Reefing course · 0 of 4 done', '○ Learn to sail · 3 of 8 done', '● Reading list · 12 of 12 done', '○ Untitled roadmap · No steps'],
+      title: 'Attach a tree', context: 'For Learn to sail · 5 trees', rows: ['○ Reefing course · 0 of 4 done', '○ Learn to sail · 3 of 8 done', '● Reading list · 12 of 12 done', '○ My year · 3 of 6 done · This tree', '○ Untitled roadmap · No steps'],
       lines: ['Your Done mark is set aside while it opens a tree.'], said: [], fork: FORK_LINE, commit: ['Attach'],
     });
     assert.equal(await page.getByLabel('Find a tree').inputValue(), '');
@@ -337,6 +352,110 @@ for (const viewport of [DESKTOP, PHONE]) {
       `roadmap_tree_attach {"step":"fork","band":"${band}","view":"board","place":"account"}`,
     ]);
     assert.deepEqual(await reports(page), []);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  });
+}
+
+// My year as a subtree of My life, with subtrees of its own, and the trees around it: what a step of My year may open, the
+// trees it is reached from among them, as loops (58.01–58.04).
+const nestedTrees = () => [
+  topTree('t_life', 'My life', 1, 2, true),
+  { id: 't_year', title: 'My year', parent: { tree: 't_life', step: 'year' }, depth: 1, done: 3, total: 6, loops: true },
+  { id: 't_rig', title: 'Rig the boat', parent: { tree: 't_year', step: 'coast' }, depth: 2, done: 2, total: 5, loops: false },
+  { id: 't_trip', title: 'Plan a coast trip', parent: { tree: 't_year', step: 'maya' }, depth: 2, done: 0, total: 0, loops: false },
+  topTree('t_holidays', 'Holidays', 0, 3, true),
+  topTree('t_work', 'Work', 1, 5),
+  { id: 't_budget', title: 'Sail training budget', parent: { tree: 't_work', step: 'budget' }, depth: 1, done: 1, total: 3, loops: false },
+  topTree('t_read', 'Reading list', 12, 12),
+];
+
+for (const viewport of [DESKTOP, PHONE]) {
+  const band = viewport === PHONE ? 'phone' : 'desktop';
+
+  test(`${band}: the picker folds each tree’s subtrees under a chevron, dims the trees that would close a loop with how, keeps their subtrees choosable and attaches a subtree`, async () => {
+    const errors = [];
+    const page = await openStep(viewport, { rows: nestedTrees(), completed: ['plan'] }, errors);
+    await attachATree(page);
+    await listed(page);
+    const chevron = (title) => page.getByRole('button', { name: `Subtrees of ${title}`, exact: true });
+
+    assert.deepEqual({ context: (await picker(page)).context, rows: (await picker(page)).rows, size: (await chevron('My life').boundingBox()).width }, {
+      context: 'For Learn to sail · 4 trees',
+      rows: ['▸ ○ My life · 1 of 2 done · Holds this tree', '○ Holidays · 0 of 3 done · Opens this tree', '▸ ○ Work · 1 of 5 done', '○ Reading list · 12 of 12 done'],
+      size: band === 'phone' ? 44 : 24,
+    });
+    await chevron('My life').click();
+    await chevron('My year').click();
+    await page.getByRole('radio', { name: /Holidays/ }).click({ force: true });
+    assert.deepEqual({ rows: (await picker(page)).rows, marks: await page.locator('.st-tree-picker-mark').count(), commit: (await picker(page)).commit }, {
+      rows: ['▾ ○ My life · 1 of 2 done · Holds this tree', '  ▾ ○ My year · 3 of 6 done · This tree', '    ○ Rig the boat · 2 of 5 done',
+        '    ○ Plan a coast trip · No steps yet', '○ Holidays · 0 of 3 done · Opens this tree', '▸ ○ Work · 1 of 5 done', '○ Reading list · 12 of 12 done'],
+      marks: 3, commit: ['Attach (disabled)'],
+    }, 'a dimmed tree opens to its subtrees and takes no choice');
+
+    await page.getByRole('radio', { name: /Rig the boat/ }).click();
+    await page.getByRole('radio', { name: /Work/ }).focus();
+    await page.keyboard.press('ArrowRight');
+    assert.deepEqual((await picker(page)).rows.slice(-3), ['▾ ○ Work · 1 of 5 done', '  ○ Sail training budget · 1 of 3 done', '○ Reading list · 12 of 12 done'], '→ opens a tree');
+    await page.keyboard.press('ArrowLeft');
+    assert.deepEqual((await picker(page)).rows.slice(-2), ['▸ ○ Work · 1 of 5 done', '○ Reading list · 12 of 12 done'], '← closes it');
+
+    await page.getByLabel('Find a tree').fill('boat');
+    assert.deepEqual({ context: (await picker(page)).context, rows: (await picker(page)).rows }, { context: 'For Learn to sail · 1 match',
+      rows: ['▾ ○ My life · 1 of 2 done · Holds this tree', '  ▾ ○ My year · 3 of 6 done · This tree', '    ● Rig the boat · 2 of 5 done'] });
+    await page.getByLabel('Find a tree').fill('budget');
+    assert.deepEqual((await picker(page)).rows, ['▾ ○ Work · 1 of 5 done', '  ○ Sail training budget · 1 of 3 done']);
+    await page.getByLabel('Find a tree').fill('');
+    assert.deepEqual((await picker(page)).rows.slice(0, 3), ['▾ ○ My life · 1 of 2 done · Holds this tree', '  ▾ ○ My year · 3 of 6 done · This tree', '    ● Rig the boat · 2 of 5 done'],
+      'the list opens again to the tree chosen');
+
+    await page.getByRole('button', { name: 'Attach', exact: true }).click();
+    await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
+    assert.deepEqual(await calls(page), ['list t_year', 'set sail t_rig subtree']);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  });
+}
+
+for (const viewport of [DESKTOP, PHONE]) {
+  const band = viewport === PHONE ? 'phone' : 'desktop';
+
+  test(`${band}: a pasted address of the person’s own tree that would close a loop chooses nothing: its dimmed row is shown under its trees and focused with its reason`, async () => {
+    const errors = [];
+    const rows = [
+      topTree('t_3a2b000000000006', 'Work', 1, 5),
+      { id: 't_b0d9000000000007', title: 'Sail training budget', parent: { tree: 't_3a2b000000000006', step: 'budget' }, depth: 1, done: 1, total: 3, loops: true },
+      topTree('t_year', 'My year', 3, 6, true),
+      topTree('t_read', 'Reading list', 12, 12),
+    ];
+    const page = await openStep(viewport, { rows }, errors);
+    await attachATree(page);
+    await listed(page);
+    await page.getByRole('radio', { name: /Reading list/ }).click();
+    const field = page.getByLabel('Find a tree');
+    await field.evaluate((input) => input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true })));
+    await field.fill(`${origin}/t/t_b0d9000000000007`);
+    await page.waitForFunction(() => (window.events ?? []).some((line) => line.includes('"step":"paste"')));
+    const focusedRow = () => page.evaluate(() => {
+      const row = document.activeElement;
+      return `${row.dataset.treeId} · ${document.getElementById(row.getAttribute('aria-describedby'))?.textContent}`;
+    });
+
+    assert.deepEqual({ ...await picker(page), focused: await focusedRow() }, {
+      title: 'Attach a tree', context: 'For Learn to sail · 1 match',
+      rows: ['▾ ○ Work · 1 of 5 done', '  ○ Sail training budget · 1 of 3 done · Opens this tree'],
+      lines: ['Your Done mark is set aside while it opens a tree.'], said: [], fork: FORK_LINE, commit: ['Attach (disabled)'],
+      focused: 't_b0d9000000000007 · Opens this tree',
+    });
+    await field.fill('');
+    assert.deepEqual({ rows: (await picker(page)).rows, commit: (await picker(page)).commit }, {
+      rows: ['▸ ○ Work · 1 of 5 done', '○ My year · 3 of 6 done · This tree', '● Reading list · 12 of 12 done'], commit: ['Attach'],
+    });
+    assert.deepEqual(await events(page), [
+      `roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`,
+      `roadmap_tree_attach {"step":"paste","outcome":"own","band":"${band}","view":"board","place":"account"}`,
+    ]);
     assert.deepEqual(errors, []);
     await page.context().close();
   });
@@ -365,19 +484,20 @@ test('Find a tree narrows by title, / reaches it, the arrows walk the rows, and 
   });
   await page.locator('.st-board-picker-empty').getByRole('button', { name: 'Clear search' }).click();
   assert.equal(await focused(page), 'Find a tree');
-  assert.deepEqual((await picker(page)).rows, ['○ Learn to sail · 3 of 8 done', '● Reading list · 12 of 12 done', '○ Untitled roadmap · No steps']);
+  assert.deepEqual((await picker(page)).rows, ['○ Learn to sail · 3 of 8 done', '● Reading list · 12 of 12 done', '○ My year · 3 of 6 done · This tree', '○ Untitled roadmap · No steps']);
   assert.deepEqual(errors, []);
   await page.context().close();
 });
 
-test('the person owns no other tree: the picker says so, Attach stays disabled and the fork line stays', async () => {
+test('the person owns no other tree: the picker shows the one the step stands in, dimmed, says so, Attach stays disabled and the fork line stays', async () => {
   const errors = [];
-  const page = await openStep(DESKTOP, { rows: [{ id: 't_year', title: 'My year', done: 3, total: 6, updatedAt: 3 }] }, errors);
+  const page = await openStep(DESKTOP, { rows: [topTree('t_year', 'My year', 3, 6, true)] }, errors);
   await attachATree(page);
   await page.locator('.st-board-tree-picker-line').waitFor();
 
   assert.deepEqual(await picker(page), {
-    title: 'Attach a tree', context: 'For Learn to sail', rows: [], lines: ['You have no other trees yet.'], said: [], fork: FORK_LINE, commit: ['Attach (disabled)'],
+    title: 'Attach a tree', context: 'For Learn to sail · 1 tree', rows: ['○ My year · 3 of 6 done · This tree'], lines: ['You have no other trees yet.'], said: [], fork: FORK_LINE,
+    commit: ['Attach (disabled)'],
   });
   assert.deepEqual(errors, []);
   await page.context().close();
@@ -394,7 +514,7 @@ test('a list that could not be loaded says so with Try again, never the empty st
     title: 'Attach a tree', context: 'For Learn to sail', rows: [], lines: [], said: ['Couldn’t load your trees'], fork: FORK_LINE, commit: ['Attach (disabled)'],
   });
   await page.getByRole('button', { name: 'Try again' }).click();
-  await page.waitForFunction(() => window.calls.filter((line) => line === 'list').length === 2);
+  await page.waitForFunction(() => window.calls.filter((line) => line === 'list t_year').length === 2);
   assert.deepEqual((await picker(page)).said, ['Couldn’t load your trees']);
   await page.getByRole('button', { name: 'Try again' }).click();
   await listed(page);
@@ -454,7 +574,7 @@ test('a pasted address that names no roadmap the person can read says so, and At
   await page.getByRole('button', { name: 'Try again' }).click();
   await page.locator('.st-board-tree-picker-line').waitFor();
   assert.deepEqual((await picker(page)).lines, ['No roadmap you can read is at that address.']);
-  assert.deepEqual(await calls(page), ['list', 'read t_0000000000000007', 'read t_d000000000000008', 'read t_d000000000000008']);
+  assert.deepEqual(await calls(page), ['list t_year', 'read t_0000000000000007', 'read t_d000000000000008', 'read t_d000000000000008']);
   assert.deepEqual((await events(page)).slice(1), [
     'roadmap_tree_attach {"step":"paste","outcome":"unreadable","band":"desktop","view":"board","place":"account"}',
     'roadmap_tree_attach {"step":"retry","read":"paste","band":"desktop","view":"board","place":"account"}',
@@ -491,21 +611,21 @@ test('only this app’s address or a tree id is read: other text filters and ask
     await field.fill(text);
     await page.clock.runFor(450);
   }
-  assert.deepEqual(await calls(page), ['list']);
+  assert.deepEqual(await calls(page), ['list t_year']);
 
   await field.fill('');
   await field.click();
   await page.keyboard.type(`${origin}/t/t_7eef000000000004`);
   await pause();
   await page.clock.runFor(250);
-  assert.deepEqual(await calls(page), ['list'], 'nothing is read before the field has been still for 300 ms');
+  assert.deepEqual(await calls(page), ['list t_year'], 'nothing is read before the field has been still for 300 ms');
   assert.equal(await advanceUntil(blocked), true);
-  assert.deepEqual(await calls(page), ['list', 'read t_7eef000000000004']);
+  assert.deepEqual(await calls(page), ['list t_year', 'read t_7eef000000000004']);
 
   await field.fill('');
   await field.fill('t_7eef000000000004');
   assert.equal(await advanceUntil(blocked), true);
-  assert.deepEqual(await calls(page), ['list', 'read t_7eef000000000004'], 'an address seen before is not read again');
+  assert.deepEqual(await calls(page), ['list t_year', 'read t_7eef000000000004'], 'an address seen before is not read again');
 
   await field.fill('');
   await field.evaluate((input) => input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true })));
@@ -533,7 +653,7 @@ for (const viewport of [DESKTOP, PHONE]) {
     await page.waitForTimeout(600);
 
     assert.deepEqual({ calls: await calls(page), step: await page.locator('.st-board-step-layer').count(), count: (await treeSection(page)).count },
-      { calls: ['list', 'set sail t_sail'], step: 1, count: '3 of 8 done' });
+      { calls: ['list t_year', 'set sail t_sail'], step: 1, count: '3 of 8 done' });
     await page.getByRole('button', { name: 'Open tree', exact: true }).click();
     assert.deepEqual((await calls(page)).at(-1), 'tree sail step', 'a single press after the double one acts as ever');
     assert.deepEqual(errors, []);
@@ -568,7 +688,7 @@ test('an attach the session would not take leaves the picker open for another tr
   await page.evaluate(() => { window.setRefused = false; });
   await page.getByRole('button', { name: 'Attach', exact: true }).click();
   await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-  assert.deepEqual(await calls(page), ['list', 'set sail t_sail', 'set sail t_sail']);
+  assert.deepEqual(await calls(page), ['list t_year', 'set sail t_sail', 'set sail t_sail']);
   assert.deepEqual(errors, []);
   await page.context().close();
 });
@@ -611,12 +731,13 @@ test('nobody but the holder attaches, changes or detaches a tree; the meta line 
 });
 
 const deviceTrees = () => [
-  { id: 't_sail', title: 'Learn to sail', done: 3, total: 8 },
-  { id: 't_7ead000000000002', title: 'Reading list', done: 12, total: 12 },
-  { id: 't_c0a5700000000003', title: 'Coast trip', done: 0, total: 5 },
-  { id: 't_year', title: 'My year', done: 1, total: 4 },
+  topTree('t_sail', 'Learn to sail', 3, 8),
+  topTree('t_7ead000000000002', 'Reading list', 12, 12),
+  topTree('t_c0a5700000000003', 'Coast trip', 0, 5),
+  topTree('t_year', 'My year', 1, 4, true),
 ];
-const DEVICE_ROWS = ['○ Learn to sail · 3 of 8 done · on this device', '○ Reading list · 12 of 12 done · on this device', '○ Coast trip · 0 of 5 done · on this device'];
+const DEVICE_ROWS = ['○ Learn to sail · 3 of 8 done · on this device', '○ Reading list · 12 of 12 done · on this device', '○ Coast trip · 0 of 5 done · on this device',
+  '○ My year · 1 of 4 done · on this device · This tree'];
 
 for (const viewport of [DESKTOP, PHONE]) {
   const band = viewport === PHONE ? 'phone' : 'desktop';
@@ -628,13 +749,13 @@ for (const viewport of [DESKTOP, PHONE]) {
     await listed(page);
 
     assert.deepEqual(await picker(page), {
-      title: 'Attach a tree', context: 'For Learn to sail · 3 trees on this device', rows: DEVICE_ROWS, lines: [], said: [],
+      title: 'Attach a tree', context: 'For Learn to sail · 4 trees on this device', rows: DEVICE_ROWS, lines: [], said: [],
       fork: ['Counted on this device. Sign in to keep trees or fork one.'], commit: ['Attach (disabled)'],
     });
     await page.getByRole('radio', { name: /Coast trip/ }).click();
     await page.getByRole('button', { name: 'Attach', exact: true }).click();
     await page.locator('.st-board-tree-picker').waitFor({ state: 'detached' });
-    assert.deepEqual(await calls(page), ['list', 'set sail t_c0a5700000000003']);
+    assert.deepEqual(await calls(page), ['list t_year', 'set sail t_c0a5700000000003']);
     assert.deepEqual(await events(page), [`roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"device"}`]);
     assert.deepEqual(errors, []);
     await page.context().close();
@@ -657,7 +778,7 @@ test('on the device an address names one of its trees, or none the picker can us
   assert.deepEqual(await picker(page), {
     title: 'Attach a tree', context: 'For Learn to sail · 0 matches', rows: [], lines: ['No roadmap you can read is at that address.'], said: [], fork: [], commit: ['Attach (disabled)'],
   });
-  assert.deepEqual(await calls(page), ['list', 'read t_5e7e700000000009']);
+  assert.deepEqual(await calls(page), ['list t_year', 'read t_5e7e700000000009']);
   assert.deepEqual((await events(page)).slice(1), [
     'roadmap_tree_attach {"step":"paste","outcome":"own","band":"desktop","view":"board","place":"device"}',
     'roadmap_tree_attach {"step":"paste","outcome":"unreadable","band":"desktop","view":"board","place":"device"}',
@@ -680,7 +801,7 @@ test('on the device, a list the copy could not answer could not be loaded, with 
   await page.getByRole('button', { name: 'Try again' }).click();
   await listed(page);
   assert.deepEqual((await picker(page)).rows, DEVICE_ROWS);
-  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list', 'list'], reports: ['roadmap-tree-picker-load {"read":"list","reason":"network"}'] });
+  assert.deepEqual({ calls: await calls(page), reports: await reports(page) }, { calls: ['list t_year', 'list t_year'], reports: ['roadmap-tree-picker-load {"read":"list","reason":"network"}'] });
   assert.deepEqual(errors, []);
   await page.context().close();
 });
@@ -698,7 +819,7 @@ test('a picker open as the room’s trees move from the device to the account re
   assert.deepEqual((await picker(page)).rows, SAIL_ROWS);
   await page.getByLabel('Find a tree').fill(`${origin}/t/t_7ead000000000002`);
   await page.waitForFunction(() => (window.events ?? []).some((line) => line.includes('"outcome":"own"')));
-  assert.deepEqual({ rows: (await picker(page)).rows, calls: await calls(page) }, { rows: ['● Reading list · 12 of 12 done'], calls: ['list', 'list'] });
+  assert.deepEqual({ rows: (await picker(page)).rows, calls: await calls(page) }, { rows: ['● Reading list · 12 of 12 done'], calls: ['list t_year', 'list t_year'] });
   assert.deepEqual(errors, []);
   await page.context().close();
 });

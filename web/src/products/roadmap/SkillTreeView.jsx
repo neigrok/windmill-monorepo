@@ -32,7 +32,6 @@ import { t } from './i18n/index.js';
 import { hashWithStep, useStepAddress } from './step/stepAddress.js';
 import { useBoardActs } from './board/useBoardActs.js';
 import { roomHashOf } from './coach/coachAddress.js';
-import { COACH_ON } from './coach/coachSwitch.js';
 import { RoomCoach } from './coach/RoomCoach.jsx';
 import { useRoomCoach } from './coach/useRoomCoach.js';
 import { useRoomProposals } from './coach/proposal/useRoomProposals.jsx';
@@ -298,7 +297,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const treeActs = holder !== null && syncSession?.ready ? {
     view: boardActive ? 'board' : 'graph',
     trees: holder.place === 'device' ? { place: 'device', signedIn: status === 'signed-in', ...load.heldTrees } : { place: 'account', ...load.heldTrees },
-    set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? ''),
+    set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? '', chosen?.parent ? 'subtree' : 'root'),
   } : null;
   // Coming back from a step's tree lands on that step once the roadmap and its view stand: selected and in view on either one.
   const landedRef = useRef(false);
@@ -340,9 +339,9 @@ export function SkillTreeView({ treeId, demo = false }) {
   const inlineEditor = useInlineStepEditor({ treeId, tree: boardTree, owner, loading, readAuthority: readEditAuthority,
     acts: boardActs, legend, completed, stepId: stepAddress.id });
   const shownDetailId = detailId !== null && boardTree?.nodesById.has(detailId) ? detailId : null;
-  // Coach, where the switch has it: for an owner, and reading alone for a reader. The demo has none.
-  const coach = useRoomCoach(COACH_ON && !demo ? { treeId, tree: boardTree, progress, owner, ready: !loading && Boolean(boardTree), band: breakpoint,
-    handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor } : null);
+  // Coach: for an owner, and reading alone for a reader. The demo has none.
+  const coach = useRoomCoach(demo ? null : { treeId, tree: boardTree, progress, owner, ready: !loading && Boolean(boardTree), band: breakpoint,
+    handles: room, rootRef, held: boardHeld, emit, showToast, openStep: (id) => stepAddress.open(id, 'link'), listTrees: load.listTrees, signIn: openSignInDoor });
   // A proposal's card, its Preview over the Board or the Graph and its review: while Preview stands the room takes no edit.
   const proposals = useRoomProposals(coach, { scene, engine: structure.layoutRef.current?.engine ?? null, leaveStep: () => { if (shownDetailId !== null) stepPage.close(); } });
   const newStepFromBoard = useCallback((door = 'verbs', opener = document.activeElement) => {
@@ -384,7 +383,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees });
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
     canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,

@@ -25,7 +25,8 @@ export const StepCard = React.memo(function StepCard({ card, selected = false, a
   }[mark];
   const reason = reasonLine(card);
   const kind = hueOf(card.step.color);
-  const pill = card.opening && treeLine(card.opening, card.opening.titleBeside(card.step));
+  const led = card.opening?.leadBeside(card.step);
+  const pill = card.opening && treeLine(card.opening, led.lead, led.home);
   const leads = Boolean(pill && openTree) && card.opening.leads;
   const cardButton = (
     <button

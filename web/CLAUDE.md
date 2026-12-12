@@ -408,7 +408,7 @@ Product preparations run before networking; occupied rooms pin Add/Discard, and 
 Keep/Discard after the bounded flush. A product's `signOutNotice()` adds a line to the sign-out question, with a download
 of what signing out discards from the tab, and its `forgetDevice` drops it; no product offers one. A product's
 `sync.signOutBegins(engine)` runs before the engine sends what the device holds, while the account's replica still takes
-a write: gym's Coach ends its running turn there, and roadmap's where it is on (`coach/coachSwitch.js`). Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
+a write: gym's Coach and roadmap's end their running turns there. Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
 device rows the finished sign-out takes from the account's replica (`finishSignOut`'s `forgetDeviceRows`), in the write
 that finishes it, so a sign-out cancelled or failed keeps them: gym's Coach names its mark and its pictures, and roadmap's its own. A product's
 `sync.seatWillChange(engine)` runs before the seat changes: before a sign-in binds the device to an account (one the
@@ -449,8 +449,8 @@ as it hides never waits on the handler. Bounded network navigation falls back to
 Server features name their connection requirement in the offline state.
 
 Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount, modules }` entries;
-`modules` names the source files the session may load on every page under any build switch, whose copy the boot
-preloads: the boot reads the registry in Node, where a build switch always reads off.
+`modules` names the source files the session may load on every page, whose copy the boot preloads: the boot reads the
+registry in Node.
 `ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. A scope is pending
 until a usable engine holder resolves, ready for that owner, or changing while committed cleanup is fenced.
 Replacement and committed cleanup advance the epoch before invalidating product memory and publishing account
