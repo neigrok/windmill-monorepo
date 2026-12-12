@@ -1,0 +1,1383 @@
+[
+  {
+    "name": "a folder holds the roots filed in it, newest first as the list orders them, and a root filed in none is in no folder",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 300,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000003",
+          "own": true,
+          "meta": {
+            "title": "Piano",
+            "guide": ""
+          },
+          "updatedAt": 200
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "Ship it."
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "Ship it.",
+        "roadmaps": [
+          "t_0000000000000002",
+          "t_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a root filed in a folder that stands is in it",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 300,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000003",
+          "own": true,
+          "meta": {
+            "title": "Piano",
+            "guide": ""
+          },
+          "updatedAt": 200
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ],
+      "tree": "t_0000000000000001"
+    },
+    "expect": "f_0000000000000001"
+  },
+  {
+    "name": "a root filed in no folder is in none",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 300,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000003",
+          "own": true,
+          "meta": {
+            "title": "Piano",
+            "guide": ""
+          },
+          "updatedAt": 200
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ],
+      "tree": "t_0000000000000003"
+    },
+    "expect": null
+  },
+  {
+    "name": "a subtree is where its root is: the folder its own record names is not read",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001",
+          "nodes": [
+            {
+              "id": "n1",
+              "label": "Ownership"
+            }
+          ]
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "parent": {
+            "tree": "t_0000000000000001",
+            "step": "n1"
+          },
+          "meta": {
+            "title": "",
+            "guide": "",
+            "root": "t_0000000000000001",
+            "depth": 1
+          },
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": ""
+        }
+      ],
+      "tree": "t_0000000000000002"
+    },
+    "expect": "f_0000000000000001"
+  },
+  {
+    "name": "a subtree is never a roadmap of a folder, not even of one its own record names",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001",
+          "nodes": [
+            {
+              "id": "n1",
+              "label": "Ownership"
+            }
+          ]
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "parent": {
+            "tree": "t_0000000000000001",
+            "step": "n1"
+          },
+          "meta": {
+            "title": "",
+            "guide": "",
+            "root": "t_0000000000000001",
+            "depth": 1
+          },
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000002",
+        "name": "Play",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "",
+        "roadmaps": [
+          "t_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a root filed in a deleted folder is in no folder, and the deleted folder is not listed",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": false,
+          "name": "Work",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "a root filed in a deleted folder reads as in none",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": false,
+          "name": "Work",
+          "guide": ""
+        }
+      ],
+      "tree": "t_0000000000000001"
+    },
+    "expect": null
+  },
+  {
+    "name": "a root filed in a folder the device holds no record of reads as in none",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000004"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ],
+      "tree": "t_0000000000000001"
+    },
+    "expect": null
+  },
+  {
+    "name": "a root that does not stand, read without its meta, is in no folder",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": null,
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "",
+        "roadmaps": []
+      }
+    ]
+  },
+  {
+    "name": "a folder with no roadmap in it is listed",
+    "input": {
+      "operation": "folders",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "",
+        "roadmaps": []
+      }
+    ]
+  },
+  {
+    "name": "folders are listed by name in byte order, capitals first, a shared name by id",
+    "input": {
+      "operation": "folders",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000004",
+          "present": true,
+          "name": "beta",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "alpha",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Alpha",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Alpha",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Alpha",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000002",
+        "name": "Alpha",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000003",
+        "name": "alpha",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000004",
+        "name": "beta",
+        "guide": "",
+        "roadmaps": []
+      }
+    ]
+  },
+  {
+    "name": "the guide of the folder a roadmap is filed in comes first, beside the eight nearest roadmaps' guides; a folder of a roadmap above it is not read",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "C0",
+          "own": true,
+          "meta": {
+            "title": "C0",
+            "guide": "C0"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C1"
+            }
+          ]
+        },
+        {
+          "id": "C1",
+          "own": true,
+          "meta": {
+            "title": "C1",
+            "guide": "C1"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C2"
+            }
+          ]
+        },
+        {
+          "id": "C2",
+          "own": true,
+          "meta": {
+            "title": "C2",
+            "guide": "C2"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C3"
+            }
+          ],
+          "folder": "f_0000000000000002"
+        },
+        {
+          "id": "C3",
+          "own": true,
+          "meta": {
+            "title": "C3",
+            "guide": "C3"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C4"
+            }
+          ]
+        },
+        {
+          "id": "C4",
+          "own": true,
+          "meta": {
+            "title": "C4",
+            "guide": "C4"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C5"
+            }
+          ]
+        },
+        {
+          "id": "C5",
+          "own": true,
+          "meta": {
+            "title": "C5",
+            "guide": "C5"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C6"
+            }
+          ]
+        },
+        {
+          "id": "C6",
+          "own": true,
+          "meta": {
+            "title": "C6",
+            "guide": "C6"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C7"
+            }
+          ]
+        },
+        {
+          "id": "C7",
+          "own": true,
+          "meta": {
+            "title": "C7",
+            "guide": "C7"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C8"
+            }
+          ]
+        },
+        {
+          "id": "C8",
+          "own": true,
+          "meta": {
+            "title": "C8",
+            "guide": "C8"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C9"
+            }
+          ]
+        },
+        {
+          "id": "C9",
+          "own": true,
+          "meta": {
+            "title": "C9",
+            "guide": "C9"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [],
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "Ship weekly."
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": "Rest."
+        }
+      ],
+      "tree": "C9"
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000001",
+        "title": "Work",
+        "text": "Ship weekly.",
+        "own": true
+      },
+      {
+        "tree": "C2",
+        "title": "C2",
+        "text": "C2",
+        "own": true
+      },
+      {
+        "tree": "C3",
+        "title": "C3",
+        "text": "C3",
+        "own": true
+      },
+      {
+        "tree": "C4",
+        "title": "C4",
+        "text": "C4",
+        "own": true
+      },
+      {
+        "tree": "C5",
+        "title": "C5",
+        "text": "C5",
+        "own": true
+      },
+      {
+        "tree": "C6",
+        "title": "C6",
+        "text": "C6",
+        "own": true
+      },
+      {
+        "tree": "C7",
+        "title": "C7",
+        "text": "C7",
+        "own": true
+      },
+      {
+        "tree": "C8",
+        "title": "C8",
+        "text": "C8",
+        "own": true
+      },
+      {
+        "tree": "C9",
+        "title": "C9",
+        "text": "C9",
+        "own": true
+      }
+    ]
+  },
+  {
+    "name": "a folder with no guide gives none",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "C0",
+          "own": true,
+          "meta": {
+            "title": "C0",
+            "guide": "C0"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C1"
+            }
+          ]
+        },
+        {
+          "id": "C1",
+          "own": true,
+          "meta": {
+            "title": "C1",
+            "guide": "C1"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C2"
+            }
+          ]
+        },
+        {
+          "id": "C2",
+          "own": true,
+          "meta": {
+            "title": "C2",
+            "guide": "C2"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C3"
+            }
+          ],
+          "folder": "f_0000000000000002"
+        },
+        {
+          "id": "C3",
+          "own": true,
+          "meta": {
+            "title": "C3",
+            "guide": "C3"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C4"
+            }
+          ]
+        },
+        {
+          "id": "C4",
+          "own": true,
+          "meta": {
+            "title": "C4",
+            "guide": "C4"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C5"
+            }
+          ]
+        },
+        {
+          "id": "C5",
+          "own": true,
+          "meta": {
+            "title": "C5",
+            "guide": "C5"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C6"
+            }
+          ]
+        },
+        {
+          "id": "C6",
+          "own": true,
+          "meta": {
+            "title": "C6",
+            "guide": "C6"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C7"
+            }
+          ]
+        },
+        {
+          "id": "C7",
+          "own": true,
+          "meta": {
+            "title": "C7",
+            "guide": "C7"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C8"
+            }
+          ]
+        },
+        {
+          "id": "C8",
+          "own": true,
+          "meta": {
+            "title": "C8",
+            "guide": "C8"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C9"
+            }
+          ]
+        },
+        {
+          "id": "C9",
+          "own": true,
+          "meta": {
+            "title": "C9",
+            "guide": "C9"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [],
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": "Rest."
+        }
+      ],
+      "tree": "C9"
+    },
+    "expect": [
+      {
+        "tree": "C2",
+        "title": "C2",
+        "text": "C2",
+        "own": true
+      },
+      {
+        "tree": "C3",
+        "title": "C3",
+        "text": "C3",
+        "own": true
+      },
+      {
+        "tree": "C4",
+        "title": "C4",
+        "text": "C4",
+        "own": true
+      },
+      {
+        "tree": "C5",
+        "title": "C5",
+        "text": "C5",
+        "own": true
+      },
+      {
+        "tree": "C6",
+        "title": "C6",
+        "text": "C6",
+        "own": true
+      },
+      {
+        "tree": "C7",
+        "title": "C7",
+        "text": "C7",
+        "own": true
+      },
+      {
+        "tree": "C8",
+        "title": "C8",
+        "text": "C8",
+        "own": true
+      },
+      {
+        "tree": "C9",
+        "title": "C9",
+        "text": "C9",
+        "own": true
+      }
+    ]
+  },
+  {
+    "name": "a deleted folder gives no guide",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "C0",
+          "own": true,
+          "meta": {
+            "title": "C0",
+            "guide": "C0"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C1"
+            }
+          ]
+        },
+        {
+          "id": "C1",
+          "own": true,
+          "meta": {
+            "title": "C1",
+            "guide": "C1"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C2"
+            }
+          ]
+        },
+        {
+          "id": "C2",
+          "own": true,
+          "meta": {
+            "title": "C2",
+            "guide": "C2"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C3"
+            }
+          ],
+          "folder": "f_0000000000000002"
+        },
+        {
+          "id": "C3",
+          "own": true,
+          "meta": {
+            "title": "C3",
+            "guide": "C3"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C4"
+            }
+          ]
+        },
+        {
+          "id": "C4",
+          "own": true,
+          "meta": {
+            "title": "C4",
+            "guide": "C4"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C5"
+            }
+          ]
+        },
+        {
+          "id": "C5",
+          "own": true,
+          "meta": {
+            "title": "C5",
+            "guide": "C5"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C6"
+            }
+          ]
+        },
+        {
+          "id": "C6",
+          "own": true,
+          "meta": {
+            "title": "C6",
+            "guide": "C6"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C7"
+            }
+          ]
+        },
+        {
+          "id": "C7",
+          "own": true,
+          "meta": {
+            "title": "C7",
+            "guide": "C7"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C8"
+            }
+          ]
+        },
+        {
+          "id": "C8",
+          "own": true,
+          "meta": {
+            "title": "C8",
+            "guide": "C8"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [
+            {
+              "node": "p",
+              "present": true,
+              "opens": "C9"
+            }
+          ]
+        },
+        {
+          "id": "C9",
+          "own": true,
+          "meta": {
+            "title": "C9",
+            "guide": "C9"
+          },
+          "nodes": [
+            {
+              "id": "p",
+              "label": "p"
+            }
+          ],
+          "pointers": [],
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": false,
+          "name": "Work",
+          "guide": "Ship weekly."
+        }
+      ],
+      "tree": "C9"
+    },
+    "expect": [
+      {
+        "tree": "C2",
+        "title": "C2",
+        "text": "C2",
+        "own": true
+      },
+      {
+        "tree": "C3",
+        "title": "C3",
+        "text": "C3",
+        "own": true
+      },
+      {
+        "tree": "C4",
+        "title": "C4",
+        "text": "C4",
+        "own": true
+      },
+      {
+        "tree": "C5",
+        "title": "C5",
+        "text": "C5",
+        "own": true
+      },
+      {
+        "tree": "C6",
+        "title": "C6",
+        "text": "C6",
+        "own": true
+      },
+      {
+        "tree": "C7",
+        "title": "C7",
+        "text": "C7",
+        "own": true
+      },
+      {
+        "tree": "C8",
+        "title": "C8",
+        "text": "C8",
+        "own": true
+      },
+      {
+        "tree": "C9",
+        "title": "C9",
+        "text": "C9",
+        "own": true
+      }
+    ]
+  },
+  {
+    "name": "a subtree reads the guide of its root's folder first, and never the guide of a folder its own record names",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": "Learn Rust well"
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001",
+          "nodes": [
+            {
+              "id": "n1",
+              "label": "Ownership"
+            }
+          ]
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "parent": {
+            "tree": "t_0000000000000001",
+            "step": "n1"
+          },
+          "meta": {
+            "title": "",
+            "guide": "Own it",
+            "root": "t_0000000000000001",
+            "depth": 1
+          },
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "Ship weekly."
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": "Rest."
+        }
+      ],
+      "tree": "t_0000000000000002"
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000001",
+        "title": "Work",
+        "text": "Ship weekly.",
+        "own": true
+      },
+      {
+        "tree": "t_0000000000000001",
+        "title": "Rust",
+        "text": "Learn Rust well",
+        "own": true
+      },
+      {
+        "tree": "t_0000000000000002",
+        "title": "Ownership",
+        "text": "Own it",
+        "own": true
+      }
+    ]
+  }
+]
