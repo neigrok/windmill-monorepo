@@ -181,10 +181,10 @@ impl LiveClient {
                             }
                             Some("session.created") => {}
                             Some("error") => {
-                                return Err(ProviderFailure::new(
+                                return Err(ProviderFailure::error_event(
+                                    &value,
                                     FailureCode::ProviderUnavailable,
                                     Certainty::Unconsumed,
-                                    FailureKind::ProviderError,
                                 ));
                             }
                             _ => return Err(ProviderFailure::protocol()),
@@ -347,6 +347,39 @@ impl LiveSession {
     }
 }
 
+// OpenAI's codes for a key it refuses and for an account that cannot pay; any other billing code keeps the type `insufficient_quota`.
+const KEY_OR_ACCOUNT_CODES: [&str; 7] = [
+    "invalid_api_key",
+    "insufficient_quota",
+    "credit_balance_exhausted",
+    "api_key_spend_limit_exceeded",
+    "project_spend_limit_exceeded",
+    "organization_spend_limit_exceeded",
+    "organization_usage_limit_exceeded",
+];
+
+impl ProviderFailure {
+    fn error_event(event: &Value, code: FailureCode, certainty: Certainty) -> Self {
+        let error = &event["error"];
+        let key_account_fault = error["type"] == "insufficient_quota"
+            || error["code"]
+                .as_str()
+                .is_some_and(|code| KEY_OR_ACCOUNT_CODES.contains(&code));
+        Self {
+            key_account_fault,
+            ..Self::new(
+                code,
+                certainty,
+                if key_account_fault {
+                    FailureKind::KeyOrAccount
+                } else {
+                    FailureKind::ProviderError
+                },
+            )
+        }
+    }
+}
+
 fn parse_event(value: Value) -> Result<Option<LiveEvent>, ProviderFailure> {
     let kind = value["type"]
         .as_str()
@@ -365,10 +398,10 @@ fn parse_event(value: Value) -> Result<Option<LiveEvent>, ProviderFailure> {
     if kind == "error" {
         return Ok(Some(LiveEvent::Failed {
             item_id: None,
-            failure: ProviderFailure::new(
+            failure: ProviderFailure::error_event(
+                &value,
                 FailureCode::ProviderFailed,
                 Certainty::Assumed,
-                FailureKind::ProviderError,
             ),
         }));
     }

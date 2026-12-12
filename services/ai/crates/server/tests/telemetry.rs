@@ -6,17 +6,19 @@ use ai_domain::{
 use ai_server::{
     doors::internal::{GRANT_CLOSE, GRANT_FUND, GRANT_REOPEN},
     ledger::database,
-    now,
+    now, public_router,
     telemetry::{self, Failure, LedgerOperation, ProviderHealth, Warning, report_events},
 };
 use ai_storage::Ledger;
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 use support::{
     Database,
     capture::{Captured, Keep},
 };
 use tokio::{net::TcpListener, sync::oneshot, task::JoinSet};
+use tokio_tungstenite::tungstenite::{Message, client::IntoClientRequest, http::header};
 
 #[test]
 fn a_provider_failing_three_calls_in_four_among_successes_warns_once_each_window_it_lasts() {
@@ -618,6 +620,309 @@ fn a_slow_statement_is_reported_by_its_own_operation_and_leaves_the_next_one_cle
                 Some("statement_timeout".to_owned())
             )]
         )
+    );
+}
+
+#[test]
+fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_and_its_other_errors_do_not()
+ {
+    let errors = [
+        json!({"type":"invalid_request_error","code":"invalid_api_key"}),
+        json!({"type":"insufficient_quota","code":"credit_balance_exhausted"}),
+        json!({"type":"insufficient_quota","code":"insufficient_quota"}),
+        json!({"type":"server_error","code":null}),
+        json!({"type":"invalid_request_error","code":"invalid_value"}),
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let disposable = runtime.block_on(Database::new());
+    let provider_listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let provider_address = provider_listener.local_addr().unwrap();
+    let played = errors.clone();
+    let provider = runtime.spawn(async move {
+        for error in played {
+            let (socket, _) = provider_listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            socket
+                .send(Message::Text(
+                    json!({"type":"error","event_id":"event_1","error":error})
+                        .to_string()
+                        .into(),
+                ))
+                .await
+                .unwrap();
+            let _ = socket.close(None).await;
+        }
+    });
+    let service = Arc::new(runtime.block_on(disposable.service(
+        support::policy(),
+        None,
+        Some(support::live_client(
+            format!("ws://{provider_address}/v1/realtime?intent=transcription"),
+            "fixture",
+        )),
+    )));
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = public_router(service.clone());
+    let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let pass = support::sign(
+        json!({"aud":"ai","env":"development","iat":support::NOW,"exp":support::NOW+600_000,"sub":{"account":"refused"},"plan":"one","ownerGrant":true,"client":"ios"}),
+    );
+    let sessions = errors
+        .iter()
+        .enumerate()
+        .map(|(index, error)| {
+            let mut failed = Value::Null;
+            let events = sentry::test::with_captured_events(|| {
+                failed = runtime.block_on(tokio::time::timeout(Duration::from_secs(10), async {
+                    let mut request = format!(
+                        "ws://{address}/v1/calls/a_session_the_provider_refused_{index}/transcription?label=talk"
+                    )
+                    .into_client_request()
+                    .unwrap();
+                    request.headers_mut().insert(
+                        header::AUTHORIZATION,
+                        format!("Bearer {pass}").parse().unwrap(),
+                    );
+                    request.headers_mut().insert(
+                        header::SEC_WEBSOCKET_PROTOCOL,
+                        "wm-live.v1".parse().unwrap(),
+                    );
+                    let (mut caller, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+                    async {
+                        loop {
+                            let message = caller.next().await.unwrap().unwrap();
+                            if message.is_text() {
+                                break serde_json::from_str::<Value>(message.to_text().unwrap())
+                                    .unwrap();
+                            }
+                        }
+                    }
+                    .await
+                }))
+                .expect("the session sent no message within ten seconds");
+            });
+            (
+                error["code"].clone(),
+                failed["code"].clone(),
+                events
+                    .iter()
+                    .filter(|event| event.message.as_deref() == Some("provider.transcription"))
+                    .map(|event| {
+                        (
+                            event.level,
+                            event
+                                .fingerprint
+                                .iter()
+                                .map(|part| part.to_string())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    server.abort();
+    runtime
+        .block_on(tokio::time::timeout(Duration::from_secs(10), provider))
+        .expect("the provider was not reached by every session within ten seconds")
+        .unwrap();
+    service.drain.cancel();
+    drop(service);
+    runtime.block_on(disposable.finish());
+    let credentials = vec![(
+        sentry::Level::Error,
+        vec![
+            "provider.transcription".to_owned(),
+            "provider_credentials".to_owned(),
+        ],
+    )];
+    assert_eq!(
+        sessions,
+        vec![
+            (
+                json!("invalid_api_key"),
+                json!("provider_unavailable"),
+                credentials.clone()
+            ),
+            (
+                json!("credit_balance_exhausted"),
+                json!("provider_unavailable"),
+                credentials.clone()
+            ),
+            (
+                json!("insufficient_quota"),
+                json!("provider_unavailable"),
+                credentials
+            ),
+            (Value::Null, json!("provider_unavailable"), vec![]),
+            (
+                json!("invalid_value"),
+                json!("provider_unavailable"),
+                vec![]
+            ),
+        ]
+    );
+}
+
+#[test]
+fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_credentials_and_its_other_errors_do_not()
+ {
+    let errors = [
+        json!({"type":"invalid_request_error","code":"invalid_api_key"}),
+        json!({"type":"server_error","code":null}),
+    ];
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let _context = runtime.enter();
+    let disposable = runtime.block_on(Database::new());
+    let provider_listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let provider_address = provider_listener.local_addr().unwrap();
+    let played = errors.clone();
+    let provider = runtime.spawn(async move {
+        for error in played {
+            let (socket, _) = provider_listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            loop {
+                let message = socket.next().await.unwrap().unwrap();
+                if !message.is_text() {
+                    continue;
+                }
+                let value: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+                if value["type"] == "session.update" {
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"session.updated","session":value["session"]})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                }
+                if value["type"] == "input_audio_buffer.append" {
+                    socket
+                        .send(Message::Text(
+                            json!({"type":"error","event_id":"event_1","error":error})
+                                .to_string()
+                                .into(),
+                        ))
+                        .await
+                        .unwrap();
+                    break;
+                }
+            }
+            // Dropped with no close frame, so the session's next read fails after the refusal.
+            drop(socket);
+        }
+    });
+    let service = Arc::new(runtime.block_on(disposable.service(
+        support::policy(),
+        None,
+        Some(support::live_client(
+            format!("ws://{provider_address}/v1/realtime?intent=transcription"),
+            "fixture",
+        )),
+    )));
+    let listener = runtime.block_on(TcpListener::bind("127.0.0.1:0")).unwrap();
+    let address = listener.local_addr().unwrap();
+    let router = public_router(service.clone());
+    let server = runtime.spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let pass = support::sign(
+        json!({"aud":"ai","env":"development","iat":support::NOW,"exp":support::NOW+600_000,"sub":{"account":"refused"},"plan":"one","ownerGrant":true,"client":"ios"}),
+    );
+    let sessions = errors
+        .iter()
+        .enumerate()
+        .map(|(index, error)| {
+            let mut failed = Value::Null;
+            let events = sentry::test::with_captured_events(|| {
+                failed = runtime.block_on(tokio::time::timeout(Duration::from_secs(10), async {
+                    let mut request = format!(
+                        "ws://{address}/v1/calls/a_session_refused_after_it_opened_{index}/transcription?label=talk"
+                    )
+                    .into_client_request()
+                    .unwrap();
+                    request.headers_mut().insert(
+                        header::AUTHORIZATION,
+                        format!("Bearer {pass}").parse().unwrap(),
+                    );
+                    request.headers_mut().insert(
+                        header::SEC_WEBSOCKET_PROTOCOL,
+                        "wm-live.v1".parse().unwrap(),
+                    );
+                    let (mut caller, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+                    async {
+                        loop {
+                            let message = caller.next().await.unwrap().unwrap();
+                            if !message.is_text() {
+                                continue;
+                            }
+                            let value: Value =
+                                serde_json::from_str(message.to_text().unwrap()).unwrap();
+                            if value["type"] != "started" {
+                                break value;
+                            }
+                            caller
+                                .send(Message::Binary(vec![0; 48000].into()))
+                                .await
+                                .unwrap();
+                        }
+                    }
+                    .await
+                }))
+                .expect("the session sent no terminal within ten seconds");
+            });
+            (
+                error["code"].clone(),
+                failed["code"].clone(),
+                events
+                    .iter()
+                    .filter(|event| event.message.as_deref() == Some("provider.transcription"))
+                    .map(|event| {
+                        (
+                            event.level,
+                            event
+                                .fingerprint
+                                .iter()
+                                .map(|part| part.to_string())
+                                .collect::<Vec<_>>(),
+                        )
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect::<Vec<_>>();
+    server.abort();
+    runtime
+        .block_on(tokio::time::timeout(Duration::from_secs(10), provider))
+        .expect("the provider was not reached by every session within ten seconds")
+        .unwrap();
+    service.drain.cancel();
+    drop(service);
+    runtime.block_on(disposable.finish());
+    assert_eq!(
+        sessions,
+        vec![
+            (
+                json!("invalid_api_key"),
+                json!("provider_failed"),
+                vec![(
+                    sentry::Level::Error,
+                    vec![
+                        "provider.transcription".to_owned(),
+                        "provider_credentials".to_owned(),
+                    ],
+                )]
+            ),
+            (Value::Null, json!("provider_failed"), vec![]),
+        ]
     );
 }
 

@@ -1042,6 +1042,15 @@ Transcription, as the provider documents it:
   table names. Audio is appended as it arrives and a turn is finished by a commit. The model detects
   no turns itself. Text arrives while audio is still being appended, and a turn's final transcript
   after its commit; final transcripts of different turns may arrive out of order.
+- The provider accepts the session whatever the key and refuses a key, or an account that cannot
+  pay, with an `error` event (seen with an invalid key on 2026-12-12; codes from its
+  [error codes](https://developers.openai.com/api/docs/guides/error-codes)): code `invalid_api_key`,
+  `insufficient_quota`, `credit_balance_exhausted`, or a key's, project's or organization's spend
+  limit or the organization's usage limit, or type `insufficient_quota`. Refused so at the open, the
+  session ends `unconsumed` as `provider_unavailable` and is reported at once as
+  `provider_credentials`, since the key or the account is at fault. Refused so once the session is
+  open, it ends `provider_failed`, settled as assumed for the audio already forwarded, and is reported
+  as `provider_credentials` as it settles. Any other `error` event is the provider's.
 - A session accepts 24 kHz mono 16-bit PCM and lasts at most 60 minutes. `MAX_SESSION` ends one
   sooner.
 - The price is by audio duration, and the provider's bill states the rule its pages do not: the

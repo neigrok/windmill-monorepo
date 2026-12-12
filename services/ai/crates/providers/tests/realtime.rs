@@ -374,3 +374,146 @@ async fn a_secure_provider_url_opens_tls_in_a_build_that_carries_both_crypto_bac
     );
     provider.await.unwrap();
 }
+
+fn openai_error(kind: &str, code: Option<&str>) -> Message {
+    Message::Text(
+        json!({"type":"error","event_id":"event_1","error":{"type":kind,"code":code,"message":"PRIVATE_PROVIDER_ERROR_TEXT","param":null,"event_id":null}})
+            .to_string()
+            .into(),
+    )
+}
+
+#[tokio::test]
+async fn an_error_event_at_the_open_blames_the_key_or_the_account_only_when_its_code_or_type_names_them()
+ {
+    let errors = [
+        ("invalid_request_error", Some("invalid_api_key"), true),
+        ("invalid_request_error", Some("insufficient_quota"), true),
+        (
+            "invalid_request_error",
+            Some("credit_balance_exhausted"),
+            true,
+        ),
+        (
+            "invalid_request_error",
+            Some("api_key_spend_limit_exceeded"),
+            true,
+        ),
+        (
+            "invalid_request_error",
+            Some("project_spend_limit_exceeded"),
+            true,
+        ),
+        (
+            "invalid_request_error",
+            Some("organization_spend_limit_exceeded"),
+            true,
+        ),
+        (
+            "invalid_request_error",
+            Some("organization_usage_limit_exceeded"),
+            true,
+        ),
+        (
+            "insufficient_quota",
+            Some("a_billing_code_added_later"),
+            true,
+        ),
+        ("invalid_request_error", Some("invalid_value"), false),
+        ("rate_limit_error", Some("rate_limit_exceeded"), false),
+        ("server_error", None, false),
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let client = live_client(&listener);
+    let provider = tokio::spawn(async move {
+        for (kind, code, _) in errors {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(socket).await.unwrap();
+            socket.next().await.unwrap().unwrap();
+            socket.send(openai_error(kind, code)).await.unwrap();
+            let _ = socket.close(None).await;
+        }
+    });
+    let mut failures = Vec::new();
+    for _ in errors {
+        let Err(failure) = client.open().await else {
+            panic!("a session opened on an error event");
+        };
+        assert!(!format!("{failure:?}").contains("PRIVATE_PROVIDER_ERROR_TEXT"));
+        failures.push((
+            failure.code,
+            failure.certainty,
+            failure.kind,
+            failure.key_account_fault,
+        ));
+    }
+    provider.await.unwrap();
+    assert_eq!(
+        failures,
+        errors
+            .iter()
+            .map(|(_, _, fault)| (
+                FailureCode::ProviderUnavailable,
+                Certainty::Unconsumed,
+                if *fault {
+                    FailureKind::KeyOrAccount
+                } else {
+                    FailureKind::ProviderError
+                },
+                *fault,
+            ))
+            .collect::<Vec<_>>()
+    );
+}
+
+#[tokio::test]
+async fn an_error_event_in_an_open_session_blames_the_key_or_the_account_only_when_its_code_names_them()
+ {
+    let errors = [
+        ("invalid_request_error", Some("invalid_api_key"), true),
+        ("insufficient_quota", Some("credit_balance_exhausted"), true),
+        ("server_error", None, false),
+    ];
+    let mut failures = Vec::new();
+    for (kind, code, _) in errors {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let client = live_client(&listener);
+        let provider = tokio::spawn(async move {
+            let mut socket = provider_after_its_session_update(listener).await;
+            socket.send(openai_error(kind, code)).await.unwrap();
+            let _ = socket.close(None).await;
+        });
+        let mut session = client.open().await.unwrap();
+        let Ok(LiveEvent::Failed {
+            item_id: None,
+            failure,
+        }) = session.next_event().await
+        else {
+            panic!("an error event did not fail the session");
+        };
+        assert!(!format!("{failure:?}").contains("PRIVATE_PROVIDER_ERROR_TEXT"));
+        failures.push((
+            failure.code,
+            failure.certainty,
+            failure.kind,
+            failure.key_account_fault,
+        ));
+        provider.await.unwrap();
+    }
+    assert_eq!(
+        failures,
+        errors
+            .iter()
+            .map(|(_, _, fault)| (
+                FailureCode::ProviderFailed,
+                Certainty::Assumed,
+                if *fault {
+                    FailureKind::KeyOrAccount
+                } else {
+                    FailureKind::ProviderError
+                },
+                *fault,
+            ))
+            .collect::<Vec<_>>()
+    );
+}
