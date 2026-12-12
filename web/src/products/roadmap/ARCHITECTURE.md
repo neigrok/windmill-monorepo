@@ -531,12 +531,13 @@ no write, so nothing is attached, changed or detached there.
 The doors lead into a subtree for anyone who reads the roadmap, holder or not (`useTreeVisit` with `visitor`: a room that
 reads a tree that is not its own, demo aside): on the app's address for the app's rooms, on the share's (`#/t/<id>`)
 for a share's. The entries record that the step owns the tree gone into (`subtree`). The way back is the way the person
-came, as the step gone through decides: a subtree its holder went into by a pointer goes back through the history to the
-step gone in from, as any tree a pointer opens does, never up to its home. Reached any other way, its way back is where
+came, as the step gone through decides: a subtree its holder went into by a pointer or by the guide note's door goes back
+through the history to the step or the tree gone in from, as any tree those doors open does, never up to its home.
+Reached any other way, its way back is where
 it sits: the chip names its parent (`TreePlace.up`), and its press goes back through the history where the person came
 down that step, else up to the parent with that step open, arrived at as a return through it is. So a link to a
 subtree leads up to its owning step. Going in by its owning step emits `roadmap_subtree_open` and coming back up
-`roadmap_subtree_back`, each with `role`; a pointer's way in and back are `roadmap_tree_open` and `roadmap_tree_back`.
+`roadmap_subtree_back`, each with `role`; a pointer's or the guide's way in and back are `roadmap_tree_open` and `roadmap_tree_back`.
 
 Any number of the person's steps, in any of their roadmaps, may point at a subtree of theirs, as at any roadmap they
 hold (Attaching, below); each is done exactly when the subtree is. Such a step names the subtree by its owning step's

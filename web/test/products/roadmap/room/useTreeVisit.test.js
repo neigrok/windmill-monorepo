@@ -422,6 +422,31 @@ test('a subtree a pointer opens goes back the way the person came, to the step g
     'a pointer’s way back leads only to a tree its holder holds; from any other the subtree leads up to its home');
 });
 
+test('a subtree gone into by the guide’s door goes back the way the person came, never up to its home, and the return is a tree’s', async (t) => {
+  const { entries, here } = browser(t, '/#/app/t_rig');
+  const events = [];
+  const track = (name, props) => events.push({ name, props });
+  const held = (id) => ({ ...HELD, t_rig: { id: 't_rig', title: 'Rig the boat', author: null, steps: 2, mine: true } })[id] ?? null;
+  const rigPlace = TreePlace.fromWire({ root: 't_year', parent: { tree: 't_sail', step: 'rig' },
+    path: [{ tree: 't_year', step: 'sail', title: 'My year' }, { tree: 't_sail', step: 'rig', title: 'Learn to sail' }], depth: 2 });
+  const at = (tree, place) => renderHook(t, () => useTreeVisit({
+    room: { standingTreeRef: { current: new SkillTree({ id: tree, title: 'A tree', nodes: [] }) }, viewRef: { current: 'tree' } }, arrival: readTreeVisit(),
+    holder: { place: 'account', account: 'u_olya' }, place, role: 'owner', band: 'desktop', heldCard: held, track,
+  })).tree;
+
+  at('t_rig', rigPlace).open('t_sail', 'guide');
+  settleTreeVisit();
+  const sail = at('t_sail', sailPlace);
+  assert.deepEqual(sail.from, { id: 't_rig', title: 'Rig the boat' });
+  await sail.back();
+  assert.deepEqual({ at: here().href, entries: entries.length }, { at: '/#/app/t_rig', entries: 2 });
+  at('t_rig', rigPlace);
+  assert.deepEqual(events, [
+    { name: 'roadmap_tree_open', props: { door: 'guide', view: 'graph', band: 'desktop', place: 'account' } },
+    { name: 'roadmap_tree_back', props: { band: 'desktop', place: 'account' } },
+  ]);
+});
+
 test('a roadmap with no name is still the way back, named untitled: a subtree its pointer opens goes back to it, and one in it goes up to it', async (t) => {
   const { entries, here } = browser(t, '/#/app/t_blank');
   enterTree('t_sail', { from: 't_blank', stepId: 'go', view: 'board' });
