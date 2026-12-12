@@ -706,10 +706,10 @@ test('the step page’s Attach a tree lists the person’s roadmaps from the dev
     await step.getByRole('button', { name: 'Open tree', exact: true }).waitFor({ state: 'detached' });
     const told = await page.evaluate(() => ({ events: window.events.filter(({ name }) => name === 'roadmap_tree_attach').map(({ props }) => JSON.stringify(props)), issues: window.issues }));
     assert.deepEqual({ choices, ...told, failures }, {
-      choices: ['Learn to knot\n0 of 1 done'],
+      choices: ['Learn to knot\n0 of 1 done', 'Learn to sail\n1 of 3 done'],
       events: [
         '{"step":"open","band":"desktop","view":"board","place":"account"}',
-        '{"step":"attach","band":"desktop","view":"board","place":"account","mark":"none"}',
+        '{"step":"attach","band":"desktop","view":"board","place":"account","mark":"none","target":"root"}',
         '{"step":"undo","band":"desktop","view":"board","place":"account"}',
       ],
       issues: [], failures: [],
