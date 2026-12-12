@@ -494,7 +494,7 @@ code, and a control listener. It runs a `windmill_server` built as *Backend suit
 symlink) and Chromium (`npx playwright install chromium` in `web/`).
 
 A case begins at the control with accounts of its own. The stack has 80, every one named in the backend's owner list
-when it starts, so each holds Windmill One; a full drive takes 15, the sharing suite's owner and reader and the 13 its
+when it starts, so each holds Windmill One; a full drive takes 17, the sharing suite's owner and reader and the 15 its
 cases begin with, and a case begun once they are spent fails saying so: start a fresh stack. A case signs in with the
 fixture code `482913`: once the backend has mailed the account a code, the stack adds a newer one as the backend's
 resend does, so the code the backend minted reaches no test and no log. Each launch names one of two scenarios,
