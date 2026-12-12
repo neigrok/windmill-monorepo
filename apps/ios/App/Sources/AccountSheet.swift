@@ -344,8 +344,9 @@ struct AccountSheet: View {
                 guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                       let data = credential.identityToken, let identityToken = String(data: data, encoding: .utf8), let auth = model.runtime?.auth else { throw URLError(.cannotParseResponse) }
                 let name = credential.fullName.map { PersonNameComponentsFormatter().string(from: $0) } ?? ""
+                let authorizationCode = credential.authorizationCode.flatMap { String(data: $0, encoding: .utf8) }
                 let nonce = appleNonce
-                await model.authenticateApple { token in try await auth.apple(identityToken: identityToken, nonce: nonce, name: name, token: token) }
+                await model.authenticateApple { token in try await auth.apple(identityToken: identityToken, nonce: nonce, authorizationCode: authorizationCode, name: name, token: token) }
               } catch {
                 let cancelled = (error as? ASAuthorizationError)?.code == .canceled
                 model.telemetry.event("auth_signed_in", properties: ["method": "apple", "outcome": cancelled ? "cancelled" : "failed"])

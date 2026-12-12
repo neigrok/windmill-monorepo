@@ -479,8 +479,10 @@ final class NativeAuth {
                               body: ["token": token, "sessionTransport": "bearer"]) { try self.identity($0) }
   }
 
-  func apple(identityToken: String, nonce: String, name: String, token: SessionToken? = nil) async throws -> AppleAuthResponse {
-    return try await exchange("v1/auth/apple/native", operation: "auth_apple", body: ["identityToken": identityToken, "nonce": nonce, "name": name], token: token) { try self.appleResponse($0, attaching: token != nil) }
+  func apple(identityToken: String, nonce: String, authorizationCode: String?, name: String, token: SessionToken? = nil) async throws -> AppleAuthResponse {
+    var body = ["identityToken": identityToken, "nonce": nonce, "name": name]
+    body["authorizationCode"] = authorizationCode
+    return try await exchange("v1/auth/apple/native", operation: "auth_apple", body: body, token: token) { try self.appleResponse($0, attaching: token != nil) }
   }
 
   func authorizeFakeApple(token: SessionToken? = nil) throws -> AppleAuthResponse {
