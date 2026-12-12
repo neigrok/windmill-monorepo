@@ -882,8 +882,16 @@ public struct Reader {                                  // valid only inside one
   public func records(in view: ViewMode) throws -> [Record]   // every record of the scope, visible or not (§7.2)
   public func device(_ key: String) throws -> JSON?    // device/<product> rows (engine §2.5)
   public func firstPullComplete() throws -> Bool       // engine §7.9, for the reader's scope
+  public func caughtUpWithItsLog() throws -> Bool      // a record the copy lacks is gone, not still arriving
 }
 ```
+
+`caughtUpWithItsLog()` is true where the copy holds every record its log does: the device's own copy
+signed out (`isAnonymous`), which no server feeds, or one whose first pull has ended
+(`firstPullComplete()`) and whose log stands clean (`checkpoint().cleanSeq` set). A sweep that forgets
+what no record names any more, a Coach picture or the mark of a turn whose message is gone, asks it
+first and forgets nothing while it is false. The web kit's `Reader.caughtUpWithItsLog()` answers the
+same, and the Kotlin kit's gym domain keeps it as `Reader.caughtUpWithItsLog`.
 
 A `Reader` exists only inside `ActionRunner.run` and `ActionRunner.read`, over the engine's
 `CommitContext` or `ScopeReader`. Inside `run` it holds the store's writer (Swift engine §5.2), so
@@ -2031,7 +2039,7 @@ run. Records are engine §9.1 `Row`s listed per view (`drawn`, `stored`), which 
 |---|---|
 | `domain/rules.json` | the rule book and entity facts, pinned (§6.3) |
 | `domain/values.json` | each LOCAL rule: spec cases, the kit's value-vector forms (§15.2) over a spec of the book, and entity cases (`{entity, id, fields, now, offsetSeconds}` → `{fields}` or `{violation}`) pinning check order |
-| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}` (both null by default); the Kotlin kit, whose gym cases state neither, answers false and no checkpoint |
+| `domain/<feature>-actions.json` | each action and draft save of a feature: `{action, input, records: {drawn, stored?, device?}, ids, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{decision}`: the action's `load` and `decision` over the records and the device keys, `stored` defaulting to `drawn`, minting `ids` in order, opaque ones included; a draft save's decision over the draft its editor opens there. Each scope's reader answers `firstPullComplete` (true by default), and in the Swift and web kits `isAnonymous` from `anonymous` (false by default), the copy being the device's own signed out, and `checkpoint()` from `checkpoint`, `{epoch, cleanSeq}`, each part null where the case gives none; the Kotlin kit, whose gym cases state neither, fails a case that states either |
 | `domain/README.md` | each action's and read's `input` and result, and the forms of the product refusal |
 | `rules/<read>.json` | each derived read (§7.4; for gym, gym Coach §3.5 `rules/`): `{read, input?, records: {drawn, stored?}, firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}` → `{result}`, the read over a reader of the records in its scope at the moment, which answers the scene as an action's does; a read of plain values names them and no records (`collation.json`, §4.6) |
 

@@ -212,7 +212,7 @@ the registry its caller composes). Files:
 **Scenes.** An action case is, as the kit's act form reads it (`ProductCorpus.act`), `{action, input, scopes: {<scope>: {drawn, stored?, confirmed?, spent?}}, device?, ids?,
 firstPullComplete?, anonymous?, checkpoint?, now, offsetSeconds}`: `firstPullComplete` (true by default) says every scope's
 first pull has ended, `anonymous` (false by default) that the copy is the device's own signed out, and `checkpoint`
-(`{epoch, cleanSeq}`, both null by default) how far each scope's log stands clean; each scope's records are engine rows (`stored` defaults to `drawn`), `confirmed` the server's copy as
+(`{epoch, cleanSeq}`, each part null where the case gives none) how far each scope's log stands clean; each scope's records are engine rows (`stored` defaults to `drawn`), `confirmed` the server's copy as
 the device pulled it, each row keeping its `seq` (by default `stored`: a record of the device's own the server has not yet
 taken is one `confirmed` leaves out), its `spent` ids (`{t, id, born, seq?}`, `seq` that of the dead row, the server's
 order of the delete; none by default) are what the device keeps of a step or kind another device deleted, `device` holds

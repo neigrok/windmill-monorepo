@@ -48,13 +48,14 @@ export const roadmapBook = new RoadmapRules(roadmapRegistry).book;
 class RoadmapCorpus extends ProductCorpus {
   /** @param {Vector} vector @param {string} scope @param {(type: string) => import('../../../../src/platform/domain-kit/entities.js').RecordID} mintId */
   views(vector, scope, mintId) {
-    const { device = {}, firstPullComplete = true, anonymous, checkpoint } = vector.input;
+    const { device = {}, firstPullComplete = true, anonymous = false } = vector.input;
     const records = this.records(vector, scope);
     const confirmed = /** @type {any[]} */ (records.confirmed ?? records.stored ?? records.drawn ?? []);
     return Views.ofRecords(this.book.registry, { drawn: viewRecords(records.drawn), stored: viewRecords(records.stored ?? records.drawn),
       confirmed: viewRecords(confirmed).map((record, index) => ({ ...record, ...(confirmed[index]?.seq === undefined ? {} : { seq: confirmed[index].seq }),
         ...(confirmed[index]?.ru === undefined ? {} : { ru: confirmed[index].ru }) })),
-      spent: records.spent ?? [], devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint, replica: VECTOR_REPLICA, mintId });
+      spent: records.spent ?? [], devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint: this.checkpoint(vector), replica: VECTOR_REPLICA,
+      mintId });
   }
 }
 const corpus = new RoadmapCorpus(roadmapBook, RoadmapRules.spec);

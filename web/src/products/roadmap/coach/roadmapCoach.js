@@ -16,7 +16,7 @@ import { Id } from '../../../platform/domain-kit/entities.js';
 import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { SettleApplying } from '../domain/apply.js';
-import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures, caughtUpWithItsLog } from '../domain/conversation.js';
+import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';
 import { RoadmapLimits, RoadmapScopes } from '../domain/roadmapRules.js';
 import { DeleteConversation, ForgetRunningTurn, InterruptStaleTurn, RecordWriteFate, RecoverMark, coachRowsAtSignOut, threadAnswering, writersOwn }
   from '../domain/turnRecords.js';
@@ -247,7 +247,7 @@ export class RoadmapCoach {
         const id = new Id(row.message, CoachMessage);
         const named = records.read(RoadmapScopes.account, (read) => {
           const message = read.repository(CoachMessage).find(id, 'drawn');
-          return { message, own: message !== null && writersOwn(message, read.replica, true), caughtUp: caughtUpWithItsLog(read) };
+          return { message, own: message !== null && writersOwn(message, read.replica, true), caughtUp: read.caughtUpWithItsLog() };
         });
         if (named.message === null ? named.caughtUp : !named.own) await records.act(new ForgetRunningTurn(id));
         if (!named.own || tried.has(row.message)) continue;

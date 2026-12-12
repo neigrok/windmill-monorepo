@@ -5,11 +5,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Test
+import works.windmill.domain.kit.RuleBook
 import works.windmill.sync.api.*
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.RecordID
 import works.windmill.sync.core.ScopeRef
 import works.windmill.sync.core.RefusalCode
+import works.windmill.sync.testing.Vector
 
 class VectorSupportTests {
     private val empty = VectorRecords(emptyList(), emptyList())
@@ -52,6 +54,16 @@ class VectorSupportTests {
             { source.confirmed("mark", id) },
         )) assertEquals(CommitFailure.Kind.malformed, assertThrows(CommitFailure::class.java) { read() }.kind)
         assertNull(source.drawn("card", RecordID("c_00000001")))
+    }
+    @Test fun aSceneStatingItsCopySignedOutOrItsLogsCheckpointFailsSinceTheKitAnswersNeither() {
+        val corpus = ProductCorpus(RuleBook(registry, emptyList(), emptyList()))
+        val signedOut = Vector("scene.json", "a signed-out copy", Json.parse("""{"records":{"drawn":[]},"anonymous":true}"""), Json.Null)
+        val behind = Vector("scene.json", "a log behind", Json.parse("""{"records":{"drawn":[]},"checkpoint":{"epoch":"e1","cleanSeq":null}}"""), Json.Null)
+
+        val readingSignedOut = assertThrows(ContractError::class.java) { corpus.read(signedOut, Probe.scope) { Json.Null } }
+        val readingBehind = assertThrows(ContractError::class.java) { corpus.read(behind, Probe.scope) { Json.Null } }
+        assertEquals("the Kotlin kit answers no scene's anonymous", readingSignedOut.message)
+        assertEquals("the Kotlin kit answers no scene's checkpoint", readingBehind.message)
     }
     @Test fun finiteIdentitySourceExhaustsAndHasNoOpaqueIdentity() {
         val source = VectorReader(empty, 0, listOf(RecordID("first"), RecordID("second")))

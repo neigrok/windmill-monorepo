@@ -241,6 +241,12 @@ export class Reader {
     this.views.assertOpen();
     return this.views.firstPullComplete;
   }
+
+  // Whether the copy holds every record its log does, so a record it lacks is gone rather than not yet arrived: the
+  // device's own copy signed out, which no server feeds, or one whose first pull has ended and whose log stands clean.
+  caughtUpWithItsLog() {
+    return this.isAnonymous || (this.firstPullComplete() && this.checkpoint().cleanSeq !== null);
+  }
 }
 
 /** @template E */

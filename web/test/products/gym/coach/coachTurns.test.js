@@ -31,8 +31,8 @@ const { GymTurnTelemetry } = await import('../../../../src/products/gym/coach/tu
 const { Harness } = await import('../../../platform/domain-kit/harness.js');
 const { ended, okAllowance: ok, playedAi, runtime } = await import('../../../platform/agent/playedAi.js');
 
-async function room(t, ai, options = {}) {
-  const phone = await Harness.open({ registry, product: new GymProduct(), scope: CoachMessage.scope });
+async function room(t, ai, { anonymous = false, ...options } = {}) {
+  const phone = await Harness.open({ registry, product: new GymProduct(), scope: CoachMessage.scope, anonymous });
   t.after(() => phone.close());
   const told = { events: [], reports: [] };
   const profile = new GymProfile();
@@ -605,6 +605,16 @@ test('a picture is kept in the browser, named localOnly on the question, and its
   assert.equal(lifter.pictures.length, 1);
   assert.equal(lifter.pictures[0].localOnly, true);
   assert.ok(phone.runner.read(CoachMessage.scope, (read) => read.device(`picture:${lifter.pictures[0].id}`)));
+});
+
+test('a browser signed out forgets a mark naming a message its copy no longer holds, since its own copy is all there is', async (t) => {
+  const { phone, turns } = await room(t, playedAi([]), { anonymous: true });
+  const turn = (await phone.runner.run(new OpenTurn({ question: 'Left running?' }))).result;
+  await phone.engine.commit(CoachMessage.scope, [{ op: 'delete', t: 'message', id: turn.coach.record }]);
+  assert.equal(markOf(phone), turn.coach.record);
+
+  await turns.settleLeft();
+  assert.equal(markOf(phone), null);
 });
 
 test('a device whose sync is live ends another device\'s turn no write reached for thirty minutes, and one that is not ends none', async (t) => {

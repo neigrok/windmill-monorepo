@@ -564,14 +564,13 @@ extension Plan {
 
 // The rows of pictures no message on this device names any more, forgotten: those of a conversation deleted on another
 // device, whose messages left by a pull. A copy behind its log cannot tell a message gone from one not yet arrived, so it
-// forgets none: a copy is caught up where it is the phone's own signed out, which no server feeds, or where its first pull
-// has ended and its log stands clean. Coach runs it as it starts. It answers their ids.
+// forgets none. Coach runs it as it starts. It answers their ids.
 public struct SweepPictures: ActAction {
   public init() {}
 
   public func load(_ read: ActReader) throws -> (rows: [String], named: Set<String>) {
     try read.inScope(Roadmap.scope) { account in
-      guard try account.isAnonymous || (account.firstPullComplete() && account.checkpoint().cleanSeq != nil) else { return ([], []) }
+      guard try account.caughtUpWithItsLog() else { return ([], []) }
       return (try account.devices(prefix: CoachPicture.rowKey("")).members.map(\.key).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) },
               Set(try account.repository(CoachMessage.self).all(in: .stored).flatMap { $0.pictures.map { CoachPicture.rowKey($0.id) } }))
     }

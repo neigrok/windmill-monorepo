@@ -119,7 +119,7 @@ extension Moment {
 
 extension ScopeCheckpoint {
   // A scene's `checkpoint`, `{epoch, cleanSeq}`: how far the scope's log stands clean, each part null where the case gives none.
-  init(form: JSON?) throws {
+  package init(form: JSON?) throws {
     let epoch = try form?["epoch"].flatMap { $0.isNull ? nil : try $0.asString() }
     let cleanSeq = try form?["cleanSeq"].flatMap { $0.isNull ? nil : try $0.asInteger() }
     self.init(epoch: epoch, cleanSeq: cleanSeq)

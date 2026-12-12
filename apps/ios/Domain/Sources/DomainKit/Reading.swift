@@ -46,6 +46,12 @@ public struct Reader {
   public func firstPullComplete() throws -> Bool {
     try source.firstPullComplete()
   }
+
+  // Whether the copy holds every record its log does, so a record it lacks is gone rather than not yet arrived: the
+  // device's own copy signed out, which no server feeds, or one whose first pull has ended and whose log stands clean.
+  public func caughtUpWithItsLog() throws -> Bool {
+    try isAnonymous || (firstPullComplete() && checkpoint().cleanSeq != nil)
+  }
 }
 
 // §7.2 the records of one entity type. The view is always explicit: `stored` decides, `drawn` draws (INV-9).

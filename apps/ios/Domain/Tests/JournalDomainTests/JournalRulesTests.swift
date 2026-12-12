@@ -215,9 +215,7 @@ final class JournalVectorReader: CommitContext {
       try QueuedCommand(gestureId: item.member("gestureId").asString(), command: Command(json: item.member("command")),
         canSupersede: item.member("canSupersede").asBool(), isAdmitted: item["isAdmitted"]?.asBool() ?? false)
     }
-    let checkpoint = input["checkpoint"]
-    proof = ScopeCheckpoint(epoch: try checkpoint?["epoch"].flatMap { $0.isNull ? nil : try $0.asString() },
-      cleanSeq: try checkpoint?["cleanSeq"].flatMap { $0.isNull ? nil : try $0.asInteger() })
+    proof = try ScopeCheckpoint(form: input["checkpoint"])
   }
 
   func drawn(_ type: String, _ id: RecordID) throws -> Record? { try rows.drawn(type, id) }

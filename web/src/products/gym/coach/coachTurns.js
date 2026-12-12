@@ -154,8 +154,7 @@ export class CoachTurns {
       if (mark.turnId === null) return null;
       const id = new Id(mark.turnId, CoachMessage);
       const message = read.repository(CoachMessage).find(id, 'drawn');
-      const caughtUp = read.firstPullComplete() && read.checkpoint().cleanSeq !== null;
-      return { id, message, own: writersOwn(message, read.replica, mark), caughtUp };
+      return { id, message, own: writersOwn(message, read.replica, mark), caughtUp: read.caughtUpWithItsLog() };
     });
     if (named !== null && named.message === null && named.caughtUp) await runner.run(new ForgetRunningTurn(named.id));
     if (named !== null && named.message !== null && !named.own) await runner.run(new ForgetRunningTurn(named.id));

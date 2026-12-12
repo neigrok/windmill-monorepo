@@ -55,17 +55,25 @@ export class ProductCorpus {
     return scopes === undefined ? single : scopes[scope] ?? { drawn: [] };
   }
 
+  // A case's `checkpoint`, `{epoch, cleanSeq}`: how far the scope's log stands clean, each part null where the case gives
+  // none.
+  /** @param {Vector} vector */
+  checkpoint(vector) {
+    const { checkpoint } = vector.input;
+    return { epoch: checkpoint?.epoch ?? null, cleanSeq: checkpoint?.cleanSeq ?? null };
+  }
+
   // A case's records in one scope as the kit's views, with its device rows: a single scene's under `records.device`, a
   // scene of several scopes' under `device`. `ids` are minted in order, opaque ones included. `anonymous` says the copy is
-  // the device's own signed out, and `checkpoint` how far the scope's log stands clean, the views' defaults where absent.
+  // the device's own signed out, by default not, and `checkpoint` how far the scope's log stands clean.
   /** @param {Vector} vector @param {string} scope @param {(type: string) => import('../../../src/platform/domain-kit/entities.js').RecordID} mintId */
   views(vector, scope, mintId) {
-    const { firstPullComplete = true, anonymous, checkpoint } = vector.input;
+    const { firstPullComplete = true, anonymous = false } = vector.input;
     const records = this.records(vector, scope);
     const device = (vector.input.scopes === undefined ? records.device : vector.input.device) ?? {};
     const stored = viewRecords(records.stored ?? records.drawn);
     return Views.ofRecords(this.book.registry, { drawn: viewRecords(records.drawn), stored, confirmed: stored, spent: records.spent ?? [],
-      devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint, replica: VECTOR_REPLICA, mintId,
+      devices: device, firstPullComplete, isAnonymous: anonymous, checkpoint: this.checkpoint(vector), replica: VECTOR_REPLICA, mintId,
       opaqueID: () => String(mintId('an opaque identity')) });
   }
 
