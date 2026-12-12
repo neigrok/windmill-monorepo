@@ -36,6 +36,8 @@ EXPECTED_SKIPS = {
         ("RoadmapSyncIntegrationFlowTests", "testAPlanPastedIntoNewRoadmapIsPlanted"),
         ("RoadmapSyncIntegrationFlowTests", "testStepsPastedIntoARoadmapAreTakenBackByUndo"),
         ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
+        ("RoadmapSyncIntegrationFlowTests", "testAStepFormHoldingWordsStaysWhenABrowserDeletesItsStep"),
+        ("RoadmapSyncIntegrationFlowTests", "testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer"),
     )},
     **{("GymCoachIntegrationFlowTests", case): "requires tools/coach-e2e/gym_stack.py" for case in (
         "testAQuestionIsAnsweredAndItsCallsWriteOnThePhone",
