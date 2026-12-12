@@ -188,6 +188,15 @@ test('a roadmap opened from many places: what a step may open, a subtree under i
       { id: course.tree, title: 'Learn to sail', author: null, steps: 1, mine: true },
       null,
     ], 'a way back names a subtree as it names a root');
+
+    const pulling = new HeldRoadmap({ id: work.tree, tree: drawn(RoadmapScopes.tree(work.tree)).map((record) => ({ ...record, ru: 1_800_000_000_000 })),
+      record: listed(work.tree), read: false });
+    const others = [holidays.tree, year.tree, sail, rig, course.tree].map(held);
+    const waiting = new ReplicaRoadmap(roadmapRegistry, holidays.tree, [...others, pulling]);
+    const unlisted = new ReplicaRoadmap(roadmapRegistry, holidays.tree, [...others, held(work.tree)], { listRead: false });
+    assert.deepEqual({ work: waiting.account.trees.get(work.tree).read, pulling: waiting.openersOf(sail), unlisted: unlisted.openersOf(sail) },
+      { work: 'unread', pulling: null, unlisted: null },
+      'what a death takes is said once the device has read the list and every roadmap of the person’s, as one still in its first pull may hold a step that opens it');
   } finally {
     a.close();
   }

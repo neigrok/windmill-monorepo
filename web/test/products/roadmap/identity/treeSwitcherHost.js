@@ -12,11 +12,12 @@ import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { TreeSwitcher } from '/src/products/roadmap/identity/TreeSwitcher.jsx';
 // With \`window.holdList\` set, the list answers only when a test gives it the rows through \`window.answerList\`. \`openers\` is
-// what the device's copy reads of each tree's death, by id; a tree it lacks is one the copy cannot say of.
+// what the device's copy reads of each tree's death, by id; a tree it lacks is one the copy cannot say of. With none
+// given, nothing opens any tree.
 window.mount = (rows, guide, openers) => createRoot(document.getElementById('fixture')).render(React.createElement(TreeSwitcher, {
   current: { id: 'sail', title: 'Learn to sail', done: 3, total: 8, dominantKind: 'sky' },
   listTrees: () => (window.holdList ? new Promise((answer) => { window.answerList = answer; }) : Promise.resolve(rows)), onNew() {},
-  openersOf: (id) => openers[id] ?? null,
+  openersOf: (id) => (openers === null ? [] : openers[id] ?? null),
   guide: guide ? React.createElement('button', { type: 'button', role: 'menuitem', id: 'guide-row', onClick: () => { window.guideOpened = (window.guideOpened ?? 0) + 1; } }, guide) : null,
   onRename: async (...args) => {
     (window.renames ??= []).push(args);
@@ -39,7 +40,7 @@ window.entryReady = true;
 export function createTreeSwitcherHost(name) {
   let server, browser, webkitBrowser, origin, ready, cacheDir;
 
-  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, height = 900, touch = false, guide = null, openers = {} } = {}) {
+  async function withSwitcher(rows, run, { engine = 'Chromium', width = 1440, height = 900, touch = false, guide = null, openers = null } = {}) {
     ready ??= (async () => {
       cacheDir = await mkdtemp(`${root}node_modules/.vite-tree-switcher-${name}-`);
       server = await createServer({ configFile: false, root, cacheDir,

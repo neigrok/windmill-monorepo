@@ -233,8 +233,11 @@ export class ReplicaRoadmap {
   // What the death of the roadmap `id` takes from the person's other roadmaps, as a delete's question counts it
   // (`RoadmapAccount.openersOf`): each roadmap whose steps open `id` or a roadmap under it, in the order the picker lists
   // the person's roadmaps in, and a hidden one last, with no title, as it is counted and never named; how many of its
-  // steps go; and whether one of them opens a roadmap under `id` rather than `id` itself.
+  // steps go; and whether one of them opens a roadmap under `id` rather than `id` itself. Null until the device has read
+  // the person's list and every roadmap of theirs that is alive, subtrees and hidden ones included: a step that opens `id`
+  // may stand in any of them, and a count from fewer would say less than the server takes.
   openersOf(id) {
+    if (!this.listRead || [...this.account.trees.values()].some((tree) => tree.own && tree.present && tree.read !== 'loaded')) return null;
     const order = this.account.openable(id).map((row) => row.id);
     const at = (tree) => (order.includes(tree) ? order.indexOf(tree) : order.length);
     return this.account.openersOf(id).sort((a, b) => at(a.tree) - at(b.tree)).map(({ tree, steps }) => {

@@ -545,8 +545,8 @@ label, and its page says where the subtree stands, in the meta line (*My year �
 `Opening.home`); its card's pill says so only where another of the person's roadmaps carries the same name (`namesake`,
 *My year › Learn to sail · 3 of 8*), and else reads as any pointer's. Deleting the step that owns the subtree takes the
 subtree, and the step page's question says so every time (*Removes this step and its subtree*); where steps elsewhere
-open it (`openersOf` on the device's copy), a neutral line says they will show *Not found*, as they stay, opening a
-roadmap that no longer stands.
+open it (`openersOf` on the device's copy, read as the switcher's delete reads it), a neutral line says they will show
+*Not found*, as they stay, opening a roadmap that no longer stands.
 
 Inside a subtree the room offers no switcher, no roadmap sheet, no Share and no Fork, and a milestone offers no share:
 a subtree is shared and forked as its root is. Its name is its owning step's label, which only the parent's room writes:
@@ -784,7 +784,8 @@ the question and the buttons and says what goes with the tree (`deleteCost` in `
 the first two of those trees by title in the menu's own order and how many more, a hidden tree counted among the trees
 and never named, and where a counted step opens a subtree, that the steps open it or its subtrees. The row then aligns
 to its top, the ring on the question's first line, and Delete is described by the line. A tree nothing opens, or one the
-copy cannot say of, asks the question alone, centred. Nothing in the row is cut: the question and the line wrap.
+copy cannot say of yet, asks the question alone, centred: the copy says what goes only once it has read the person's list
+and every roadmap of theirs that is alive, as a step that opens the tree may stand in any of them. Nothing in the row is cut: the question and the line wrap.
 
 **A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap

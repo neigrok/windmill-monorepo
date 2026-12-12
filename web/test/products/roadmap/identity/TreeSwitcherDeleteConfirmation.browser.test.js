@@ -113,7 +113,7 @@ test('Chromium: a tree nothing opens, and any tree the device cannot say of, ask
   }, { openers: { t_summer: [] } });
 });
 
-test('Chromium: a delete says whether steps opened the tree and where the tree lived', async () => {
+test('Chromium: a delete says whether steps opened the tree, or that the copy could not say yet, and where the tree lived', async () => {
   const rows = [
     server28({ id: 't_year', title: 'My year' }),
     server28({ id: 't_summer', title: 'Summer plans' }),
@@ -136,7 +136,7 @@ test('Chromium: a delete says whether steps opened the tree and where the tree l
       { name: 'roadmap_sheet', props: { step: 'open', door: 'switcher' } },
       { name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'some', place: 'account' } },
       { name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'none', place: 'account' } },
-      { name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'none', place: 'account' } },
+      { name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'unknown', place: 'account' } },
       { name: 'roadmap_sheet', props: { step: 'delete', door: 'switcher', openers: 'some', place: 'device' } },
     ]);
   }, { openers });

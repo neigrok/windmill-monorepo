@@ -43,7 +43,7 @@ function agoFrom(updatedAt) {
 
 // `guide` is the guide's own row (`GuideEntry`'s menu door), drawn last after a hairline; choosing it closes the menu.
 // `openersOf(id)` reads what deleting a roadmap takes from the person's others (`deleteCost.js`), null where the device
-// cannot say.
+// cannot say yet.
 export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew, onRename, onPreviewTitle, onDelete, guide = null }) {
   const [open, setOpen] = useState(false);
   const [trees, setTrees] = useState(null); // null = not loaded; [] = loaded, none
@@ -271,8 +271,9 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
     onPreviewTitle?.(id, rows.find((r) => r.id === id)?.title ?? '');
   };
 
-  // `cost` is what the confirmation said goes with the tree, as the list read it when the menu opened.
-  const confirmDelete = (tree, cost) => {
+  // `openers` is what the device's copy read of the tree's death as the question stood, null where it could not say, and
+  // `cost` what the question said of it.
+  const confirmDelete = (tree, openers, cost) => {
     const run = async (transaction) => {
       if (deleteRequestsRef.current.has(tree.id)) return;
       focusRef.current = { id: tree.id, action: 'delete' };
@@ -294,7 +295,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
       } finally {
         deleteRequestsRef.current.delete(tree.id);
       }
-      track('roadmap_sheet', { step: 'delete', door: 'switcher', openers: cost ? 'some' : 'none', place });
+      track('roadmap_sheet', { step: 'delete', door: 'switcher', openers: openers === null ? 'unknown' : cost ? 'some' : 'none', place });
       const listedIds = listedRef.current;
       const remaining = updateTrees((latest) => (Array.isArray(latest) ? latest : []).filter((row) => row.id !== tree.id));
       if (menuRef.current !== menuAtDelete || readNavigation().hash !== routeAtDelete || currentRef.current?.id !== currentAtDelete) return;
@@ -415,7 +416,8 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
                 const editing = editingId === tree.id;
                 const confirming = confirmId === tree.id;
                 const hinted = typed && tree.id === highlighted?.id;
-                const cost = confirming ? deleteCost(openersOf(tree.id), { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) }) : null;
+                const openers = confirming ? openersOf(tree.id) : null;
+                const cost = deleteCost(openers, { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) });
                 return (
                   <div key={tree.id} role="menuitem" tabIndex={0} aria-label={match ? rowTitle : undefined}
                     ref={(element) => { if (element) rowRefs.current.set(tree.id, element); else rowRefs.current.delete(tree.id); }}
@@ -475,7 +477,7 @@ export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew
                         )}
                         <span className="st-switcher-confirm-actions" style={{ display: 'flex', gap: 8 }}>
                           <button type="button" data-switcher-action="confirm" aria-describedby={cost ? costId : undefined}
-                            onClick={(e) => { e.stopPropagation(); confirmDelete(tree, cost); }} style={confirmDeleteBtn}>{t('roadmap.common.delete')}</button>
+                            onClick={(e) => { e.stopPropagation(); confirmDelete(tree, openers, cost); }} style={confirmDeleteBtn}>{t('roadmap.common.delete')}</button>
                           <button type="button" onClick={(e) => { e.stopPropagation(); cancelDelete(); }} style={confirmKeepBtn}>{t('roadmap.switcher.keep')}</button>
                         </span>
                       </span>
