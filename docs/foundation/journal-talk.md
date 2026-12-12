@@ -18,8 +18,9 @@ runs every story of §9, the browser captures through an audio worklet, a driver
 room draws the rail's Talk and Stop, the Talk line and the band from the web's design. The backend's
 `POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
-The build order lives in the Journal Talk roadmap tree, which the dogfood tree
-(`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
+The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
+opening at the press (R-22); neither is built yet (§12). The build order lives in the Journal Talk
+roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
 **Scope:** Talk as live speech to text: a person speaks and the words appear on today's page while
 they speak ([AI service](ai-service.md) I-5). The device's side of it on the iPhone and then on the
@@ -47,7 +48,8 @@ person is told. Then the retirement of the backend's transcription route.
 - **P-2 The device runs Talk.** Capture, pause detection, the session and the placing of words are
   the device's. The backend signs a pass and does nothing else; the AI service transcribes and
   meters. No server of Windmill's holds a recording or a transcript (AI service INV-13).
-- **P-3 Windmill keeps no audio.** A device holds audio in memory only, and only what §5.5 names.
+- **P-3 Windmill keeps no audio.** A device holds audio in memory only, and only what §5.1 and §5.5
+  name.
   It writes none to a file, a store, a log or a backup.
 - **P-4 The page is the record.** Words Talk settles are journal text like typed words, saved as
   typing is saved. Talk adds no synced record of its own.
@@ -73,6 +75,15 @@ person is told. Then the retirement of the backend's transcription route.
   hexadecimal characters of its SHA-256; and for each session in order its `callId`, the byte length
   of its part as last saved, and the device's time when it was last heard from. It is written at the
   press, with each save and at each bridge, and not for a `text` delta.
+- **D-6 Tap, hold and lock.** A press begins when the finger touches Talk. Lifted within `HOLD_MIN`
+  it is a *tap*, and its take runs until the person ends it. Still down at `HOLD_MIN` it is a *hold*,
+  and its take ends when the finger lifts, unless the finger has first slid `LOCK_TRAVEL` upward to
+  the lock: the take is then *locked* and runs as a tapped one. A screen reader's activation, a
+  switch, voice control and a key each start a take as a tap does, and are offered no lock. (R-21)
+- **D-7 Quick and slow open.** A press opens *quick* when the microphone is allowed already, the
+  last read of §4 this device made for the account found Windmill One, `capabilities.transcription`
+  true and the allowance not used, and the device has a connection. That read is kept on the device
+  until the account changes. Any other press opens *slow*. (R-22)
 
 ## §3 Where things live
 
@@ -98,9 +109,10 @@ person is told. Then the retirement of the backend's transcription route.
 ## §4 Who may talk
 
 Talk is part of Windmill One. When the button is pressed the device reads the backend's
-`GET /v1/subscription` and the AI service's `GET /v1/allowance`, before the microphone opens, so a
-person is told why before they speak. Signed out or offline it reads neither; otherwise it starts
-both together and reads the rows once both have answered. It stops at the first row that holds:
+`GET /v1/subscription` and the AI service's `GET /v1/allowance`. A slow open (D-7) reads them
+before the microphone opens, so a person is told why before they speak; a quick open reads them
+while the microphone keeps what it hears (§5.1). Signed out or offline it reads neither; otherwise
+it starts both together and reads the rows once both have answered. It stops at the first row that holds:
 
 | State | Read from | Talk does |
 |---|---|---|
@@ -146,15 +158,15 @@ both together and reads the rows once both have answered. It stops at the first 
 1. The room saves the page first, so the take reads the page the person sees. The press then waits
    until the journal's scope has been pulled whole since the app or the page started, so a page
    another device wrote is the take's head; the head is read only after. While it waits, Talk shows
-   what connecting shows, and nothing new is drawn. A wait with no connection, or none within
-   `OPEN_WAIT`, is Offline. Then the device checks §4's states.
+   what connecting shows on a slow open and listening on a quick one, and nothing new is drawn. A
+   wait with no connection, or none within `OPEN_WAIT`, is Offline. Then the device checks §4's states.
 2. It mints a `callId`, writes the mark, and opens the live door,
    `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is
    replaced in that write and its recovery ends: the page keeps the words it has.
-3. Until `started` arrives Talk shows that it is connecting, and the microphone is closed, so
-   nothing is recorded that cannot be written down. A first message `failed` ends the take with its
-   code as §4 maps it, and clears the mark. So does a door that has not said `started` within
-   `OPEN_WAIT`.
+3. On a slow open, until `started` arrives Talk shows that it is connecting, and the microphone is
+   closed, so nothing is recorded that cannot be written down. A first message `failed` ends the
+   take with its code as §4 maps it, and clears the mark. So does a door that has not said `started`
+   within `OPEN_WAIT`.
 4. Talk sends no `context` frame and names no language.
 5. A take is not opened within `END_WAIT` of its day's end (§5.4), nor while a take is running or
    still ending. A press that opens no take changes nothing: a mark still standing stays, and its
@@ -163,6 +175,21 @@ both together and reads the rows once both have answered. It stops at the first 
    first keystroke does: the ink notes go and `placeholder` retires. A press refused, or one the
    take ends at once, begins no take and retires no `placeholder`; a signed-out press opens the
    sign-in sheet, which lifts the ink notes as any sheet over the room does. (R-17)
+
+**A quick open** (D-7) opens the microphone at the press, before step 1, and Talk shows that it
+listens. Steps 1 to 5 run as written while the device keeps what it captures in memory, at most
+`OPEN_WAIT` of it, and sends none of it until `started`. (R-22)
+
+- At `started` the device sends what it kept, then the live audio, as §5.5 step 3 sends a bridge's.
+  Kept audio longer than the service's `LIVE_BURST` reaches it at the service's pace, and the words
+  run that much behind until the take ends.
+- A take the person ends before `started` is answered the same way: at `started` the kept audio is
+  sent, then `end`. When the kept audio holds no speech frame (§5.2), no session is opened or the
+  one opening is closed, and the take ends as one that wrote nothing.
+- A row of §4 that holds, a first message `failed`, a first session lost, or no `started` within
+  `OPEN_WAIT` closes the microphone, drops what it kept unsent, and ends the take as step 3 ends a
+  refused one. Leaving the foreground drops it too (INV-3, R-8).
+- Step 5's refusals, and that of a page with no room (§5.3), are made before the microphone opens.
 
 The room keeps the screen awake while a take runs, so Auto-Lock does not end it. (R-11)
 
@@ -226,10 +253,11 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
 
 ### §5.4 End
 
-A take ends when the person ends it; at `TAKE_MAX`, whose last minute is counted down; `END_WAIT`
-before its day's end; when the app leaves the foreground (R-5); when the journal room is left or
-covered (R-15); when the system takes the microphone for a call, an alarm or its assistant, or the
-microphone's device goes; and when capture fails.
+A take ends when the person ends it, with Stop or by lifting a hold that is not locked (D-6); at
+`TAKE_MAX`, whose last minute is counted down; `END_WAIT` before its day's end; when the app leaves
+the foreground (R-5); when the journal room is left or covered (R-15); when the system takes the
+microphone for a call, an alarm or its assistant, or the microphone's device goes; and when capture
+fails.
 
 1. The microphone closes at once. The device sends `end`.
 2. It waits `END_WAIT` for `ended`, places its `text` and saves. It clears the mark once every
@@ -276,8 +304,8 @@ clock changed, which it also gives at midnight, is such a step at once, so the o
 A connection is lost when it closes or errors without `ended` or `failed`, and when the device's
 own check says it is dead: audio waiting to be sent passes `LIVENESS`, or on the iPhone a ping goes
 unanswered that long. A lost session, and one the table above names, is *bridged*. A first session
-lost before its `started` is not: nothing was recorded, and the take ends as §5.1 step 3 ends a
-refused one.
+lost before its `started` is not: a slow open recorded nothing, a quick open drops what it kept, and
+the take ends as §5.1 step 3 ends a refused one.
 
 1. The microphone stays open. The device keeps what it captures in memory, at most `BRIDGE_WAIT` of
    it, and opens a new session under a new `callId`, added to the mark.
@@ -305,7 +333,8 @@ refused one.
 - Audio sent into a failing connection and never transcribed is not sent again, so nothing is
   written twice. Words spoken in that moment can be missing.
 - A take is bridged at most `MAX_BRIDGES` times; a loss after that ends the take with its words.
-- This is the only audio a device holds: at most `BRIDGE_WAIT` of it, in memory, during a bridge.
+- Beside a quick open's (§5.1), this is the only audio a device holds: at most `BRIDGE_WAIT` of it,
+  in memory, during a bridge.
 
 ### §5.6 Recovery
 
@@ -341,7 +370,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - It never opens a session and never records, and it writes nothing once a take has begun on the
   device.
 
-- **INV-1.** A device writes no audio to storage and holds none in memory beyond §5.5.
+- **INV-1.** A device writes no audio to storage and holds none in memory beyond §5.1's quick open
+  and §5.5.
 - **INV-2.** On the device that runs a take, nothing but the take changes the page's text while it
   runs, and only settled words are saved, but for the words §5.4 steps 2 and 3 and §5.5 step 5 save
   as they arrived. A change another device makes to the same page meanwhile meets the take's saves
@@ -357,7 +387,9 @@ and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, 
 in a sheet or an alert. (R-12) While a take runs the Talk line is its icon alone; its state is given
 to the screen reader and written nowhere on screen. (R-19)
 
-The design MUST draw, for the iPhone and the web: connecting; listening with words arriving;
+The design MUST draw, for the iPhone and the web: a tap, a hold, its lock and its release; a quick
+open listening from the press, and one refused after the microphone opened; a slow open's
+connecting; listening with words arriving;
 unsettled words told apart from settled ones; ending; the last minute; Undo of a take; a take that
 ended by itself, for each cause §5.4 names; a bridge, which SHOULD be quiet; every state of §4; and
 each at the largest text.
@@ -368,8 +400,12 @@ The web's Talk behaves as the iPhone's (R-6), drawn from [its web design](../des
 
 - It captures with an audio worklet (`web/src/products/journal/talk/pcmFrames.worklet.js`), converts to the door's
   format in the browser, and runs the same domain code against the same stories
-  (`web/test/products/journal/domain/talk.test.js`). The microphone is asked for only once every check of §4 has
-  passed, and the audio context is made in the press, the gesture a browser lets it start in.
+  (`web/test/products/journal/domain/talk.test.js`). On a slow open the microphone is asked for only
+  once every check of §4 has passed; a quick open needs the browser's permission for the microphone
+  to read `granted`
+  already. The audio context is made in the press, the gesture a browser lets it start in. A browser
+  that does not let audio start while a finger is still down takes a touch on Talk as a tap, with
+  no hold.
 - A take runs in one tab. The tab takes a Web Lock named for the day's page before it writes the mark, and holds it
   until the take has ended and its own recovery of the mark with it; a recovery and an Undo in a tab that runs no take
   hold it too. Another tab shows Talk as running elsewhere, takes no typing on that page while the lock is held, offers
@@ -400,8 +436,9 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   whisper join the file when the floor is revised (§12). `takes/` gives scripts: the person's acts,
   the service's messages and the connection's faults in, and out the frames sent, the page's text
   and the saved text after each step, the mark, and how the take ends. They cover every row of
-  §5.4's table, each step of §5.5 and §5.6, a turn that settles out of order, an empty turn and a
-  take across the page's size limit. `saves.json` gives `SaveSpoken`'s decisions in the journal
+  §5.4's table, each clause of §5.1's quick open, each step of §5.5 and §5.6, a turn that settles
+  out of order, an empty turn and a take across the page's size limit. `saves.json` gives
+  `SaveSpoken`'s decisions in the journal
   corpus's forms, and the journal corpus's `page-actions.json` holds typing that keeps `spoken`.
   Each language runs every file, and a story lands before the rule it pins.
 - **The service played.** No test in CI calls the AI service or a provider. Tests play the live
@@ -417,11 +454,13 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §10 Observability
 
 - Events, with no word of the person's:
-  - `journal_talk_refused`, with the row of §4 that held, its code, and whether it came before or
-    during a take;
-  - `journal_talk_started`;
-  - `journal_talk_ended`, with how it ended (or that a change of account forgot it), its code, its length in
-    seconds as a bucket, its turns, the commits it sent, its bridges and its failed reads of the page as counts, and
+  - `journal_talk_refused`, with the row of §4 that held, its code, whether it came before or
+    during a take, and whether the microphone had opened at the press;
+  - `journal_talk_started`, with whether the press opened quick or slow (D-7), and the time from the
+    press to `started` as a bucket;
+  - `journal_talk_ended`, with how it was pressed (tap, hold or lock, D-6), how it ended (or that a
+    change of account forgot it), its code, its length in seconds as a bucket, its turns, the
+    commits it sent, its bridges and its failed reads of the page as counts, and
     what began each bridge;
   - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
     where another tab's take held today's page;
@@ -460,12 +499,14 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | Name | Value | Whose |
 |---|---|---|
 | `TAKE_MAX` | 10 min (R-2) | Talk's |
+| `HOLD_MIN` | 0.5 s, the system's long press | Talk's |
+| `LOCK_TRAVEL` | 64 pt on the iPhone; 54 px on the web, one step of its rail | Talk's |
 | `FRAME` | 100 ms: 2,400 samples, 4,800 bytes | Talk's |
 | `PAUSE` | 7 frames | the pause rule's |
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
 | `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
-| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
+| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN`; also the most audio a quick open keeps | Talk's |
 | `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |
 | `BRIDGE_RETRY` | 2 s | Talk's |
@@ -482,6 +523,10 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
   the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
   `iphone-talk-never-writes-over-an-unsynced-page`).
+
+- Neither the iPhone nor the web takes a hold or a lock (D-6, R-21) or opens quick (D-7, R-22). Both
+  are drawn in the Journal file's proposal "Talk you can see", which waits for the owner's
+  ✅ Ready for dev (roadmap node `talk-redesign-clear-start`).
 
 ## §13 Rulings
 
@@ -501,9 +546,11 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-12 | Where Talk says why it cannot start | In the room's band, in one sentence. No sheet, no alert. (2026-11-28) |
 | R-13 | A person without Windmill One, while the iPhone has no store door | The band says "Talk is part of Windmill One." with the dismiss: no offer, no price. (2026-11-29) |
 | R-14 | An Undo that could not write because the page changed elsewhere | The band says "Couldn’t undo. The page changed." and the words stay, no longer lit. (2026-11-29) |
-| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen. (2026-11-30) |
+| R-15 | The journal room is left, or a sheet covers it, during a take | The take ends as Stop ends it and its words stay; Talk listens only while its Stop is on screen or the finger holds Talk. (2026-11-30; the hold added 2026-12-12, R-21) |
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
 | R-17 | A first press of Talk on a first run | A press that begins a take lifts the first-run notes, as the first keystroke does; one refused, or ended at once, retires nothing, and a sheet it opens lifts the ink notes as any sheet does. (2026-12-01) |
 | R-18 | What Talk says about the audio | Nothing, on any surface: "Windmill keeps no audio. The service that writes it down keeps it for 30 days." leaves the product. The privacy policy says it and names the service. The microphone permission text says only what Talk uses the microphone for: "Talk uses the microphone to write what you say on today’s page." (2026-12-05) |
 | R-19 | What the Talk line shows while a take runs | Its icon alone: the spinner while connecting and finishing, the level while listening, dim while a connection is bridged. No word stands on it; its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05) |
 | R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |
+| R-21 | How Talk is pressed | A tap starts a take that runs until Stop. A press held runs a take while the finger is down and ends it when the finger lifts; sliding the finger up to the lock while holding locks it, with a haptic and an animation, and the take then runs until Stop. (2026-12-12) |
+| R-22 | When the microphone opens | At the press, when the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`. R-10 still decides when the microphone is asked for. (2026-12-12) |
