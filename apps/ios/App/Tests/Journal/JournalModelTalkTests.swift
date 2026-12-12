@@ -500,7 +500,7 @@ import SyncSchema
   // editor refuses lifts nothing; a second take, or a take after the keystroke, moves neither again.
   @Test(arguments: [true, false]) func theFirstPressThatBeginsATakeLiftsTheFirstRunsNotes(talking: Bool) async throws {
     let room = try room(page: nil)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.model.openJournal()
     #expect(room.model.inkVisible && room.model.showPlaceholder && room.model.showPrivacy)
     if talking {
@@ -533,7 +533,7 @@ import SyncSchema
   // them, and the placeholder stays pending, while the band says when Talk starts again.
   @Test func aFirstRunPressTheDaysEndEndsAtOnceLiftsNothing() async throws {
     let room = try room(at: 1_790_899_190_000, page: nil)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.model.openJournal()
     #expect(room.model.inkVisible && room.model.showPlaceholder)
     await room.driver.press()?.value
@@ -549,7 +549,7 @@ import SyncSchema
   // the person wrote failed.
   @Test func aPlaceholderThatCannotRetireAtAPressIsReportedAndShowsNoLine() async throws {
     let room = try room(page: nil)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.model.openJournal()
     room.reads.refusing.withLock { $0 = true }
     await room.driver.press()?.value
@@ -567,7 +567,7 @@ import SyncSchema
   // lifts the ink notes as any sheet over the room does.
   @Test func aSignedOutPressInTheAppRetiresNothingAndItsSignInSheetLiftsTheInk() async throws {
     let room = try room(inApp: true, page: nil)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.model.openJournal()
     #expect(room.model.inkVisible && room.model.showPlaceholder)
     room.rig.room.signedInFor = 0
@@ -900,7 +900,8 @@ import SyncSchema
     let mark = TalkMark(day: "2026-10-01", bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
                         sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: 1_790_856_000_000)])
     let room = try room(inApp: inApp, page: PageDocument(body: page, source: "spoken"), mark: mark, draft: draft)
-    if whole { room.rig.engine.sync() }
+    room.rig.room.pulled = false
+    if whole { room.rig.pull() }
     return room
   }
 
@@ -929,7 +930,7 @@ import SyncSchema
     let room = try marked(inApp: true, whole: false)
     room.model.openJournal()
     #expect(room.driver.phase == nil)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.app?.poll()
     #expect(room.driver.phase == .recovering)
     let signedOut = try marked()
@@ -1031,7 +1032,7 @@ import SyncSchema
                         sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: 1_790_856_000_000),
                                    TalkMark.Session(callId: "BBBBBBBBBBBBBBBBBBBBBB", bytesSaved: 9, heardAt: 1_790_856_000_000)])
     let room = try room(page: PageDocument(body: page, source: "spoken"), mark: mark)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.model.editing = true
     room.model.openJournal()
     let results = room.rig.service.results
@@ -1151,7 +1152,7 @@ import SyncSchema
   // take's failed read.
   @Test func aPollsFailedReadIsNoTakesFailedRead() async throws {
     let room = try room(inApp: true)
-    room.rig.engine.sync()
+    room.rig.pull()
     room.rig.replica.failing.withLock { $0 = 1 }
     try #require(room.app).poll()
     #expect(!room.rig.telemetry.all.contains { if case .failure("journal-talk-read", _, _) = $0 { true } else { false } })

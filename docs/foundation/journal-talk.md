@@ -531,10 +531,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 
 - The floor of §5.2 as written stops counting speech once no whole quiet second is in the last ten.
   It is revised from recordings (roadmap node `m2-revise-the-pause-floor`).
-- The iPhone's press reads the take's head without waiting for a pull since launch, and its recovery
-  counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
-  the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
-  `iphone-talk-never-writes-over-an-unsynced-page`).
 
 ## §13 Rulings
 

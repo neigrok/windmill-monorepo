@@ -1199,7 +1199,10 @@ kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. O
 The app declares no audio background mode, and a unit test holds that.
 
 `TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs (§4): before the microphone
-opens on a slow press, and while it keeps what it hears on a quick one (D-7). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it reads Windmill One from
+opens on a slow press, and while it keeps what it hears on a quick one (D-7). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it first waits until a pull since the app started has brought the journal's scope to its head
+(`SyncEngine.pulledSinceStart`, §5.1 step 1), looking again every 100 ms on the driver's monotonic clock, so a page
+another device wrote is the take's head; the connection lost meanwhile, or no such pull within `OPEN_WAIT` (15 s) of the
+press, is offline, and it has read nothing. While it waits a slow press shows connecting and a quick one listens. Then it reads Windmill One from
 `GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product and refuses
 redirects) and the allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read
 ends by its 10-second deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a
@@ -1220,7 +1223,7 @@ the microphone is already allowed and the app is connected; a check that finds o
 `funding_required` or `subject_exhausted`, or another account signed in, makes the next press slow. The standing names no
 amount, date or code, and every `journal_talk_refused` says whether the microphone had opened at the touch (`open`).
 While the system asks for the microphone, `asksForMicrophone` is true, which tells the room the question took the finger.
-`TalkAccess.make(runtime:telemetry:standings:microphone:transport:)` composes it from the runtime, and
+`TalkAccess.make(runtime:telemetry:standings:microphone:transport:clock:)` composes it from the runtime, and
 `TalkRefusal(firstFailure:allowance:)` reads a take refused as it opens; the driver calls both.
 
 `TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press has the
@@ -1322,8 +1325,8 @@ each change the sync engine reports, a pull landing among them; never while a pr
 still ends, nor while the room is held (`editorReadOnly`, as for an account change or an owed discard), the hold a press
 answers to as well. The driver gives it itself after a step that ended a take with its mark standing (`recoversEndedTakes`,
 which the shared stories' replay turns off, as they feed `recover` themselves). It begins a recovery only signed in
-with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole in
-this replica, its checkpoint clean (`Reader.checkpoint().cleanSeq`, as a claim's reconciliation waits for), and a mark
+with a session the server takes, with no press, take or recovery under way, over the journal's scope pulled whole since
+the app started in the replica active now (`SyncEngine.pulledSinceStart`, §5.6), and a mark
 standing, so a launch with no mark tells nothing; the account is asked for last, and the recovery reads under its seat. A recovery's steps are
 carried out as a take's are: its result reads, its saves with the store's word after one that did not commit, its timer
 for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
