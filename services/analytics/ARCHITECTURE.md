@@ -201,9 +201,9 @@ an opening, a cancel or a failure, which a count by name cannot tell from a chan
 | Name | Product | What it shows | Sent by |
 |---|---|---|---|
 | `birth` | roadmap | a roadmap planted | web, iOS |
-| `roadmap_board_complete` | roadmap | a step marked done | web |
-| `roadmap_board_edit` | roadmap | a step's edit saved | web |
-| `roadmap_coach_turn` | roadmap | a turn asked of the roadmap Coach | web |
+| `roadmap_board_complete` | roadmap | a step marked done | web, iOS |
+| `roadmap_board_edit` | roadmap | a step's edit saved | web, iOS |
+| `roadmap_coach_turn` | roadmap | a turn asked of the roadmap Coach | web, iOS |
 | `journal_line_saved` | journal | a page with text saved | iOS |
 | `journal_talk_started` | journal | a Talk take begun | iOS |
 | `gym_session_started` | gym | a workout started | web, iOS, Android |

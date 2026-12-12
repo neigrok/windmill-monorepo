@@ -1702,9 +1702,10 @@ words centred beneath in balanced lines.
 - **Talk · the system's microphone dot.** The Design System's Theme has no `ios/system/orange`, so no board draws
   the dot iOS shows while the microphone is open; the NOTE names it.
 - **Talk · the band without Windmill One.** 03.26P's row 4 and the NOTE say a press without Windmill One opens the
-  store door (04.3P) and draw no band; the iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
-  as [Talk — iOS Journal](ios/journal-talk.md) rules until the store door exists. Bring 03.26P and the NOTE to the
-  document.
+  store door (04.3P) and draw no band. The iPhone says *Talk is part of Windmill One.* in the band with the dismiss,
+  as [Talk — iOS Journal](ios/journal-talk.md) and [journal-talk.md](../foundation/journal-talk.md) R-13 rule until
+  the store door exists. The iPhone has had the store door, its buy sheet, since #455, so the board's press now
+  applies. Bring the build and both documents to 03.26P (Windmill One tree, m5-talk-offers-windmill-one).
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
