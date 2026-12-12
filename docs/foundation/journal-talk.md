@@ -14,13 +14,14 @@ that runs a take over them (§5), with the probe app's pause recorder recording 
 (§12). The journal room runs the driver and draws Talk from its design: the bar's Talk and Stop, the Talk line and the
 band (§6), and recovers a mark a take left standing (§5.6) when the room opens or comes back, when the journal's scope
 is pulled whole and when a take ends with its mark standing. The web runs Talk the same way (§7): its journal domain
-runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, and the journal
-room draws the rail's Talk and Stop, the Talk line and the band from the web's design. The backend's
+runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, opening a press
+quick where D-7 lets it, and the journal room draws the rail's Talk with its hold and lock, Stop, the Talk line and the
+band from the web's design. The backend's
 `POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
-opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone runs both; the web's
-screens do not yet (§12). The build order lives in the Journal Talk
+opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone and the web run both.
+The build order lives in the Journal Talk
 roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
 **Scope:** Talk as live speech to text: a person speaks and the words appear on today's page while
@@ -475,9 +476,9 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
     where another tab's take held today's page;
   - `journal_talk_cancelled`, for a press the person lets go before its take opens, with the step it was at: on the
-    web, with Stop or Escape, waiting for the journal's copy, the check of the account, or the browser's question on the
-    microphone; on the iPhone, with Stop or the lift of a hold, the check of the account. A press the app's or the tab's
-    leaving, the room's leaving or a change of seat lets go tells nothing;
+    web, with Stop, Escape or the lift of a hold, waiting for the journal's copy, the check of the account, or the
+    browser's question on the microphone; on the iPhone, with Stop or the lift of a hold, the check of the account. A
+    press the app's or the tab's leaving, the room's leaving or a change of seat lets go tells nothing;
   - `journal_talk_band`, for the band's action: the iPhone's Update and Open Settings, the web's Reload and Start (the
     press a browser that wants one more asks for); a band dismissed tells nothing;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery
@@ -534,11 +535,6 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   counts the journal's scope whole by the clean checkpoint of a stored cursor, which a pull before
   the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
   `iphone-talk-never-writes-over-an-unsynced-page`).
-
-- The web takes no hold or lock (D-6, R-21) and opens no press quick (D-7, R-22): its journal domain
-  steps a quick open, and its driver and screens do not yet. The iPhone runs both, as the Journal
-  file's "Talk you can see" boards draw them, approved by the owner on 2026-12-12 (roadmap node
-  `talk-redesign-clear-start`).
 
 ## §13 Rulings
 

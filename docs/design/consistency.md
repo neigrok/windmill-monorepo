@@ -1707,8 +1707,12 @@ words centred beneath in balanced lines.
 ## Journal
 
 - **Talk · the web band's corners.** 03W draws the band at a 14 px corner and its controls at 10 px, off the radius
-  scale; the build gives the band `surface` (12 px) and its controls `pill`. Redraw
-  the band on the scale's roles.
+  scale, and 03TW draws the Talk line on the band's surface at 14 px with a 30 px shadow; the build gives the band and
+  the line `surface` (12 px) and the band's 15 px shadow, and the band's controls `pill`. Redraw the band and the line on
+  the scale's roles.
+- **Talk · what a web quick open keeps.** The NOTE of Talk you can see (`436:11081`) says a quick open keeps at most
+  `OPEN_WAIT` of audio before its first `started`; [journal-talk.md](../foundation/journal-talk.md) §5.1 and §11 keep
+  `BRIDGE_WAIT`, which the web and the iPhone build. Bring the NOTE to the spec.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
