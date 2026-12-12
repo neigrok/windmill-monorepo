@@ -37,18 +37,20 @@ class RoadmapServerRules : ServerRules {
                 branch(input.text("tree"), input.text("step"))
                 return keys
             }
-            "roadmap.undoCreateSubtree" -> { declare(input!!.text("tree")); declare(input.text("subtree")); return keys }
+            "roadmap.undoCreateSubtree" -> { declare(input!!.text("tree")); declare(input.text("subtree")) }
         }
-        val deaths = if (command?.name == "roadmap.undoCreateRoadmap") listOf(input!!.text("tree"))
-            else context.deltas.filter { it.key.type == "tree" && it.life?.state == "dead" }.map { it.key.id.string!! }
-        val roots = deaths.filter { roadmaps.isAlive(it) && roadmaps.placeOf(it) == null }
-        val lost = roots.flatMap { listOf(it) + roadmaps.under(it) }.toSet()
-        for (standing in roadmaps.rows.keys.filter { roadmaps.isAlive(it) && it !in lost }.sortedWith(::compareBytes)) {
-            val overlay = context.overlayOf(standing)
-            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in roots }
-            if (opening.isEmpty()) continue
-            keys.add(overlay); declare(standing)
-            for (pointer in opening) branch(standing, pointer.member("id").str())
+        // Every roadmap the intent would kill, root or subtree, and every roadmap under it: the steps that go with them, which an
+        // Undo of a creation reads to wait while any stands.
+        val deaths = when (command?.name) {
+            "roadmap.undoCreateRoadmap" -> listOf(input!!.text("tree"))
+            "roadmap.undoCreateSubtree" -> listOf(input!!.text("subtree"))
+            else -> context.deltas.filter { it.key.type == "tree" && it.life?.state == "dead" }.map { it.key.id.string!! }
+        }
+        val lost = deaths.filter { roadmaps.isAlive(it) }.flatMap { listOf(it) + roadmaps.under(it) }.toSet()
+        val uprooted = if (command?.name == "roadmap.undoCreateSubtree") input!!.text("tree") to input.text("step") else null
+        for ((standing, steps) in openersInto(context, roadmaps, lost, { true }, { scope, step -> context.storedIn(scope, "node", step) }, uprooted)) {
+            keys.add(context.overlayOf(standing)); declare(standing)
+            for (step in steps) branch(standing, step)
         }
         return keys
     }
@@ -124,8 +126,8 @@ class RoadmapServerRules : ServerRules {
             { scope -> ScopeKey.resolve(scope, context.account)?.let { context.state.scopes[it.text]?.seq } }, context.state.epoch)
     }
 
-    // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation left them, the
-    // roadmap dies as any root dies (§4's consequences).
+    // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation left them, and no step
+    // elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never deletes a step elsewhere.
     private fun undoCreateRoadmap(context: RuleContext, tree: String, evidence: Evidence): CommandOutcome {
         if (evidence.unchangedCreatedRecords.none { it.record == RecordAddress(ScopeRef.product("roadmap"), RecordKey("tree", RecordID(tree))) } ||
             evidence.unchangedCreatedScopes.none { it.scope == ScopeRef.tree(tree) }) throw Refusal("invalid")
@@ -133,11 +135,15 @@ class RoadmapServerRules : ServerRules {
         val record = context.storedIn(context.scope, "tree", tree)!!
         if (valueOf(record, "parent") != null) throw Refusal("not-a-root")
         if ((context.state.scopes[context.overlayOf(tree).text]?.seq ?: 0) > 0) return skipped(context, "scope-changed")
+        val roadmaps = Roadmaps(context.storedRows(context.scope, "tree"))
+        val openers = openersInto(context, roadmaps, (listOf(tree) + roadmaps.under(tree)).toSet(), { it in context.declared }, { scope, step -> context.storedIn(scope, "node", step) })
+        if (openers.isNotEmpty()) return skipped(context, "scope-changed")
         return CommandOutcome(listOf(planned(context.scope, killed(record), "command", context)), detail = InverseOutcome.detail(listOf(InverseOutcome(0))), product = context.product)
     }
 
-    // R-8 Undo of creating a subtree: while the step's `branch` is the act's, and the subtree's record, its tree scope and its owner's overlay
-    // are as the creation left them, the subtree dies and the step's `branch` clears, together.
+    // R-8 Undo of creating a subtree: while the step's `branch` is the act's, the subtree's record, its tree scope and its owner's overlay are as
+    // the creation left them, and no step, the step itself once its `branch` clears included, points at it, the subtree dies and the step's
+    // `branch` clears, together.
     private fun undoCreateSubtree(context: RuleContext, tree: String, step: String, subtree: String, evidence: Evidence): CommandOutcome {
         if (evidence.ownedFields.none { it.target == branchOf(tree, step) } ||
             evidence.unchangedCreatedRecords.none { it.record == RecordAddress(ScopeRef.product("roadmap"), RecordKey("tree", RecordID(subtree))) } ||
@@ -146,6 +152,10 @@ class RoadmapServerRules : ServerRules {
         val record = context.storedIn(context.scope, "tree", subtree)
         if (valueOf(record, "parent") != Json.objectOf("tree" to Json.of(tree), "step" to Json.of(step))) throw Refusal("invalid")
         if ((context.state.scopes[context.overlayOf(subtree).text]?.seq ?: 0) > 0) return skipped(context, "scope-changed")
+        val roadmaps = Roadmaps(context.storedRows(context.scope, "tree"))
+        val openers = openersInto(context, roadmaps, (listOf(subtree) + roadmaps.under(subtree)).toSet(), { it in context.declared },
+            { scope, at -> context.storedIn(scope, "node", at) }, tree to step)
+        if (openers.isNotEmpty()) return skipped(context, "scope-changed")
         val cleared = written(context.storedIn(ScopeKey("tree:$tree"), "node", step)!!, Json.objectOf("branch" to Json.array(Json.Null, Json.Null)))
         return CommandOutcome(listOf(planned(context.scope, killed(record!!), "command", context)), detail = InverseOutcome.detail(listOf(InverseOutcome(0))), product = context.product,
             into = mapOf(ScopeKey("tree:$tree") to listOf(planned(ScopeKey("tree:$tree"), cleared, "command", context))))
@@ -213,8 +223,9 @@ class RoadmapServerRules : ServerRules {
         }
     }
 
-    // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps whose pointer opens it.
-    // Roadmap Coach §9: each roadmap that dies so takes the conversations and proposals about it.
+    // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes the steps that go with them (`openersInto`); a
+    // step inside the dying branch dies with it, and a step that owns a subtree stays. Roadmap Coach §9: each roadmap that dies so takes the
+    // conversations and proposals about it.
     private fun endBranches(context: RuleContext, changes: List<RecordChange>, outcome: Outcome) {
         val account = context.ownerScope
         val roadmaps = Roadmaps(outcome.rows(account, "tree"))
@@ -227,18 +238,32 @@ class RoadmapServerRules : ServerRules {
                 ended.add(id)
             }
         }
-        if (ended.isNotEmpty()) outcome.coach(account).endAbout(ended)
-        val roots = deaths.filter { valueOf(it.before.row?.json, "parent") == null }.map { it.key.id.string!! }
-        if (roots.isEmpty()) return
-        for (tree in outcome.rows(account, "tree").filter(::present).map { it.member("id").str() }.sortedWith(::compareBytes)) {
-            val overlay = context.overlayOf(tree)
-            if (overlay !in context.declared) continue
-            val opening = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in roots }
-            for (pointer in opening.sortedWith { a, b -> compareBytes(a.member("id").str(), b.member("id").str()) }) {
-                outcome.row(ScopeKey("tree:$tree"), "node", pointer.member("id").str())?.let { outcome.kill(ScopeKey("tree:$tree"), it) }
-            }
+        if (ended.isEmpty()) return
+        outcome.coach(account).endAbout(ended)
+        for ((tree, steps) in openersInto(context, roadmaps, ended.toSet(), { it in context.declared }, { scope, step -> outcome.row(scope, "node", step) })) {
+            val holder = ScopeKey("tree:$tree")
+            for (step in steps) outcome.row(holder, "node", step)?.let { outcome.kill(holder, it) }
         }
     }
+
+    // §4 the steps that go with the roadmaps `lost`: those of the owner's alive roadmaps outside them, standing or hidden, whose present pointer
+    // opens one of them, each present and owning no subtree, whose pointer is not read. `uprooted` is a step whose subtree the intent takes, read
+    // as owning none. Each roadmap whose overlay and tree are `readable`, in id order, with its steps in id order; `row` reads a step as the
+    // caller leaves it.
+    private fun openersInto(context: RuleContext, roadmaps: Roadmaps, lost: Set<String>, readable: (ScopeKey) -> Boolean,
+                            row: (ScopeKey, String) -> Json?, uprooted: Pair<String, String>? = null): List<Pair<String, List<String>>> =
+        roadmaps.rows.keys.filter { roadmaps.isAlive(it) && it !in lost }.sortedWith(::compareBytes).mapNotNull { tree ->
+            val overlay = context.overlayOf(tree)
+            val holder = ScopeKey("tree:$tree")
+            if (!readable(overlay) || !readable(holder)) return@mapNotNull null
+            val steps = context.storedRows(overlay, "pointer").filter { present(it) && valueOf(it, "opens")?.str() in lost }.map { it.member("id").str() }
+                .filter { step ->
+                    val node = row(holder, step)
+                    present(node) && (valueOf(node, "branch") == null || uprooted == (tree to step))
+                }
+                .sortedWith(::compareBytes)
+            if (steps.isEmpty()) null else tree to steps
+        }
 
     // §4: a root's reach is its visibility, so a change of the visibility, by the owner's write or an Undo's restore, writes the root's reach
     // and the reach of every subtree under it, standing ones taking the visibility.

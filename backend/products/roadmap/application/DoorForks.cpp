@@ -147,14 +147,37 @@ std::optional<Json::Value> intentOf(const std::string& scope, Json::Value deltas
   return roadmap::intentIn(scope, std::move(deltas));
 }
 
+// The fork's copies the account holds, by the roadmap each copies: `rootCopy` copies `source`, and each alive subtree
+// under it that the fork described copies its meta's `forkedFrom`. Read from the store, so a send, a resend and a replay
+// of the fork agree.
+std::map<std::string, std::string> heldCopies(const roadmap::RoadmapRows& rows, sync::SyncTxn& txn, const UserId& owner,
+                                              const std::string& rootCopy, const std::string& source) {
+  const AccountRows mine = rows.account(txn, owner);
+  std::map<std::string, std::string> held{{source, rootCopy}};
+  for (const auto& [id, record] : mine.trees) {
+    if (id == rootCopy || !mine.isAlive(id) || mine.rootOf(id) != rootCopy) continue;
+    const std::string from = rows.tree(txn, id, std::nullopt).metaText("forkedFrom");
+    if (!from.empty()) held.emplace(from, id);
+  }
+  return held;
+}
+
+// What a copied pointer at `target` opens: the copy of a roadmap of the branch, any other roadmap as the source's does.
+std::string reopened(const std::map<std::string, std::string>& copies, const std::string& target) {
+  const auto copy = copies.find(target);
+  return copy == copies.end() ? target : copy->second;
+}
+
 }
 
 DoorForks::DoorForks(roadmap::RoadmapDoor& door, TokenGenerator& tokens) : door_(door), tokens_(tokens) {}
 
 // The fork's admits, in an order a resend repeats: the copies' records; each copy's content, an intent at a time until
-// none is missing; the owner's pointers in each copy; the death of any copy whose source no longer stands; and each
-// copy's meta, the deepest first and the root's last. A root stands only once its meta lands (RoadmapRows), so until
-// the last admit the copy is listed and opened nowhere, and the resend under the same request key finishes it.
+// none is missing; the subtree copies' metas, the deepest first; the death of any copy whose source no longer stands;
+// the owner's pointers in each copy; and the root's meta. A root stands only once its meta lands (RoadmapRows), so until
+// the last admit the copy is listed and opened nowhere, and the resend under the same request key finishes it. The
+// pointers land after the deaths, so a death that a resend finds due deletes no step of the copy (§4): no copied
+// pointer opens the copy it kills.
 TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& requestedId, const std::string& requestedTitle,
                                   const UserId& owner, const std::optional<std::string>& requestKey) {
   const auto started = std::chrono::steady_clock::now();
@@ -203,24 +226,6 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
         if (!roadmap::landed(seeded)) return Json::Value(roadmap::refusalOf(seeded));
       }
 
-      if (origin.ownsSource) {
-        for (const Copy& copy : copies) {
-          const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(copy.id), [&](sync::SyncTxn& txn) {
-            Json::Value pointers(Json::arrayValue);
-            if (!copy.source) return intentOf("self/overlay/" + copy.id, pointers);
-            const TreeRows held = door_.rows().tree(txn, copy.id, std::nullopt);
-            for (const sync::Row& pointer : copy.source->pointers) {
-              if (!pointer.alive() || holds(held.pointers, pointer.id.column())) continue;
-              Json::Value fields(Json::objectValue);
-              fields["opens"] = valueOf(pointer, "opens");
-              pointers.append(Written{.type = "pointer", .id = pointer.id.json(), .fields = fields, .life = sync::LifeState::alive}.json());
-            }
-            return intentOf("self/overlay/" + copy.id, pointers);
-          });
-          if (!roadmap::landed(opened)) return Json::Value(roadmap::refusalOf(opened));
-        }
-      }
-
       // A copy's meta, written once: a copy whose source no longer stands is described by nothing.
       const auto describe = [&](const Copy& copy) -> Json::Value {
         return call.admitBuilt(roadmap::treePlaceholder(copy.id), [&](sync::SyncTxn& txn) {
@@ -262,6 +267,30 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
       });
       if (!roadmap::landed(cleared)) return Json::Value(roadmap::refusalOf(cleared));
 
+      // The owner's pointers, in each copy the deaths left alive: what a resend finds alive here is what the send it
+      // finishes found, as the deaths before are replayed or made by the resend itself.
+      if (origin.ownsSource) {
+        const AccountRows kept = door_.read([&](sync::SyncTxn& txn) { return door_.rows().account(txn, owner); });
+        for (const Copy& copy : copies) {
+          if (!kept.isAlive(copy.id)) continue;
+          const Json::Value opened = call.admitBuilt(roadmap::overlayPlaceholder(copy.id), [&](sync::SyncTxn& txn) {
+            Json::Value pointers(Json::arrayValue);
+            if (!copy.source) return intentOf("self/overlay/" + copy.id, pointers);
+            const std::map<std::string, std::string> held = heldCopies(door_.rows(), txn, owner, rootCopy, source.str());
+            const TreeRows copied = door_.rows().tree(txn, copy.id, std::nullopt);
+            for (const sync::Row& pointer : copy.source->pointers) {
+              if (!pointer.alive() || holds(copied.pointers, pointer.id.column())) continue;
+              const Json::Value opens = valueOf(pointer, "opens");
+              Json::Value fields(Json::objectValue);
+              fields["opens"] = opens.isString() ? Json::Value(reopened(held, opens.asString())) : opens;
+              pointers.append(Written{.type = "pointer", .id = pointer.id.json(), .fields = fields, .life = sync::LifeState::alive}.json());
+            }
+            return intentOf("self/overlay/" + copy.id, pointers);
+          });
+          if (!roadmap::landed(opened)) return Json::Value(roadmap::refusalOf(opened));
+        }
+      }
+
       // The root's meta last: until it lands the copy stands nowhere.
       const Json::Value finished = describe(copies.front());
       if (!roadmap::landed(finished)) return Json::Value(roadmap::refusalOf(finished));
@@ -279,13 +308,17 @@ TreeForks::Result DoorForks::fork(const TreeId& source, const std::string& reque
            << std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started).count()
            << " request_id=" << currentWriteRequestId();
 
+  // The owner's answer opens the copies the account holds once the run ends, a replayed run's included.
+  const std::map<std::string, std::string> held =
+      origin.ownsSource ? door_.read([&](sync::SyncTxn& txn) { return heldCopies(door_.rows(), txn, owner, rootCopy, source.str()); })
+                        : std::map<std::string, std::string>{};
   TreeData data = roadmap::documentOf(rootSource, title);
   data.id = TreeId{rootCopy};
   std::set<std::string> present;
   for (NodeSpec& node : data.nodes) {
     present.insert(node.id.str());
     node.status.reset();
-    if (!origin.ownsSource) node.opens = TreeId{};
+    node.opens = origin.ownsSource ? TreeId{reopened(held, node.opens.str())} : TreeId{};
   }
   for (const sync::Row& edge : rootSource.edges) {
     if (!edge.alive() || !present.contains(edge.id.json()[0].asString())) continue;

@@ -51,6 +51,12 @@ struct Opening {
   OpeningStatus status = OpeningStatus::unknown;
 };
 
+// The steps of one roadmap whose pointers open a roadmap that dies, in authored order.
+struct Openers {
+  std::string tree;
+  std::vector<std::string> steps;
+};
+
 struct Counts {
   std::size_t done = 0;
   std::size_t total = 0;
@@ -106,6 +112,10 @@ public:
   // The graph of a standing loaded roadmap, its steps complete as the account reads them.
   std::optional<FollowGraph> graph(const std::string& id) const;
   std::map<std::string, WayBack> waysBack(const std::string& target) const;
+  // What goes with `id` when it dies, exactly what the cascade deletes: the present steps of the other alive roadmaps,
+  // standing or hidden, outside its branch, whose pointer opens `id` or a roadmap under it, a step that owns a subtree
+  // excepted (its pointer is not read); roadmaps in id order.
+  std::vector<Openers> openersOf(const std::string& id) const;
   // The nearest eight nonempty guides including the roadmap's own, farthest first.
   std::vector<Guide> guides(const std::string& id) const;
 

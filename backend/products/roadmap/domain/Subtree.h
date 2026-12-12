@@ -92,12 +92,10 @@ inline std::vector<UnconfirmedBranch> unconfirmedBranches(const std::vector<Node
   return named;
 }
 
-// The legacy pointer (SPEC.md, Model, Subtrees). A step that owns a subtree opens it whatever its pointer holds, and
-// its pointer takes no write. A pointer write a caller sent such a step is refused `owns-a-subtree`, the rest of the
-// write applied, unless it is an echo of the step's own subtree. A new pointer at a subtree, which leads nowhere, is
-// refused `opens-a-subtree` at the door that judges pointer targets (MCP).
+// The owning step's pointer (SPEC.md, Model, Subtrees). A step that owns a subtree opens it whatever its pointer holds,
+// and its pointer takes no write. A pointer write a caller sent such a step is refused `owns-a-subtree`, the rest of
+// the write applied, unless it is an echo of the step's own subtree.
 inline constexpr char kOwnsASubtree[] = "owns-a-subtree";
-inline constexpr char kOpensASubtree[] = "opens-a-subtree";
 
 // Of the pointers a write stamped by the server sends, each a step and the tree it names, those it would write on a step
 // that owns a subtree (`owned`, by step, present or deleted), in the order sent: a value the step's register (`held`, by

@@ -522,25 +522,24 @@ ToolResult carryMarks(Call& call, const TreeId& tree, const UserId& caller, cons
   return answered;
 }
 
-// Every pointer a call sends a step that owns no subtree opens a standing root of the caller's, read in the writing
-// transaction (opens, MCP README): a subtree of theirs is told as one, anything else in one sentence that confirms no id.
+// Every pointer a call sends a step that owns no subtree opens a roadmap of the caller's that stands (D-3), a root or a
+// subtree, read in the writing transaction (opens, MCP README); anything else is refused in one sentence that confirms
+// no id. A target the caller's account does not hold is refused before any of its rows is read.
 std::optional<ToolResult> checkPointers(const RoadmapRows& rows, sync::SyncTxn& txn, const UserId& caller,
                                         const TreeRoom& room, const std::vector<SentPointer>& sent) {
   const AccountRows mine = rows.account(txn, caller);
+  std::map<std::string, bool> stands;
   for (const SentPointer& pointer : sent) {
     if (pointer.tree.empty() || room.ownsASubtree(pointer.step)) continue;
     const std::string target = pointer.tree.str();
-    const bool standing = mine.isAlive(target) && rows.tree(txn, target, std::nullopt).exists();
-    if (standing && !mine.placeOf(target)) continue;
-    if (standing)
-      return ToolResult::failure(pointer.path + " names \"" + target +
-                                     "\", a subtree of one of your roadmaps, which only the step that owns it opens — a "
-                                     "node opens a roadmap that has no parent: list_trees lists them",
-                                 kOpensASubtree);
+    if (!stands.contains(target))
+      stands[target] = mine.isAlive(target) && rows.standingOf(txn, mine, target).standing == read::Standing::standing;
+    if (stands.at(target)) continue;
     return ToolResult::failure(pointer.path + " names \"" + target +
-                                   "\", which is not a tree of yours — a node opens only a tree you own: list_trees "
-                                   "lists them, and someone else's tree is copied into one of yours first, with "
-                                   "create_tree then import_subgraph",
+                                   "\", which is not a tree of yours — a node opens only a tree you own, top-level or a "
+                                   "subtree: list_trees lists the top-level ones and get_tree the subtrees under each, "
+                                   "and someone else's tree is copied into one of yours first, with create_tree then "
+                                   "import_subgraph",
                                "opens-not-yours");
   }
   return std::nullopt;
@@ -1008,8 +1007,8 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
                                          "with that step. Delete the step with delete_node, naming this tree in its "
                                          "branches, and revive the step to bring it back.",
                                      roadmap::engine::kNotARoot));
-        // What the death takes, read before it lands: every standing subtree under it and their steps, and each step of
-        // the caller's other roadmaps whose pointer opens it.
+        // What the death takes, read before it lands: every standing subtree under it and their steps, and each step the
+        // cascade deletes with it (read::RoadmapAccount::openersOf).
         std::vector<read::RoadmapTree> roadmaps;
         for (const auto& [id, record] : mine.trees) roadmaps.emplace_back(roadmap::recordsOf(door_.rows().tree(txn, id, caller), mine));
         const read::RoadmapAccount account(std::move(roadmaps));
@@ -1023,17 +1022,11 @@ ToolResult RoadmapDoorTools::dispatch(const std::string& name, const Json::Value
         }
         branch["subtrees"] = subtrees;
         branch["steps"] = steps;
-        for (const auto& [id, held] : account.trees()) {
-          if (id == tree.str() || !mine.isAlive(id)) continue;
-          Json::Value nodeIds(Json::arrayValue);
-          for (const read::Step& step : held.nodes) {
-            const read::Pointer* pointer = held.pointerOn(step.id);
-            if (step.present && pointer && pointer->present && pointer->opens == tree.str()) nodeIds.append(step.id);
-          }
-          if (nodeIds.empty()) continue;
+        for (const read::Openers& openers : account.openersOf(tree.str())) {
           Json::Value row(Json::objectValue);
-          row["treeId"] = id;
-          row["nodeIds"] = nodeIds;
+          row["treeId"] = openers.tree;
+          row["nodeIds"] = Json::Value(Json::arrayValue);
+          for (const std::string& step : openers.steps) row["nodeIds"].append(step);
           removed.append(row);
         }
         Json::Value out(Json::objectValue);

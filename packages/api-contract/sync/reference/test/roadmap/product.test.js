@@ -20,6 +20,8 @@ const S = 't_0000000000000002';
 const S2 = 't_0000000000000003';
 const H = 't_0000000000000005';
 const Y = 't_0000000000000004';
+const F = 't_0000000000000007';
+const YS = 't_0000000000000008';
 const NEW = 't_00000000000000a1';
 const rowOf = (state, key, t, id) => state.rows[key]?.find((row) => row.t === t && jcs(row.id) === jcs(id));
 const valueAt = (state, key, t, id, field) => rowOf(state, key, t, id)?.f?.[field]?.[0];
@@ -95,7 +97,10 @@ test('the inverses hold all or nothing on their evidence', () => {
     ['undoCreateSubtree after the branch moved skips version-changed', 'version-changed'],
     ['redoCreateSubtree after the step took another subtree skips version-changed', 'version-changed'],
     ['an Undo after another write of the visibility skips it and writes no reach', 'version-changed'],
-    ['undoCreateRoadmap after the owner marked a step of it skips scope-changed', 'scope-changed']]) {
+    ['undoCreateRoadmap after the owner marked a step of it skips scope-changed', 'scope-changed'],
+    ['undoCreateSubtree while a step of another roadmap points at the subtree skips scope-changed and deletes no step', 'scope-changed'],
+    ['undoCreateSubtree while the step that owns the subtree points at it too skips scope-changed: its pointer would be read once its branch clears', 'scope-changed'],
+    ['undoCreateRoadmap while a step of another roadmap points at it skips scope-changed and deletes no step', 'scope-changed']]) {
     assert.deepEqual(outcome(name), [{ index: 0, s: 'skipped', code }], name);
     assert.equal(jcs(named(name).expect.state.rows), jcs(named(name).input.state.rows), name);
   }
@@ -113,10 +118,22 @@ test('a step\'s presence decides the reach of the branch under it, and a root\'s
     [{ inverse: { outcomes: [{ index: 0, s: 'applied' }] } }, 'public', 'public']);
   const partly = named('a revival leaves private a subtree whose own step is absent').expect.state;
   assert.deepEqual([S, S2].map((tree) => reachOf(partly, tree)), ['public', 'private']);
-  const { expect } = named('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it');
+  const { expect } = named('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it or a subtree under it; a step inside its branch that points at it dies with the branch');
   assert.deepEqual([R, S, S2, H, Y].map((tree) => expect.state.scopes[`tree:${tree}`].state), ['dead', 'dead', 'dead', 'dead', 'alive']);
-  assert.deepEqual(['rust', 'gone', 'other'].map((id) => lifeOf(expect.state, `tree:${Y}`, 'node', id)), ['dead', 'alive', 'alive']);
+  assert.deepEqual(['rust', 'gone', 'other'].map((id) => lifeOf(expect.state, `tree:${Y}`, 'node', id)), ['dead', 'alive', 'dead']);
+  assert.deepEqual([lifeOf(expect.state, `tree:${R}`, 'node', 'basics'), lifeOf(expect.state, `tree:${S}`, 'node', 'borrowing')], ['alive', 'alive']);
   assert.equal(expect.state.scopes[`acct:B/overlay/${R}`].state, 'dead');
+  const spared = named('a root\'s death spares a step of another roadmap that owns a subtree, whose pointer at the root is not read, and deletes a step there whose pointer opens it').expect.state;
+  assert.deepEqual([...['rust', 'other'].map((id) => lifeOf(spared, `tree:${Y}`, 'node', id)), spared.scopes[`tree:${YS}`].state], ['alive', 'dead', 'alive']);
+});
+
+test('the server\'s door deletes each step elsewhere whose pointer opens the subtree it kills or one under it, and an Undo of a creation deletes none', () => {
+  const door = named('the server\'s door deletes a subtree with every subtree under it, and each step of the owner\'s other roadmaps, the root above it included, whose pointer opens one of them').expect.state;
+  assert.deepEqual([R, S, S2, Y].map((tree) => door.scopes[`tree:${tree}`].state), ['alive', 'dead', 'dead', 'alive']);
+  assert.deepEqual([...['rust', 'gone', 'other'].map((id) => lifeOf(door, `tree:${Y}`, 'node', id)), lifeOf(door, `tree:${R}`, 'node', 'basics')], ['alive', 'alive', 'dead', 'dead']);
+  const uncreated = named('undoCreateRoadmap kills it while the only step that points at it owns a subtree, whose pointer is not read, and deletes no step').expect;
+  assert.deepEqual([uncreated.result.detail.command, uncreated.state.scopes[`tree:${F}`].state, lifeOf(uncreated.state, `tree:${R}`, 'node', 'ownership')],
+    [{ inverse: { outcomes: [{ index: 0, s: 'applied' }] } }, 'dead', 'alive']);
 });
 
 test('a change to a step or a kind deleted elsewhere lands present', () => {

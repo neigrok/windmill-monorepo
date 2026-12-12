@@ -30,13 +30,13 @@ public struct Location: Sendable {
   static let unknown = Location(standing: .unknown, place: nil, title: nil)
 }
 
-// A step's way into another roadmap: the subtree it owns, else the root its pointer opens.
+// A step's way into another roadmap: the subtree it owns, else the roadmap its pointer opens, a root or a subtree.
 public struct Opening: Sendable {
   public enum Kind: String, Sendable {
     case subtree, pointer
   }
 
-  // An unknown or unread roadmap is neither complete nor dangling; a known one that is hidden or sits elsewhere dangles.
+  // An unknown or unread roadmap is neither complete nor dangling; a known one that is hidden dangles.
   public enum Status: String, Sendable {
     case loaded, unread, unknown, dangling
   }
@@ -90,6 +90,23 @@ public struct ListedRoadmap: Sendable {
   public let counts: Counts?
   public let updatedAt: Instant?
   public let hue: String?
+}
+
+// A roadmap a step may be pointed at, as the person's own roadmaps list it: where it sits, how far it is, and whether a
+// pointer from the roadmap asked from would close a loop with it.
+public struct OpenableRoadmap: Sendable {
+  public let id: String
+  public let title: String?
+  public let parent: RoadmapTree.Parent?
+  public let depth: Int
+  public let counts: Counts?
+  public let loops: Bool
+}
+
+// The steps of one roadmap whose pointers open a roadmap of a dying branch, in authored order: they die with it.
+public struct PointingSteps: Sendable {
+  public let tree: String
+  public let steps: [String]
 }
 
 // The shortest way from a roadmap down to one it leads to: how many openings away, and the next roadmap on the way.
@@ -227,9 +244,8 @@ public struct RoadmapAccount: Sendable {
           let kind: Opening.Kind = branch == nil ? .pointer : .subtree
           var status = Opening.Status.unknown
           if let roadmap = byId[target] {
-            let allowed = kind == .pointer ? roadmap.parent == nil : roadmap.read == .unread || roadmap.parent == here
             let standing = locations[target]?.standing
-            if !allowed || standing == .hidden {
+            if standing == .hidden {
               status = .dangling
             } else if standing == .standing {
               status = roadmap.read == .loaded ? .loaded : .unread
@@ -328,7 +344,8 @@ public struct RoadmapAccount: Sendable {
 
   // The account as a pointer from `step` in roadmap `tree` to `target` would leave it: the pointer replaces any the step
   // holds, and a step the roadmap holds no record of stands in it. What the step comes to is then the account's own rule:
-  // a pointer at a root that stands follows that roadmap, one at anything else dangles and leaves the step its mark.
+  // a pointer at a roadmap that stands, a root or a subtree, follows that roadmap, one at a hidden roadmap dangles and
+  // leaves the step its mark.
   public func pointing(_ step: String, in tree: String, at target: String) -> RoadmapAccount {
     let trees = self.trees.map { (held: RoadmapTree) -> RoadmapTree in
       guard held.id.utf8.elementsEqual(tree.utf8) else { return held }
@@ -424,5 +441,51 @@ public struct RoadmapAccount: Sendable {
     guard let tree = byId[id], locations[id]?.standing == .standing else { return nil }
     return ListedRoadmap(id: tree.id, title: locations[id]?.title, counts: counts(id), updatedAt: tree.updatedAt,
                          hue: tree.read == .loaded ? tree.wornHue : nil)
+  }
+
+  // The roadmaps a step of `from` may be pointed at: the person's own that stand, each root in the list's order followed by
+  // the roadmaps under it, depth first, a roadmap's subtrees in the authored order of the steps that own them. `loops` marks
+  // each a pointer from `from` would close a loop with: `from` itself and every roadmap it is reached from.
+  public func openable(from: String) -> [OpenableRoadmap] {
+    let reached = waysBack(from)
+    // The subtrees that stand under each step, by the roadmap that holds the step.
+    var subtrees = ByText<ByText<[String]>>()
+    for tree in trees {
+      guard let location = locations[tree.id], location.standing == .standing, let parent = location.place?.parent else { continue }
+      subtrees[parent.tree, default: [:]][parent.step, default: []].append(tree.id)
+    }
+    var rows: [OpenableRoadmap] = []
+    func visit(_ id: String) {
+      let located = location(of: id)
+      rows.append(OpenableRoadmap(id: id, title: located.title, parent: located.place?.parent, depth: located.place?.depth ?? 0,
+                                  counts: counts(id), loops: reached[id] != nil))
+      guard let steps = subtrees[id] else { return }
+      for step in byId[id]?.nodes ?? [] {
+        for subtree in steps[step.id] ?? [] { visit(subtree) }
+      }
+    }
+    for root in list() { visit(root.id) }
+    return rows
+  }
+
+  // What goes with the roadmap `id` when it dies: for it and every roadmap under it, the present steps of the person's other
+  // alive roadmaps outside that branch, standing or hidden, whose pointer opens one of them, roadmaps in id byte order,
+  // steps in authored order. A step that owns a subtree is none of them: its pointer is not read.
+  public func openers(of id: String) -> [PointingSteps] {
+    var branch: Set<[UInt8]> = [Array(id.utf8)]
+    var holders = [id]
+    while let holder = holders.popLast() {
+      for tree in trees where tree.present && tree.parent?.tree.utf8.elementsEqual(holder.utf8) == true {
+        if branch.insert(Array(tree.id.utf8)).inserted { holders.append(tree.id) }
+      }
+    }
+    return trees.compactMap { tree -> PointingSteps? in
+      guard !branch.contains(Array(tree.id.utf8)), tree.present else { return nil }
+      let steps = tree.nodes.filter { node in
+        guard node.present, node.branch == nil, let pointer = tree.pointer(on: node.id), pointer.present else { return false }
+        return branch.contains(Array(pointer.opens.utf8))
+      }.map(\.id)
+      return steps.isEmpty ? nil : PointingSteps(tree: tree.id, steps: steps)
+    }
   }
 }
