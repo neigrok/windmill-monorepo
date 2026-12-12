@@ -498,7 +498,7 @@ engine's binding answers (whether the active replica is bound): the owner's road
 whoever's at the device (`place: 'device'`) until a sign-in's lineage rule takes it to an account, and one in a replica
 bound to the account is the account's (`place: 'account'`), with no connection and through a lapse too, as its copy is.
 The way back shows where the device's copy holds the holder's roadmap it leads to, a top-level one or a subtree, under
-its title there (`heldCard`, the reading's `card`). Without a holder, anywhere a reader, there is no way back, no carried view or step,
+its title there (`heldCard`, the reading's `card`), or as an untitled roadmap where it has none. Without a holder, anywhere a reader, there is no way back, no carried view or step,
 no door into a tree by a pointer and no event; a subtree's are anyone's who reads it (A subtree, below). An arrival is settled as the room
 opens: the step and the view leave the entry, which keeps the roadmap it was reached from, so a reload shows the way
 back and is otherwise an ordinary visit. The identity row shows the way back as a chip in its first slot from 744px, and
