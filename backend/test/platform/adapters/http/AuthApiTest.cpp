@@ -903,6 +903,34 @@ TEST(auth_native_apple_keeps_the_sealed_token_a_code_brings_for_the_signed_subje
            (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "second-box"}}}));
 }
 
+TEST(auth_native_apple_a_ticketed_sign_in_that_ends_attached_by_code_keeps_the_ticket_token_and_redeems_its_code_once) {
+  Harness h;
+  auto verifier = std::make_shared<FakeAppleVerifier>();
+  auto apple = std::make_shared<FakeAppleCodes>(true);
+  h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr, kApp, apple,
+                                    verifier);
+
+  const auto ticketed = call(h, &AuthApi::appleNative, request(drogon::Post, "/v1/auth/apple/native",
+      R"({"identityToken":"signed-token","nonce":"raw-nonce","authorizationCode":"first-code"})"));
+  const std::string ticket = (*ticketed->getJsonObject())["appleTicket"].asString();
+  const UserId account = h.signIn("s-by-code", "john@example.com");
+  auto attach = request(drogon::Post, "/v1/auth/apple/native",
+                        R"({"identityToken":"second-token","nonce":"fresh-nonce"})");
+  attach->addHeader("Authorization", "Bearer s-by-code");
+  const auto attached = call(h, &AuthApi::appleNative, attach);
+  const auto created = call(h, &AuthApi::appleCreate, request(drogon::Post, "/v1/auth/apple/create",
+      R"({"appleTicket":")" + ticket + "\"}"));
+
+  CHECK_EQ(ticketed->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(attached->getStatusCode(), drogon::k200OK);
+  CHECK_EQ((*attached->getJsonObject())["attached"].asBool(), true);
+  CHECK_EQ(created->getStatusCode(), drogon::k410Gone);
+  CHECK_EQ(apple->codes, (std::vector<std::string>{"first-code"}));
+  CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject"), std::optional<UserId>{account});
+  CHECK_EQ(h.authRepo.appleRefreshTokens,
+           (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "first-box"}}}));
+}
+
 TEST(auth_native_apple_signs_in_as_before_keeping_no_token_for_a_refused_foreign_absent_or_unkept_code) {
   const std::string signIn = R"({"identityToken":"signed-token","nonce":"raw-nonce")";
   for (const std::string& body : {signIn + R"(,"authorizationCode":"refused-code"})",

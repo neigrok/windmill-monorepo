@@ -494,6 +494,38 @@ TEST(pg_apple_a_ticket_carries_its_sealed_token_to_the_door_and_a_spent_ticket_k
                     "AND seal_key IS NULL AND refresh_token_sealed IS NULL")[0][0].as<int>(), 1);
 }
 
+TEST(pg_apple_spending_a_subjects_tickets_answers_the_newest_live_token_and_leaves_other_subjects_live) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
+  Fixture f;
+  auto older = f.identity;
+  older.appleRefreshToken = SealedSecret{"pg-apple-key", "older-box"};
+  auto newer = f.identity;
+  newer.appleRefreshToken = SealedSecret{"pg-apple-key", "newer-box"};
+  auto other = f.identity;
+  other.subject = "pg-apple-other-subject";
+  other.appleRefreshToken = SealedSecret{"pg-apple-key", "other-box"};
+  f.repo.insertAppleTicket("pg-apple-older", {older, f.now + 1'000});
+  f.repo.insertAppleTicket("pg-apple-newer", {newer, f.now + 2'000});
+  f.repo.insertAppleTicket("pg-apple-bare", {f.identity, f.now + 3'000});
+  f.repo.insertAppleTicket("pg-apple-lapsed", {older, f.now});
+  f.repo.insertAppleTicket("pg-apple-other", {other, f.now + 2'000});
+
+  const auto spent = f.repo.spendAppleTickets(f.identity.subject, f.now);
+  const auto spentAgain = f.repo.spendAppleTickets(f.identity.subject, f.now);
+
+  CHECK_EQ(spent, (std::optional<SealedSecret>{SealedSecret{"pg-apple-key", "newer-box"}}));
+  CHECK(!spentAgain);
+  PgLease lease{*pgTestPool()};
+  pqxx::read_transaction txn{*lease};
+  const pqxx::result rows = txn.exec(
+      "SELECT token_hash || (CASE WHEN consumed_ms IS NULL THEN ' live ' ELSE ' spent ' END) || "
+      "coalesce(refresh_token_sealed, '-') FROM apple_tickets WHERE token_hash LIKE 'pg-apple-%' ORDER BY token_hash");
+  std::vector<std::string> tickets;
+  for (pqxx::result::size_type at = 0; at < rows.size(); ++at) tickets.push_back(rows[at][0].as<std::string>());
+  CHECK_EQ(tickets, (std::vector<std::string>{"pg-apple-bare spent -", "pg-apple-lapsed spent -", "pg-apple-newer spent -",
+                                              "pg-apple-older spent -", "pg-apple-other live other-box"}));
+}
+
 TEST(pg_apple_a_door_deleted_holding_a_token_owes_its_revoke_once_and_a_door_moved_or_holding_none_owes_nothing) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;

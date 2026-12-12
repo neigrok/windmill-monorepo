@@ -186,23 +186,33 @@ AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
     return AttachOutcome::refused;
 
   const std::optional<UserId> bound = repo_.findIdentity(identity.provider, identity.subject);
-  if (bound && *bound == userId) {
-    // The door is the caller's already: a refresh token this sign-in brought replaces the one it keeps.
-    if (identity.appleRefreshToken) repo_.tryBindIdentity(identity, userId);
+  const bool mine = bound && *bound == userId;
+  if (bound && !mine && (identity.provider != Provider::apple || footprint_.anyData(*bound)))
+    return AttachOutcome::takenByAnother;
+  if (!bound && trustOf(identity) == AddressTrust::unusable) return AttachOutcome::refused;
+
+  // A sign-in a ticket of this subject held ends on this door instead: the code it redeemed is never sent again, so
+  // the token it sealed comes here, unless this sign-in brought one of its own.
+  ProviderIdentity door = identity;
+  if (identity.provider == Provider::apple) {
+    const std::optional<SealedSecret> ticketToken = repo_.spendAppleTickets(identity.subject, clock_.nowMs());
+    if (!door.appleRefreshToken) door.appleRefreshToken = ticketToken;
+  }
+
+  if (mine) {
+    // The door is the caller's already: a refresh token this sign-in or its ticket brought replaces the one it keeps.
+    if (door.appleRefreshToken) repo_.tryBindIdentity(door, userId);
     return AttachOutcome::alreadyMine;
   }
   if (bound) {
-    if (identity.provider != Provider::apple || footprint_.anyData(*bound)) return AttachOutcome::takenByAnother;
-    const auto revoked = repo_.takeOverIdentity(identity, *bound, userId);
+    const auto revoked = repo_.takeOverIdentity(door, *bound, userId);
     if (!revoked) return AttachOutcome::takenByAnother;
     revocations_.revoked(*revoked);
     return AttachOutcome::attached;
   }
 
-  if (trustOf(identity) == AddressTrust::unusable) return AttachOutcome::refused;
-
   if (identity.provider == Provider::apple) {
-    if (!repo_.tryBindIdentity(identity, userId)) return AttachOutcome::takenByAnother;
+    if (!repo_.tryBindIdentity(door, userId)) return AttachOutcome::takenByAnother;
   } else repo_.bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
   LOG_INFO << "auth: provider door attached provider=" << toString(identity.provider)
            << " user=" << userId.str();

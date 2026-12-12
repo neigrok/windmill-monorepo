@@ -337,6 +337,15 @@ struct FakeAuthRepository : AuthRepository {
     if (row == appleTickets.end() || spentAppleTickets.count(digest) || now >= row->second.expiresAt) return std::nullopt;
     return row->second;
   }
+  std::optional<SealedSecret> spendAppleTickets(const std::string& subject, UnixMs now) override {
+    std::optional<StoredAppleTicket> newest;
+    for (const auto& [digest, ticket] : appleTickets) {
+      if (ticket.identity.subject != subject || !findAppleTicket(digest, now)) continue;
+      spentAppleTickets.insert(digest);
+      if (ticket.identity.appleRefreshToken && (!newest || ticket.expiresAt > newest->expiresAt)) newest = ticket;
+    }
+    return newest ? newest->identity.appleRefreshToken : std::nullopt;
+  }
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& ip,

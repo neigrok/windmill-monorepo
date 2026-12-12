@@ -285,6 +285,9 @@ code at Apple's token endpoint once the identity token verifies, and the refresh
 travels with the identity, sealed: onto the door, or onto the Apple ticket until the person answers it
 ([Apple's tokens](#apples-tokens)). A code that is absent, not a string, longer than 1024 bytes, refused by Apple or
 granted to another subject keeps nothing, and the sign-in answers as it would without one.
+Apple redeems a code once, so the app sends each code once: a sign-in it replays after a paused session, once the
+person has confirmed the account by email, carries no code, and the token the first redemption sealed onto the Apple
+ticket follows it to the door it attaches.
 
 The server fetches Apple's signing keys from `https://appleid.apple.com/auth/keys` over HTTPS and
 verifies the RS256 signature and key id, issuer, bundle-id audience, expiry, issue time, optional
@@ -408,8 +411,10 @@ With the Sign in with Apple key (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE
 set, the server keeps the refresh token Apple grants when it redeems an authorization code, at either Apple door, so it
 can revoke it later. It is kept only sealed — AES-256-GCM under the seal key, named by the key's id — in the door's
 `user_identities` row, or in an Apple ticket until the ticket is spent, when the ticket drops it; an expired ticket's
-goes with the ticket. A sign-in that brings a newer token replaces the one kept, which is not revoked: Apple revokes a
-whole authorization at once ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)),
+goes with the ticket. A sign-in a ticket held may end instead on a door attached to a signed-in account: the attach
+spends every ticket of the subject and keeps the newest one's token, unless it brought its own, so the code that ticket
+redeemed is never sent to Apple again. A sign-in that brings a newer token replaces the one kept, which is not revoked:
+Apple revokes a whole authorization at once ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)),
 the newer token's included.
 
 Every delete of an Apple door that holds a token — an erasure, `DELETE /v1/me/sign-in-methods/apple` — records the

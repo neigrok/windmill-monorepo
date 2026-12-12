@@ -44,6 +44,11 @@ const char* kBindAppleDoor =
     "seal_key=coalesce(excluded.seal_key,user_identities.seal_key), "
     "refresh_token_sealed=coalesce(excluded.refresh_token_sealed,user_identities.refresh_token_sealed) "
     "WHERE user_identities.user_id=excluded.user_id RETURNING user_id";
+// The subject's ($1) mutex, taken before any of its tickets is read for a spend.
+const char* kLockSubjectTickets = "SELECT pg_advisory_xact_lock(hashtext('apple-ticket'),hashtext($1))";
+// Spends every ticket of the subject ($1) not yet spent at $2, and the tokens they held.
+const char* kSpendSubjectTickets =
+    "UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE subject=$1 AND consumed_ms IS NULL";
 std::optional<std::string> sealKeyOf(const std::optional<SealedSecret>& token) {
   return token ? std::optional{token->key} : std::nullopt;
 }
@@ -363,6 +368,21 @@ std::optional<StoredAppleTicket> PgAuthRepository::findAppleTicket(const std::st
       static_cast<UnixMs>(row["expires_ms"].as<long long>())};
 }
 
+std::optional<SealedSecret> PgAuthRepository::spendAppleTickets(const std::string& subject, UnixMs now) {
+  PgLease conn{*pool_};
+  pqxx::work txn{*conn};
+  txn.exec(kLockSubjectTickets, pqxx::params{subject});
+  const pqxx::result newest = txn.exec(
+      "SELECT seal_key,refresh_token_sealed FROM apple_tickets WHERE subject=$1 AND consumed_ms IS NULL AND expires_ms>$2 "
+      "AND refresh_token_sealed IS NOT NULL ORDER BY expires_ms DESC LIMIT 1",
+      pqxx::params{subject, static_cast<long long>(now)});
+  txn.exec(kSpendSubjectTickets, pqxx::params{subject, static_cast<long long>(now)});
+  txn.commit();
+
+  if (newest.empty()) return std::nullopt;
+  return sealedTokenFrom(newest[0]);
+}
+
 AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest, UnixMs now,
     const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
     UnixMs expiresAt, const std::string& userAgent, const std::string& ip,
@@ -371,8 +391,7 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   pqxx::work txn{*conn};
   const auto subjects = txn.exec_params("SELECT subject FROM apple_tickets WHERE token_hash=$1", digest);
   if (subjects.empty()) return {AppleTicketOutcome::expired, std::nullopt};
-  // Every redemption takes the subject mutex before locking any ticket row.
-  txn.exec_params("SELECT pg_advisory_xact_lock(hashtext('apple-ticket'),hashtext($1))", subjects[0][0].as<std::string>());
+  txn.exec_params(kLockSubjectTickets, subjects[0][0].as<std::string>());
   const auto tickets = txn.exec_params(
       "SELECT subject,email,relay,seal_key,refresh_token_sealed FROM apple_tickets "
       "WHERE token_hash=$1 AND consumed_ms IS NULL AND expires_ms>$2 FOR UPDATE",
@@ -424,8 +443,7 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   txn.exec_params("INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5,$6)",
       sessionDigest, account, static_cast<long long>(expiresAt), userAgent, ip, static_cast<long long>(now));
   if (created)
-    txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE subject=$1 AND consumed_ms IS NULL",
-        ticket["subject"].as<std::string>(), static_cast<long long>(now));
+    txn.exec_params(kSpendSubjectTickets, ticket["subject"].as<std::string>(), static_cast<long long>(now));
   else
     txn.exec_params("UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE token_hash=$1", digest, static_cast<long long>(now));
   txn.commit();
