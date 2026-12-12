@@ -163,6 +163,24 @@ A key that holds an address or names accounts — `ACME_EMAIL`, `WINDMILL_OWNER_
 step's log prints every variable it reads in clear text. `test/deploy/deploy_production_test.py` fails a workflow that
 reads such a key from `vars`.
 
+### Apple's keys
+
+The repository holds three Apple private keys, each a `.p8` file Apple names `AuthKey_<key id>.p8`. The file names
+look alike, but each key does one job and Apple refuses it for the others. Apple offers each file for download once;
+a lost file means a new key and its secrets set again.
+
+| Key | Made in | Repository settings | Read by |
+| --- | --- | --- | --- |
+| App Store Connect API key | App Store Connect → Users and Access → Integrations → App Store Connect API | secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` (the file, base64) | `ios-release.yml` (signing and the TestFlight upload) and `ios-beta-status.yml` |
+| In-App Purchase key | App Store Connect → Users and Access → Integrations → In-App Purchase | variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID`, `SUBSCRIPTIONS_APP_STORE_API_KEY_ID`; secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` (the PEM) | the subscription service, through `deploy.yml` ([below](#windmill-one-the-entitlement-copy)) |
+| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | nothing yet: `deploy.yml` passes neither to the server. They are for the authorization-code exchange and the token revoke at account deletion ([AUTH.md](../AUTH.md); dogfood node `revoke-apple-tokens-on-deletion`) |
+
+Beside them, without a key:
+- the secret `APPLE_TEAM_ID`, which the web build writes into the association file and `ios-release.yml` signs with;
+- the variables `APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, the server's native identity-token exchange, which needs
+  no key;
+- `IOS_APPLE_SIGN_IN_ENABLED`, which builds the iPhone app with Sign in with Apple.
+
 `GITHUB_TOKEN` publishes the images to GHCR. The VPS pulls them anonymously, so the GHCR package
 must be public.
 

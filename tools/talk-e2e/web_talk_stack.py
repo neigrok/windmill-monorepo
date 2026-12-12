@@ -16,7 +16,7 @@ import wave
 from talk_stack import ROOT, LocalStack, TalkStack, scan
 from local_stack import status
 
-CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking")
+CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking", "press")
 SPEECH_RATE = 48_000
 
 
@@ -64,7 +64,7 @@ def main():
     parser.add_argument("--ports", type=int, nargs=6, default=[8422, 8423, 8424, 8425, 8426, 8427],
                         help="backend, AI service public, AI service internal, provider, origin, control")
     parser.add_argument("--web-port", type=int, default=5303)
-    parser.add_argument("--accounts", type=int, default=12, help="accounts holding Windmill One, one a case or attempt")
+    parser.add_argument("--accounts", type=int, default=14, help="accounts holding Windmill One, one a case or attempt")
     parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
     if args.scratch.exists() and any(args.scratch.iterdir()):
@@ -99,10 +99,13 @@ def main():
     cases = {}
     for name, case in stack.cases.items():
         counts, record = money.get(name, ({}, {"moneyHolds": False}))
+        events = stack.events_of(case)
+        # Every `started` tells how long from the touch it waited (web/OBSERVABILITY.md), whatever the bucket.
         cases[name] = {**counts, **record, "answeredAtEnd": case.answered,
                        "readAgainAsAnswered": None if case.answered is None else all(case.answered[key] == counts[key] for key in counts),
                        "allowance": case.allowance, "faults": case.faults, "resultsRead": case.results,
-                       "events": stack.events_of(case), "eventsHold": stack.events_hold(case), "retried": case.retried}
+                       "events": events, "eventsHold": stack.events_hold(case), "retried": case.retried,
+                       "startedTellsWait": all("wait" in event["props"] for event in events if event["name"] == "journal_talk_started")}
     if any(hit["file"] == "events.log" for hit in hits):
         for case in cases.values():
             case["events"] = [{"name": event["name"]} for event in case["events"]]
@@ -125,6 +128,8 @@ def main():
             failures.append(name + ": its money")
         if not case["retried"] and not case["eventsHold"]:
             failures.append(name + ": its events")
+        if not case["retried"] and not case["startedTellsWait"]:
+            failures.append(name + ": a journal_talk_started with no wait")
     failures += [hit["file"] + " holds a " + hit["kind"] for hit in hits + evidence_hits]
     failures += ["a " + (report["operation"] or "nameless") + " report no case names" for report in unexpected_reports]
     if stack.unreadable:

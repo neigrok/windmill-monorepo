@@ -1,7 +1,8 @@
 # Talk — iOS Journal
 
-Status: approved by the owner on 2026-12-12, and the iPhone runs it: the take's state beside the thumb with no state
-word, a tap, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22).
+Status: 🚀 In production, in the TestFlight beta from 0.2.0 (56); approved by the owner on 2026-12-12. The iPhone runs
+it: the take's state beside the thumb with no state word, a tap, a hold and a lock, and the microphone opening at the
+press (Journal Talk R-19, R-21, R-22).
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 

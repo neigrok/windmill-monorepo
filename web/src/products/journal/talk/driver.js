@@ -1,5 +1,6 @@
-// A take of Talk, run in the browser (journal-talk.md §5): a press saves the room's typing, runs the check of §4 and opens the
-// microphone; from then on each input goes to the journal domain's `Talk` with the page as the store holds it, and the step it
+// A take of Talk, run in the browser (journal-talk.md §5): a press saves the room's typing and runs the check of §4, a slow open before
+// its take and its microphone, a quick one (D-7) while its take's microphone keeps what it hears from the touch; from then on each
+// input goes to the journal domain's `Talk` with the page as the store holds it, and the step it
 // gives is carried out whole before the next input is read: its saves in order until one does not commit, then its frames, then its
 // orders, then the store's word on a save that did not commit. Inputs are read one at a time, in the order they came. A take is timed
 // on the store's clock read at its press and run on by the page's monotonic clock; each step reads the day by the browser's offset at
@@ -23,8 +24,15 @@ import { MicrophoneCapture } from './capture.js';
 const LIVENESS = 2_000;
 // A take's length from the press to its microphone's last close, as `journal_talk_ended` buckets it: each bucket's last second.
 const LENGTHS = [[10, '0-10'], [30, '11-30'], [60, '31-60'], [120, '61-120'], [300, '121-300'], [Infinity, '301-600']];
+// The wait from the touch to the first `started`, as `journal_talk_started` buckets it: each bucket's last millisecond.
+const WAITS = [[500, '0-0.5'], [1_000, '0.5-1'], [2_000, '1-2'], [5_000, '2-5'], [10_000, '5-10'], [Infinity, '10+']];
+// The door's codes that say what a check's reads would: Talk unfunded, or the allowance used; the account's next press opens slow.
+const UNFUNDED = new Set(['funding_required', 'subject_exhausted']);
+// The energies the open microphone heard last, the newest last, which the Talk line draws.
+const TRACE = 128;
 
-// Captured frames not yet sent, by their number in the take, the oldest first, a bridge's wait of them at most (§5.5 step 1).
+// Captured frames not yet sent, by their number in the take, the oldest first: a quick open's before its first `started` and a
+// bridge's after it, BRIDGE_WAIT of them at most, as much as the service reads ahead of a `started` (§5.1, §5.5 step 1).
 class HeldFrames {
   static holds = Take.bridgeWait / Take.frame;
 
@@ -63,13 +71,19 @@ class Timing {
   }
 }
 
-// What has been told of the take in memory: that it listened, that it ended, what began each bridge, the sessions fed `started`, those
-// whose result was once answered gone and those whose result stood unknown or gone and was reported, how many reads of the store
-// failed, the capture's stop and the allowance the message with its code gave.
+// What has been told of the take in memory: that its first session said `started`, that it ended, whether the browser ever opened its
+// microphone, the browser's row where a quick open's microphone would not open, the row §4's check refused a quick open with, which the
+// check told itself, whether a send found its audio gone, what began each bridge, the sessions fed `started`, those whose result was
+// once answered gone and those whose result stood unknown or gone and was reported, how many reads of the store failed, the capture's
+// stop and the allowance the message with its code gave.
 class Told {
   constructor() {
-    this.listened = false;
+    this.began = false;
     this.ended = false;
+    this.microphoneOpened = false;
+    this.overflowed = false;
+    this.unopened = null;
+    this.checked = null;
     this.bridges = [];
     this.started = new Set();
     this.goneOnce = new Set();
@@ -189,8 +203,13 @@ export class ScreenAwake {
   }
 }
 
-const EMPTY = Object.freeze({ phase: null, page: null, level: null, refusal: null, ended: null, endedWhy: null, stop: null, offersUndo: false,
-  undone: null, pressedAt: null, mustEndBy: null, checking: false, waiting: false, asking: false, band: null });
+// What the room draws: the acting part's phase and page; whether a running take's microphone is open, since when on the take's clock,
+// and the energies it heard last; why the last press opened no take, or the door refused one; how the last take ended, the row of its
+// code and the capture's stop that ended it; whether its Undo is offered and what the last Undo did; when the take must end by; a press
+// checked, waiting for the journal's copy or for the browser's question on the microphone; and the band's day.
+const EMPTY = Object.freeze({ phase: null, page: null, microphoneOpen: false, listeningSince: null, trace: Object.freeze([]), refusal: null,
+  ended: null, endedWhy: null, stop: null, offersUndo: false, undone: null, mustEndBy: null, checking: false, waiting: false, asking: false,
+  band: null });
 
 export class TalkDriver {
   constructor({ store, access, capture, client, telemetry, tabs, awake, clock = defaultClock(), mint = mintCallId,
@@ -217,8 +236,18 @@ export class TalkDriver {
     this.awakeNow = false;
     this.holdsLock = false;
     this.locking = false;
+    // The press in flight, `{ number, quick }`; the number of the press that began the take in memory; how that press was made (D-6);
+    // the monotonic instant of the pointer's last touch on Talk, and of the touch of the press in flight, from which its wait for
+    // `started` is counted; the browser's microphone a quick open asks for at the touch, answering whether it opened; and the frames
+    // waiting behind a step that has not ended.
     this.pressing = null;
     this.presses = 0;
+    this.takePress = null;
+    this.pressedAs = 'tap';
+    this.lastTouchAt = 0;
+    this.touchedAt = 0;
+    this.opening = Promise.resolve(true);
+    this.framesWaiting = 0;
     this.told = new Told();
     this.counted = new Recovering(0, true);
     this.toldWaiting = new Set();
@@ -257,44 +286,68 @@ export class TalkDriver {
   get bound() { return this.binding ?? this.store.binding(); }
 
   // A press of Talk, made in the person's gesture: none while a take runs or still ends, while a press is checked, or while the seat
-  // changes; otherwise the room's typing handed over, the journal's copy waited for, the check, the browser's microphone and the day's
-  // lock, then the take. A press that is stepped forgets what the last Undo did, so its own end speaks for it. A press let go tells
-  // nothing more: no refusal, no event, and a lock it is granted after is let go.
-  press() {
+  // changes. A quick one (D-7) opens its take at the touch, its microphone keeping what it hears, and is let go with that take; a slow
+  // one opens its take once it has passed. Then the room's typing handed over, the journal's copy waited for, the check, the browser's
+  // microphone on a slow open, and the day's lock: a slow press's take opens after them, and a quick one's take hears their answer. A
+  // quick press whose microphone does not open reads no check. A press that is stepped forgets what the last Undo did, so its own end
+  // speaks for it. A press let go tells nothing more: no refusal, no event, and a lock it is granted after is let go. A pointer's press
+  // is `touched`, its wait counted from its touch; a key's, a screen reader's and the band's from now.
+  press({ touched = false } = {}) {
     if (this.pressing !== null || this.running || this.seatChanging) return;
     this.capture.prepare();
+    const quick = this.access.opensQuick();
     const number = ++this.presses;
-    this.pressing = number;
+    this.pressing = { number, quick };
+    this.pressedAs = 'tap';
+    this.touchedAt = touched ? this.lastTouchAt : this.clock.now();
     this.signingIn = false;
     this.leftRoom = false;
     this.publish({ refusal: null, undone: null, band: null, checking: true });
-    const current = () => this.pressing === number;
+    const current = () => this.pressing?.number === number;
+    // A row that holds, told unless the check told it, as quick where this press's take opened the microphone at the touch: a quick
+    // press's take hears it as its check's answer and drops what it kept, and a slow press's band says it.
     const refuse = (refusal, told = true) => {
-      if (told) this.telemetry.refused(refusal, 'before');
+      const opened = quick && this.takePress === number && this.told.microphoneOpened;
+      if (told) this.telemetry.refused(refusal, 'before', { quick: opened });
+      if (this.talk.take?.awaitsCheck) return this.checked(number, refusal);
       this.publish({ refusal, band: { day: localDay() } });
+      return undefined;
     };
     (async () => {
-      if (!(await this.room?.settle() ?? true) || !current()) return;
+      if (quick) {
+        this.seat = this.store.session()?.account ?? null;
+        this.binding = this.store.binding();
+        if ((await this.feed({ kind: 'listen' })) === null) return refuse(new TalkRefusal('busy'));
+        if (!this.running || !(await this.opening) || !current()) return undefined;
+      }
+      const saved = await this.room?.settle() ?? true;
+      if (!current()) return undefined;
+      if (!saved) return quick ? refuse(new TalkRefusal('busy')) : undefined;
+      // The room's typing saved, a quick take reads the page again, so it shows and writes after that typing.
+      if (quick) this.feed({ kind: 'clock' });
       const copy = await this.copyReady(current);
-      if (!current()) return;
+      if (!current()) return undefined;
       if (copy !== 'ready') return refuse(new TalkRefusal(copy));
-      const refused = await this.access.check();
-      if (!current()) return;
+      const refused = await this.access.check({ quick, current });
+      if (!current()) return undefined;
       if (refused !== null) return refuse(refused, false);
       const session = this.store.session();
       if (session === null) return refuse(new TalkRefusal('signedOut'));
       this.seat = session.account;
-      this.publish({ asking: true });
-      const microphone = await this.capture.acquire();
-      if (!current()) return;
-      this.publish({ asking: false });
-      if (microphone !== null) return refuse(new TalkRefusal(microphone));
+      if (!quick) {
+        this.publish({ asking: true });
+        const microphone = await this.capture.acquire();
+        if (!current()) return undefined;
+        this.publish({ asking: false });
+        if (microphone !== null) return refuse(new TalkRefusal(microphone));
+      }
       const held = await this.holdDay();
-      if (!current()) return;
+      if (!current()) return undefined;
       if (!held) return refuse(new TalkRefusal('busy'));
+      if (quick) return this.checked(number, null);
       this.binding = this.store.binding();
       const committed = await this.feed({ kind: 'press' });
-      if (!current()) return;
+      if (!current()) return undefined;
       if (committed === null) return refuse(new TalkRefusal('busy'));
       if (this.running) this.room?.takeBegan();
       return undefined;
@@ -309,6 +362,37 @@ export class TalkDriver {
       this.letLockGo();
     });
   }
+
+  // §4's answer to a quick open, heard only while its press is in flight and its take waits for it: refused, the take drops what it
+  // kept and the band says the row; passed, the take writes its mark, opens its door and begins. A pass the page cannot be read for
+  // is busy, told as the driver's own refusal, and the take drops what it kept.
+  async checked(number, refusal) {
+    const waits = () => this.pressing?.number === number && this.talk.take?.awaitsCheck === true;
+    if (!waits()) return;
+    this.told.checked = refusal;
+    const stepped = await this.feed({ kind: 'checked', passed: refusal === null });
+    if (refusal !== null) return;
+    if (stepped !== null) {
+      if (this.running) this.room?.takeBegan();
+      return;
+    }
+    if (!waits()) return;
+    this.told.checked = new TalkRefusal('busy');
+    this.telemetry.refused(this.told.checked, 'before', { quick: this.told.microphoneOpened });
+    await this.feed({ kind: 'checked', passed: false });
+  }
+
+  // A pointer's touch on Talk, before its press: its instant, the audio context made in the gesture, and whether the browser lets audio
+  // start while the pointer is still down (§7).
+  touched() {
+    this.lastTouchAt = this.clock.now();
+    this.capture.prepare();
+    return this.capture.startsWhileDown;
+  }
+
+  // How the press was made (D-6), as the pointer on Talk tells it: a hold, a hold locked, or a hold the browser's question on the
+  // microphone took, which goes on as a tap. `journal_talk_ended` names it.
+  pressed(as) { this.pressedAs = as; }
 
   // How long a press waits for the journal's copy (§4): until the account is bound and the journal's scope has been pulled whole since
   // this page loaded, its head read only after, while Talk shows what connecting shows. It answers `ready`; `signedOut` once the shell
@@ -348,10 +432,11 @@ export class TalkDriver {
   // A press the sign-in door interrupted: it goes on to the checks once the account is bound, unless the door was closed first.
   pressOnceSignedIn(waiting) { this.signingIn = waiting; }
 
-  // A press let go while it waits for the copy, is checked, or the browser asks for the microphone: it opens nothing. Stop and Escape
-  // tell the step the person left it at; the tab hidden or the room left, as the iPhone's app left, tell nothing.
+  // A slow press let go while it waits for the copy, is checked, or the browser asks for the microphone: it opens nothing. Stop, Escape
+  // and the lift of a hold tell the step the person left it at; the tab hidden or the room left, as the iPhone's app left, tell
+  // nothing. A quick press is its take's, which its own end lets go.
   cancelPress({ told = false } = {}) {
-    if (this.pressing === null) return;
+    if (this.pressing === null || this.pressing.quick) return;
     const step = this.snapshot.asking ? 'asking' : this.snapshot.waiting ? 'waiting' : 'checking';
     this.pressing = null;
     this.looked?.();
@@ -361,18 +446,26 @@ export class TalkDriver {
     if (told) this.telemetry.event('journal_talk_cancelled', { step });
   }
 
-  // Stop, Escape or a dialog over the room.
+  // Whether an input that ends a take is the take's: one runs, or a quick press's take opens at an input still to be read, after which
+  // the end is read.
+  get ends() { return this.running || this.pressing?.quick === true; }
+
+  // Stop, Escape, the lift of a hold or a dialog over the room: a take that runs ends, a quick press's among them, and a slow press
+  // whose take has not opened is let go, so a hold lifted that soon ends silently.
   end() {
+    if (this.ends) {
+      this.feed({ kind: 'end' });
+      return;
+    }
     this.cancelPress({ told: true });
-    if (this.running) this.feed({ kind: 'end' });
   }
 
   // The room was left (R-15): a take ends as Stop ends it, and its band and Undo go with the room.
   leaveRoom() {
-    this.leftRoom = this.running;
+    this.leftRoom = this.ends;
     this.signingIn = false;
     this.cancelPress();
-    if (this.running) this.feed({ kind: 'end' });
+    if (this.ends) this.feed({ kind: 'end' });
     this.publish({ band: null });
   }
 
@@ -439,10 +532,11 @@ export class TalkDriver {
     }
   }
 
-  // R-5: the tab was hidden. The take ends and sends no audio after, and a press in flight is let go.
+  // R-5: the tab was hidden. The take ends and sends no audio after, a quick open dropping what it kept, and a press in flight is let
+  // go.
   background() {
     this.cancelPress();
-    if (this.running) this.feed({ kind: 'background' });
+    if (this.ends) this.feed({ kind: 'background' });
   }
 
   // The account changes or signs out: the take's end is saved and told, as one the change forgot, and a recovery under way told as
@@ -470,6 +564,7 @@ export class TalkDriver {
     this.letGo();
     this.client.clearPass();
     this.talk = new Talk();
+    this.takePress = null;
     this.seat = null;
     this.binding = null;
     this.held = null;
@@ -484,7 +579,11 @@ export class TalkDriver {
   // One input, read after every input before it. A step that throws is reported here, once, and answers as one not stepped.
   feed(input, { frame = null, bridgedBy = null } = {}) {
     const generation = this.generation;
-    const stepped = this.queue.then(() => (generation === this.generation ? this.step(input, frame, bridgedBy) : null))
+    if (frame !== null) this.framesWaiting += 1;
+    const stepped = this.queue.then(() => {
+      if (frame !== null) this.framesWaiting -= 1;
+      return generation === this.generation ? this.step(input, frame, bridgedBy) : null;
+    })
       .catch(() => {
         this.telemetry.failure('journal-talk-step', 'unexpected');
         return null;
@@ -494,14 +593,15 @@ export class TalkDriver {
     return stepped;
   }
 
-  // One input carried out whole. A press and an Undo read the page, so one whose read fails is not stepped; the store's word on a save,
-  // any other input of a running take, and a recovery's answer or wake are stepped over the page as last held. Answers the saves that
-  // committed, or null where the input was not stepped.
+  // One input carried out whole. A press, an Undo and a check passed read the page, so one whose read fails is not stepped; the store's
+  // word on a save, any other input of a running take, and a recovery's answer or wake are stepped over the page as last held. Answers
+  // the saves that committed, or null where the input was not stepped.
   async step(given, frame, bridgedBy) {
     const timed = this.running;
     const reading = this.recovering;
     let input = given;
-    const overLastHeld = input.kind === 'press' || input.kind === 'undo' ? false
+    const pressing = input.kind === 'press' || input.kind === 'listen';
+    const overLastHeld = pressing || input.kind === 'undo' || (input.kind === 'checked' && input.passed) ? false
       : input.kind === 'unsaved' ? true
         : input.kind === 'result' || input.kind === 'clock' ? timed || reading : timed;
     const begins = input.kind === 'recover';
@@ -531,14 +631,15 @@ export class TalkDriver {
     } else if (overLastHeld && this.held !== null) {
       at = this.now();
       held = this.held;
-      // A recovery's answer whose read of the store failed is stepped as a read that failed: it writes nothing, and the result is read
-      // again RESULT_POLL later.
-      if (reading && !timed && input.kind === 'result') input = { ...input, answer: { kind: 'unread' } };
+      // A recovery's answer whose read of the store failed, a quick take waiting for its check beside it or not, is stepped as a read
+      // that failed: it writes nothing, and the result is read again RESULT_POLL later.
+      if (reading && input.kind === 'result') input = { ...input, answer: { kind: 'unread' } };
     } else return null;
-    if (input.kind === 'press') {
+    if (pressing) {
       this.timing = new Timing(at, this.clock.now());
       this.told = new Told();
       this.current = null;
+      this.takePress = this.pressing?.number ?? null;
     }
     const numbered = this.talk.take?.captured;
     const step = this.talk.step(input, at, this.offsetSeconds(at), held, this.mint);
@@ -550,12 +651,12 @@ export class TalkDriver {
       if (!(await this.run(save))) break;
       committed.push(save);
     }
-    // A recovery's own write of the page, an Undo's being the Undo's.
-    const rewrote = input.kind !== 'undo' && (step.phase === 'recovering' || step.phase === 'recovered') && committed.some((save) => save.body !== null);
+    // A recovery's own write of the page, made while it read, whatever part acts; an Undo's being the Undo's.
+    const rewrote = input.kind !== 'undo' && reading && committed.some((save) => save.body !== null);
     if (rewrote) this.counted.written += 1;
     this.send(step.frames);
     for (const order of step.orders) this.carryOut(order, bridgedBy);
-    this.publishStep(step, input.kind === 'frames' ? input.energies.at(-1) : undefined);
+    this.publishStep(step, input.kind === 'frames' ? input.energies : []);
     this.arm(step.wakeAt, at);
     if (committed.length < step.saves.length) await this.step({ kind: 'unsaved' }, null, null);
     // A recovery that ended here lets its reads go and its end is told. A take that ended here with its mark standing is recovered at
@@ -613,7 +714,10 @@ export class TalkDriver {
       if (sending.kind === 'end') connection.end();
       if (sending.kind !== 'audio') continue;
       const { frames: audio, missing } = this.unsent.take(sending.first, sending.last);
-      if (missing) this.telemetry.failure('journal-talk-send', 'overflow');
+      if (missing && !this.told.overflowed) {
+        this.told.overflowed = true;
+        this.telemetry.failure('journal-talk-send', 'overflow');
+      }
       for (const bytes of audio) {
         try { connection.send(bytes); } catch { this.telemetry.failure('journal-talk-send', 'malformed'); }
       }
@@ -731,22 +835,41 @@ export class TalkDriver {
     });
   }
 
-  // The microphone's frames, each with its one energy, and its stop.
+  // The microphone's frames, each with its one energy, and its stop. A slow open's microphone is open already; a quick open's is asked
+  // of the browser here, at the touch, and one that does not open ends the take as capture failing ends one, with the browser's row
+  // in the band. `opening` answers whether it opened.
   listen() {
     this.capture.listen((event) => {
+      // A frame waiting behind a step that has not ended keeps its audio while BRIDGE_WAIT of them wait, as the frames held do; past
+      // that only its energy is read, and a send that names it finds it gone.
       if (event.kind === 'frame') {
-        this.feed({ kind: 'frames', energies: [event.energy] }, { frame: event.bytes });
+        this.feed({ kind: 'frames', energies: [event.energy] }, { frame: this.framesWaiting < HeldFrames.holds ? event.bytes : null });
         return;
       }
       this.told.stop = event.stop;
       this.feed({ kind: event.stop === 'failed' ? 'captureFailed' : 'microphoneTaken' });
     });
+    if (this.capture.open) {
+      this.told.microphoneOpened = true;
+      this.opening = Promise.resolve(true);
+      return;
+    }
+    const take = this.talk.take;
+    this.opening = this.capture.acquire().then((answer) => {
+      if (this.talk.take !== take || !this.running) return false;
+      if (answer === null) this.told.microphoneOpened = true;
+      if (answer === null || answer === 'cancelled') return answer === null;
+      this.told.unopened = new TalkRefusal(answer);
+      this.telemetry.refused(this.told.unopened, 'before');
+      this.feed({ kind: 'captureFailed' });
+      return false;
+    });
   }
 
-  // The take's microphone let go. A press in flight holds the microphone it asked for until it opens a take or lets go, so no step of a
-  // recovery or of the take before it closes that one.
+  // The take's microphone let go. A slow press in flight holds the microphone it asked for until it opens a take or lets go, so no step
+  // of a recovery or of the take before it closes that one; a quick press's microphone is its take's.
   letCaptureGo() {
-    if (this.pressing !== null) return;
+    if (this.pressing !== null && !this.pressing.quick) return;
     this.capture.release();
   }
 
@@ -777,31 +900,42 @@ export class TalkDriver {
   }
 
   // What the room draws after a step; the screen awake for exactly a running take; the microphone and the frames held let go once it
-  // has ended; and its start and its end told once each.
-  publishStep(step, energy) {
+  // has ended, and a quick press whose take ended let go with it, never a press after it; the microphone's opening and what it heard
+  // since; and its start and its end told once each.
+  publishStep(step, energies) {
     const take = this.talk.take;
     const running = this.running;
-    const listening = step.phase === 'listening' || step.phase === 'bridging';
     if (running !== this.awakeNow) {
       this.awakeNow = running;
       this.awake.keep(running);
     }
-    if (!running) this.letTakeGo();
-    if (take?.phase === 'listening' && !this.told.listened) {
-      this.told.listened = true;
-      this.telemetry.event('journal_talk_started');
+    if (!running) {
+      this.letTakeGo();
+      if (this.pressing !== null && this.pressing.number === this.takePress) {
+        this.pressing = null;
+        this.looked?.();
+        this.letLockGo();
+        this.publish({ checking: false, waiting: false, asking: false });
+      }
     }
-    const patch = { phase: step.phase, page: step.page, offersUndo: this.talk.offersUndo, pressedAt: running ? take.pressedAt : null,
-      mustEndBy: running ? take.mustEndBy : null, level: listening ? energy ?? this.snapshot.level : null };
+    if (take?.hasStarted && !this.told.began) {
+      this.told.began = true;
+      const wait = this.clock.now() - this.touchedAt;
+      this.telemetry.event('journal_talk_started', { open: take.quick ? 'quick' : 'slow', wait: WAITS.find(([upTo]) => wait <= upTo)[1] });
+    }
+    const patch = { phase: step.phase, page: step.page, offersUndo: this.talk.offersUndo, ...this.heard(energies),
+      mustEndBy: running ? take.mustEndBy : null };
     const end = take?.takeEnd ?? null;
     if (end === null) {
       this.publish({ ...patch, ended: null, endedWhy: null, stop: null });
       return;
     }
-    // The row of the end's code; a take the door refused is told as a refusal, a defect where no row names its code.
+    // The row of the end's code; a take the door refused is told as a refusal, a defect where no row names its code; a quick open the
+    // check refused, by the check's row, and one whose microphone would not open, by the browser's.
     const row = end.code === null ? null : TalkRefusal.endCode(end.code, this.told.allowance);
-    const why = end.cause === 'refused' ? row ?? new TalkRefusal(end.code === null ? 'busy' : 'defect') : row;
-    const ended = { end, opened: this.told.listened };
+    const why = this.told.unopened ?? this.told.checked
+      ?? (end.cause === 'refused' ? row ?? new TalkRefusal(end.code === null ? 'busy' : 'defect') : row);
+    const ended = { end, started: take.hasStarted };
     const stop = end.cause === 'microphone' || end.cause === 'capture' ? this.told.stop : null;
     if (this.told.ended) {
       this.publish({ ...patch, ended, endedWhy: why, stop });
@@ -809,23 +943,42 @@ export class TalkDriver {
     }
     this.told.ended = true;
     this.telemetry.event('journal_talk_ended', this.endedProperties(end.cause, take, end));
-    if (end.cause === 'refused' && why !== null) this.telemetry.refused(why, 'during', end.code);
+    // A refusal the door or the wait for `started` made: before the take while no door had opened, as a quick open's wait that ran out
+    // during its check; during it once one had. The check and the browser tell their own, before the take's end.
+    if (this.told.unopened === null && this.told.checked === null && end.cause === 'refused') {
+      this.telemetry.refused(why, this.current === null ? 'before' : 'during', { code: end.code, quick: take.quick });
+    }
+    // The door found Talk unfunded or the allowance used, as a check would have: the account's next press opens slow.
+    if (end.code !== null && UNFUNDED.has(end.code) && this.seat !== null) this.access.standing.keep(this.seat, false);
     const band = this.leftRoom ? null : { day: take.day.text };
     this.leftRoom = false;
-    this.publish({ ...patch, ended, endedWhy: why, stop, band, refusal: end.cause === 'refused' ? why : this.snapshot.refusal });
+    const refused = end.cause === 'refused' || this.told.unopened !== null;
+    this.publish({ ...patch, ended, endedWhy: why, stop, band, refusal: refused ? why : this.snapshot.refusal });
   }
 
-  // `journal_talk_ended`'s properties: how the take ended, its length as a bucket, what began each bridge and how many reads of the store
-  // failed; and the logic's code and counts where the take ended, none for one a change of seat forgot.
+  // Whether the running take's microphone is open, a quick open's from its touch while the browser hands it over; since when on the
+  // take's clock; and what it heard last with `energies` the newest.
+  heard(energies) {
+    const microphoneOpen = this.running && this.talk.take.microphoneOpen;
+    if (!microphoneOpen) return { microphoneOpen, listeningSince: null, trace: EMPTY.trace };
+    const opened = !this.snapshot.microphoneOpen;
+    return { microphoneOpen, listeningSince: opened ? this.takeNow() : this.snapshot.listeningSince,
+      trace: Object.freeze([...(opened ? [] : this.snapshot.trace), ...energies].slice(-TRACE)) };
+  }
+
+  // `journal_talk_ended`'s properties: how the take was pressed and opened and how it ended, its length as a bucket where the browser
+  // ever opened its microphone, what began each bridge and how many reads of the store failed; and the logic's code and counts where
+  // the take ended, none for one a change of seat forgot.
   endedProperties(cause, take, end) {
-    const properties = { cause, bridges: String(this.told.bridges.length), reads_failed: String(this.told.unread) };
+    const properties = { pressed: this.pressedAs, open: take.quick ? 'quick' : 'slow', cause, bridges: String(this.told.bridges.length),
+      reads_failed: String(this.told.unread) };
     if (end !== null) {
       properties.turns = String(end.turns);
       properties.commits = String(end.commits);
       properties.bridges = String(end.bridges);
       if (end.code !== null) properties.code = TalkRefusal.label(end.code);
     }
-    if (take.microphoneClosedAt !== null) {
+    if (this.told.microphoneOpened && take.microphoneClosedAt !== null) {
       const seconds = Math.floor((take.microphoneClosedAt - take.pressedAt) / 1_000);
       properties.seconds = LENGTHS.find(([upTo]) => seconds <= upTo)[1];
     }

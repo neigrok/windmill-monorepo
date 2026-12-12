@@ -7,7 +7,7 @@ import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { useSignInDoorHost } from '../../shell/auth/SignInDoor.jsx';
 import { useAppearance } from '../../shell/useAppearance.js';
 import { Canvas } from './Canvas.jsx';
-import { TalkBand, TalkTool, useTalk } from './talk/Talk.jsx';
+import { TalkBand, TalkTake, TalkTool, useTalk } from './talk/Talk.jsx';
 import { SearchOverlay } from './search/SearchOverlay.jsx';
 import { NudgePanel } from './NudgePanel.jsx';
 import { ZoomView } from './zoom/ZoomView.jsx';
@@ -121,6 +121,7 @@ export function JournalApp({ hash }) {
         )}
         <TalkTool talk={talk} />
       </div>
+      <TalkTake talk={talk} />
       <TalkBand talk={talk} today={today} />
       {/* Told which account they read, which is also which device scope they may open. */}
       <SearchOverlay

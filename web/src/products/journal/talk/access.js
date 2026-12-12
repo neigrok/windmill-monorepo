@@ -6,6 +6,7 @@ import { API_BASE } from '../../../shell/apiBase.js';
 import { readSubscription } from '../../../shell/billing/subscription.js';
 import { track } from '../../../telemetry/beacon.js';
 import { captureError } from '../../../telemetry/sentry.js';
+import { TalkStanding } from './standing.js';
 
 // Talk's use of the AI service (§3).
 export const TALK_USE = Object.freeze({ use: 'journal.talk', version: 1, label: 'talk' });
@@ -90,9 +91,11 @@ export class TalkTelemetry {
   // The AI client's reports, under its own operations, with what failed and never the error it caught.
   get ai() { return { failure: (operation, _error, kind) => this.failure(operation, kind ?? null) }; }
 
-  // One `journal_talk_refused`: the row, when it came, and the code that made it hold, bounded.
-  refused(refusal, phase, code = null) {
-    this.event('journal_talk_refused', { reason: refusal.reason, phase, ...(code ? { code: TalkRefusal.label(code) } : {}) });
+  // One `journal_talk_refused`: the row, when it came, the code that made it hold, bounded, and whether the press opened quick, its
+  // microphone open from the touch, or slow (D-7).
+  refused(refusal, phase, { code = null, quick = false } = {}) {
+    this.event('journal_talk_refused', { reason: refusal.reason, phase, ...(code ? { code: TalkRefusal.label(code) } : {}),
+      open: quick ? 'quick' : 'slow' });
   }
 }
 
@@ -136,7 +139,7 @@ class Held {
 // The backend's `GET /v1/subscription` as Talk reads it, with its cookie and a deadline: the subscription, or how the read failed —
 // `offline` with no answer, `timedOut`, `signedOut` for a 401, `refused` with its status, or `unreadable`. A failure no one expects
 // is reported under `subscription_read`.
-export async function readStanding({ fetch = globalThis.fetch.bind(globalThis), base = API_BASE, timers = globalThis, wait = 10_000, report } = {}) {
+export async function fetchSubscription({ fetch = globalThis.fetch.bind(globalThis), base = API_BASE, timers = globalThis, wait = 10_000, report } = {}) {
   const controller = new AbortController();
   const timer = timers.setTimeout(() => controller.abort(), wait);
   try {
@@ -155,28 +158,69 @@ export async function readStanding({ fetch = globalThis.fetch.bind(globalThis), 
   } finally { timers.clearTimeout(timer); }
 }
 
+// The browser's word on the microphone (§7): `granted`, `denied` or `prompt` as `navigator.permissions` last answered it, and kept as it
+// changes; null where the browser does not answer, so no press opens quick there.
+export class MicrophonePermission {
+  constructor({ permissions = globalThis.navigator?.permissions } = {}) {
+    this.permissions = permissions;
+    this.state = null;
+    this.read();
+  }
+
+  async read() {
+    try {
+      const status = await this.permissions.query({ name: 'microphone' });
+      this.state = status.state;
+      status.onchange = () => { this.state = status.state; };
+    } catch { this.state = null; }
+    return this.state;
+  }
+}
+
 // The check a press runs (§4): who is signed in, the connection, Windmill One and the allowance read together, and the microphone's
-// standing where the browser tells it. Nil when a take may open, else the first row that holds. Presses made while a check runs
-// share it.
+// standing where the browser tells it. Nil when a take may open, else the first row that holds. A press made while another's check
+// runs waits for that check's answer: one set of reads, one event, which names how the first press opened. What both reads found for
+// the account is kept as its standing, which decides whether its next press opens quick (D-7). A check no press waits on any longer
+// stops at its next step and tells, keeps and reads nothing more.
 export class TalkAccess {
-  // `session()` answers who is signed in and whether the server refused that session, or null signed out; `microphone()` the browser's
-  // standing for the microphone, `denied`, `granted` or `prompt`, where it says.
+  // `session()` answers who is signed in and whether the server refused that session, or null signed out; `permission` the browser's
+  // word on the microphone; `standing` where this browser keeps the last check's standing.
   constructor({ session, client, telemetry,
-    standing = () => readStanding({ report: (kind, status) => telemetry.failure('subscription_read', kind, { status: String(status) }) }),
-    microphone = browserMicrophone, connected = () => globalThis.navigator?.onLine !== false, timers = globalThis, wait = 10_000 }) {
-    Object.assign(this, { session, client, telemetry, standing, microphone, connected, timers, wait });
+    subscription = () => fetchSubscription({ report: (kind, status) => telemetry.failure('subscription_read', kind, { status: String(status) }) }),
+    permission = new MicrophonePermission(), standing = new TalkStanding(), connected = () => globalThis.navigator?.onLine !== false,
+    timers = globalThis, wait = 10_000 }) {
+    Object.assign(this, { session, client, telemetry, subscription, permission, standing, connected, timers, wait });
     this.seen = session()?.account ?? null;
     this.running = null;
   }
 
-  check() {
-    if (this.running === null) this.running = this.decide().finally(() => { this.running = null; });
-    return this.running;
+  // Whether a press now opens quick (D-7): signed in with a session the server takes, the browser's microphone granted already, this
+  // browser's last check for the account found Talk funded, and a connection. Any other press opens slow.
+  opensQuick() {
+    const session = this.session();
+    if (session === null || session.paused || !this.connected() || this.permission.state !== 'granted') return false;
+    return this.standing.opensQuick(session.account);
   }
 
-  // Answers that the account changed while the reads were in flight start the check over once; a second time it is busy.
-  async decide() {
+  // A press's check, quick or slow, which waits on it while `current()` holds. A press after every press of the running check has
+  // gone starts its own.
+  check({ quick = false, current = () => true } = {}) {
+    if (this.running?.waited()) {
+      this.running.presses.push(current);
+      return this.running.answer;
+    }
+    const presses = [current];
+    const running = { presses, waited: () => presses.some((waits) => waits()) };
+    this.running = running;
+    running.answer = this.decide(quick, running.waited).finally(() => { if (this.running === running) this.running = null; });
+    return running.answer;
+  }
+
+  // Answers that the account changed while the reads were in flight start the check over once; a second time it is busy. A read
+  // that found the account signed out keeps no standing.
+  async decide(quick, waited) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!waited()) return null;
       const session = this.session();
       if ((session?.account ?? null) !== this.seen) {
         this.seen = session?.account ?? null;
@@ -184,20 +228,26 @@ export class TalkAccess {
       }
       // A pass kept from an earlier press states the plan the account held then: each press reads its allowance under a new one.
       this.client.forgetPass();
-      if (session === null || session.paused) return this.refuse(new Held('signedOut'));
-      if (!this.connected()) return this.refuse(new Held('offline'));
+      if (session === null || session.paused) return this.refuse(new Held('signedOut'), quick);
+      if (!this.connected()) return this.refuse(new Held('offline'), quick);
       const filed = new Map(this.telemetry.filed);
-      const [standing, allowance, microphone] = await Promise.all([this.standing(), this.allowance(), this.microphone()]);
+      const [subscription, allowance, microphone] = await Promise.all([this.subscription(), this.allowance(), this.permission.read()]);
+      if (!waited()) return null;
       if (this.session()?.account !== session.account) continue;
-      const held = this.held(standing, allowance, microphone);
+      const read = allowance.answer;
+      const funded = read !== undefined && read.transcription && read.code !== 'subject_exhausted';
+      const passDoor = allowance.failure?.source === 'pass' ? TalkRefusal.passDoor(allowance.failure.code) : null;
+      const signedOut = subscription.failure?.kind === 'signedOut' || passDoor?.reason === 'signedOut';
+      if (!signedOut) this.standing.keep(session.account, subscription.answer?.windmillOne === true && funded);
+      const held = this.held(subscription, allowance, microphone);
       if (held === null) return null;
       const report = held.report;
       if (report !== null && report.filedUnder.every((operation) => this.telemetry.filed.get(operation) === filed.get(operation))) {
         this.telemetry.failure('journal-talk-access', report.kind, report.properties);
       }
-      return this.refuse(held);
+      return this.refuse(held, quick);
     }
-    return this.refuse(new Held('busy'));
+    return waited() ? this.refuse(new Held('busy'), quick) : null;
   }
 
   // The allowance under Talk's use, its pass fetched first, given up once `wait` has passed.
@@ -214,11 +264,11 @@ export class TalkAccess {
   }
 
   // §4's rows over what both reads answered, in order, with the connection and the microphone as they stand: the first that holds.
-  held(standing, allowance, microphone) {
-    const windmillOne = standing.answer?.windmillOne;
+  held(subscription, allowance, microphone) {
+    const windmillOne = subscription.answer?.windmillOne;
     const read = allowance.answer ?? null;
     const failure = allowance.failure ?? null;
-    const unread = standing.failure ?? null;
+    const unread = subscription.failure ?? null;
     const passRow = failure?.source === 'pass' && failure.code ? TalkRefusal.passDoor(failure.code) : null;
     if (unread?.kind === 'offline' || unread?.kind === 'timedOut' || !this.connected()) return new Held('offline');
     if (passRow?.reason === 'updateRequired') return new Held('updateRequired', { code: failure.code });
@@ -238,15 +288,8 @@ export class TalkAccess {
     return null;
   }
 
-  refuse(held) {
-    this.telemetry.refused(held.refusal, 'before', held.code);
+  refuse(held, quick) {
+    this.telemetry.refused(held.refusal, 'before', { code: held.code, quick });
     return held.refusal;
   }
-}
-
-// The browser's word on the microphone where it gives one: `denied` once refused here, else `granted` or `prompt`. A browser that does
-// not say is asked when the microphone opens.
-async function browserMicrophone() {
-  try { return (await globalThis.navigator.permissions.query({ name: 'microphone' })).state; }
-  catch { return 'prompt'; }
 }

@@ -1707,8 +1707,12 @@ words centred beneath in balanced lines.
 ## Journal
 
 - **Talk · the web band's corners.** 03W draws the band at a 14 px corner and its controls at 10 px, off the radius
-  scale; the build gives the band `surface` (12 px) and its controls `pill`. Redraw
-  the band on the scale's roles.
+  scale, and 03TW draws the Talk line on the band's surface at 14 px with a 30 px shadow; the build gives the band and
+  the line `surface` (12 px) and the band's 15 px shadow, and the band's controls `pill`. Redraw the band and the line on
+  the scale's roles.
+- **Talk · the web line's centre beside the echo panel.** At ≥1400 px, where the echo panel shows, the Talk line and the
+  band centre on the viewport rather than on the column. 03TW draws no echo panel, and the band has always sat there, so
+  the line follows the band. The designer rules on where both centre.
 - **Talk · the sign-in door's chrome.** 03.12P draws the Shell's room sign-in under an xmark circle with no title and a
   white *Use email instead*; the built door is the Shell's own, as Roadmap's Fork opens it: *Close*, the title *Sign in*
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
@@ -2791,7 +2795,7 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   `/instrument.css` leaves the text in the browser's default face with the header unlaid, a failed `/appearance.js` leaves
   no switch and a failed `/events.js` tells nothing, and none of it reaches Sentry. Give the static pages a failure
   report, or say which of these the site accepts.
-- **The offline precache is near its limit.** The build's precache holds 4,089,409 of its 4,194,304-byte budget (97.5%,
+- **The offline precache is near its limit.** The build's precache holds 4,120,994 of its 4,194,304-byte budget (98.3%,
   `web/scripts/offlineShell.js`). Decide what leaves the shell, or the budget, before the next room dependency lands.
 - **Roadmap page boards draw earlier pictures.** On the Marketing file's Roadmap page boards (section `290:2508`) the
   path cards' thumbnails are a five-step mini tree where the page draws the room's own constellation thumbnails

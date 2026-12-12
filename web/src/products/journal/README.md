@@ -9,10 +9,13 @@ holds the server features over the session cookie: echoes and nudges, which are 
 signed-out seat asks for neither (`useEchoes` and `useNudge` read and poll only with an account).
 `talk/` is Talk (`docs/foundation/journal-talk.md`): words appear on today's page while the person speaks, streamed
 through the AI service's live door. `domain/talk.js`, `domain/take.js` and `domain/talkWriting.js` are its pure logic,
-which `test/products/journal/domain/talk.test.js` runs over the shared stories; `talk/access.js` the checks a press makes before the microphone opens; `talk/capture.js` and
-`pcmFrames.worklet.js` the microphone, framed in an audio worklet; `talk/driver.js` the take in one tab, which holds a
-Web Lock on the day's page, keeps the screen awake while it runs and saves through the engine; and `talk/Talk.jsx` the
-rail's Talk and Stop, the Talk line and the band.
+which `test/products/journal/domain/talk.test.js` runs over the shared stories; `talk/access.js` the checks a press makes,
+the browser's word on the microphone and whether a press opens quick, its microphone open from the touch; `talk/standing.js`
+the account's standing that decides it, the one thing Talk keeps in the browser's storage (`journalTalkStanding`, an
+account id and whether it opens quick), forgotten at every account change; `talk/capture.js` and `pcmFrames.worklet.js` the
+microphone, framed in an audio worklet; `talk/driver.js` the take in one tab, which holds a Web Lock on the day's page,
+keeps the screen awake while it runs and saves through the engine; `talk/finger.js` the pointer on Talk, a tap, a hold or
+a lock; and `talk/Talk.jsx` the rail's Talk, its lock and Stop, the Talk line in the band's place and the band.
 
 Only a body with non-whitespace text makes a journal day. Mood and energy alone never make a
 page. Blank drafts normalize before validation; a new blank draft queues no page command, and

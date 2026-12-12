@@ -1,10 +1,8 @@
 # Talk — Web Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-12-12: the take's state in the band's place with no
+Status: approved by the owner on 2026-12-12, and the web journal runs it: the take's state in the band's place with no
 state word, a click, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22).
-Not built yet: the web journal runs the design of 2026-12-05, which
-[03W · Talk is live — the web journal](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550)
-draws. Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
+Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees in the web journal and every word Talk says there. Where the web says
 what the iPhone says, the words are [the iPhone's](../ios/journal-talk.md).
 
@@ -14,7 +12,8 @@ on the Journal file's Web page, each Night and Day: desktop 1280, at rest 03TW.0
 the largest text 03TW.41–03TW.43, and a slow open 03TW.71–03TW.76; narrow 390, 03TW.51–03TW.66. Their
 [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=436-11081) names the HTML element of
 every part, and the [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=433-9482)
-on the iOS page gives every transition. The band is unchanged, and 03W draws the rest of its sentences
+on the iOS page gives every transition. The band is unchanged, and
+[03W](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=384-2550) draws the rest of its sentences
 over the rail as built: an Undo that changed nothing 03W.11, a take that ended by itself 03W.12–03W.15 and
 03W.37, who may talk 03W.16–03W.18 and 03W.38, another tab 03W.19 and 03W.39, and the browser's microphone
 03W.20–03W.22 and 03W.40. The parts are components on the file's Components page: the Talk line
