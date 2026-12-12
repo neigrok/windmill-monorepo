@@ -525,8 +525,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   `iphone-talk-never-writes-over-an-unsynced-page`).
 
 - Neither the iPhone nor the web takes a hold or a lock (D-6, R-21) or opens quick (D-7, R-22). Both
-  are drawn in the Journal file's proposal "Talk you can see", which waits for the owner's
-  ✅ Ready for dev (roadmap node `talk-redesign-clear-start`).
+  are drawn in the Journal file's "Talk you can see" boards, approved by the owner on 2026-12-12
+  (roadmap node `talk-redesign-clear-start`).
 
 ## §13 Rulings
 
