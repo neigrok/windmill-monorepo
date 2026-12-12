@@ -276,7 +276,8 @@ TEST(pg_apple_revoke_the_store_hands_out_what_is_due_oldest_first_and_keeps_and_
   CHECK_EQ(due[0].refreshToken, (SealedSecret{"k", "first-box"}));
   CHECK_EQ(due[1].refreshToken, (SealedSecret{"k", "second-box"}));
   CHECK(due[0].owed.sinceMs <= due[1].owed.sinceMs);
-  CHECK(due[0].owed.sinceMs > after - 60'000 && due[1].owed.sinceMs <= after);
+  // The database rounds its stamp to the millisecond, the wall clock truncates: the stamp may lead by one.
+  CHECK(due[0].owed.sinceMs > after - 60'000 && due[1].owed.sinceMs <= after + 1);
   CHECK_EQ(due[0].owed.attempts, 0);
   CHECK_EQ(owedAsText(), (std::vector<std::string>{"first-box attempts=1 next=61000 reported=-"}));
   CHECK(store.due(60'999, 10).empty());
