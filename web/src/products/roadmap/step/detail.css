@@ -699,6 +699,15 @@ button.st-step-count:hover {
   flex: none;
   margin-top: 1px;
 }
+.is-phone .st-step-confirm p.st-step-confirm-openers {
+  gap: 8px;
+  padding: 8px 10px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.is-phone .st-step-confirm-openers > svg {
+  margin-top: 2px;
+}
 .st-step-confirm-buttons {
   display: flex;
   justify-content: flex-end;
@@ -818,24 +827,63 @@ button.st-step-count:hover {
   min-height: 44px;
 }
 
-/* ---- The tree picker over the page. ---- */
+/* ---- The tree picker over the page (58.01–58.04): on desktop a 560px dialog anchored at its top, so opening a tree grows it
+   downward without moving its heading. ---- */
 .st-step-picker-host {
   position: absolute;
   z-index: 5;
   inset: 0;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 24px;
+  padding: 44px 24px 24px;
   background: var(--surface-overlay);
 }
-.st-step-picker-host > .st-board-picker {
+.st-step-picker-host > .st-board-picker--page {
+  flex: 0 1 auto;
   box-sizing: border-box;
-  width: min(760px, 100%);
-  height: min(800px, 100%);
-  padding: 20px;
+  width: min(560px, 100%);
+  max-height: 100%;
+  padding: 16px 20px;
+  gap: 14px;
+  border: 1px solid var(--border-default);
   border-radius: var(--radius-frame);
   background: var(--surface-card);
+}
+.st-step-picker-host .st-board-picker--page .st-board-draft-heading {
+  gap: 8px;
+  min-height: 44px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-back {
+  width: 32px;
+  height: 32px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-draft-heading h2 {
+  font: 600 18px/26px var(--font-text);
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-context {
+  line-height: 18px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-search {
+  height: 32px;
+  padding: 0 12px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-search input {
+  font: 400 13px/18px var(--font-text);
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-footer {
+  padding-top: 14px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-tree-picker-fork {
+  font: 400 12px/16px var(--font-text);
+}
+.st-step-picker-host .st-board-picker--page .st-board-picker-actions {
+  gap: 8px;
+}
+.st-step-picker-host .st-board-picker--page .st-board-step-action {
+  min-height: 36px;
+  padding: 8px 14px;
+  font: 500 14px/20px var(--font-text);
 }
 
 /* Words for assistive technology only: the page's announcements, the meta line's subtask count, the relations' heading. */

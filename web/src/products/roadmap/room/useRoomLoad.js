@@ -248,14 +248,13 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
   // out shares. What the death of a roadmap takes from the others is read there too, null before the copy opens.
   const listTrees = useCallback(async () => readingRef.current?.list() ?? [], []);
   const card = useCallback((id) => readingRef.current?.card(id) ?? null, []);
-  const openersOf = useCallback((id) => readingRef.current?.openersOf(id) ?? null, []);
   const heldTrees = useMemo(() => {
     const asked = new Map();
     const authoritative = (rows) => (rows === null ? { rows: [], authoritative: false } : { rows, authoritative: true });
     return {
       list: async () => authoritative(readingRef.current?.list() ?? null),
       openable: async (from) => authoritative(readingRef.current?.openable(from) ?? null),
-      openersOf,
+      openersOf: (id) => readingRef.current?.openersOf(id) ?? null,
       read: async (id) => {
         const held = readingRef.current?.card(id) ?? null;
         if (held) return held;
@@ -269,11 +268,11 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
         return asked.get(id);
       },
     };
-  }, [openersOf]);
+  }, []);
 
   return {
     loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides,
-    listTrees, card, heldTrees, openersOf,
+    listTrees, card, heldTrees,
     retryLoad: useCallback(() => setReloadKey((key) => key + 1), []),
   };
 }

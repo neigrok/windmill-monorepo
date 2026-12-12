@@ -384,7 +384,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.openersOf });
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
     canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,

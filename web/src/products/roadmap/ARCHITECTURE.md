@@ -560,7 +560,8 @@ for that person and null for anyone else, so a reader sees no control. `trees` r
 copy (`place`). With it ⋯ offers Attach a tree on a
 step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
 
-Attach a tree and Change tree open `TreePicker`: a nested dialog over the step page from 744px and a full-screen page over the Shell
+Attach a tree and Change tree open `TreePicker`: a 560px dialog over the step page from 744px, anchored at its top so an
+opened tree grows it downward, and a full-screen page over the Shell
 on phones, with the field and the commit in the reach band. `TreeChoices` is its model, over what the account reads that
 a step of the roadmap may open (`RoadmapAccount.openable`, the room's `heldTrees.openable`): each of the person's
 top-level roadmaps in the switcher's order, the subtrees under it depth first. A row's name chooses and a separate
