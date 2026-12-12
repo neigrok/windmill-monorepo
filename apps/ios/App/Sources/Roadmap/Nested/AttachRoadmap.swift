@@ -28,8 +28,14 @@ struct AttachRoadmap: View {
   @State private var pasted: PastedRoadmap?
   // Why the last choice or paste came to nothing, said under the list.
   @State private var refused: String?
-  // The roadmaps whose disclosure stands open while nothing is sought.
-  @State private var opened: Set<[UInt8]> = []
+  // The roadmaps whose disclosure stands open while nothing is sought: at first those above the roadmap the step opens, so
+  // its check shows.
+  @State var opened: Set<[UInt8]> = []
+
+  init(roadmap: RoadmapModel, step: String, draft: StepDraft? = nil) {
+    (self.roadmap, self.step, self.draft) = (roadmap, step, draft)
+    _opened = State(initialValue: Set((current.map(choices.above) ?? []).map { Array($0.utf8) }))
+  }
 
   var body: some View {
     let ids = roadmap.root.roadmaps.map(\.id)

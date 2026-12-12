@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import DomainKit
 import RoadmapDomain
@@ -681,8 +682,8 @@ import Synchronization
   }
 
   // Roadmap · iOS 14.1 to 14.4: Attach a Roadmap lists every roadmap of the person's under the roadmap that holds it, finds
-  // a name at every depth under the roadmaps above it, and dims each roadmap a step here would close a loop with, saying
-  // why: from a roadmap of the list, and from a subtree gone into.
+  // a name at every depth under the roadmaps above it, opens on the roadmap the step opens, and dims each roadmap a step
+  // here would close a loop with, saying why: from a roadmap of the list, and from a subtree gone into.
   @Test func attachARoadmapListsEveryRoadmapUnderItsParentsWithItsLoopsDimmed() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -699,6 +700,10 @@ import Synchronization
       "My year · 2 of 6 done", "  Learn to sail · 3 of 8 done", "Work · 1 of 5 done", "  Sail training budget · 1 of 3 done",
     ])
     #expect([fromHolidays.above(sail), fromHolidays.above(rig), fromHolidays.above(year)] == [[year], [year, sail], []])
+    // Change Roadmap stands with the roadmaps above the one the step opens disclosed, so its check shows; a step that opens
+    // none stands with every row closed.
+    #expect(AttachRoadmap(roadmap: model, step: charter.id).opened == [Array(year.utf8)])
+    #expect(AttachRoadmap(roadmap: model, step: try row("Book the ferry", in: model).id).opened == [])
 
     model.path = [.step(charter.id, by: .card)]
     model.goIn(charter, by: .foot)
@@ -816,11 +821,7 @@ import Synchronization
     let learn = try row("Learn to sail", in: model)
     let sail = try #require(learn.opening?.tree)
     model.askDelete(listed, from: .menu)
-    guard case .roadmap(_, _, let openers) = model.question else {
-      Issue.record("the roadmap's delete was not asked")
-      return
-    }
-    #expect(openers == RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true))
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.openers == RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true))
     model.answer(delete: false)
 
     model.askDelete(learn, by: .swipe)
@@ -849,5 +850,60 @@ import Synchronization
     model.askDelete(listed, from: .menu)
     model.answer(delete: true)
     #expect(told(telemetry, ["roadmap_deletion"]).filter { $0.contains("held") } == ["roadmap_deletion door=menu openers=unknown step=held"])
+  }
+
+  // A delete question asked while the phone still reads a roadmap of the person's states no count, and states it once the
+  // reads land: the screen that shows it draws again with the steps elsewhere it takes, and Delete Roadmap tells them.
+  @Test func aDeleteAskedBeforeEveryRoadmapIsReadCountsOnceTheReadsLand() async throws {
+    final class Seen: Sendable {
+      let changed = Mutex(false)
+    }
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = try await manyPlaces(on: engine, runner, memory, board: "roadmap-nested-many-year", telemetry: telemetry)
+    let listed = try #require(model.shown?.listed)
+    let learn = try row("Learn to sail", in: model)
+    let stillReading = { model.account = RoadmapAccount(model.account.trees + [RoadmapTree(id: "t_00000000000000fe", read: .unread, own: true, meta: nil)]) }
+
+    stillReading()
+    model.askDelete(learn, by: .swipe)
+    #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.cost == "Removes this step and its subtree · 1 branch resplices")
+    model.observe()
+    #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.cost
+      == "Removes this step and its subtree · 1 branch resplices. 3 steps that open it, in Holidays and Work, will show Not found.")
+    model.answer(delete: false)
+
+    stillReading()
+    model.askDelete(listed, from: .menu)
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked.map { "\($0.name) \(String(describing: $0.openers))" } == "My year nil")
+    let seen = Seen()
+    withObservationTracking { _ = DeleteRoadmapQuestion(roadmap: model, row: nil).asked } onChange: { seen.changed.withLock { $0 = true } }
+    model.observe()
+    #expect(seen.changed.withLock { $0 })
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.openers == RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true))
+    model.answer(delete: true)
+    #expect(told(telemetry, ["roadmap_deletion"]) == [
+      "roadmap_deletion door=menu step=ask", "roadmap_deletion step=confirm", "roadmap_deletion door=menu openers=some step=held",
+    ])
+  }
+
+  // A step that opens a subtree under a roadmap the phone has yet to read leads into it unread, as one that opens a roadmap
+  // the phone has yet to read does: Open Roadmap, never Not found.
+  @Test func aPointerAtASubtreeUnderARoadmapYetToBeReadReadsUnread() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let model = try await manyPlaces(on: engine, runner, memory)
+    let year = try roadmap("My year", in: model)
+    let listed = try #require(model.shown?.listed)
+    let account = RoadmapAccount(model.account.trees.map { held in
+      guard held.id == year else { return held }
+      return RoadmapTree(id: held.id, present: held.present, read: .unread, own: held.own, updatedAt: held.updatedAt, stampedAt: held.stampedAt,
+                         parent: held.parent, meta: held.meta, nodes: held.nodes, edges: held.edges, kinds: held.kinds, marks: held.marks,
+                         pointers: held.pointers)
+    })
+    let open = try #require(RoadmapModel.OpenRoadmap(listed, in: account))
+    let charter = try #require(open.rows.values.first { $0.step.label == "Charter a boat" }?.opening)
+    #expect([listed.name, charter.face.rawValue, charter.pill ?? "-", charter.primary, "\(charter.leads)"] == ["Holidays", "unread", "-", "Open Roadmap", "true"])
   }
 }

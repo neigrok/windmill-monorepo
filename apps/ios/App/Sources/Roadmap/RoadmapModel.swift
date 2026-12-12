@@ -291,16 +291,16 @@ final class RoadmapModel {
 
   // The question a delete asks before anything is written, standing where it was asked.
   enum Question {
-    // A step's, on its Board row or on its page: the step, the gesture that asked, how many steps follow the step, which
-    // is what the delete costs, and of a step that owns a subtree, the steps elsewhere that open it (none until the phone
-    // has read every roadmap of the person's).
-    case step(Row, by: Door, followers: Int, openers: Openers?)
+    // A step's, on its Board row or on its page: the step, the gesture that asked, and how many steps follow the step,
+    // which is what the delete costs. The steps elsewhere that open a subtree it owns are read as the question is shown
+    // (`openers(of:)`).
+    case step(Row, by: Door, followers: Int)
     // Several steps', on the bottom toolbar's Delete N Steps: the steps chosen, and how many steps outside them follow
     // one of them.
     case steps([Row], followers: Int)
-    // A roadmap's, under the title whose menu asked or on its row in All Roadmaps: the roadmap, and what else goes (none
-    // until the phone has read every roadmap of the person's).
-    case roadmap(ListedRoadmap, from: Place, openers: Openers?)
+    // A roadmap's, under the title whose menu asked or on its row in All Roadmaps: the roadmap. What else goes is read as
+    // the question is shown, and again as it is answered (`openers(of:)`).
+    case roadmap(ListedRoadmap, from: Place)
   }
 
   // The one band at the room's foot: a receipt with its Undo, a limit that refused a gesture, or what the room tells once.
@@ -568,8 +568,9 @@ final class RoadmapModel {
   var faces = false {
     didSet { if faces { offerLanding() } }
   }
-  // Every roadmap the phone holds as the domain last read them together, which says what opens what.
-  @ObservationIgnored var account = RoadmapAccount([])
+  // Every roadmap the phone holds as the domain last read them together, which says what opens what. A screen that counts
+  // from it, as a delete question counts the steps elsewhere that open what goes, draws again once it is read again.
+  var account = RoadmapAccount([])
   // The engine's binding the root's room last read the phone's copy under. Every room on its stack plans its writes from
   // that read, so each runs under it: one a sign-in or a sign-out overtook writes nothing (`ReplicaChanged`).
   @ObservationIgnored var seat: ActiveBinding?
@@ -1034,8 +1035,7 @@ final class RoadmapModel {
   func askDelete(_ row: Row, by door: Door) {
     guard case .open(let open) = phase else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "delete"]) }
-    let subtree = row.opening.flatMap { $0.owned ? $0.tree : nil }
-    question = .step(row, by: door, followers: open.effects(of: [row.id]).follow.count, openers: subtree.flatMap { openers(of: $0) })
+    question = .step(row, by: door, followers: open.effects(of: [row.id]).follow.count)
   }
 
   // The question's answer: Delete Step or Delete Roadmap deletes what was asked of; closed any other way, nothing is
@@ -1044,15 +1044,15 @@ final class RoadmapModel {
     guard let asked = question else { return }
     question = nil
     switch asked {
-    case .step(let row, let door, _, _):
+    case .step(let row, let door, _):
       telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
       if confirmed { delete(row, by: door) }
     case .steps(let rows, _):
       telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
       if confirmed { selection?.delete(rows) }
-    case .roadmap(let roadmap, let place, let openers):
+    case .roadmap(let roadmap, let place):
       telemetry.event("roadmap_deletion", properties: ["step": confirmed ? "confirm" : "cancel"])
-      if confirmed { delete(roadmap, from: place, taking: openers) }
+      if confirmed { delete(roadmap, from: place) }
     }
   }
 
@@ -1201,12 +1201,13 @@ final class RoadmapModel {
   // Delete Roadmap asks once, with what else goes.
   func askDelete(_ roadmap: ListedRoadmap, from place: Place) {
     telemetry.event("roadmap_deletion", properties: ["step": "ask", "door": place.rawValue])
-    question = .roadmap(roadmap, from: place, openers: openers(of: roadmap.id))
+    question = .roadmap(roadmap, from: place)
   }
 
   // Delete Roadmap: the roadmap's entry goes, held by the engine, and its receipt keeps Undo for the hold. Once the
   // list is read without it the room opens the most recent other roadmap, or holds none.
-  func delete(_ roadmap: ListedRoadmap, from place: Place, taking openers: Openers?) {
+  func delete(_ roadmap: ListedRoadmap, from place: Place) {
+    let openers = openers(of: roadmap.id)
     guard let written = write(DeleteRoadmap(tree: ID(RecordID(roadmap.id))), as: "deleteRoadmap").committed else { return }
     telemetry.event("roadmap_deletion", properties: ["step": "held", "door": place.rawValue,
                                                      "openers": openers.map { $0.steps == 0 ? "none" : "some" } ?? "unknown"])

@@ -566,7 +566,7 @@ import SyncTesting
     model.path = [.step(read.id, by: .card)]
     model.edit(try #require(open.page(of: read.id)))
     model.askDelete(read, by: .form)
-    guard case .step(let asked, let door, let followers, _) = model.question else {
+    guard case .step(let asked, let door, let followers) = model.question else {
       Issue.record("the delete was not asked")
       return
     }

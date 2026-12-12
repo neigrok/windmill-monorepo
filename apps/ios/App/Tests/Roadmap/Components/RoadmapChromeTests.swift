@@ -47,8 +47,8 @@ import SyncCore
   }
 
   // Roadmap · iOS 01.10 and 14.11: what else a roadmap's delete takes, by how many steps open it or a roadmap under it
-  // and the roadmaps that hold them, the first two by name, one without a title by the room's words for it, and too few
-  // named, a hidden one among them, by how many roadmaps hold them.
+  // and the roadmaps that hold them, the first two by name, one without a title by the room's words for it, too few
+  // named, a hidden one among them, by how many roadmaps hold them, and one hidden alone as another of the person's.
   @Test func aRoadmapsDeleteQuestionSaysWhatElseGoes() {
     let openers = [
       RoadmapModel.Openers(steps: 1, roadmaps: ["Become a day skipper"], subtrees: false),
@@ -62,6 +62,10 @@ import SyncCore
       RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true),
       RoadmapModel.Openers(steps: 4, roadmaps: ["Holidays", "Work", nil], subtrees: true),
       RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil, nil], subtrees: true),
     ]
     #expect(openers.map(DeleteRoadmapQuestion.cost) == [
       "Also removes the step that opens it in Become a day skipper", "Also removes 3 steps that open it in Untitled roadmap",
@@ -73,7 +77,10 @@ import SyncCore
       "Also removes 2 steps that open it or its subtrees in Holidays",
       "Also removes 3 steps that open it or its subtrees, in Holidays and Work",
       "Also removes 4 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap",
-      "Also removes 1 step that opens one of its subtrees in 1 of your other roadmaps",
+      "Also removes the step that opens one of its subtrees in another of your roadmaps",
+      "Also removes the step that opens it in another of your roadmaps", "Also removes 3 steps that open it in another of your roadmaps",
+      "Also removes 2 steps that open it or its subtrees in another of your roadmaps",
+      "Also removes 3 steps that open it or its subtrees in 2 of your other roadmaps",
     ])
   }
 
@@ -95,6 +102,9 @@ import SyncCore
       RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true),
       RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work", nil], subtrees: true),
       RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil], subtrees: false),
     ]
     #expect(openers.map { DeleteQuestion.cost(followers: 0, subtree: true, openers: $0) } == [
       "Removes this step and its subtree. The step that opens it, in Holidays, will show Not found.",
@@ -105,7 +115,10 @@ import SyncCore
       "Removes this step and its subtree. 2 steps that open it or its subtrees, in Holidays, will show Not found.",
       "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays and Work, will show Not found.",
       "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap, will show Not found.",
-      "Removes this step and its subtree. 1 step that opens one of its subtrees, in 1 of your other roadmaps, will show Not found.",
+      "Removes this step and its subtree. The step that opens one of its subtrees, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. The step that opens it, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. 2 steps that open it or its subtrees, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. 3 steps that open it, in another of your roadmaps, will show Not found.",
     ])
   }
 }

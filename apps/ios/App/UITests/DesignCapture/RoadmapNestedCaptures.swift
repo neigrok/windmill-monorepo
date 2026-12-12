@@ -279,8 +279,9 @@ final class RoadmapNestedCaptures: DesignCapture {
     XCTAssertTrue(app.roadmapStep("Sail solo").waitForExistence(timeout: 10))
   }
 
-  // 14.1 to 14.4b: Attach a Roadmap from *Holidays*, collapsed, disclosed and searched; and from inside *Learn to sail*, with
-  // the roadmaps a step there would close a loop with dimmed, and *Work*'s copied link pasted.
+  // 14.1 to 14.4b: Attach a Roadmap from *Holidays*, collapsed, disclosed, from Change Roadmap with *Learn to sail* checked
+  // and searched; and from inside *Learn to sail*, with the roadmaps a step there would close a loop with dimmed, and
+  // *Work*'s copied link pasted.
   func testAttachFromManyPlaces() {
     captureBoard("14.1-roadmap-attach-outline", in: Look.dark) { look in
       let app = manyPlaces(look)
@@ -294,6 +295,17 @@ final class RoadmapNestedCaptures: DesignCapture {
       disclose("My year", in: app)
       disclose("Learn to sail", in: app)
       XCTAssertTrue(choice("Rig the boat", in: app).waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("14.2b-roadmap-change-roadmap-to-a-subtree", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      page(of: "Charter a boat", in: app)
+      app.buttons["roadmap-step-roadmap-more"].tap()
+      XCTAssertTrue(app.buttons["Change Roadmap"].waitForExistence(timeout: 5))
+      app.buttons["Change Roadmap"].tap()
+      // The roadmap the step opens stands checked under the roadmap above it, disclosed as the list opens.
+      let checked = NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@ AND selected == true", "roadmap-attach-row", "Learn to sail")
+      XCTAssertTrue(app.buttons.matching(checked).firstMatch.waitForExistence(timeout: 10))
       return app
     }
     captureBoard("14.3-roadmap-attach-outline-searched", in: Look.dark) { look in

@@ -150,14 +150,17 @@ struct DeleteQuestion: ViewModifier {
   let asked: (name: String, cost: String)?
 
   // The question is read as the screen draws, so the screen draws again once it is asked: a Board row the system slid
-  // away with its destructive action is back under the question. `doors` are the gestures this view asks by.
+  // away with its destructive action is back under the question. So are the steps elsewhere that open the subtree the step
+  // owns, so their sentence joins the question once the phone has read every roadmap of the person's. `doors` are the
+  // gestures this view asks by.
   init(roadmap: RoadmapModel, step: String, by doors: [RoadmapModel.Door]) {
     self.roadmap = roadmap
-    guard case .step(let row, let door, let followers, let openers) = roadmap.question, row.id == step, doors.contains(door) else {
+    guard case .step(let row, let door, let followers) = roadmap.question, row.id == step, doors.contains(door) else {
       asked = nil
       return
     }
-    asked = (row.name, Self.cost(followers: followers, subtree: row.opening?.owned == true, openers: openers))
+    let subtree = row.opening.flatMap { $0.owned ? $0.tree : nil }
+    asked = (row.name, Self.cost(followers: followers, subtree: subtree != nil, openers: subtree.flatMap { roadmap.openers(of: $0) }))
   }
 
   func body(content: Content) -> some View {
@@ -218,6 +221,20 @@ struct DeleteQuestion: ViewModifier {
       }
       return String(localized: "\(steps) steps that open it, in \(first), \(second) and \(more) more roadmaps, will show Not found.", locale: .app,
                     comment: "A step's delete question: how many steps open its subtree, the first two roadmaps that hold them, and how many more do")
+    case .another where steps == 1:
+      if subtrees {
+        return String(localized: "The step that opens one of its subtrees, in another of your roadmaps, will show Not found.",
+                      comment: "A step's delete question: the one step that opens a roadmap under its subtree, in one of the person's roadmaps that is hidden")
+      }
+      return String(localized: "The step that opens it, in another of your roadmaps, will show Not found.",
+                    comment: "A step's delete question: the one step that opens its subtree, in one of the person's roadmaps that is hidden")
+    case .another:
+      if subtrees {
+        return String(localized: "\(steps) steps that open it or its subtrees, in another of your roadmaps, will show Not found.", locale: .app,
+                      comment: "A step's delete question: how many steps open its subtree or one under it, in one of the person's roadmaps that is hidden")
+      }
+      return String(localized: "\(steps) steps that open it, in another of your roadmaps, will show Not found.", locale: .app,
+                    comment: "A step's delete question: how many steps open its subtree, in one of the person's roadmaps that is hidden")
     case .unnamed(let roadmaps):
       if subtrees {
         return String(localized: "\(steps) steps that open it or its subtrees, in \(roadmaps) of your other roadmaps, will show Not found.", locale: .app,
@@ -270,7 +287,7 @@ struct DeleteStepsQuestion: ViewModifier {
 // A roadmap's delete question (Roadmap · iOS 01.10, 14.11), on the view that stays on screen once the title menu or the
 // swipe that asked has closed, the Board or the roadmap's row in All Roadmaps: the roadmap's name, what else goes, and
 // Delete Roadmap. Closed any other way, it deletes nothing; and until the phone has read every roadmap of the person's, it
-// says nothing of what else goes, as a count from fewer would say less than goes.
+// says nothing of what else goes, as a count from fewer would say less than goes, and says it as those reads land.
 struct DeleteRoadmapQuestion: ViewModifier {
   let roadmap: RoadmapModel
   let asked: (name: String, openers: RoadmapModel.Openers?)?
@@ -278,11 +295,11 @@ struct DeleteRoadmapQuestion: ViewModifier {
   // `row` is the roadmap whose row in All Roadmaps this is; none on the Board, whose title menu asks of the open roadmap.
   init(roadmap: RoadmapModel, row: String?) {
     self.roadmap = roadmap
-    guard case .roadmap(let listed, let place, let openers) = roadmap.question, row.map({ place == .list && $0 == listed.id }) ?? (place == .menu) else {
+    guard case .roadmap(let listed, let place) = roadmap.question, row.map({ place == .list && $0 == listed.id }) ?? (place == .menu) else {
       asked = nil
       return
     }
-    asked = (listed.name, openers)
+    asked = (listed.name, roadmap.openers(of: listed.id))
   }
 
   func body(content: Content) -> some View {
@@ -295,14 +312,16 @@ struct DeleteRoadmapQuestion: ViewModifier {
   }
 
   // The roadmaps that hold the steps a delete counts, as its sentence names them: the only one, both, the first two and how
-  // many more, or, where too few of them can be named, how many there are.
+  // many more, the only one where it is hidden, as another of the person's, or, where too few of them can be named, how
+  // many there are.
   enum Holders {
-    case one(String), two(String, String), more(String, String, Int), unnamed(Int)
+    case one(String), two(String, String), more(String, String, Int), another, unnamed(Int)
 
     init(_ roadmaps: [String?]) {
       let named = roadmaps.compactMap { $0 }
       switch (roadmaps.count, named.count) {
       case (1, 1): self = .one(named[0])
+      case (1, 0): self = .another
       case (2, 2): self = .two(named[0], named[1])
       case (let all, 2...) where all > 2: self = .more(named[0], named[1], all - 2)
       default: self = .unnamed(roadmaps.count)
@@ -342,6 +361,20 @@ struct DeleteRoadmapQuestion: ViewModifier {
       }
       return String(localized: "Also removes \(steps) steps that open it, in \(first), \(second) and \(more) more roadmaps", locale: .app,
                     comment: "A roadmap's delete question: how many steps open it, the first two roadmaps that hold them, and how many more roadmaps do")
+    case .another where steps == 1:
+      if subtrees {
+        return String(localized: "Also removes the step that opens one of its subtrees in another of your roadmaps",
+                      comment: "A roadmap's delete question: the one step that opens a roadmap under it, in one of the person's roadmaps that is hidden")
+      }
+      return String(localized: "Also removes the step that opens it in another of your roadmaps",
+                    comment: "A roadmap's delete question: the one step that opens it, in one of the person's roadmaps that is hidden")
+    case .another:
+      if subtrees {
+        return String(localized: "Also removes \(steps) steps that open it or its subtrees in another of your roadmaps", locale: .app,
+                      comment: "A roadmap's delete question: how many steps open it or a roadmap under it, in one of the person's roadmaps that is hidden")
+      }
+      return String(localized: "Also removes \(steps) steps that open it in another of your roadmaps", locale: .app,
+                    comment: "A roadmap's delete question: how many steps open it, in one of the person's roadmaps that is hidden")
     case .unnamed(let roadmaps):
       if subtrees {
         return String(localized: "Also removes \(steps) steps that open it or its subtrees in \(roadmaps) of your other roadmaps", locale: .app,

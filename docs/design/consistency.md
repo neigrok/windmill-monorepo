@@ -1112,10 +1112,10 @@ words centred beneath in balanced lines.
   web's question says 14.12's two sentences on two lines without full stops, where 14.12 and the iPhone say one paragraph
   with them; 14.6 and 14.12 draw *Open Roadmap* and *Open Subtree* at the page's foot beside Coach's circle, and the
   page holds Coach's composer there instead, as every page of a step that is not completed by hand does where Coach
-  stands (section 11); a
-  roadmap's delete question and its `roadmap_deletion` event state no count until the phone has read every roadmap of the
-  person's, as the web's do, and no board draws that question; steps counted in a hidden roadmap are counted and never
-  named, *… in 2 of your other roadmaps* where too few of the roadmaps holding them can be named, which no board draws;
+  stands (section 11); a roadmap's delete question states no count until the phone has read every roadmap of the
+  person's, as the web's does, and states it once those reads land, and no board draws that question; steps counted in a
+  hidden roadmap are counted and never named, *… in another of your roadmaps* where one hidden roadmap holds them and
+  *… in 2 of your other roadmaps* where too few of the roadmaps holding them can be named, which no board draws;
   a pasted link to a roadmap a step here would close a loop with chooses nothing and says why under the paste in its
   row's words, and no board draws it; the list holds a roadmap's subtrees in the authored order of the steps that own
   them, as the domain's `openable` reads it, which on the fixture lists *Plan a coast trip* before *Learn to sail*, where

@@ -411,7 +411,7 @@ connection*. `AttachRoadmap.swift` is the list a roadmap is attached from, pushe
 from the step form's Roadmap row: the person's roadmaps as the domain's `openable(from:)` lists them, each holding the
 roadmaps under it in a disclosure (`AttachRoadmap.Choices`), found by name at every depth under the roadmaps above it,
 each a step here would close a loop with dimmed and saying why, its disclosure still open, the one it opens checked under
-*None*; a choice on the page runs `PointStep` at once (`attach(_:to:)`, `detach(_:)`), each with *Undo* for
+*None* and shown, the roadmaps above it disclosed; a choice on the page runs `PointStep` at once (`attach(_:to:)`, `detach(_:)`), each with *Undo* for
 six seconds, a refused one saying why under the list, and in the form sets the draft, which its save writes. A pasted link
 to one of the person's roadmaps, a subtree included, chooses it, and one a step here would close a loop with chooses
 nothing, discloses its row and says why under the paste in its row's words; to someone else's, `PastedRoadmap` follows its tree scope through the engine while the list

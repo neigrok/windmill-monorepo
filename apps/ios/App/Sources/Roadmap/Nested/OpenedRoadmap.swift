@@ -31,8 +31,9 @@ extension RoadmapModel {
     let total: Int
 
     // What the domain reads the step's opening to come to. A roadmap counted, read or told, shows how far it is; a subtree
-    // nothing is known of yet is unread, and so is a roadmap the phone has yet to read; any other is missing. `shared` are
-    // the names two or more of the person's roadmaps carry.
+    // nothing is known of yet is unread, and so is a roadmap the phone has yet to read, or holds under a roadmap it has yet
+    // to read; one hidden, or one the phone holds no copy of, is missing. `shared` are the names two or more of the
+    // person's roadmaps carry.
     init(_ read: OpeningRead, in account: RoadmapAccount, of step: RoadmapDomain.Step, shared: Set<String>) {
       tree = read.opening.tree
       owned = read.opening.kind == .subtree
@@ -41,8 +42,9 @@ extension RoadmapModel {
       home = owned ? nil : located.place.flatMap { $0.parent == nil ? nil : ListedRoadmap.name(of: $0.path.last?.title) }
       namesake = !owned && shared.contains(located.title ?? "")
       (done, total) = (read.counts?.done ?? 0, read.counts?.total ?? 0)
+      let held = account.trees.contains { $0.id.utf8.elementsEqual(read.opening.tree.utf8) }
       face = if read.opening.status == .dangling { .missing }
-        else if read.counts == nil { owned || read.opening.status == .unread ? .unread : .missing }
+        else if read.counts == nil { owned || held ? .unread : .missing }
         else if read.complete { .complete }
         else if read.loop { .loop }
         else if total == 0 { .empty }

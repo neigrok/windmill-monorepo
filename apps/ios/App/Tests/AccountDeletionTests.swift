@@ -66,7 +66,7 @@ import SyncSchema
     let listed = try #require(room.roadmaps.first)
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
     #expect(!room.landed.remembered.isEmpty)
-    room.delete(listed, from: .menu, taking: nil)
+    room.delete(listed, from: .menu)
     #expect(room.band?.undo?.held == true)
     model.openAccountDeletion()
     await model.deleteAccount()
