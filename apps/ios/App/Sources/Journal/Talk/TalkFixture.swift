@@ -20,7 +20,7 @@ enum TalkFixture {
     do {
       guard let runtime = model.runtime, let server = runtime.auth.fake else { throw PlayedTake.Unavailable() }
       if script.signedIn { try await model.signIn(server.identity(email: "talk-fixture@example.com")) }
-      model.preferences.set(true, forKey: "inkShown")
+      model.journal.markInkShown()
       model.openJournal()
       model.keepDismissed = true
       for (offset, body) in [(2, "Quiet day. Parser notes done; nothing else moved at all."),
@@ -174,7 +174,7 @@ enum TalkFixture {
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
                                  connection: { online })
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: BoardSubscription(windmillOne: script.windmillOne),
-                            client: client, microphone: microphone, telemetry: telemetry, preferences: model.preferences)
+                            client: client, microphone: microphone, telemetry: telemetry, standings: model.talkStandings)
     let runner = script.beforeMidnight.map { seconds in
       ActionRunner(replica: runtime.engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
     } ?? runtime.runner

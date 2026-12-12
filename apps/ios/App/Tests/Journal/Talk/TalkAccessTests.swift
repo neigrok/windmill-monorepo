@@ -129,7 +129,7 @@ extension Contract {
     microphone.permission = permission
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: reader, client: client, microphone: microphone,
-                            telemetry: talk, preferences: UserDefaults(suiteName: UUID().uuidString)!, wait: wait)
+                            telemetry: talk, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), wait: wait)
     return Rig(access: access, runtime: runtime, server: server, network: network, door: door, microphone: microphone,
                telemetry: telemetry, host: host)
   }
@@ -564,8 +564,8 @@ extension Contract {
     #expect(!rig.access.opensQuick(), "a first press opens slow")
     #expect(try await press(rig) == Outcome(answer: nil))
     #expect(rig.access.opensQuick())
-    let kept = try #require(rig.access.preferences.dictionary(forKey: TalkAccess.Standing.key))
-    #expect(Set(kept.keys) == ["account", "quick"], "the standing keeps an account and one flag, no amount, date or code")
+    let account = try #require(TalkAccess.Session(rig.runtime)).account
+    #expect(rig.access.standings.load() == TalkAccess.Standing(account: account, opensQuick: true))
     rig.microphone.permission = .refused
     #expect(!rig.access.opensQuick(), "the microphone no longer allowed")
     rig.microphone.permission = .granted
@@ -586,7 +586,7 @@ extension Contract {
   func aCheckKeepsWhatItsReadsFound(_ subscription: String, _ allowance: String, _ quick: Bool) async throws {
     let rig = try await rig(subscription == "none" ? try none() : try active(),
                             allowance == "unfunded" ? try Contract.allowance("one_without_grant") : try funded(code: allowance))
-    TalkAccess.Standing(account: try #require(TalkAccess.Session(rig.runtime)).account, opensQuick: !quick).keep(in: rig.access.preferences)
+    rig.access.standings.keep(TalkAccess.Standing(account: try #require(TalkAccess.Session(rig.runtime)).account, opensQuick: !quick))
     _ = try await rig.access.check(quick: false)
     #expect(rig.access.opensQuick() == quick)
   }
@@ -740,7 +740,7 @@ extension Contract {
   @Test func theAppsTalkReadsTheShellsSessionAndConnection() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false)
     let telemetry = TelemetryLog()
-    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, preferences: UserDefaults(suiteName: UUID().uuidString)!, microphone: rig.microphone)
+    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)
     #expect(try await access.check(quick: false) == .signedOut)
     try await signIn(rig, as: "talk-access@example.com")
     try await goOffline(rig)
@@ -754,7 +754,7 @@ extension Contract {
                     ("http://localhost:8089", false), ("http://192.168.1.5:8089", false)])
   func theFactoryAcceptsPlainHTTPOnLoopbackAlone(origin: String, builds: Bool) async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), server: origin)
-    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), preferences: UserDefaults(suiteName: UUID().uuidString)!, microphone: rig.microphone)) != nil
+    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)) != nil
     #expect(built == builds)
   }
 

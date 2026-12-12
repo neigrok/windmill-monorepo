@@ -311,7 +311,8 @@ extension Contract {
 
   func rig(at start: Int64 = 1_790_856_000_000, offsetSeconds: Int = 0, page: PageDocument? = PageDocument(body: "Up early.\n"),
            mark: TalkMark? = nil, callIds: [String] = ["AAAAAAAAAAAAAAAAAAAAAA", "BBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCC",
-                                                       "DDDDDDDDDDDDDDDDDDDDDD"], recoversEndedTakes: Bool = true) throws -> Rig {
+                                                       "DDDDDDDDDDDDDDDDDDDDDD"], recoversEndedTakes: Bool = true,
+           preferences: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!) throws -> Rig {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let replica = InterleavedReplica(engine.replica)
@@ -328,7 +329,7 @@ extension Contract {
     let microphone = TestMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
     let lent = PlayedBackgroundTime(), room = PlayedRoom()
     let access = TalkAccess(session: { room.session }, subscription: subscription, client: client, microphone: microphone, telemetry: talk,
-                            preferences: UserDefaults(suiteName: UUID().uuidString)!)
+                            standings: TalkStandingPreferences(preferences))
     var minted = callIds[...]
     let driver = try TalkDriver(
       runner: runner, access: access,
@@ -408,9 +409,10 @@ extension Contract {
   static func page(_ document: PageDocument?) -> String? { document.map { "\($0.source):\($0.body)" } }
 
   static func ended(_ cause: String, code: String? = nil, turns: Int = 0, commits: Int = 0, bridges: [String] = [],
-                    seconds: String? = "0-10", readsFailed: Int = 0, microphone: String? = nil, pressed: String = "tap") -> TelemetryLog.Entry {
-    var properties = ["pressed": pressed, "cause": cause, "turns": String(turns), "commits": String(commits), "bridges": String(bridges.count),
-                      "reads_failed": String(readsFailed)]
+                    seconds: String? = "0-10", readsFailed: Int = 0, microphone: String? = nil, pressed: String = "tap",
+                    open: String = "slow") -> TelemetryLog.Entry {
+    var properties = ["pressed": pressed, "open": open, "cause": cause, "turns": String(turns), "commits": String(commits),
+                      "bridges": String(bridges.count), "reads_failed": String(readsFailed)]
     properties["code"] = code
     properties["seconds"] = seconds
     properties["microphone"] = microphone
@@ -957,7 +959,7 @@ extension Contract {
   // The rig with the last check this phone made for its account kept as one that opens quick.
   func quickRig() throws -> Rig {
     let rig = try rig()
-    TalkAccess.Standing(account: "acct-1", opensQuick: true).keep(in: rig.driver.access.preferences)
+    rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
     return rig
   }
 
@@ -982,6 +984,7 @@ extension Contract {
     try await rig.hear(6...6)
     #expect(Self.firstSamples(socket) == [1, 2, 3, 4, 5, 6] && rig.driver.phase == .listening && rig.driver.listeningSince == pressed)
     #expect(rig.telemetry.all == [Self.started("quick")])
+    Self.leavesWhole(rig)
   }
 
   // A quick press the check refuses closes the microphone and drops what it kept unsent: no door, no mark, nothing on
@@ -997,7 +1000,7 @@ extension Contract {
     #expect(rig.driver.felt?.feel == .refused && rig.driver.ended?.started == false && rig.room.takesBegun == 0)
     let mark = try rig.stored().mark
     #expect(mark == nil && rig.service.paths == ["POST /v1/ai/passes", "GET /v1/allowance"])
-    #expect(rig.telemetry.all == [Self.refused("noWindmillOne", phase: "before", open: "quick"), Self.ended("refused")])
+    #expect(rig.telemetry.all == [Self.refused("noWindmillOne", phase: "before", open: "quick"), Self.ended("refused", open: "quick")])
     #expect(!rig.driver.access.opensQuick())
     Self.leavesWhole(rig)
   }
@@ -1016,10 +1019,11 @@ extension Contract {
     #expect(rig.driver.felt?.feel == .personEnded && Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:0 bridges:0")
     let mark = try rig.stored().mark
     #expect(mark == nil && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
-    #expect(rig.telemetry.all == [Self.ended("person")])
+    #expect(rig.telemetry.all == [Self.ended("person", open: "quick")])
   }
 
-  // A quick press whose microphone will not open ends as capture failing ends a take, before any check is read.
+  // A quick press whose microphone will not open ends as capture failing ends a take, before any check is read: the
+  // capture reports why, and the take's end tells no length, its microphone never having opened.
   @Test func aQuickOpenWhoseMicrophoneWillNotOpenEndsAsACaptureFailure() async throws {
     let rig = try quickRig()
     rig.microphone.refusal = .failed(CaptureFailure(kind: .engine))
@@ -1029,7 +1033,9 @@ extension Contract {
     #expect(rig.driver.ended?.end.cause == .capture && rig.driver.refusal == nil && !rig.driver.checking && rig.driver.felt?.feel == .endedItself)
     let mark = try rig.stored().mark
     #expect(rig.subscription.reads == 0 && rig.service.paths == [] && mark == nil)
-    #expect(rig.telemetry.all.contains(Self.ended("capture")))
+    #expect(rig.telemetry.all == [.failure("journal-talk-capture", kind: "engine", ["room": "journal"]),
+                                  Self.ended("capture", seconds: nil, open: "quick")])
+    Self.leavesWhole(rig)
   }
 
   // How a press was made is told at its take's end: a hold, and a hold locked, which is felt.
@@ -1044,7 +1050,140 @@ extension Contract {
     #expect(rig.driver.felt?.feel == .personEnded)
     try await rig.say(socket, try Contract.last("completed", ""))
     #expect(rig.driver.phase == .ended)
-    #expect(rig.telemetry.all.last == Self.ended("person", pressed: "lock"))
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", pressed: "lock")])
+    Self.leavesWhole(rig)
+  }
+
+  // A take's start counts its wait from the touch, a slow press's check among it.
+  @Test func aTakesStartCountsItsWaitFromTheTouch() async throws {
+    let rig = try rig()
+    rig.subscription.holding = true
+    let press = rig.driver.press()
+    try await rig.moveOn(1_200)
+    rig.subscription.letGo()
+    await press?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    try await rig.moveOn(300)
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", ""))
+    #expect(rig.telemetry.all == [Self.started(wait: "1-2"), Self.ended("person")])
+    Self.leavesWhole(rig)
+  }
+
+  // A quick press whose check outlasts BRIDGE_WAIT ends refused before its take, no door having opened, and drops what it
+  // kept: busy.
+  @Test func aQuickOpenWhoseCheckOutlastsItsWaitIsRefusedBeforeTheTake() async throws {
+    let rig = try quickRig()
+    rig.subscription.holding = true
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    try await rig.moveOn(Take.bridgeWait)
+    rig.subscription.letGo()
+    await press?.value
+    #expect(rig.driver.phase == .ended && rig.driver.refusal == .busy && !rig.driver.checking && rig.microphone.closed == 1)
+    #expect(rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && rig.room.takesBegun == 0)
+    #expect(rig.telemetry.all == [Self.ended("refused", open: "quick"), Self.refused("busy", phase: "before", open: "quick")])
+    Self.leavesWhole(rig)
+  }
+
+  // A quick press its check finds signed out opens the sign-in door, felt as a slow press's is: by no one.
+  @Test func aQuickPressTheCheckFindsSignedOutIsFeltByNoOne() async throws {
+    let rig = try quickRig()
+    rig.subscription.holding = true
+    let press = rig.driver.press()
+    #expect(rig.driver.felt?.feel == .microphoneOpened)
+    rig.room.signedInFor = 0
+    rig.subscription.letGo()
+    await press?.value
+    #expect(rig.driver.phase == .ended && rig.driver.refusal == .signedOut && rig.driver.felt?.feel == .microphoneOpened)
+    #expect(rig.telemetry.all == [Self.refused("signedOut", phase: "before", open: "quick"), Self.ended("refused", open: "quick")])
+  }
+
+  // A slow press after a quick take that ended is its own: a step of the ended take, as for a change of the clock while an
+  // earlier take's Undo is offered, does not let it go.
+  @Test func aSlowPressAfterAQuickTakeIsNotLetGoByAStepOfThatTake() async throws {
+    let rig = try rig()
+    let socket = try await rig.listening()
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
+    rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+    rig.subscription.windmillOne = false
+    await rig.driver.press()?.value
+    #expect(rig.driver.ended?.end.cause == .refused && rig.driver.refusal == .noWindmillOne && rig.driver.offersUndo)
+    (rig.subscription.windmillOne, rig.subscription.holding) = (true, true)
+    let press = rig.driver.press()
+    #expect(rig.driver.checking && !rig.driver.microphoneOpen)
+    rig.driver.timeChanged()
+    #expect(rig.driver.checking)
+    rig.subscription.letGo()
+    await press?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
+    #expect(rig.driver.phase == .connecting && !rig.driver.checking)
+  }
+
+  // A take the door ended for want of funding or allowance keeps that for its account, as a check would: the next press
+  // opens slow.
+  @Test(arguments: ["funding_required", "subject_exhausted"])
+  func aTakeTheDoorFoundUnfundedOpensTheNextPressSlow(_ code: String) async throws {
+    let rig = try quickRig()
+    await rig.driver.press()?.value
+    #expect(rig.driver.access.opensQuick())
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    try await rig.fed { rig.service.open("AAAAAAAAAAAAAAAAAAAAAA").say(try Contract.firstFailure(code)) }
+    #expect(rig.driver.phase == .ended && rig.driver.access.standings.load() == TalkAccess.Standing(account: "acct-1", opensQuick: false))
+    #expect(!rig.driver.access.opensQuick())
+  }
+
+  // A recovery's answer that writes the page while a quick press waits for its check is the recovery's write: the room
+  // reads the page, and the recovery's end counts it.
+  @Test func aRecoverysWriteWhileAQuickPressIsCheckedIsTheRecoverys() async throws {
+    let rig = try marked()
+    try await rig.fed { rig.driver.recover() }
+    rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+    rig.subscription.holding = true
+    let press = rig.driver.press()
+    #expect(rig.driver.phase == .connecting && rig.driver.checking && rig.driver.microphoneOpen)
+    try await Self.answer(rig, "Walked to the river.")
+    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the part the recovery replaced")
+    #expect(rig.room.pagesRead == 1 && rig.driver.phase == .connecting)
+    #expect(Self.recoveredEvents(rig.telemetry) == [Self.recovered("recovered", answered: 1, written: 1)])
+    rig.subscription.letGo()
+    await press?.value
+  }
+
+  // Each press whose read of the page fails is reported, the second as the first.
+  @Test func eachPressWhoseReadFailsIsReported() async throws {
+    let rig = try rig()
+    let read = TelemetryLog.Entry.failure("journal-talk-read", kind: "unexpected", ["room": "journal"])
+    for _ in 0..<2 {
+      rig.replica.failing.withLock { $0 = 1 }
+      await rig.driver.press()?.value
+      for _ in 0..<50 { await Task.yield() }
+    }
+    #expect(rig.driver.phase == nil && rig.driver.refusal == .busy)
+    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), read, Self.refused("busy", phase: "before")])
+  }
+
+  // INV-1: a quick take keeps nothing on the phone but its standing, an account and whether its next press opens quick.
+  // The suite's own domain is asserted whole; its `dictionaryRepresentation()` also holds the system's global defaults.
+  @Test func aQuickTakeKeepsOnlyItsStandingOnThePhone() async throws {
+    let suite = UUID().uuidString
+    let preferences = try #require(UserDefaults(suiteName: suite))
+    let rig = try rig(preferences: preferences)
+    rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    await press?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
+    try await rig.fed { rig.driver.end() }
+    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
+    #expect(rig.driver.phase == .ended && rig.telemetry.all.first == Self.started("quick"))
+    let standing: [String: Any] = ["account": "acct-1", "quick": true]
+    #expect(preferences.persistentDomain(forName: suite).map(NSDictionary.init(dictionary:)) == NSDictionary(dictionary: ["journalTalkStanding": standing]))
   }
 
   // MARK: - A save that does not commit
@@ -1313,7 +1452,8 @@ extension Contract {
     for _ in 0..<50 { await Task.yield() }
     #expect(rig.fed == fed + 1)
     #expect(rig.telemetry.all == [Self.started(),
-                                  .event("journal_talk_ended", ["pressed": "tap", "cause": "seat", "bridges": "0", "reads_failed": "0", "seconds": "0-10"])])
+                                  .event("journal_talk_ended", ["pressed": "tap", "open": "slow", "cause": "seat", "bridges": "0", "reads_failed": "0",
+                                                                "seconds": "0-10"])])
     Self.leavesWhole(rig)
     rig.driver.seatSettled()
     await rig.driver.press()?.value
@@ -1329,7 +1469,7 @@ extension Contract {
     #expect(try rig.stored().mark != nil)
     rig.driver.seatWillChange()
     #expect(try rig.stored().mark == nil && rig.driver.phase == nil && rig.driver.doors.isEmpty)
-    #expect(rig.telemetry.all == [.event("journal_talk_ended", ["pressed": "tap", "cause": "seat", "bridges": "0", "reads_failed": "0"])])
+    #expect(rig.telemetry.all == [.event("journal_talk_ended", ["pressed": "tap", "open": "slow", "cause": "seat", "bridges": "0", "reads_failed": "0"])])
     Self.leavesWhole(rig)
   }
 
@@ -1482,7 +1622,7 @@ extension Contract {
     #expect(!rig.driver.offersUndo && rig.driver.undone == true)
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the Undo after it restored")
     #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), Self.started("quick"),
-                                  Self.ended("person", turns: 1, commits: 1), read, .event("journal_talk_undone", ["outcome": "not_saved"]),
+                                  Self.ended("person", turns: 1, commits: 1, open: "quick"), read, .event("journal_talk_undone", ["outcome": "not_saved"]),
                                   .event("journal_talk_undone", ["outcome": "removed"])])
   }
 
@@ -2328,7 +2468,7 @@ extension Contract {
                       mark: mark.isNull ? nil : try TalkMark(json: mark), callIds: try given.member("callIds").asArray().map { try $0.asString() },
                       recoversEndedTakes: false)
     rig.engine.sync()
-    let preferences = rig.driver.access.preferences
+    let standings = rig.driver.access.standings
     // A quick press whose check is held.
     var checking: Task<Void, Never>?
     var sockets: [String: PlayedLiveSocket] = [:]
@@ -2371,10 +2511,10 @@ extension Contract {
       try await rig.move(to: at)
       switch kind {
       case "press":
-        preferences.removeObject(forKey: TalkAccess.Standing.key)
+        standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: false))
         await rig.driver.press()?.value
       case "listen":
-        TalkAccess.Standing(account: "acct-1", opensQuick: true).keep(in: preferences)
+        standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
         rig.subscription.holding = true
         checking = rig.driver.press()
       case "checked":

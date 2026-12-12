@@ -37,11 +37,11 @@ import SyncSchema
   // the editor's typing that a process ended before saving, which the room opens with.
   func room(at start: Int64 = 1_790_856_000_000, inApp: Bool = false, page: PageDocument? = PageDocument(body: "Up early.\n"),
             mark: TalkMark? = nil, draft: String? = nil) throws -> Room {
-    let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark)
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    let rig = try TalkDriverTests().rig(at: start, page: page, mark: mark, preferences: preferences)
     if let draft { _ = try rig.inspect.run(PreserveEditorDraft(day: rig.today, document: PageDocument(body: draft))) }
     let reads = InterleavedReplica(rig.engine.replica)
     let runner = ActionRunner(replica: reads, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let preferences = UserDefaults(suiteName: UUID().uuidString)!
     let told = TelemetryLog()
     let app = inApp ? try AppModel(runner: runner, preferences: preferences, telemetry: told) : nil
     app?.selectedRoom = .journal
@@ -389,7 +389,7 @@ import SyncSchema
   }
 
   // A hold lifted while its slow press is still checked ends silently: nothing opens, no band stands, and the page is
-  // given back.
+  // given back. It is told as a press let go while it was checked.
   @Test func aHoldLiftedBeforeItsMicrophoneOpenedEndsSilently() async throws {
     let room = try room()
     room.rig.subscription.holding = true
@@ -401,7 +401,96 @@ import SyncSchema
     try await TalkDriverTests.waitUntil { !room.driver.checking && !room.model.talkHolds }
     await Self.yields()
     #expect(room.driver.phase == nil && room.driver.felt?.feel == .personEnded && room.model.talkBand == nil)
-    #expect(room.rig.microphone.opened == 0 && room.rig.service.upgrades.waiters(for: Self.first) == 0 && room.rig.telemetry.all == [])
+    #expect(room.rig.microphone.opened == 0 && room.rig.service.upgrades.waiters(for: Self.first) == 0)
+    #expect(room.rig.telemetry.all == [.event("journal_talk_cancelled", ["step": "checking"])])
+    TalkDriverTests.leavesWhole(room.rig)
+  }
+
+  // A touch the system takes ends a hold as a lift would: one whose microphone is open stops, and one still checked ends
+  // silently.
+  @Test func aTouchTheSystemTakesEndsAHoldAsALift() async throws {
+    let room = try room()
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: Self.first) == 1 }
+    let socket = room.rig.service.open(Self.first)
+    socket.say(try Contract.started(Self.first))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening && room.driver.pressed == .hold }
+    room.model.talkFingerTaken()
+    #expect(room.driver.phase == .ending && room.model.finger == nil)
+    socket.say(try Contract.last("completed", ""))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    room.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: false))
+    room.rig.subscription.holding = true
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.driver.pressed == .hold && room.driver.checking }
+    room.model.talkFingerTaken()
+    room.rig.subscription.letGo()
+    try await TalkDriverTests.waitUntil { !room.driver.checking && !room.model.talkHolds }
+    #expect(room.model.finger == nil && room.model.talkBand == nil && room.rig.service.upgrades.waiters(for: Self.second) == 0)
+    #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: "hold"),
+                                       .event("journal_talk_cancelled", ["step": "checking"])])
+  }
+
+  // The system's question on the microphone takes the finger from a hold: the take goes on as a tapped take, hands-free
+  // under Stop, and its end says it was a tap.
+  @Test func aHoldTheMicrophoneQuestionTakesGoesOnAsATap() async throws {
+    let room = try room()
+    let (answered, answer) = AsyncStream<Void>.makeStream()
+    room.rig.microphone.permission = .undetermined
+    room.rig.microphone.prompt = { for await _ in answered { return } }
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.microphone.asked == 1 && room.driver.pressed == .hold }
+    #expect(room.driver.access.asksForMicrophone)
+    room.model.talkFingerTaken()
+    #expect(room.model.finger == nil && room.driver.pressed == .tap && room.driver.checking && room.model.stopShown)
+    answer.yield()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: Self.first) == 1 }
+    #expect(!room.driver.access.asksForMicrophone)
+    let socket = room.rig.service.open(Self.first)
+    socket.say(try Contract.started(Self.first))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening }
+    room.model.stopTalk()
+    socket.say(try Contract.last("completed", ""))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: "tap")])
+  }
+
+  // A quick take that opened no session leaves an earlier take's Undo offered, but its band does not speak for it: Stop
+  // before its check, with no speech kept, says nothing, and leaving the app says why with Dismiss.
+  @Test func aQuickTakeThatOpenedNothingBringsNoEarlierUndoBack() async throws {
+    let room = try room()
+    try await take(room)
+    #expect(room.model.talkBand == TalkBand("Added to today", .undo) && room.driver.access.opensQuick())
+    for leaves in [false, true] {
+      room.rig.subscription.holding = true
+      room.model.pressTalk()
+      #expect(room.driver.microphoneOpen && room.driver.checking)
+      if leaves { room.driver.background() } else { room.model.stopTalk() }
+      room.rig.subscription.letGo()
+      try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.driver.checking && !room.model.talkHolds }
+      #expect(room.driver.offersUndo && room.driver.ended?.started == false)
+      #expect(room.model.talkBand == (leaves ? TalkBand("Talk stopped when you left Windmill.", .dismiss) : nil))
+    }
+  }
+
+  // The standing goes with the account: a change of seat and the account leaving the phone forget it, so the next press
+  // opens slow until a check of its own.
+  @Test func theStandingGoesWithTheAccount() async throws {
+    let room = try room(inApp: true)
+    let app = try #require(room.app)
+    app.talkStandings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+    #expect(room.driver.access.opensQuick())
+    app.beforeAccountChange()
+    app.journal.talkSeatSettled()
+    #expect(app.talkStandings.load() == nil && app.preferences.object(forKey: TalkStandingPreferences.key) == nil)
+    room.rig.subscription.holding = true
+    room.model.pressTalk()
+    #expect(room.driver.checking && !room.driver.microphoneOpen && room.driver.felt?.feel == .pressed)
+    room.rig.subscription.letGo()
+    try await TalkDriverTests.waitUntil { room.driver.phase == .connecting }
+    app.talkStandings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
+    app.forgetAccount("acct-1")
+    #expect(app.talkStandings.load() == nil && app.preferences.object(forKey: TalkStandingPreferences.key) == nil)
   }
 
   // MARK: - The first run's notes

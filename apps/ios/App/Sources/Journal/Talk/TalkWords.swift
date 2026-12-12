@@ -55,8 +55,10 @@ nonisolated struct TalkBand: Equatable, Sendable {
       self = band
       return
     }
-    if ending.cause == .person && !offersUndo { return nil }
-    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), offersUndo ? .undo : .dismiss)
+    // An Undo still offered over a take that never started is the take's before it, which this band does not speak for.
+    let undoes = offersUndo && ending.started
+    if ending.cause == .person && !undoes { return nil }
+    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), undoes ? .undo : .dismiss)
   }
 
   // Why Talk cannot start, by the row of §4 that held.

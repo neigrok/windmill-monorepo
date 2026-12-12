@@ -84,6 +84,22 @@ import XCTest
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
   }
 
+  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6); once it has ended, the
+  // next touch of Talk is a press of its own, no finger of the lock left holding it.
+  func testAHoldLockedRunsUntilStopAndTheNextTouchPresses() {
+    let app = launch("words")
+    let talk = app.buttons["talk"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    talk.press(forDuration: 0.8, thenDragTo: talk.withOffset(CGVector(dx: 0, dy: -120)))
+    XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "The locked take runs on once the finger lifts")
+    XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15),
+                  "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
+    app.buttons["talk-stop"].tap()
+    XCTAssertTrue(band(app).waitForExistence(timeout: 20))
+    XCTAssertTrue(app.buttons["talk"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    app.buttons["talk"].tap()
+    XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "One tap presses Talk again")
+  }
+
   // The app ended while a take listens: launched again, the page holds the words saved as they arrived, and once the
   // session's result is read its part is replaced by the settled words; no take runs and nothing is recorded.
   func testATakeTheAppWasEndedDuringIsRecoveredWhenItIsLaunchedAgain() {

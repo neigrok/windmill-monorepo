@@ -221,7 +221,7 @@ final class AppModel {
     // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, preferences: preferences, room: journal)
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, standings: talkStandings, room: journal)
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in
@@ -456,11 +456,16 @@ final class AppModel {
     return true
   }
 
+  // Where Talk keeps what the last check found for the account (D-7), which goes with the account.
+  var talkStandings: TalkStandingPreferences { TalkStandingPreferences(preferences) }
+
   // An account change no check of the app's can still refuse is under way: the engine releases every delete it holds, so
   // the Roadmap room's open note is saved and its band leaves with its Undo, which would name a replica that goes, and the
-  // room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name.
+  // room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name, and Talk's
+  // standing goes.
   func beforeAccountChange() {
     journal.talkSeatWillChange()
+    talkStandings.forget()
     roadmap?.flush()
     roadmap?.forgetAccount()
     buyWindmillOneSheet = false
@@ -968,6 +973,7 @@ final class AppModel {
   func forgetAccount(_ account: String) {
     signOutSession = nil; signInSession = nil; restore = nil; buyWindmillOneSheet = false
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
+    talkStandings.forget()
     journal.liftInk()
     self.account = nil; journal.document = PageDocument(); journal.dirty = false; journal.editing = false; error = nil
     appleTicket = nil; signInMethods = []; accountEmail = ""; accountName = ""; appleLinkedReceipt = false

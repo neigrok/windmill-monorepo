@@ -105,6 +105,13 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   }
 }
 
+// Where the phone keeps the last check's standing (D-7), one account's at a time: the app's, so nothing of Talk names a
+// store (INV-1), and the app forgets it with the account.
+@MainActor protocol TalkStandings {
+  func load() -> TalkAccess.Standing?
+  func keep(_ standing: TalkAccess.Standing)
+}
+
 // The check a press of Talk runs (§4): who is signed in, the connection, Windmill One from the backend's
 // `GET /v1/subscription` and the allowance from the AI service's `GET /v1/allowance`, read together, then the microphone's
 // permission, asked only once every other row has passed (R-10). It answers nil when a take may open, or the first row
@@ -223,8 +230,6 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   // `capabilities.transcription` true and the allowance not used. One account's at a time, so another account's press
   // opens slow until its own read.
   nonisolated struct Standing: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    static let key = "journalTalkStanding"
-
     let account: String
     let opensQuick: Bool
 
@@ -234,14 +239,6 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       let funded = allowance.map { $0.transcription && $0.code != "subject_exhausted" } ?? false
       self.init(account: account, opensQuick: subscription?.windmillOne == true && funded)
     }
-
-    init?(_ preferences: UserDefaults) {
-      guard let kept = preferences.dictionary(forKey: Self.key), let account = kept["account"] as? String,
-            let opensQuick = kept["quick"] as? Bool else { return nil }
-      self.init(account: account, opensQuick: opensQuick)
-    }
-
-    func keep(in preferences: UserDefaults) { preferences.set(["account": account, "quick": opensQuick], forKey: Self.key) }
 
     var description: String { "TalkAccess.Standing(quick:\(opensQuick))" }
     var debugDescription: String { description }
@@ -256,7 +253,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   let microphone: any Microphone
   let telemetry: TalkTelemetry
   // Where the last read's standing is kept on the phone.
-  let preferences: UserDefaults
+  let standings: any TalkStandings
   // The longest the allowance's read may take, its pass included; the subscription's read keeps a deadline of its own.
   let wait: Duration
   // The account the last check began under, none while signed out: a check under another tells the client its seat changed,
@@ -266,11 +263,13 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   // checks have begun, which names each.
   var running: (check: Int, task: Task<TalkRefusal?, any Error>, presses: Int)?
   var checks = 0
+  // Whether the system's question on the microphone is on screen, which takes the finger from a hold (D-6).
+  private(set) var asksForMicrophone = false
 
   init(session: @escaping @MainActor () -> Session?, subscription: any SubscriptionReading, client: ServiceAiClient,
-       microphone: any Microphone, telemetry: TalkTelemetry, preferences: UserDefaults, wait: Duration = .seconds(10)) {
+       microphone: any Microphone, telemetry: TalkTelemetry, standings: any TalkStandings, wait: Duration = .seconds(10)) {
     self.session = session; self.subscription = subscription; self.client = client; self.microphone = microphone
-    self.telemetry = telemetry; self.preferences = preferences; self.wait = wait
+    self.telemetry = telemetry; self.standings = standings; self.wait = wait
     seen = session()?.account
   }
 
@@ -278,7 +277,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   // last read of §4 this phone made for this account found Windmill One with Talk funded and the allowance not used, and
   // a connection. Any other press opens slow.
   func opensQuick() -> Bool {
-    guard microphone.permission == .granted, client.connected, let standing = Standing(preferences), standing.opensQuick,
+    guard microphone.permission == .granted, client.connected, let standing = standings.load(), standing.opensQuick,
           let session = session(), !session.paused else { return false }
     return standing.account == session.account
   }
@@ -344,7 +343,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       if case .stale = subscriptionRead { continue }
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
-      Standing(account: session.account, subscriptionRead.answer, allowanceRead.answer).keep(in: preferences)
+      standings.keep(Standing(account: session.account, subscriptionRead.answer, allowanceRead.answer))
       if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)
@@ -352,7 +351,9 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
         return refuse(held, quick: quick)
       }
       guard microphone.permission == .undetermined else { return nil }
+      asksForMicrophone = true
       let answer = await microphone.requestPermission()
+      asksForMicrophone = false
       try Task.checkCancellation()
       guard self.session() == session else { continue }
       return answer == .granted ? nil : refuse(Held(.microphone), quick: quick)
@@ -421,7 +422,7 @@ extension TalkAccess {
   // only where the AI transport accepts it, on this Mac's own loopback address, or on `transport` where a played service
   // is given; its pass fetched with the session of the account signed in and no installation credential; and Windmill
   // One read from the backend.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, preferences: UserDefaults,
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings,
                    microphone: any Microphone = SystemMicrophone(), transport: (any AiTransport)? = nil) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
     let transport = try transport ?? AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
@@ -430,6 +431,6 @@ extension TalkAccess {
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     return TalkAccess(session: { Session(runtime) }, subscription: SubscriptionREST(runtime: runtime, telemetry: talk), client: client,
-                      microphone: microphone, telemetry: talk, preferences: preferences)
+                      microphone: microphone, telemetry: talk, standings: standings)
   }
 }

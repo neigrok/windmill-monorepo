@@ -53,8 +53,8 @@ nonisolated enum TalkFeel: Equatable, Sendable {
   // How a take that ended is felt: a refusal, or what ended it at the press or before its first `started`, as one; the end
   // of a take that had begun, as its own. The person's end was felt as they made it, and leaving the foreground is felt
   // by no one.
-  init?(ending end: TakeEnd, started: Bool, refused: Bool) {
-    switch end.cause {
+  init?(ending cause: TakeEnd.Cause, started: Bool, refused: Bool) {
+    switch cause {
     case _ where refused: self = .refused
     case .person, .background: return nil
     case .dayEnd, .pageFull, .refused: self = started ? .endedItself : .refused

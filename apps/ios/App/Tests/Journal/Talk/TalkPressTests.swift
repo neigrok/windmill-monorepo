@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import JournalDomain
 @testable import Windmill
@@ -50,7 +51,6 @@ import JournalDomain
     (.service, true, true, .refused),
   ])
   func aTakesEndIsFeltByWhatEndedIt(_ cause: TakeEnd.Cause, _ started: Bool, _ refused: Bool, _ feel: TalkFeel?) {
-    let end = TakeEnd(cause: cause, code: nil, heard: started, turns: 0, commits: 0, bridges: 0)
-    #expect(TalkFeel(ending: end, started: started, refused: refused) == feel)
+    #expect(TalkFeel(ending: cause, started: started, refused: refused) == feel)
   }
 }

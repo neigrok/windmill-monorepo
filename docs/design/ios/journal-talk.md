@@ -71,6 +71,10 @@ A press begins when the finger touches Talk (R-21).
   in the lamp with one haptic, the pill drops into the bar as Stop, and the finger can lift: the take
   is then a tapped take. Only upward travel counts. There is no slide to cancel, since Undo takes a
   take's words back.
+- **A touch the system takes** ends the take as a lift would: a hold whose microphone is open stops,
+  one still being checked ends silently, and a press found signed out opens sign-in. The system's
+  question on the microphone is the one exception: the hold it interrupts goes on as a tapped take,
+  hands-free until Stop.
 - **Without the gesture.** VoiceOver's double tap, Switch Control, Voice Control and a keyboard start
   a take as a tap does and are offered no lock. At accessibility text sizes the bar's long press is
   the Large Content Viewer's, so Talk takes a tap only (03T.42, 03T.43).

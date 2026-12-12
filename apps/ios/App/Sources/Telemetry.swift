@@ -63,7 +63,7 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_coach_draft",
     "roadmap_proposal_decided", "roadmap_proposal_undone",
     "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
-    "journal_talk_recovery_waiting",
+    "journal_talk_recovery_waiting", "journal_talk_cancelled",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
     "subscription_purchase_failed", "subscription_claim_accepted", "subscription_claim_refused", "subscription_restore_started",
     "subscription_restore_completed", "subscription_manage_opened"
@@ -162,13 +162,14 @@ nonisolated enum TelemetryPrivacy {
     // refused with the domain's refusal, cancelled, undone, or reading nothing for an empty clipboard or a paste not
     // allowed, and Settings opened from that band. Of a step that opens a roadmap: attached, changed or detached, whether
     // the roadmap attached is a top-level one or a subtree under `target`, and the attach list opened, a link pasted into it
-    // and a roadmap forked first.
+    // and a roadmap forked first. Of Journal Talk: a press let go while its check ran.
     "act": ["complete", "reset", "delete", "create", "edit", "subtaskToggle", "subtaskDelete", "linkDelete", "recolor", "removeKind", "guide", "graft",
             "attach", "change", "detach"],
     "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update", "requested", "filled", "undone", "retired"],
+             "publish", "private", "link", "sign_in", "load", "page", "retry", "row", "update", "requested", "filled", "undone", "retired",
+             "checking"],
     "menu": ["sortFilter"],
     "sort": ["roadmap", "newest", "oldest"],
     "what": ["kinds"],

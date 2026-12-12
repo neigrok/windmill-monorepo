@@ -3,7 +3,7 @@ import JournalDomain
 
 // Talk in the bar (03T.01): the stock slot's look, pressed at the touch (D-6). The finger is the room's: its touch presses,
 // a hold raises the lock, its rise locks and its lift ends a hold; a touch the system takes is told on the next turn, so a
-// lift that ends with it is heard first. VoiceOver, Switch Control, Voice Control and a keyboard activate it as a tap. At
+// lift that ends with it is heard first, and a key that leaves under the finger lifts it. VoiceOver, Switch Control, Voice Control and a keyboard activate it as a tap. At
 // accessibility sizes the bar's long press is the Large Content Viewer's, so Talk is a stock button and takes a tap alone
 // (03T.42). Its frame on screen places the lock above it.
 struct TalkKey: View {
@@ -30,6 +30,8 @@ struct TalkKey: View {
             guard !down else { return }
             Task { @MainActor in model.talkFingerTaken() }
           }
+          // Stop takes Talk's place under a hold that locks: the key's gesture goes with it, so its finger is let go here.
+          .onDisappear { model.liftTalkFinger() }
           .accessibilityAddTraits(.isButton)
           .accessibilityAction { model.pressTalk() }
       }

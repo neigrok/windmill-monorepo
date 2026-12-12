@@ -91,6 +91,9 @@ final class JournalModel {
     preferences.set(true, forKey: "inkShown"); inkVisible = true; screenViewed("ink_notes")
   }
 
+  // A board drawn past the first run: the ink notes count as shown, so they open over nothing.
+  func markInkShown() { preferences.set(true, forKey: "inkShown") }
+
   func liftInk() {
     firstOpenEligible = false
     if inkVisible { choose("dismiss_ink", screen: "ink_notes") }
@@ -286,12 +289,12 @@ final class JournalModel {
     if lifted.liftEnds { stopTalk() }
   }
 
-  // The system took the touch, as for its ask for the microphone: a hold it takes while the microphone is open ends as a
-  // lift, and one it takes before goes on as a tapped take.
+  // The system took the touch: it ends the take as a lift would, but for the system's question on the microphone, after
+  // which a hold goes on as a tapped take, hands-free until Stop.
   func talkFingerTaken() {
-    guard let taken = letFingerGo() else { return }
-    signInOnLift = false
-    if taken.liftEnds, talk?.microphoneOpen == true { stopTalk() }
+    guard talk?.access.asksForMicrophone == true else { return liftTalkFinger() }
+    guard letFingerGo()?.press == .hold else { return }
+    talk?.pressed(as: .tap)
   }
 
   private func letFingerGo() -> TalkFinger? {
@@ -478,6 +481,26 @@ final class JournalModel {
 }
 
 extension JournalModel: TalkRoom {}
+
+// Talk's standing (D-7) in the app's preferences: an account and whether its next press opens quick, nothing else. The
+// app forgets it with the account, at a change of seat and when the account leaves the phone.
+struct TalkStandingPreferences: TalkStandings {
+  static let key = "journalTalkStanding"
+
+  private let preferences: UserDefaults
+
+  init(_ preferences: UserDefaults) { self.preferences = preferences }
+
+  func load() -> TalkAccess.Standing? {
+    guard let kept = preferences.dictionary(forKey: Self.key), let account = kept["account"] as? String,
+          let opensQuick = kept["quick"] as? Bool else { return nil }
+    return TalkAccess.Standing(account: account, opensQuick: opensQuick)
+  }
+
+  func keep(_ standing: TalkAccess.Standing) { preferences.set(["account": standing.account, "quick": standing.opensQuick], forKey: Self.key) }
+
+  func forget() { preferences.removeObject(forKey: Self.key) }
+}
 
 // Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
 // text's UTF-16. Printed, it shows its lengths alone.

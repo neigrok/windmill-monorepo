@@ -84,7 +84,8 @@ person is told. Then the retirement of the backend's transcription route.
 - **D-7 Quick and slow open.** A press opens *quick* when the microphone is allowed already, the
   last read of §4 this device made for the account found Windmill One, `capabilities.transcription`
   true and the allowance not used, and the device has a connection. That read is kept on the device
-  until the account changes. Any other press opens *slow*. (R-22)
+  until the account changes; a take the live door ends with `funding_required` or
+  `subject_exhausted` keeps what that code says instead. Any other press opens *slow*. (R-22)
 
 ## §3 Where things live
 
@@ -461,19 +462,22 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §10 Observability
 
 - Events, with no word of the person's:
-  - `journal_talk_refused`, with the row of §4 that held, its code, whether it came before or
-    during a take, and whether the microphone had opened at the press;
-  - `journal_talk_started`, with whether the press opened quick or slow (D-7), and the time from the
-    press to `started` as a bucket;
-  - `journal_talk_ended`, with how it was pressed (tap, hold or lock, D-6), how it ended (or that a
-    change of account forgot it), its code, its length in seconds as a bucket, its turns, the
-    commits it sent, its bridges and its failed reads of the page as counts, and
-    what began each bridge;
+  - `journal_talk_refused`, with the row of §4 that held, its code, whether it came `before` the
+    take (no live door had opened, a quick open whose `BRIDGE_WAIT` ran out during its check among
+    them) or `during` it, and `open`: `quick` where the microphone had opened at the press (D-7),
+    `slow` where it had not;
+  - `journal_talk_started`, with `open`, and `wait`, the time from the touch to `started`, the check
+    included, as `0-0.5`, `0.5-1`, `1-2`, `2-5`, `5-10` or `10+` seconds;
+  - `journal_talk_ended`, with `pressed` (`tap`, `hold` or `lock`, D-6; assistive tech's presses are
+    taps), `open`, how it ended (or that a change of account forgot it), its code, its length in
+    seconds as a bucket where the microphone ever opened, its turns, the commits it sent, its bridges
+    and its failed reads of the page as counts, and what began each bridge;
   - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
     where another tab's take held today's page;
-  - `journal_talk_cancelled`, the web's, for a press the person lets go with Stop or Escape before its take opens, with
-    the step it was at: waiting for the journal's copy, the check of the account, or the browser's question on the
-    microphone; a press the tab's hiding, the room's leaving or a change of seat lets go tells nothing;
+  - `journal_talk_cancelled`, for a press the person lets go before its take opens, with the step it was at: on the
+    web, with Stop or Escape, waiting for the journal's copy, the check of the account, or the browser's question on the
+    microphone; on the iPhone, with Stop or the lift of a hold, the check of the account. A press the app's or the tab's
+    leaving, the room's leaving or a change of seat lets go tells nothing;
   - `journal_talk_band`, for the band's action: the iPhone's Update and Open Settings, the web's Reload and Start (the
     press a browser that wants one more asks for); a band dismissed tells nothing;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery

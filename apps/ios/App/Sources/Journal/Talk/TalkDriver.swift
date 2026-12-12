@@ -72,14 +72,18 @@ import WindmillPlatform
     var isEmpty: Bool { held.isEmpty }
     var values: Dictionary<String, Value>.Values { held.values }
 
-    mutating func removeValue(forKey callId: String) -> Value? { held.removeValue(forKey: callId) }
+    mutating func remove(_ callId: String) -> Value? {
+      let removed = held[callId]
+      held[callId] = nil
+      return removed
+    }
 
     var description: String { "HeldSessions(\(held.count))" }
   }
 
-  // Captured frames not yet sent, by their number in the take, the oldest first: until the first `started` a quick
-  // open's wait of them, and after it a bridge's, at most (§5.1, §5.5 step 1). Printed, dumped or named in a failed test,
-  // they show how many they are (INV-1, INV-4).
+  // Captured frames not yet sent, by their number in the take, the oldest first: a quick open's before its first `started`
+  // and a bridge's after it (§5.1, §5.5 step 1). Printed, dumped or named in a failed test, they show how many they are
+  // (INV-1, INV-4).
   struct HeldFrames: LengthsOnly {
     // BRIDGE_WAIT of frames, as much as the service reads ahead of a `started`: a quick open's before its first, a
     // bridge's after it (§5.1, §5.5 step 1).
@@ -123,13 +127,15 @@ import WindmillPlatform
     var description: String { "LevelTrace(\(energies.count))" }
   }
 
-  // What has been told of the take in memory: that its first session said `started`, that it ended, the row §4's check
-  // refused a quick open with, which the check told itself, what began each bridge, the sessions fed `started`, those whose
-  // result was once answered gone during the take and those whose result stood unknown or gone and was reported, how many
-  // reads of the store failed, the capture's stop and the allowance the message with its code gave.
+  // What has been told of the take in memory: that its first session said `started`, that it ended, whether the capture
+  // ever opened the microphone, the row §4's check refused a quick open with, which the check told itself, what began each
+  // bridge, the sessions fed `started`, those whose result was once answered gone during the take and those whose result
+  // stood unknown or gone and was reported, how many reads of the store failed, the capture's stop and the allowance the
+  // message with its code gave.
   struct Told {
     var began = false
     var ended = false
+    var microphoneOpened = false
     var checked: TalkRefusal?
     var bridges: [String] = []
     var started: Set<String> = []
@@ -157,9 +163,10 @@ import WindmillPlatform
     }
   }
 
-  // A press in flight: its number, and the task that checks and opens.
+  // A press in flight: its number, whether its take opened quick at the touch, and the task that checks and opens.
   struct Press {
     let number: Int
+    let quick: Bool
     let task: Task<Void, Never>
   }
 
@@ -192,6 +199,8 @@ import WindmillPlatform
   nonisolated static let waits: [(upTo: Int64, label: String)] = [(500, "0-0.5"), (1_000, "0.5-1"), (2_000, "1-2"), (5_000, "2-5"),
                                                                    (10_000, "5-10"), (.max, "10+")]
   nonisolated static let bridgeCauses: Set<String> = ["closed", "offline", "transport", "ping", "backlog", "provider_failed"]
+  // The door's codes that say what a check's reads would: Talk unfunded, or the allowance used.
+  nonisolated static let unfunded: Set<String> = ["funding_required", "subject_exhausted"]
   nonisolated static let room = ["room": "journal"]
 
   // What Talk shows, for a screen: the acting part's phase and page; whether a running take's microphone is open, since
@@ -328,12 +337,13 @@ import WindmillPlatform
       undone = nil
       if running { room?.takeBegan() }
     }
-    pressing = Press(number: number, task: task)
+    pressing = Press(number: number, quick: quick, task: task)
     return task
   }
 
   // The person ends the take, with Stop or by lifting a hold (D-6), felt at once. A press whose check still runs, its
-  // microphone never opened, is let go and opens nothing: a hold lifted that soon ends silently.
+  // microphone never opened, is let go and opens nothing: a hold lifted that soon ends silently, told as a press let go
+  // while it was checked.
   func end() {
     if running {
       feel(.personEnded)
@@ -344,6 +354,7 @@ import WindmillPlatform
     pressing.task.cancel()
     self.pressing = nil
     feel(.personEnded)
+    access.telemetry.event("journal_talk_cancelled", properties: ["step": "checking"])
   }
 
   // The room's finger made the press a hold, or locked it (D-6): the take's end tells how it was pressed, and the lock is
@@ -451,6 +462,11 @@ import WindmillPlatform
     // the scope or the session is told once a process a reason, before any recovery has begun, and only signed in. The
     // session is asked for once a mark stands, so a word with no mark to recover reads nothing of the account.
     let begins = if case .recover = input { true } else { false }
+    // A press's failed reads are its own, the first of them reported, whether or not the press before it was stepped.
+    switch input {
+    case .press, .listen: told.unread = 0
+    default: break
+    }
     let read = stored(askingWhole: begins)
     if begins {
       guard let read, let mark = read.held.mark, let session = access.session() else { return nil }
@@ -501,10 +517,10 @@ import WindmillPlatform
       guard run(save) else { break }
       committed.append(save)
     }
-    // A recovery's own write of the page, an Undo's being the Undo's.
+    // A recovery's own write of the page, made while it read, whatever part acts; an Undo's being the Undo's.
     let rewrote = switch input {
     case .undo: false
-    default: (step.phase == .recovering || step.phase == .recovered) && committed.contains { $0.body != nil }
+    default: reading && committed.contains { $0.body != nil }
     }
     if rewrote { counted.written += 1 }
     for sending in step.send {
@@ -527,7 +543,7 @@ import WindmillPlatform
         listening?.cancel()
         listening = nil
         capture.stop()
-      case .close(let callId): doors.removeValue(forKey: callId)?.close()
+      case .close(let callId): doors.remove(callId)?.close()
       case .open(let callId): open(callId, bridgedBy: cause)
       case .read(let callId): readResult(callId)
       }
@@ -630,7 +646,7 @@ import WindmillPlatform
   private func open(_ callId: String, bridgedBy cause: String?) {
     if let current, current != callId, let cause { told.bridges.append(cause) }
     current = callId
-    doors.removeValue(forKey: callId)?.close()
+    doors.remove(callId)?.close()
     guard let seat else { return }
     let client = access.client
     doors[callId] = LiveDoor(opening: Task { [weak self] in
@@ -739,6 +755,7 @@ import WindmillPlatform
   // The microphone's frames, each with its one energy, and its stop; a stop the driver asked for is none.
   private func listen() {
     let events = capture.start()
+    if capture.isOpen { told.microphoneOpened = true }
     listening = Task { [weak self] in
       for await event in events {
         guard !Task.isCancelled, let self else { return }
@@ -778,7 +795,7 @@ import WindmillPlatform
       lease?.cancel()
       lease = nil
       unsent = HeldFrames()
-      if take?.quick == true, let pressing {
+      if let pressing, pressing.quick {
         pressing.task.cancel()
         self.pressing = nil
       }
@@ -803,25 +820,36 @@ import WindmillPlatform
     guard !told.ended else { return }
     told.ended = true
     access.telemetry.event("journal_talk_ended", properties: endedProperties(end.cause.rawValue, of: take, end: end))
+    // A refusal the door or the wait for `started` made: before the take, while no door had opened, as a quick open's
+    // wait that ran out during its check; during it once one had.
     if told.checked == nil, end.cause == .refused, let why {
       refusal = why
-      access.telemetry.refused(why, phase: .during, code: end.code, quick: take.quick)
+      access.telemetry.refused(why, phase: current == nil ? .before : .during, code: end.code, quick: take.quick)
     }
-    if let feel = TalkFeel(ending: end, started: take.hasStarted, refused: refusal != nil) { self.feel(feel) }
+    // The door found Talk unfunded or the allowance used, as a check would have: the next press for the account opens slow.
+    if let code = end.code, Self.unfunded.contains(code), let seat {
+      access.standings.keep(TalkAccess.Standing(account: seat.key, opensQuick: false))
+    }
+    // Signed out at a quick open's check, the press opens the sign-in door, felt as a slow press's is: by no one.
+    guard told.checked != .signedOut, let feel = TalkFeel(ending: end.cause, started: take.hasStarted, refused: refusal != nil) else { return }
+    self.feel(feel)
   }
 
-  // `journal_talk_ended`'s properties: how it was pressed and how the take ended, its length as a bucket, what began each
-  // bridge and how many reads of the store failed; and the logic's code and counts where the take ended, none for one a
-  // change of seat forgot.
+  // `journal_talk_ended`'s properties: how it was pressed and opened and how the take ended, its length as a bucket where
+  // the capture ever opened the microphone, what began each bridge and how many reads of the store failed; and the logic's
+  // code and counts where the take ended, none for one a change of seat forgot.
   private func endedProperties(_ cause: String, of take: Take, end: TakeEnd?) -> [String: String] {
-    var properties = ["pressed": pressed.rawValue, "cause": cause, "bridges": String(told.bridges.count), "reads_failed": String(told.unread)]
+    var properties = ["pressed": pressed.rawValue, "open": take.quick ? "quick" : "slow", "cause": cause, "bridges": String(told.bridges.count),
+                      "reads_failed": String(told.unread)]
     if let end {
       properties["turns"] = String(end.turns)
       properties["commits"] = String(end.commits)
       properties["bridges"] = String(end.bridges)
       properties["code"] = end.code.map(TalkRefusal.label)
     }
-    properties["seconds"] = take.microphoneClosedAt.flatMap { closed in Self.lengths.first { (closed - take.pressedAt) / 1_000 <= $0.upTo }?.label }
+    if told.microphoneOpened {
+      properties["seconds"] = take.microphoneClosedAt.flatMap { closed in Self.lengths.first { (closed - take.pressedAt) / 1_000 <= $0.upTo }?.label }
+    }
     if end?.cause == .microphone, let stop = told.stop { properties["microphone"] = stop == .deviceGone ? "gone" : "taken" }
     for (index, cause) in told.bridges.enumerated() { properties["bridge_\(index + 1)"] = cause }
     return properties
@@ -952,10 +980,10 @@ extension TalkDriver {
   // microphone, or the fixture's played one where the launch asks for it, in the foreground; the runtime's background
   // time; the app's one hold on the screen's sleep; the system's monotonic clock; callIds of 128 random bits; and the
   // system's word that its zone or its clock changed. The runtime's runner dates saves by the system's zone as it is now.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, preferences: UserDefaults, room: any TalkRoom,
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings, room: any TalkRoom,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
     let microphone = TalkFixture.microphone() ?? SystemMicrophone()
-    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, preferences: preferences, microphone: microphone,
+    let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, microphone: microphone,
                                      transport: transport ?? TalkFixture.transport(for: runtime))
     let driver = try TalkDriver(
       runner: runtime.runner, access: access,
