@@ -3297,6 +3297,9 @@ with or without a `400` first. A request is refused for its syntax, never for wh
 `Cookie` or `Authorization` line of any value, sent any number of times, is valid HTTP and reaches the
 checks. A client never sends such a request.
 
+**Keys and nesting.** A body with a key repeated in one object, or with arrays and objects nested
+deeper than 1000, is malformed.
+
 **Numbers.** A number literal whose value is not a finite double (such as `1e400`), or a nonzero
 literal that rounds to zero (such as `1e-400`), makes a body malformed. A client sends numbers as
 `jcs` prints them, which never produces either.
