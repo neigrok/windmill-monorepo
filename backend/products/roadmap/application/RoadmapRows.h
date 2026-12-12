@@ -25,10 +25,11 @@
 
 namespace wm::roadmap {
 
-// A person's roadmaps as their `self/roadmap` holds them: each `tree` record by id.
+// A person's roadmaps as their `self/roadmap` holds them: each `tree` record by id, and each `folder` record.
 struct AccountRows {
   UserId owner;
   std::map<std::string, sync::Row> trees;
+  std::vector<sync::Row> folders;
 
   const sync::Row* tree(const std::string& id) const;
   bool isAlive(const std::string& id) const;
@@ -79,9 +80,13 @@ private:
   sync::SyncStore& store_;
 };
 
-// The read domain's records of one roadmap, its place and presence as `account` holds them, and its meta, none while
-// its tree scope holds none: the read domain decides what then stands (D-3).
+// The read domain's records of one roadmap, its place, presence and folder as `account` holds them, and its meta, none
+// while its tree scope holds none: the read domain decides what then stands (D-3). It is the person's own when
+// `account` lists it; the server received every row it reads, so `updatedAt` is the newest receipt among them and
+// `stampedAt` is never read.
 read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account);
+// The read domain's folders of `account`, a deleted one among them as not present.
+std::vector<read::Folder> foldersOf(const AccountRows& account);
 // A step's or a kind's present state as a reply reads it.
 TreeData documentOf(const TreeRows& rows, const std::string& title);
 Progress progressOf(const TreeRows& rows);

@@ -1,6 +1,7 @@
 #include "products/roadmap/domain/read/RoadmapAccount.h"
 
 #include <algorithm>
+#include <set>
 #include <stdexcept>
 
 namespace wm::roadmap::read {
@@ -33,13 +34,18 @@ std::optional<RoadmapAccount::LatestMark> RoadmapAccount::later(const std::optio
   return a->stamp < b->stamp ? b : a;
 }
 
-RoadmapAccount::RoadmapAccount(std::vector<RoadmapTree> trees) {
+RoadmapAccount::RoadmapAccount(std::vector<RoadmapTree> trees, std::vector<Folder> folders) {
   const std::size_t given = trees.size();
   for (RoadmapTree& tree : trees) {
     const std::string id = tree.id;
     trees_.emplace(id, std::move(tree));
   }
   if (trees_.size() != given) throw std::invalid_argument("Duplicate normalized tree identity");
+  std::set<std::string> folderIds;
+  for (Folder& folder : folders) {
+    if (!folderIds.insert(folder.id).second) throw std::invalid_argument("Duplicate normalized folder identity");
+    if (folder.present) folders_.emplace(folder.id, std::move(folder));
+  }
   for (const auto& [id, tree] : trees_) locate(id);
 
   std::vector<std::string> ready;
@@ -363,8 +369,50 @@ std::vector<Guide> RoadmapAccount::guides(const std::string& id) const {
     return a.distance != b.distance ? a.distance > b.distance : a.guide.tree < b.guide.tree;
   });
   std::vector<Guide> guides;
+  if (const std::optional<std::string> filed = folderOf(id); filed && !folders_.at(*filed).guide.empty()) {
+    const Folder& folder = folders_.at(*filed);
+    guides.push_back(Guide{.title = folder.name, .text = folder.guide, .own = true, .folder = folder.id});
+  }
   for (Candidate& candidate : candidates) guides.push_back(std::move(candidate.guide));
   return guides;
+}
+
+std::vector<std::string> RoadmapAccount::list() const {
+  std::vector<const RoadmapTree*> roots;
+  for (const auto& [id, tree] : trees_) {
+    const Location location = locationOf(id);
+    if (tree.own && location.standing == Standing::standing && !location.place->parent) roots.push_back(&tree);
+  }
+  std::stable_sort(roots.begin(), roots.end(), [](const RoadmapTree* a, const RoadmapTree* b) {
+    const Instant left = a->updatedAt ? a->updatedAt : a->stampedAt;
+    const Instant right = b->updatedAt ? b->updatedAt : b->stampedAt;
+    if (left.has_value() != right.has_value()) return left.has_value();
+    if (left != right) return *left > *right;
+    return byteLess(a->id, b->id);
+  });
+  std::vector<std::string> ids;
+  for (const RoadmapTree* root : roots) ids.push_back(root->id);
+  return ids;
+}
+
+std::optional<std::string> RoadmapAccount::folderOf(const std::string& id) const {
+  const Location location = locationOf(id);
+  const RoadmapTree* root = location.place ? tree(location.place->root) : nullptr;
+  if (!root || !root->folder || !folders_.contains(*root->folder)) return std::nullopt;
+  return root->folder;
+}
+
+std::vector<FolderListing> RoadmapAccount::folders() const {
+  std::vector<FolderListing> listings;
+  for (const auto& [id, folder] : folders_) listings.push_back(FolderListing{id, folder.name, folder.guide, {}});
+  std::stable_sort(listings.begin(), listings.end(), [](const FolderListing& a, const FolderListing& b) {
+    return a.name != b.name ? byteLess(a.name, b.name) : byteLess(a.id, b.id);
+  });
+  const std::vector<std::string> listed = list();
+  for (FolderListing& listing : listings)
+    for (const std::string& root : listed)
+      if (folderOf(root) == listing.id) listing.roadmaps.push_back(root);
+  return listings;
 }
 
 }

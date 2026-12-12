@@ -1,5 +1,8 @@
 #include "products/roadmap/sync/PgRoadmap.h"
 
+#include "products/roadmap/application/RoadmapRows.h"
+#include "products/roadmap/domain/read/RoadmapAccount.h"
+
 #include "platform/application/WorkerPool.h"
 #include "platform/application/sync/Admission.h"
 #include "platform/application/sync/SyncService.h"
@@ -11,6 +14,7 @@
 #include "test/testing.h"
 
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -57,7 +61,7 @@ TEST(the_production_composition_serves_roadmaps_scopes) {
   };
 
   const auto served = productCatalog();
-  Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
+  sync::Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   SyncService open(*served, world.store(), admission, clock);
   TimeBudget budget(60'000);
   const SyncReply openHello = open.hello(owner);
@@ -98,7 +102,7 @@ TEST(a_roadmaps_activity_keeps_one_row_a_gesture_that_leaves_a_deed_with_who_mad
   }
 
   const auto served = productCatalog();
-  Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
+  sync::Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   wm::fake::FakeClock clock;
   clock.now = 1'000'000;
   SyncService sync(*served, world.store(), admission, clock);
@@ -184,7 +188,7 @@ TEST(a_coach_conversation_reaches_every_replica_of_its_account_and_no_other_and_
   state["scopes"]["acct:A/roadmap"]["digest"] = scopeDigest({root}).hex();
   world.seed(state);
   const auto served = productCatalog();
-  Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
+  sync::Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
   wm::fake::FakeClock clock;
   clock.now = 1'000'000;
   SyncService sync(*served, world.store(), admission, clock);
@@ -236,4 +240,75 @@ TEST(a_coach_conversation_reaches_every_replica_of_its_account_and_no_other_and_
   Json::Value left(Json::arrayValue);
   for (const Json::Value& row : after["rows"]["acct:A/roadmap"]) left.append(row["t"].asString() + " " + row["life"][0].asString());
   CHECK_EQ(jcs(left), jcs(parseJson(R"(["tree dead"])")));
+}
+
+// §4's folders over Postgres: a folder's record lands in `roadmap_folders` and a root's filing in `roadmap_trees.folder`,
+// and the server's rows read them back into the read domain: the folder a root is in, newest first, and a deleted folder
+// gone from the list with the root still filed in it in none.
+TEST(a_persons_folders_and_a_roots_filing_reach_the_servers_read_domain) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  BlockingThread::Mark blocking;
+  test::PgWorld world(test::WorldProduct::roadmap);
+  Json::Value state = parseJson(R"({"epoch": "ep-1", "clock": {"ms": 3000, "counter": 0}, "accounts": {"A": {"name": "Ann"}},
+      "scopes": {"acct:A/roadmap": {"kind": "product", "owner": "A", "state": "alive", "seq": 0, "counters": {}}}})");
+  world.seed(state);
+  const auto served = productCatalog();
+  sync::Admission admission(*served, world.store(), world.feed, world.clock(), world.failures);
+  wm::fake::FakeClock clock;
+  clock.now = 1'000'000;
+  SyncService sync(*served, world.store(), admission, clock);
+  TimeBudget budget(60'000);
+  auto pushed = [&](const std::vector<std::string>& intents) {
+    Json::Value request(Json::objectValue);
+    request["replica"] = "rp_000000000000000000000000000000f1";
+    request["account"] = world.account("A").str();
+    request["ackThrough"] = 0;
+    for (const std::string& intent : intents) request["intents"].append(parseJson(intent));
+    return jcs(sync.push(Credential::sent(world.account("A")), jcs(request), budget).body["results"]);
+  };
+  auto folders = [&] {
+    const roadmap::RoadmapRows rows(*served, world.store());
+    const std::unique_ptr<SyncTxn> txn = world.store().begin(TxnMode::snapshot);
+    const roadmap::AccountRows account = rows.account(*txn, world.account("A"));
+    std::vector<roadmap::read::RoadmapTree> trees;
+    for (const auto& [id, record] : account.trees) trees.emplace_back(roadmap::recordsOf(rows.tree(*txn, id, std::nullopt), account));
+    const roadmap::read::RoadmapAccount reading(std::move(trees), roadmap::foldersOf(account));
+    Json::Value out(Json::arrayValue);
+    for (const roadmap::read::FolderListing& folder : reading.folders()) {
+      Json::Value entry(Json::objectValue);
+      entry["id"] = folder.id;
+      entry["name"] = folder.name;
+      entry["guide"] = folder.guide;
+      for (const std::string& root : folder.roadmaps) entry["roadmaps"].append(root);
+      out.append(entry);
+    }
+    return jcs(out);
+  };
+
+  const std::string made = pushed({
+      R"({"n": 1, "scope": "self/roadmap", "d": [
+        {"t": "folder", "id": "f_00000000000000f1", "born": "2000:0:r_ffffffffffff", "life": ["alive", "2000:0:r_ffffffffffff"],
+         "f": {"name": ["Work", "2000:0:r_ffffffffffff"], "guide": ["Ship weekly.", "2000:0:r_ffffffffffff"]}},
+        {"t": "folder", "id": "f_00000000000000f2", "born": "2000:0:r_ffffffffffff", "life": ["alive", "2000:0:r_ffffffffffff"],
+         "f": {"name": ["Play", "2000:0:r_ffffffffffff"], "guide": ["", "2000:0:r_ffffffffffff"]}},
+        {"t": "tree", "id": "t_00000000000000f1", "born": "2000:0:r_ffffffffffff", "life": ["alive", "2000:0:r_ffffffffffff"]},
+        {"t": "tree", "id": "t_00000000000000f2", "born": "2000:0:r_ffffffffffff", "life": ["alive", "2000:0:r_ffffffffffff"]}]})",
+      R"({"n": 2, "scope": "tree/t_00000000000000f1", "d": [{"t": "meta", "id": "meta", "f": {"title": ["Rust", "2000:1:r_ffffffffffff"]}}]})",
+      R"({"n": 3, "scope": "tree/t_00000000000000f2", "d": [{"t": "meta", "id": "meta", "f": {"title": ["Go", "2000:2:r_ffffffffffff"]}}]})",
+      R"({"n": 4, "scope": "self/roadmap", "d": [
+        {"t": "tree", "id": "t_00000000000000f1", "born": "2000:0:r_ffffffffffff", "f": {"folder": ["f_00000000000000f1", "2100:0:r_ffffffffffff"]}},
+        {"t": "tree", "id": "t_00000000000000f2", "born": "2000:0:r_ffffffffffff", "f": {"folder": ["f_00000000000000f2", "2100:0:r_ffffffffffff"]}}]})"});
+
+  CHECK_EQ(made, jcs(parseJson(R"([{"n": 1, "s": "ok", "seq": 1}, {"n": 2, "s": "ok", "seq": 1}, {"n": 3, "s": "ok", "seq": 1},
+      {"n": 4, "s": "ok", "seq": 2}])")));
+  CHECK_EQ(world.dump()["rows"]["acct:A/roadmap"].size(), 4u);
+  CHECK_EQ(folders(), jcs(parseJson(R"([
+      {"id": "f_00000000000000f2", "name": "Play", "guide": "", "roadmaps": ["t_00000000000000f2"]},
+      {"id": "f_00000000000000f1", "name": "Work", "guide": "Ship weekly.", "roadmaps": ["t_00000000000000f1"]}])")));
+
+  const std::string deleted = pushed({R"({"n": 5, "scope": "self/roadmap", "d": [
+      {"t": "folder", "id": "f_00000000000000f2", "born": "2000:0:r_ffffffffffff", "life": ["dead", "2200:0:r_ffffffffffff"]}]})"});
+
+  CHECK_EQ(deleted, jcs(parseJson(R"([{"n": 5, "s": "ok", "seq": 3}])")));
+  CHECK_EQ(folders(), jcs(parseJson(R"([{"id": "f_00000000000000f1", "name": "Work", "guide": "Ship weekly.", "roadmaps": ["t_00000000000000f1"]}])")));
 }

@@ -193,9 +193,10 @@ std::optional<sync::ScopeRow> RoadmapRows::scope(sync::SyncTxn& txn, const sync:
 }
 
 AccountRows RoadmapRows::account(sync::SyncTxn& txn, const UserId& owner) const {
-  AccountRows account{owner, {}};
+  AccountRows account{owner, {}, {}};
   for (sync::Row& row : rows(txn, sync::ScopeKey::product(owner, "roadmap"), "tree"))
     account.trees.emplace(row.id.column(), std::move(row));
+  account.folders = rows(txn, sync::ScopeKey::product(owner, "roadmap"), "folder");
   return account;
 }
 
@@ -219,6 +220,14 @@ read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account) {
   records.id = rows.tree;
   records.present = rows.exists() && account.isAlive(rows.tree);
   records.parent = account.placeOf(rows.tree);
+  const sync::Row* listed = account.tree(rows.tree);
+  records.own = listed != nullptr;
+  if (const Json::Value folder = listed ? valueOf(*listed, "folder") : Json::Value(); folder.isString()) records.folder = folder.asString();
+  std::optional<sync::Ms> updated = listed ? std::optional<sync::Ms>(listed->ru) : std::nullopt;
+  for (const auto* held : {&rows.nodes, &rows.edges, &rows.kinds, &rows.pointers, &rows.marks})
+    for (const sync::Row& row : *held) updated = std::max(updated.value_or(row.ru), row.ru);
+  if (rows.meta) updated = std::max(updated.value_or(rows.meta->ru), rows.meta->ru);
+  if (updated) records.updatedAt = static_cast<std::int64_t>(*updated);
   if (rows.meta) {
     const Json::Value depth = valueOf(*rows.meta, "depth");
     records.meta = read::Meta{.title = textOf(*rows.meta, "title"), .guide = textOf(*rows.meta, "guide"),
@@ -249,6 +258,13 @@ read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account) {
     records.pointers.push_back(read::Pointer{row.id.column(), alive(row), textOf(row, "opens"),
                                              std::max(row.lattice.life ? row.lattice.life->stamp : Hlc{}, stampOf(row, "opens"))});
   return records;
+}
+
+std::vector<read::Folder> foldersOf(const AccountRows& account) {
+  std::vector<read::Folder> folders;
+  for (const sync::Row& row : account.folders)
+    folders.push_back(read::Folder{row.id.column(), alive(row), textOf(row, "name"), textOf(row, "guide")});
+  return folders;
 }
 
 TreeData documentOf(const TreeRows& rows, const std::string& title) {

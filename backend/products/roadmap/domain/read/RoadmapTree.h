@@ -99,10 +99,17 @@ struct Meta {
 // What a reader holds of one roadmap: `loaded` with its records, or `unread`, known by its place alone.
 enum class Read { loaded, unread };
 
+// A roadmap's records as a reader holds them. `own` says it is in the person's own list; `folder` is the folder its
+// `tree` record is filed in, which the account reads for a root alone; `updatedAt` is when the server last received any
+// record of it, and `stampedAt` the time of the newest engine stamp held of it, read where nothing says `updatedAt`.
 struct TreeRecords {
   std::string id;
   bool present = true;
   Read read = Read::loaded;
+  bool own = false;
+  std::optional<std::string> folder;
+  Instant updatedAt;
+  Instant stampedAt;
   std::optional<Parent> parent;
   std::optional<Meta> meta;  // none while the roadmap's tree scope holds no meta
   std::vector<Step> nodes;
@@ -122,6 +129,10 @@ public:
   std::string id;
   bool present = true;
   Read read = Read::loaded;
+  bool own = false;
+  std::optional<std::string> folder;
+  Instant updatedAt;
+  Instant stampedAt;
   std::optional<Parent> parent;
   std::optional<Meta> meta;
   std::vector<Step> nodes;
@@ -136,6 +147,15 @@ public:
 
 private:
   std::map<std::string, std::size_t> slots_;
+};
+
+// A `folder` record of the person's account: present while alive, its name and the guide every roadmap filed in it reads
+// first.
+struct Folder {
+  std::string id;
+  bool present = true;
+  std::string name;
+  std::string guide;
 };
 
 // UTF-8 byte order of two ids, as the domain kit's compareText.

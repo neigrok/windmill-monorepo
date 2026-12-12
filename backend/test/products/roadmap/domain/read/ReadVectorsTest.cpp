@@ -22,7 +22,7 @@ namespace {
 namespace fs = std::filesystem;
 
 const fs::path kReads{WM_ROADMAP_DOMAIN_DIR};
-const char* kClaimed[] = {"account", "diagnostics", "graph", "guides", "legend", "pointers", "progress", "search"};
+const char* kClaimed[] = {"account", "diagnostics", "folders", "graph", "guides", "legend", "pointers", "progress", "search"};
 
 Json::Value vectorsOf(const std::string& file) {
   std::ifstream stream(kReads / (file + ".json"), std::ios::binary);
@@ -53,6 +53,10 @@ RoadmapTree treeOf(const Json::Value& input) {
   records.id = input["id"].asString();
   records.present = flag(input, "present", true);
   records.read = text(input, "read", "loaded") == "unread" ? Read::unread : Read::loaded;
+  records.own = flag(input, "own", false);
+  if (input["folder"].isString()) records.folder = input["folder"].asString();
+  records.updatedAt = instantOf(input["updatedAt"]);
+  records.stampedAt = instantOf(input["stampedAt"]);
   if (input["parent"].isObject()) records.parent = Parent{input["parent"]["tree"].asString(), input["parent"]["step"].asString()};
   const Json::Value& meta = input["meta"];
   if (!input.isMember("meta") || meta.isObject()) {
@@ -87,7 +91,10 @@ RoadmapTree treeOf(const Json::Value& input) {
 RoadmapAccount accountOf(const Json::Value& input) {
   std::vector<RoadmapTree> trees;
   for (const Json::Value& tree : input["trees"]) trees.push_back(treeOf(tree));
-  return RoadmapAccount(std::move(trees));
+  std::vector<Folder> folders;
+  for (const Json::Value& folder : input["folders"])
+    folders.push_back(Folder{folder["id"].asString(), flag(folder, "present", true), text(folder, "name"), text(folder, "guide")});
+  return RoadmapAccount(std::move(trees), std::move(folders));
 }
 
 Json::Value strings(const std::vector<std::string>& ids) {
@@ -225,10 +232,24 @@ Json::Value guidesJson(const std::vector<Guide>& guides) {
   Json::Value out(Json::arrayValue);
   for (const Guide& guide : guides) {
     Json::Value entry(Json::objectValue);
-    entry["tree"] = guide.tree;
+    if (guide.folder) entry["folder"] = *guide.folder;
+    else entry["tree"] = guide.tree;
     entry["title"] = guide.title;
     entry["text"] = guide.text;
     entry["own"] = guide.own;
+    out.append(entry);
+  }
+  return out;
+}
+
+Json::Value foldersJson(const std::vector<FolderListing>& listings) {
+  Json::Value out(Json::arrayValue);
+  for (const FolderListing& listing : listings) {
+    Json::Value entry(Json::objectValue);
+    entry["id"] = listing.id;
+    entry["name"] = listing.name;
+    entry["guide"] = listing.guide;
+    entry["roadmaps"] = strings(listing.roadmaps);
     out.append(entry);
   }
   return out;
@@ -351,6 +372,8 @@ Json::Value answer(const Json::Value& input) {
   if (operation == "account") return accountJson(accountOf(input));
   if (operation == "progress") return progressJson(accountOf(input).progress(input["tree"].asString()));
   if (operation == "guides") return guidesJson(accountOf(input).guides(input["tree"].asString()));
+  if (operation == "folders") return foldersJson(accountOf(input).folders());
+  if (operation == "folderOf") return optionalText(accountOf(input).folderOf(input["tree"].asString()));
   if (operation == "pointers") return pointersJson(pointerDiagnostics(accountOf(input), input["tree"].asString()));
   const RoadmapTree tree = treeOf(input["tree"]);
   if (operation == "legend") return legendJson(LegendRead(tree));
@@ -373,15 +396,16 @@ void runRead(const std::string& file, Json::ArrayIndex index) {
   CHECK_EQ(sync::jcs(answer(vector["input"])), sync::jcs(vector["expect"]));
 }
 
-// The files a device claims alone: its Board, landing, replica, Activity and effects reads, its gestures and their Undo
-// scenes, a Coach turn's records, a proposal's Apply and Reject, and the pinned rule book and values.
+// The files a device claims alone: its Board, landing, replica, Activity and effects reads, its gestures (its folders'
+// among them) and their Undo scenes, a Coach turn's records, a proposal's Apply and Reject, and the pinned rule book and values.
 const std::set<std::string> kDevices{"board.json",             "landing.json",           "replica.json",
                                      "activity.json",          "effects.json",           "roadmaps-actions.json",
                                      "steps-actions.json",     "kinds-actions.json",     "progress-actions.json",
                                      "workspace-actions.json", "landing-actions.json",   "undo.json",
                                      "conversation-actions.json",                        "apply-actions.json",
                                      "turn-records-actions.json",                        "proposal-review.json",
-                                     "rules.json",             "values.json",            "carry-actions.json"};
+                                     "rules.json",             "values.json",            "carry-actions.json",
+                                     "folders-actions.json"};
 
 }
 

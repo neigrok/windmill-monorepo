@@ -18,7 +18,8 @@ bool authoredBefore(const Record& a, const Record& b) {
 }
 
 RoadmapTree::RoadmapTree(TreeRecords records)
-    : id(records.id), present(records.present), read(records.read), parent(records.parent), meta(records.meta),
+    : id(records.id), present(records.present), read(records.read), own(records.own), folder(std::move(records.folder)),
+      updatedAt(records.updatedAt), stampedAt(records.stampedAt), parent(records.parent), meta(records.meta),
       nodes(std::move(records.nodes)), edges(std::move(records.edges)), kinds(std::move(records.kinds)) {
   if (meta && meta->root.empty()) meta->root = id;
   std::stable_sort(nodes.begin(), nodes.end(), authoredBefore<Step>);

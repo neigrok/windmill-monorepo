@@ -10,7 +10,8 @@
 #include <vector>
 
 // The roadmaps one reader holds, read together (web/src/products/roadmap/domain/account.js): where each stands (D-3),
-// what each step opens and what each roadmap comes to, the dates its completed steps show, and the guides above one.
+// what each step opens and what each roadmap comes to, the dates its completed steps show, the guides above one, and the
+// person's folders with the roots filed in each.
 // A roadmap the reader does not hold stays unknown and one they hold unread stays unread: neither is an empty roadmap.
 
 namespace wm::roadmap::read {
@@ -73,11 +74,22 @@ struct Progress {
   std::vector<DatedStep> dates;
 };
 
+// A guide a roadmap reads: a roadmap's, which names its `tree`, or the guide of the folder the roadmap is filed in, which
+// names its `folder` and no tree.
 struct Guide {
   std::string tree;
   std::string title;
   std::string text;
   bool own = false;
+  std::optional<std::string> folder;
+};
+
+// A present folder as the person's list shows it: the roots filed in it, in the list's order.
+struct FolderListing {
+  std::string id;
+  std::string name;
+  std::string guide;
+  std::vector<std::string> roadmaps;
 };
 
 // The shortest way back up from a roadmap to one that opens it: how many steps up, and the next roadmap down.
@@ -93,7 +105,7 @@ struct StaleBranch {
 
 class RoadmapAccount {
 public:
-  explicit RoadmapAccount(std::vector<RoadmapTree> trees);
+  explicit RoadmapAccount(std::vector<RoadmapTree> trees, std::vector<Folder> folders = {});
 
   const std::map<std::string, RoadmapTree>& trees() const { return trees_; }
   const RoadmapTree* tree(const std::string& id) const;
@@ -116,8 +128,16 @@ public:
   // standing or hidden, outside its branch, whose pointer opens `id` or a roadmap under it, a step that owns a subtree
   // excepted (its pointer is not read); roadmaps in id order.
   std::vector<Openers> openersOf(const std::string& id) const;
-  // The nearest eight nonempty guides including the roadmap's own, farthest first.
+  // The nearest eight nonempty guides including the roadmap's own, farthest first; before them, outside the eight, the
+  // guide of the folder it is in, where that is not empty.
   std::vector<Guide> guides(const std::string& id) const;
+  // The person's own roots that stand, newest first by `updatedAt`, else `stampedAt`, one known by neither last, then id.
+  std::vector<std::string> list() const;
+  // The folder a standing roadmap is in: its root's while that folder is present, none otherwise. A subtree is where its
+  // root is, so the folder its own record names is never read.
+  std::optional<std::string> folderOf(const std::string& id) const;
+  // Each present folder by name in byte order, then id, with the roots of `list` filed in it.
+  std::vector<FolderListing> folders() const;
 
 private:
   struct LatestMark {
@@ -132,6 +152,7 @@ private:
   Location locate(const std::string& id);
 
   std::map<std::string, RoadmapTree> trees_;
+  std::map<std::string, Folder> folders_;
   std::map<std::string, Location> locations_;
   std::map<std::string, std::vector<Opening>> openings_;
   std::map<std::string, std::vector<StaleBranch>> staleBranches_;
