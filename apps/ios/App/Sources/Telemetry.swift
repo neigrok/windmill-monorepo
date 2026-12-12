@@ -100,6 +100,11 @@ nonisolated enum TelemetryPrivacy {
     // Which way the microphone went from a take it ended: taken by something else, or its device gone.
     "microphone": ["taken", "gone"],
     "seconds": Set(TalkDriver.lengths.map(\.label)),
+    // How a press of Talk opened, its microphone at the touch or after the check (D-7); its wait from the touch to the first
+    // `started` as a bucket; and how it was pressed (D-6).
+    "open": ["quick", "slow"],
+    "wait": Set(TalkDriver.waits.map(\.label)),
+    "pressed": Set(TalkPress.allCases.map(\.rawValue)),
     "bridge_1": TalkDriver.bridgeCauses,
     "bridge_2": TalkDriver.bridgeCauses,
     "bridge_3": TalkDriver.bridgeCauses,

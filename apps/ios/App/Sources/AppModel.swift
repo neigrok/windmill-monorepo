@@ -221,7 +221,7 @@ final class AppModel {
     // page at a press.
     if let runtime, runtime.settings.baseURL != nil {
       do {
-        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, room: journal)
+        journal.talk = try TalkDriver.make(runtime: runtime, telemetry: telemetry, preferences: preferences, room: journal)
       } catch { telemetry.failure("journal-talk-access", kind: "unexpected", properties: ["room": "journal"]) }
     }
     subscription.sessionProvider = { [weak self] in
@@ -574,7 +574,7 @@ final class AppModel {
 
   // What a room opens the sign-in for: Fork on a shared roadmap's cover or a gallery row (Roadmap · iOS 09.9a), Sign In on
   // a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a), or Talk
-  // pressed signed out (Journal · iOS 03.12P).
+  // pressed signed out (Journal · iOS 03T.02).
   enum RoomSignIn {
     case fork, link, share, talk
   }

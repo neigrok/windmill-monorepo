@@ -360,6 +360,50 @@ import SyncSchema
     #expect(room.model.talkBand == TalkBand("Talk is busy. Try again in a moment.", .dismiss) && room.model.writable && room.driver.phase == nil)
   }
 
+  // MARK: - The finger (D-6)
+
+  // A tap's take runs on past its lift, and so does a locked hold's; a hold that has not locked ends at the lift, as Stop
+  // ends it. The take's end tells how it was pressed.
+  @Test(arguments: TalkPress.allCases)
+  func theLiftEndsOnlyAnUnlockedHold(_ press: TalkPress) async throws {
+    let room = try room()
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.rig.service.upgrades.waiters(for: Self.first) == 1 }
+    let socket = room.rig.service.open(Self.first)
+    socket.say(try Contract.started(Self.first))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .listening }
+    if press != .tap { try await TalkDriverTests.waitUntil { room.driver.pressed == .hold } }
+    if press == .lock {
+      room.model.moveTalkFinger(rising: TalkFinger.lockTravel - 1)
+      #expect(room.driver.pressed == .hold)
+      room.model.moveTalkFinger(rising: TalkFinger.lockTravel)
+      #expect(room.driver.pressed == .lock && room.driver.felt?.feel == .locked)
+    }
+    room.model.liftTalkFinger()
+    #expect(room.driver.phase == (press == .hold ? .ending : .listening) && room.model.finger == nil)
+    if press != .hold { room.model.stopTalk() }
+    #expect(room.driver.felt?.feel == .personEnded)
+    socket.say(try Contract.last("completed", ""))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+    #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: press.rawValue)])
+  }
+
+  // A hold lifted while its slow press is still checked ends silently: nothing opens, no band stands, and the page is
+  // given back.
+  @Test func aHoldLiftedBeforeItsMicrophoneOpenedEndsSilently() async throws {
+    let room = try room()
+    room.rig.subscription.holding = true
+    room.model.touchTalk()
+    try await TalkDriverTests.waitUntil { room.driver.pressed == .hold }
+    #expect(room.driver.checking && !room.driver.microphoneOpen && room.model.talkLine == .connecting)
+    room.model.liftTalkFinger()
+    room.rig.subscription.letGo()
+    try await TalkDriverTests.waitUntil { !room.driver.checking && !room.model.talkHolds }
+    await Self.yields()
+    #expect(room.driver.phase == nil && room.driver.felt?.feel == .personEnded && room.model.talkBand == nil)
+    #expect(room.rig.microphone.opened == 0 && room.rig.service.upgrades.waiters(for: Self.first) == 0 && room.rig.telemetry.all == [])
+  }
+
   // MARK: - The first run's notes
 
   // The first press of Talk that begins a take lifts the first run's notes as the first keystroke does: the ink notes go,
@@ -405,7 +449,7 @@ import SyncSchema
     #expect(room.model.inkVisible && room.model.showPlaceholder)
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
-    #expect(room.driver.ended?.opened == false && room.driver.ended?.end.cause == .dayEnd)
+    #expect(room.driver.ended?.started == false && room.driver.ended?.end.cause == .dayEnd)
     #expect(room.model.inkVisible && room.model.showPlaceholder && room.model.room?.state.placeholder == "pending")
     #expect(try room.rig.inspect.read(Journal.scope, JournalRoom.init).state.placeholder == "pending")
     let inkTold = room.told.all.filter { if case .event(_, let properties) = $0 { return properties["screen"] == "ink_notes" }; return false }
@@ -579,7 +623,7 @@ import SyncSchema
     room.model.dismissTalkBand()
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
-    #expect(room.driver.ended?.end.cause == .pageFull && room.driver.ended?.opened == false && room.driver.refusal == nil)
+    #expect(room.driver.ended?.end.cause == .pageFull && room.driver.ended?.started == false && room.driver.refusal == nil)
     #expect(room.model.talkBand == TalkBand("Today’s page is full.", .dismiss),
             "the band says \(room.model.talkBand?.sentence ?? "nothing"); undone \(String(describing: room.driver.undone))")
   }
@@ -596,7 +640,7 @@ import SyncSchema
     try await room.rig.move(to: dayEndsAt - 10_000)
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
-    #expect(room.driver.ended?.end.cause == .dayEnd && room.driver.ended?.opened == false)
+    #expect(room.driver.ended?.end.cause == .dayEnd && room.driver.ended?.started == false)
     #expect(room.model.talkBand == TalkBand("Talk starts again after midnight.", .dismiss),
             "the band says \(room.model.talkBand?.sentence ?? "nothing")")
   }
@@ -679,7 +723,7 @@ import SyncSchema
     app.sheet = .you
     room.rig.subscription.letGo()
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds && room.model.talkAnswers == answers + 1 }
-    #expect(room.driver.ended?.end.cause == .person && room.driver.ended?.opened == false)
+    #expect(room.driver.ended?.end.cause == .person && room.driver.ended?.started == false)
     room.model.pressTalk()
     #expect(!room.driver.checking && room.model.talkAnswers == answers + 1 && room.rig.subscription.reads == 1, "a press is taken at once, or not")
   }

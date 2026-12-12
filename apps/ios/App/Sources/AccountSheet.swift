@@ -265,7 +265,7 @@ struct AccountSheet: View {
   func errorText(_ error: String) -> some View { Text(error).font(ShellType.meta).foregroundStyle(brand).accessibilityIdentifier("auth-error") }
 
   // The sign-in a room opens for one of its own verbs says that verb (Roadmap · iOS 09.2a, 09.9a, 09.10b); Talk says first
-  // what it is part of, and that it works on an account that has it (Journal · iOS 03.12P).
+  // what it is part of, and that it works on an account that has it (Journal · iOS 03T.02).
   func signIn(for reason: AppModel.RoomSignIn) -> some View {
     VStack(alignment: .leading, spacing: 14) {
       Group {

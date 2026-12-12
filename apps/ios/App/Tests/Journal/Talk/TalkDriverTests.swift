@@ -327,7 +327,8 @@ extension Contract {
     let client = ServiceAiClient(transport: service, clock: time, diagnostics: talk, credentials: { _ in AiCredentials(session: "played-session") })
     let microphone = TestMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
     let lent = PlayedBackgroundTime(), room = PlayedRoom()
-    let access = TalkAccess(session: { room.session }, subscription: subscription, client: client, microphone: microphone, telemetry: talk)
+    let access = TalkAccess(session: { room.session }, subscription: subscription, client: client, microphone: microphone, telemetry: talk,
+                            preferences: UserDefaults(suiteName: UUID().uuidString)!)
     var minted = callIds[...]
     let driver = try TalkDriver(
       runner: runner, access: access,
@@ -407,8 +408,8 @@ extension Contract {
   static func page(_ document: PageDocument?) -> String? { document.map { "\($0.source):\($0.body)" } }
 
   static func ended(_ cause: String, code: String? = nil, turns: Int = 0, commits: Int = 0, bridges: [String] = [],
-                    seconds: String? = "0-10", readsFailed: Int = 0, microphone: String? = nil) -> TelemetryLog.Entry {
-    var properties = ["cause": cause, "turns": String(turns), "commits": String(commits), "bridges": String(bridges.count),
+                    seconds: String? = "0-10", readsFailed: Int = 0, microphone: String? = nil, pressed: String = "tap") -> TelemetryLog.Entry {
+    var properties = ["pressed": pressed, "cause": cause, "turns": String(turns), "commits": String(commits), "bridges": String(bridges.count),
                       "reads_failed": String(readsFailed)]
     properties["code"] = code
     properties["seconds"] = seconds
@@ -417,10 +418,14 @@ extension Contract {
     return .event("journal_talk_ended", properties)
   }
 
-  static func refused(_ reason: String, phase: String = "during", code: String? = nil) -> TelemetryLog.Entry {
-    var properties = ["reason": reason, "phase": phase]
+  static func refused(_ reason: String, phase: String = "during", code: String? = nil, open: String = "slow") -> TelemetryLog.Entry {
+    var properties = ["reason": reason, "phase": phase, "open": open]
     properties["code"] = code
     return .event("journal_talk_refused", properties)
+  }
+
+  static func started(_ open: String = "slow", wait: String = "0-0.5") -> TelemetryLog.Entry {
+    .event("journal_talk_started", ["open": open, "wait": wait])
   }
 
   static func live(_ kind: String) -> TelemetryLog.Entry { .failure("ai-live", kind: kind, ["room": "journal"]) }
@@ -462,7 +467,8 @@ extension Contract {
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     #expect(rig.driver.phase == .connecting && !rig.driver.checking && rig.driver.refusal == nil && rig.driver.ended == nil)
     Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown while connecting")
-    #expect(rig.driver.pressedAt == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.timer?.at == pressed + 15_000)
+    #expect(rig.driver.listeningSince == nil && !rig.driver.microphoneOpen && rig.driver.mustEndBy == pressed + 600_000
+            && rig.driver.timer?.at == pressed + 15_000)
     #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 1 && rig.room.awake == [true])
     Self.same(rig.service.paths, ["POST /v1/ai/passes", "GET /v1/allowance", "GET /v1/calls/AAAAAAAAAAAAAAAAAAAAAA/transcription?label=talk"],
               "the requests of the press")
@@ -472,6 +478,7 @@ extension Contract {
     try await rig.moveOn(400)
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
     #expect(rig.driver.phase == .listening && rig.microphone.opened == 1 && rig.driver.timer?.at == pressed + 600_000)
+    #expect(rig.driver.microphoneOpen && rig.driver.listeningSince == pressed + 400)
     try await rig.speak(Array(repeating: 0, count: 10) + Array(repeating: 1_000_000, count: 12) + Array(repeating: 0, count: 7))
     #expect(Self.received(socket) == Array(repeating: "audio 4800", count: 29) + [#"{"type":"commit"}"#])
 
@@ -490,7 +497,7 @@ extension Contract {
 
     try await rig.moveOn(500)
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    #expect(rig.driver.phase == .ended && rig.driver.offersUndo && rig.driver.pressedAt == nil && rig.driver.mustEndBy == nil)
+    #expect(rig.driver.phase == .ended && rig.driver.offersUndo && rig.driver.listeningSince == nil && rig.driver.mustEndBy == nil)
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page the last message saved")
     #expect(try rig.stored().mark == nil && rig.driver.timer == nil && rig.room.awake == [true, false])
@@ -501,7 +508,7 @@ extension Contract {
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page Undo restored")
     #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
     Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown after Undo")
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1), .event("journal_talk_undone", ["outcome": "removed"])])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1), .event("journal_talk_undone", ["outcome": "removed"])])
     Self.leavesWhole(rig)
   }
 
@@ -536,7 +543,7 @@ extension Contract {
     #expect(rig.lent.begun == (cause == "background" ? ["journal-talk"] : []) && rig.lent.ended == (cause == "background" ? [1] : []))
     let seconds = ["limit": "301-600", "dayEnd": "31-60"][cause] ?? "0-10"
     let captured: [TelemetryLog.Entry] = cause == "capture" ? [.failure("journal-talk-capture", kind: "reset", ["room": "journal"])] : []
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:])] + captured
+    #expect(rig.telemetry.all == [Self.started()] + captured
               + [Self.ended(cause, code: cause == "service" ? "idle" : nil, turns: 1, commits: 1, seconds: seconds,
                             microphone: cause == "microphone" ? "taken" : nil)])
     Self.leavesWhole(rig)
@@ -556,7 +563,7 @@ extension Contract {
     #expect(Self.told(rig.driver.ended?.end) == "pageFull code:none heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "typed:" + head, "the page the full take left")
     #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("pageFull", turns: 1, commits: 1)])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("pageFull", turns: 1, commits: 1)])
   }
 
   // Each first failure §4's table names ends the take refused, says the row it reads as, and tells it during the take.
@@ -593,7 +600,7 @@ extension Contract {
     Self.same(try rig.stored().mark?.json, rig.mark(before: 9, page: "Up early.\n\nWalked to the river.",
                                                     sessions: [("AAAAAAAAAAAAAAAAAAAAAA", 20, pressed), ("BBBBBBBBBBBBBBBBBBBBBB", 0, pressed + 1_000)]),
               "the mark left for the recovery")
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]),
+    #expect(rig.telemetry.all == [Self.started(),
                                   Self.ended("bridge", turns: 1, commits: 1, bridges: ["closed"], seconds: "11-30"), Self.waiting("scope")])
     Self.leavesWhole(rig)
   }
@@ -624,7 +631,7 @@ extension Contract {
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:2 commits:1 bridges:1")
     #expect(Self.received(bridge) == Array(repeating: "audio 4800", count: 8) + [#"{"type":"end"}"#] && Self.received(socket).count == 30)
     #expect(try rig.stored().mark == nil)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 2, commits: 1, bridges: ["closed"])])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 2, commits: 1, bridges: ["closed"])])
     Self.leavesWhole(rig)
   }
 
@@ -645,7 +652,7 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:1")
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", commits: 1, bridges: ["closed"]), Self.waiting("scope")])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", commits: 1, bridges: ["closed"]), Self.waiting("scope")])
   }
 
   @Test func framesHeldPastABridgesWaitDropTheOldestAndTheGapIsReported() async throws {
@@ -657,7 +664,7 @@ extension Contract {
     let bridge = try await rig.started("BBBBBBBBBBBBBBBBBBBBBB")
     Self.same(Self.firstSamples(bridge), Array(21...120), "the 100 frames held, the newest")
     #expect(rig.driver.unsent.isEmpty && Self.received(bridge) == Array(repeating: "audio 4800", count: 100))
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), .failure("journal-talk-send", kind: "overflow", ["room": "journal"])])
+    #expect(rig.telemetry.all == [Self.started(), .failure("journal-talk-send", kind: "overflow", ["room": "journal"])])
     Self.leavesWhole(rig)
   }
 
@@ -769,10 +776,10 @@ extension Contract {
       let code = ["cut": "subject_exhausted", "failed": "accounting_unavailable"][message]
       #expect(Self.told(rig.driver.ended?.end) == "service code:\(code ?? "none") heard:true turns:0 commits:0 bridges:0")
       Self.same(Self.page(try rig.page()), spoken, "the last message's words saved")
-      #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("service", code: code)])
+      #expect(rig.telemetry.all == [Self.started(), Self.ended("service", code: code)])
     case "wire":
       #expect(Self.told(rig.driver.ended?.end) == "defect code:none heard:false turns:0 commits:0 bridges:0")
-      #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.live("wire"), Self.ended("defect"), Self.waiting("scope")])
+      #expect(rig.telemetry.all == [Self.started(), Self.live("wire"), Self.ended("defect"), Self.waiting("scope")])
     default:
       #expect(rig.driver.phase == .bridging)
       try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
@@ -783,7 +790,7 @@ extension Contract {
       // A session lost with its result still to come leaves the mark, which waits for the scope; one whose last message
       // gave its words leaves none.
       let waiting = message == "provider_failed" ? [] : [Self.waiting("scope")]
-      #expect(rig.telemetry.all == [.event("journal_talk_started", [:])] + reported + [Self.ended("person", bridges: [message])] + waiting)
+      #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", bridges: [message])] + waiting)
     }
     Self.leavesWhole(rig)
   }
@@ -919,7 +926,7 @@ extension Contract {
     let rig = cause == "dayEnd" ? try rig(at: 1_790_899_190_000)
       : try rig(page: PageDocument(body: String(repeating: "z", count: JournalRules.body.max - 1)))
     await rig.driver.press()?.value
-    #expect(rig.driver.phase == .ended && rig.driver.ended?.opened == false && rig.driver.ended?.end.cause.rawValue == cause)
+    #expect(rig.driver.phase == .ended && rig.driver.ended?.started == false && rig.driver.ended?.end.cause.rawValue == cause)
     #expect(rig.room.handOvers == 1 && rig.room.takesBegun == 0 && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
   }
 
@@ -945,6 +952,101 @@ extension Contract {
     Self.leavesWhole(rig)
   }
 
+  // MARK: - A quick open (D-7)
+
+  // The rig with the last check this phone made for its account kept as one that opens quick.
+  func quickRig() throws -> Rig {
+    let rig = try rig()
+    TalkAccess.Standing(account: "acct-1", opensQuick: true).keep(in: rig.driver.access.preferences)
+    return rig
+  }
+
+  // A quick press opens the microphone at the touch, felt as open, before the check has read anything, and keeps what
+  // it hears; the check passed, the door opens with its mark, and at `started` what it kept goes first, then the live
+  // audio. The take's time runs from the touch, and its start tells how it opened.
+  @Test func aQuickOpenKeepsWhatItHearsUntilStartedAndSendsItFirst() async throws {
+    let rig = try quickRig()
+    let pressed = rig.now
+    let press = rig.driver.press()
+    #expect(rig.driver.microphoneOpen && rig.driver.listeningSince == pressed && rig.driver.phase == .connecting && rig.driver.checking)
+    #expect(rig.driver.felt?.feel == .microphoneOpened && rig.microphone.opened == 1 && rig.subscription.reads == 0)
+    try await rig.hear(1...3)
+    await press?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    let mark = try rig.stored().mark
+    #expect(!rig.driver.checking && rig.room.takesBegun == 1 && mark != nil)
+    try await rig.hear(4...5)
+    try await rig.moveOn(300)
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    #expect(Self.firstSamples(socket) == [1, 2, 3, 4, 5])
+    try await rig.hear(6...6)
+    #expect(Self.firstSamples(socket) == [1, 2, 3, 4, 5, 6] && rig.driver.phase == .listening && rig.driver.listeningSince == pressed)
+    #expect(rig.telemetry.all == [Self.started("quick")])
+  }
+
+  // A quick press the check refuses closes the microphone and drops what it kept unsent: no door, no mark, nothing on
+  // the page. The refusal is told once, by the check, as one whose microphone opened at the press, and felt as a refusal;
+  // the standing now kept opens the next press slow.
+  @Test func aQuickOpenTheCheckRefusesDropsWhatItKept() async throws {
+    let rig = try quickRig()
+    rig.subscription.windmillOne = false
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    await press?.value
+    #expect(rig.driver.phase == .ended && !rig.driver.microphoneOpen && rig.driver.refusal == .noWindmillOne && rig.microphone.closed == 1)
+    #expect(rig.driver.felt?.feel == .refused && rig.driver.ended?.started == false && rig.room.takesBegun == 0)
+    let mark = try rig.stored().mark
+    #expect(mark == nil && rig.service.paths == ["POST /v1/ai/passes", "GET /v1/allowance"])
+    #expect(rig.telemetry.all == [Self.refused("noWindmillOne", phase: "before", open: "quick"), Self.ended("refused")])
+    #expect(!rig.driver.access.opensQuick())
+    Self.leavesWhole(rig)
+  }
+
+  // A quick press the person ends before its check answers, with no speech kept, opens no session: the check is let go
+  // and tells nothing, and the take ends as one that wrote nothing.
+  @Test func aQuickOpenEndedBeforeItsCheckWithoutSpeechOpensNothing() async throws {
+    let rig = try quickRig()
+    rig.subscription.holding = true
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    try await rig.fed { rig.driver.end() }
+    rig.subscription.letGo()
+    await press?.value
+    #expect(rig.driver.phase == .ended && !rig.driver.checking && rig.driver.refusal == nil && rig.room.takesBegun == 0)
+    #expect(rig.driver.felt?.feel == .personEnded && Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:0 bridges:0")
+    let mark = try rig.stored().mark
+    #expect(mark == nil && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
+    #expect(rig.telemetry.all == [Self.ended("person")])
+  }
+
+  // A quick press whose microphone will not open ends as capture failing ends a take, before any check is read.
+  @Test func aQuickOpenWhoseMicrophoneWillNotOpenEndsAsACaptureFailure() async throws {
+    let rig = try quickRig()
+    rig.microphone.refusal = .failed(CaptureFailure(kind: .engine))
+    let press = rig.driver.press()
+    try await Self.waitUntil { rig.driver.phase == .ended }
+    await press?.value
+    #expect(rig.driver.ended?.end.cause == .capture && rig.driver.refusal == nil && !rig.driver.checking && rig.driver.felt?.feel == .endedItself)
+    let mark = try rig.stored().mark
+    #expect(rig.subscription.reads == 0 && rig.service.paths == [] && mark == nil)
+    #expect(rig.telemetry.all.contains(Self.ended("capture")))
+  }
+
+  // How a press was made is told at its take's end: a hold, and a hold locked, which is felt.
+  @Test func aTakesEndTellsHowItWasPressed() async throws {
+    let rig = try rig()
+    await rig.driver.press()?.value
+    rig.driver.pressed(as: .hold)
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    rig.driver.pressed(as: .lock)
+    #expect(rig.driver.felt?.feel == .locked)
+    try await rig.fed { rig.driver.end() }
+    #expect(rig.driver.felt?.feel == .personEnded)
+    try await rig.say(socket, try Contract.last("completed", ""))
+    #expect(rig.driver.phase == .ended)
+    #expect(rig.telemetry.all.last == Self.ended("person", pressed: "lock"))
+  }
+
   // MARK: - A save that does not commit
 
   // The other hand's words survive and the refusal is told; the store's word on the Undo's write leaves the ended take
@@ -965,7 +1067,7 @@ extension Contract {
     #expect(try rig.stored().mark == nil && !rig.driver.offersUndo && rig.driver.undone == false)
     Self.same(Self.shown(rig.driver.page), typed + "|[]", "the page the take shows, the store's")
     #expect(rig.driver.page?.passage == nil)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1),
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1),
                                   .event("journal_save_refused", ["reason": "page_changed"]), .event("journal_talk_undone", ["outcome": "page_changed"])])
     Self.leavesWhole(rig)
   }
@@ -980,7 +1082,7 @@ extension Contract {
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the failed save left")
     Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[\"11-31\"]", "the turn shown unsettled")
     #expect(rig.driver.page?.passage == 11..<31)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), .failure("journal-talk-save", kind: "unexpected", ["room": "journal"])])
+    #expect(rig.telemetry.all == [Self.started(), .failure("journal-talk-save", kind: "unexpected", ["room": "journal"])])
     try await rig.say(socket, try Contract.turn(2, "Cold water."))
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river. Cold water.", "the next save, whole")
     Self.leavesWhole(rig)
@@ -1201,7 +1303,7 @@ extension Contract {
     try await rig.say(socket, try Contract.text(2, "Cold"))
     let fed = rig.fed
     rig.driver.seatWillChange()
-    #expect(rig.driver.phase == nil && rig.driver.page == nil && rig.driver.ended == nil && !rig.driver.offersUndo && rig.driver.pressedAt == nil)
+    #expect(rig.driver.phase == nil && rig.driver.page == nil && rig.driver.ended == nil && !rig.driver.offersUndo && rig.driver.listeningSince == nil)
     #expect(rig.driver.mustEndBy == nil && rig.driver.timer == nil && rig.driver.doors.isEmpty && rig.driver.unsent.isEmpty && rig.driver.capture.take == nil)
     #expect(socket.closed && rig.room.awake == [true, false] && rig.microphone.closed == 1 && rig.fed == fed + 1)
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page as last saved")
@@ -1210,8 +1312,8 @@ extension Contract {
     socket.say(try Contract.turn(2, "Cold water."))
     for _ in 0..<50 { await Task.yield() }
     #expect(rig.fed == fed + 1)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]),
-                                  .event("journal_talk_ended", ["cause": "seat", "bridges": "0", "reads_failed": "0", "seconds": "0-10"])])
+    #expect(rig.telemetry.all == [Self.started(),
+                                  .event("journal_talk_ended", ["pressed": "tap", "cause": "seat", "bridges": "0", "reads_failed": "0", "seconds": "0-10"])])
     Self.leavesWhole(rig)
     rig.driver.seatSettled()
     await rig.driver.press()?.value
@@ -1227,7 +1329,7 @@ extension Contract {
     #expect(try rig.stored().mark != nil)
     rig.driver.seatWillChange()
     #expect(try rig.stored().mark == nil && rig.driver.phase == nil && rig.driver.doors.isEmpty)
-    #expect(rig.telemetry.all == [.event("journal_talk_ended", ["cause": "seat", "bridges": "0", "reads_failed": "0"])])
+    #expect(rig.telemetry.all == [.event("journal_talk_ended", ["pressed": "tap", "cause": "seat", "bridges": "0", "reads_failed": "0"])])
     Self.leavesWhole(rig)
   }
 
@@ -1278,7 +1380,7 @@ extension Contract {
   @Test func whatATakeTellsLeavesThePrivacyFilterWhole() throws {
     let ended = Self.ended("bridge", code: "concurrency_exhausted", turns: 2, commits: 3, bridges: ["closed", "ping", "provider_failed"], seconds: "301-600")
     let entries: [TelemetryLog.Entry] = [
-      .event("journal_talk_started", [:]), ended, .event("journal_talk_undone", ["outcome": "removed"]), Self.refused("allowanceUsed", code: "subject_exhausted"),
+      Self.started(), ended, .event("journal_talk_undone", ["outcome": "removed"]), Self.refused("allowanceUsed", code: "subject_exhausted"),
       .event("api_request_failed", ["operation": "ai-live", "route": "/v1/calls", "method": "GET", "status": "429", "failure_kind": "http"]),
       Self.live("wire"), Self.live("transport"), Self.live("code"), Self.live("refusal"),
       .failure("journal-talk-save", kind: "refusal", ["room": "journal", "reason": "too_large"]), .event("journal_save_refused", ["reason": "page_changed"]),
@@ -1341,7 +1443,7 @@ extension Contract {
       try await rig.fed { rig.driver.end() }
       try await rig.moveOn(10_000)
       #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:1 bridges:1")
-      #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), read, Self.ended("person", commits: 1, bridges: ["closed"], readsFailed: 2),
+      #expect(rig.telemetry.all == [Self.started(), read, Self.ended("person", commits: 1, bridges: ["closed"], readsFailed: 2),
                                     Self.waiting("scope")])
       return
     }
@@ -1354,7 +1456,7 @@ extension Contract {
     #expect(rig.lent.begun == (input == "background" ? ["journal-talk"] : []))
     let cause = input == "end" ? "person" : "background"
     #expect(Self.told(rig.driver.ended?.end) == "\(cause) code:none heard:true turns:0 commits:1 bridges:0")
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), read, Self.ended(cause, commits: 1, readsFailed: 2)])
+    #expect(rig.telemetry.all == [Self.started(), read, Self.ended(cause, commits: 1, readsFailed: 2)])
     Self.leavesWhole(rig)
   }
 
@@ -1379,7 +1481,7 @@ extension Contract {
     try await rig.fed { rig.driver.undo() }
     #expect(!rig.driver.offersUndo && rig.driver.undone == true)
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the Undo after it restored")
-    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), .event("journal_talk_started", [:]),
+    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), Self.started("quick"),
                                   Self.ended("person", turns: 1, commits: 1), read, .event("journal_talk_undone", ["outcome": "not_saved"]),
                                   .event("journal_talk_undone", ["outcome": "removed"])])
   }
@@ -1395,9 +1497,9 @@ extension Contract {
     rig.replica.failing.withLock { $0 = 1 }
     await rig.driver.press()?.value
     try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.ended?.opened == true && rig.driver.undone == true && rig.driver.refusal == .busy)
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]), Self.ended("person", turns: 1, commits: 1),
-                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before"),
+    #expect(rig.driver.ended?.started == true && rig.driver.undone == true && rig.driver.refusal == .busy)
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1),
+                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before", open: "quick"),
                                   .event("journal_talk_undone", ["outcome": "removed"])])
   }
 
@@ -1509,7 +1611,7 @@ extension Contract {
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:2")
     let reported: [TelemetryLog.Entry] = loss == "transport" ? [Self.live("transport")] : []
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:])] + reported + [Self.ended("person", commits: 1, bridges: ["closed", loss]),
+    #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", commits: 1, bridges: ["closed", loss]),
                                                                                        Self.waiting("scope")])
   }
 
@@ -1536,7 +1638,7 @@ extension Contract {
     let rig = try rig()
     let pressed = rig.now
     let socket = try await rig.listening()
-    #expect(rig.driver.pressedAt == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.now() == pressed)
+    #expect(rig.driver.listeningSince == pressed && rig.driver.mustEndBy == pressed + 600_000 && rig.driver.now() == pressed)
     rig.engine.clock.jump(ms: 300_000)
     try await rig.moveOn(100_000)
     #expect(rig.driver.now() - pressed == 100_000)
@@ -1604,19 +1706,19 @@ extension Contract {
     #expect(rig.room.awake == [true, false] && rig.driver.timer == nil)
   }
 
-  // The level is the last frame's energy while the take listens or bridges, and none once it does neither.
-  @Test func theLevelIsTheLastFramesEnergyWhileATakeListens() async throws {
+  // The level traces the energies the open microphone heard, through a bridge too, and none once the microphone closes.
+  @Test func theLevelTracesWhatTheOpenMicrophoneHeard() async throws {
     let rig = try rig()
     await rig.driver.press()?.value
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
-    Self.same(rig.driver.level, nil, "the level before a frame")
+    Self.same(rig.driver.trace.energies, [], "the level before a frame")
     try await rig.speak([0, 1_000_000])
-    Self.same(rig.driver.level, 1_000_000, "the level of a frame of speech")
+    Self.same(rig.driver.trace.energies, [0, 1_000_000], "the level of a quiet frame and one of speech")
     try await rig.fed { socket.hangUp() }
     try await rig.speak([40_000])
-    Self.same(rig.driver.level, 40_000, "the level of a frame kept for the bridge")
+    Self.same(rig.driver.trace.energies, [0, 1_000_000, 40_000], "the level of a frame kept for the bridge")
     try await rig.fed { rig.driver.end() }
-    Self.same(rig.driver.level, nil, "the level once the take ends")
+    Self.same(rig.driver.trace.energies, [], "the level once the microphone closed")
   }
 
   // The capture's stop is published beside an end it caused, so a screen tells the microphone taken from its device gone.
@@ -1689,7 +1791,7 @@ extension Contract {
     await rig.driver.press()?.value
     #expect(rig.driver.refusal == .busy && rig.driver.undone == false)
     await rig.driver.press()?.value
-    #expect(rig.driver.ended?.end.cause == .pageFull && rig.driver.ended?.opened == false && rig.driver.refusal == nil && rig.driver.undone == nil)
+    #expect(rig.driver.ended?.end.cause == .pageFull && rig.driver.ended?.started == false && rig.driver.refusal == nil && rig.driver.undone == nil)
     #expect(rig.telemetry.all.filter { if case .event("journal_talk_undone", _) = $0 { true } else { false } }
               == [.event("journal_talk_undone", ["outcome": "page_changed"])])
   }
@@ -1699,12 +1801,12 @@ extension Contract {
     let rig = try rig()
     await rig.driver.press()?.value
     try await rig.fed { rig.driver.end() }
-    #expect(rig.driver.ended?.opened == false && rig.driver.ended?.end.cause == .person)
+    #expect(rig.driver.ended?.started == false && rig.driver.ended?.end.cause == .person)
     await rig.driver.press()?.value
     let socket = try await rig.started("BBBBBBBBBBBBBBBBBBBBBB")
     try await rig.fed { rig.driver.end() }
     try await rig.say(socket, try Contract.last("completed", ""))
-    #expect(rig.driver.ended?.opened == true && rig.driver.ended?.end.cause == .person)
+    #expect(rig.driver.ended?.started == true && rig.driver.ended?.end.cause == .person)
   }
 
   // A lost session that had said `started` and whose result the service does not know was opened under another principal:
@@ -1717,9 +1819,9 @@ extension Contract {
     try await rig.fed { rig.service.open("BBBBBBBBBBBBBBBBBBBBBB").hangUp() }
     try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 && rig.service.results.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
     try await rig.fed { rig.service.results.give(try Contract.resultRefused("call_unknown"), to: "BBBBBBBBBBBBBBBBBBBBBB") }
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:])])
+    #expect(rig.telemetry.all == [Self.started()])
     try await rig.fed { rig.service.results.give(try Contract.resultRefused("call_unknown"), to: "AAAAAAAAAAAAAAAAAAAAAA") }
-    #expect(rig.telemetry.all == [.event("journal_talk_started", [:]),
+    #expect(rig.telemetry.all == [Self.started(),
                                   .failure("journal-talk-recover", kind: "refusal", ["room": "journal", "code": "call_unknown"])])
     Self.leavesWhole(rig)
   }
@@ -2205,7 +2307,9 @@ extension Contract {
   // word. From the step at which a running take leaves its day, it shows the page that step was given, which on a device
   // is today's as stored, the new day's, where a story's one page is the take's own: `page` is compared with today's. A
   // story feeds `recover` itself, the room's and the driver's alike, so the driver plays it with its own recovery of an
-  // ended take off, over the journal's scope pulled whole. Every story is played but the two of `unplayable`, whose
+  // ended take off, over the journal's scope pulled whole. A `press` is played with no standing kept, so it opens slow; a
+  // `listen` with one kept that opens quick and its check held, which a `checked` lets go, the subscription read as the
+  // check's answer says. Every story is played but the two of `unplayable`, whose
   // recovery begins with no mark stored, which the driver does not step, so that a launch with no mark tells nothing.
   nonisolated static let unplayable: Set<String> = ["recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
 
@@ -2224,6 +2328,9 @@ extension Contract {
                       mark: mark.isNull ? nil : try TalkMark(json: mark), callIds: try given.member("callIds").asArray().map { try $0.asString() },
                       recoversEndedTakes: false)
     rig.engine.sync()
+    let preferences = rig.driver.access.preferences
+    // A quick press whose check is held.
+    var checking: Task<Void, Never>?
     var sockets: [String: PlayedLiveSocket] = [:]
     // The socket a message of the session is said on: its open one, or a new one where its opening waits.
     let socket = { (callId: String) -> PlayedLiveSocket? in
@@ -2263,7 +2370,18 @@ extension Contract {
       }
       try await rig.move(to: at)
       switch kind {
-      case "press": await rig.driver.press()?.value
+      case "press":
+        preferences.removeObject(forKey: TalkAccess.Standing.key)
+        await rig.driver.press()?.value
+      case "listen":
+        TalkAccess.Standing(account: "acct-1", opensQuick: true).keep(in: preferences)
+        rig.subscription.holding = true
+        checking = rig.driver.press()
+      case "checked":
+        rig.subscription.windmillOne = value == .bool(true)
+        rig.subscription.letGo()
+        await checking?.value
+        (checking, rig.subscription.windmillOne) = (nil, true)
       case "end": rig.driver.end()
       case "undo": rig.driver.undo()
       case "background": rig.driver.background()

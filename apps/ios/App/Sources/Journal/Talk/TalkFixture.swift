@@ -174,7 +174,7 @@ enum TalkFixture {
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
                                  connection: { online })
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: BoardSubscription(windmillOne: script.windmillOne),
-                            client: client, microphone: microphone, telemetry: telemetry)
+                            client: client, microphone: microphone, telemetry: telemetry, preferences: model.preferences)
     let runner = script.beforeMidnight.map { seconds in
       ActionRunner(replica: runtime.engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
     } ?? runtime.runner
@@ -208,7 +208,7 @@ enum TalkFixture {
     case .lastMinute:
       guard let socket = await opened(1) else { return }
       await speak(Self.turns[0..<4], then: "Tomorrow I want to", on: socket)
-      if let pressedAt = driver.pressedAt { clock.skipped += pressedAt + 558_000 - driver.now() }
+      if let mustEndBy = driver.mustEndBy { clock.skipped += mustEndBy - 42_000 - driver.now() }
       await finish(Self.turns[0..<5], on: socket)
     case .limit, .dayEnd:
       guard let socket = await opened(1) else { return }

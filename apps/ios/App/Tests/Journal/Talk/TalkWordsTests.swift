@@ -45,8 +45,8 @@ import SyncCore
     Row("9 busy", refusal: .busy, ("Talk is busy. Try again in a moment.", .dismiss)),
     Row("10 Talk is off", refusal: .off, ("Talk is not available now.", .dismiss)),
     Row("11 a defect", refusal: .defect, ("Talk is not available now.", .dismiss)),
-    Row("the page already full", ending: TalkBand.Ending(.pageFull, opened: false), ("Today’s page is full.", .dismiss)),
-    Row("the last 15 seconds of the day", ending: TalkBand.Ending(.dayEnd, opened: false), ("Talk starts again after midnight.", .dismiss)),
+    Row("the page already full", ending: TalkBand.Ending(.pageFull, started: false), ("Today’s page is full.", .dismiss)),
+    Row("the last 15 seconds of the day", ending: TalkBand.Ending(.dayEnd, started: false), ("Talk starts again after midnight.", .dismiss)),
   ]
 
   nonisolated static let takeEnds: [Row] = [
@@ -77,11 +77,11 @@ import SyncCore
         ("Talk stopped. Your words are on the page.", .undo)),
     Row("the page is full", ending: TalkBand.Ending(.pageFull), offersUndo: true, ("Today’s page is full. The last words did not fit.", .undo)),
     Row("a take the person ended before it wrote a word", ending: TalkBand.Ending(.person), nil),
-    Row("Stop while connecting", ending: TalkBand.Ending(.person, opened: false), nil),
+    Row("Stop while connecting", ending: TalkBand.Ending(.person, started: false), nil),
     Row("a take that ended by itself and wrote nothing", ending: TalkBand.Ending(.service, code: "idle"),
         ("Talk heard no words for a while, so it stopped.", .dismiss)),
     Row("a take the door refused, told by the refusal it published", refusal: .busy,
-        ending: TalkBand.Ending(.refused, code: "busy", opened: false), endedWhy: .busy, ("Talk is busy. Try again in a moment.", .dismiss)),
+        ending: TalkBand.Ending(.refused, code: "busy", started: false), endedWhy: .busy, ("Talk is busy. Try again in a moment.", .dismiss)),
     Row("a refusal at the press over an earlier take that still offers Undo", refusal: .offline, ending: TalkBand.Ending(.person),
         offersUndo: true, ("Talk needs a connection. Typing works offline.", .dismiss)),
     Row("03.34P an Undo a change made elsewhere refused", ending: TalkBand.Ending(.person), undone: false,
@@ -112,14 +112,14 @@ import SyncCore
   static let mustEndBy = pressedAt + 600_000
 
   @Test func beforeTheLastMinuteItIsTheTimeSinceThePress() {
-    let shown = [0, 999, 1_000, 42_000, 187_500, 539_999].map { TakeTime(now: Self.pressedAt + Int64($0), pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy) }
+    let shown = [0, 999, 1_000, 42_000, 187_500, 539_999].map { TakeTime(now: Self.pressedAt + Int64($0), since: Self.pressedAt, mustEndBy: Self.mustEndBy) }
     #expect(shown.map(\.shown) == ["0:00", "0:00", "0:01", "0:42", "3:07", "8:59"])
     #expect(shown.map(\.spoken) == ["0 seconds", "0 seconds", "1 second", "42 seconds", "3 minutes, 7 seconds", "8 minutes, 59 seconds"])
     #expect(shown.allSatisfy { !$0.left })
   }
 
   @Test(arguments: 0...60) func eachSecondOfTheLastMinuteIsTheTimeLeft(_ left: Int) {
-    let time = TakeTime(now: Self.mustEndBy - Int64(left) * 1_000, pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy)
+    let time = TakeTime(now: Self.mustEndBy - Int64(left) * 1_000, since: Self.pressedAt, mustEndBy: Self.mustEndBy)
     let clock = left == 60 ? "1:00" : "0:" + (left < 10 ? "0" : "") + String(left)
     let spoken = left == 60 ? "1 minute" : left == 1 ? "1 second" : String(left) + " seconds"
     #expect(time.seconds == left && time.left)
@@ -128,7 +128,7 @@ import SyncCore
   }
 
   @Test func aSecondPartlyGoneStillShowsItsWholeSecond() {
-    let time = TakeTime(now: Self.mustEndBy - 41_200, pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy)
+    let time = TakeTime(now: Self.mustEndBy - 41_200, since: Self.pressedAt, mustEndBy: Self.mustEndBy)
     #expect(time.shown == "0:42 left")
   }
 
@@ -139,7 +139,7 @@ import SyncCore
     var last: TakeTime?
     var problems: [String] = []
     for tenth in stride(from: Int64(-5), through: (length + 20_000) / 100, by: 1) {
-      let time = TakeTime(now: Self.pressedAt + tenth * 100, pressedAt: Self.pressedAt, mustEndBy: mustEndBy)
+      let time = TakeTime(now: Self.pressedAt + tenth * 100, since: Self.pressedAt, mustEndBy: mustEndBy)
       if time.seconds < 0 { problems.append("negative at \(tenth)") }
       if let last {
         if last.left && !time.left { problems.append("left turned back to elapsed at \(tenth)") }
@@ -152,13 +152,13 @@ import SyncCore
 
   // The limit or the day's end has fired and the take is still ending: what is left stays at zero and never counts up.
   @Test func pastTheInstantATakeMustEndByTheTimeLeftStaysAtZero() {
-    let shown = [1, 999, 1_000, 15_000, 600_000].map { TakeTime(now: Self.mustEndBy + Int64($0), pressedAt: Self.pressedAt, mustEndBy: Self.mustEndBy) }
+    let shown = [1, 999, 1_000, 15_000, 600_000].map { TakeTime(now: Self.mustEndBy + Int64($0), since: Self.pressedAt, mustEndBy: Self.mustEndBy) }
     #expect(shown.map(\.shown) == Array(repeating: "0:00 left", count: 5))
     #expect(shown.map(\.spoken) == Array(repeating: "0 seconds left", count: 5))
   }
 
   @Test func aTakeThatMustEndWithinAMinuteOfItsPressCountsDownFromThePress() {
-    let time = TakeTime(now: Self.pressedAt, pressedAt: Self.pressedAt, mustEndBy: Self.pressedAt + 45_000)
+    let time = TakeTime(now: Self.pressedAt, since: Self.pressedAt, mustEndBy: Self.pressedAt + 45_000)
     #expect(time.seconds == 45 && time.left)
   }
 }

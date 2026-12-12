@@ -227,10 +227,10 @@ public struct Take: Sendable, LengthsOnly {
   }
 
   // A quick open that §4's check has not answered.
-  var awaitsCheck: Bool { quick && sessions.isEmpty && phase != .ended }
+  public var awaitsCheck: Bool { quick && sessions.isEmpty && phase != .ended }
 
   // Whether its first session has said `started`: until then nothing it captured has reached the service.
-  var hasStarted: Bool { sessions.first?.started == true }
+  public var hasStarted: Bool { sessions.first?.started == true }
 
   // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before its day's end where that comes first.
   public var mustEndBy: Int64 { min(pressedAt + Self.takeMax, dayEndsAt - Self.endWait) }
