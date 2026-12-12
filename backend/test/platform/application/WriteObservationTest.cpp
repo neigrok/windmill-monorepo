@@ -447,7 +447,7 @@ TEST(WriteObservation_the_requests_info_line_carries_the_tallies_of_its_writes_t
   std::vector<std::string> told;
   for (const wm::WriteCompletion& line : recording.lines)
     told.push_back(line.operation + " " + line.outcome + " " + (line.metadata.contains("openers_deleted") ? line.metadata.at("openers_deleted") : "-"));
-  CHECK(told == (std::vector<std::string>{"sync.admit ok 2-5", "sync.admit ok 2-5", "sync.admit scope-dead over-20",
+  CHECK(told == (std::vector<std::string>{"sync.admit ok 2-5", "sync.admit ok 2-5", "sync.admit scope-dead -",
                                           "mcp.roadmap_delete_tree ok 2-5"}));
   CHECK_EQ(recording.lines.back().severity, wm::WriteSeverity::info);
 }

@@ -223,11 +223,13 @@ void WriteObservation::finish(std::string outcome) {
   if (failed_ || completion_.outcome == "failed") completion_.severity = WriteSeverity::error;
   else if (succeeded_ || completion_.outcome == "ok" || completion_.outcome == "unchanged" || completion_.outcome == "stopped")
     completion_.severity = state_->infoOwner == serial_ && !state_->infoEmitted.exchange(true) ? WriteSeverity::info : WriteSeverity::debug;
-  std::map<std::string, std::uint64_t> carried = tally_;
+  std::map<std::string, std::uint64_t> carried;
   {
     std::lock_guard lock(state_->tallyMutex);
-    if (completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug)
+    if (completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug) {
       for (const auto& [key, count] : tally_) state_->tally[key] += count;
+      carried = tally_;
+    }
     if (state_->infoOwner == serial_) carried = state_->tally;
   }
   for (const auto& [key, count] : carried) countBucket(key, count);

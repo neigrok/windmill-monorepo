@@ -113,9 +113,9 @@ public:
   // `key` on the line holds `count` as a bounded label, never the count itself: `0`, `1`, `2-5`, `6-20` or `over-20`,
   // the clients' event buckets in the line's alphabet.
   void countBucket(const std::string& key, std::uint64_t count);
-  // Adds `count` under `key` to this write's tally, which its line carries as a count bucket. A write that succeeds adds
-  // its tally to its request's, and the line that owns the request's INFO carries the request's whole tally, so a count
-  // met beneath the door reaches the one line production keeps.
+  // Adds `count` under `key` to this write's tally. A write that succeeds carries its tally on its line as count buckets
+  // and adds it to its request's, and the line that owns the request's INFO carries the request's whole tally, so a count
+  // met beneath the door reaches the one line production keeps; a refused or failed write's tally is dropped.
   void tally(const std::string& key, std::uint64_t count) { tally_[key] += count; }
   void failureOperation(std::string operation) { failureOperation_ = std::move(operation); }
   void skip();

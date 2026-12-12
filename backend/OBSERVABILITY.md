@@ -80,10 +80,11 @@ code with no Issue; the movement and the reason stay in the result detail, off t
 refusal by a bounded `rule` from its own allowlist (`labelCurrentWrite`): gym's refusal of a Coach message whose `calls`
 or `receipt` break their shapes completes `invalid` with `rule` `coach-message-shape`, and no part of the message
 reaches the line; a set or target whose load a write enters past ±2,000 kg completes `invalid` with `rule` `load-bound`,
-and the load stays off the line. A consequence beneath the door may count what it did (`labelCurrentWriteCount`): the
-nested line that counted carries its own count as a bucket (`1`, `2-5`, `6-20` or `over-20`), and the request's INFO
-line — the MCP tool's, `sync.push`, the fork route's — carries the counts of every nested write of the request that
-succeeded, summed, in the same buckets, so the count reaches the line production keeps. A roadmap's death that deletes
+and the load stays off the line. A consequence beneath the door may count what it did (`labelCurrentWriteCount`): a
+nested write that succeeds carries its own count on its line as a bucket (`1`, `2-5`, `6-20` or `over-20`), a refused or
+failed one carries none, and the request's INFO line — the MCP tool's, `sync.push`, the fork route's — carries the
+counts of every nested write of the request that succeeded, summed, in the same buckets, so the count reaches the line
+production keeps. A roadmap's death that deletes
 the steps of the owner's other roadmaps whose pointer opened it counts `openers_deleted`, how many, and never a roadmap
 or a step. `Heartbeat` and `MailSweep` cover scheduled work
 and mail slots. A tool process writes its structured logs to stderr and keeps stdout for what it answers. Every composition root stops its heartbeat, worker and vendor producers before draining logs and
