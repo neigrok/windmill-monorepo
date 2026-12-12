@@ -98,15 +98,19 @@ struct OpenedPrimary: View {
   let row: RoadmapModel.Row
   let opening: RoadmapModel.Opened
 
+  init?(roadmap: RoadmapModel, row: RoadmapModel.Row, opening: RoadmapModel.Opened) {
+    guard !opening.leads || roadmap.goesIn(to: opening) else { return nil }
+    self.roadmap = roadmap
+    self.row = row
+    self.opening = opening
+  }
+
   var body: some View {
-    if !opening.leads || roadmap.goesIn(to: opening) {
-      Button {
-        if opening.leads { roadmap.goIn(row, by: .foot) } else { roadmap.path.append(.attach(to: row.id)) }
-      } label: {
-        Text(opening.primary).frame(maxWidth: .infinity)
-      }.buttonStyle(RoomPrimaryStyle(room: .roadmap)).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
-        .accessibilityIdentifier("roadmap-open-roadmap")
-    }
+    Button {
+      if opening.leads { roadmap.goIn(row, by: .foot) } else { roadmap.path.append(.attach(to: row.id)) }
+    } label: {
+      Text(opening.primary).frame(maxWidth: .infinity)
+    }.buttonStyle(RoomPrimaryStyle(room: .roadmap)).accessibilityIdentifier("roadmap-open-roadmap")
   }
 }
 
