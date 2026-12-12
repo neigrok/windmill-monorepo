@@ -13,6 +13,14 @@ use crate::names::EntryName;
 pub enum Runner {
     Constants,
     Jcs,
+    StampCodec,
+    StampOrder,
+    Hlc,
+    DeriveIds,
+    RegistryRefusals,
+    RegistryIds,
+    RegistryReferences,
+    IdentitySeeded,
 }
 
 impl Runner {
@@ -20,6 +28,14 @@ impl Runner {
         let answers = match self {
             Self::Constants => families::constants::answers(),
             Self::Jcs => families::jcs::answers(file)?,
+            Self::StampCodec => families::stamp::codec(file)?,
+            Self::StampOrder => families::stamp::order(file)?,
+            Self::Hlc => families::hlc::operations(file)?,
+            Self::DeriveIds => families::derive::ids(file)?,
+            Self::RegistryRefusals => families::registry::refusals(file)?,
+            Self::RegistryIds => families::registry::ids(file)?,
+            Self::RegistryReferences => families::registry::references(file)?,
+            Self::IdentitySeeded => families::identity::seeded(file)?,
         };
 
         Ok(Run::new(answers))

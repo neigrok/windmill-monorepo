@@ -26,7 +26,6 @@ impl Standing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
-    StampsRegistry,
     JoinDigest,
     Admission,
     CommandsCalls,
@@ -35,7 +34,7 @@ pub enum Node {
 }
 
 pub const LEDGER: Ledger = {
-    use Node::{Admission, CommandsCalls, DoorsLive, JoinDigest, PushPullHello, StampsRegistry};
+    use Node::{Admission, CommandsCalls, DoorsLive, JoinDigest, PushPullHello};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
@@ -65,8 +64,8 @@ pub const LEDGER: Ledger = {
         ("commit/supersede.json", Client),
         ("commit/throws.json", Client),
         ("constants.json", Claimed(Runner::Constants)),
-        ("derive/bounded.json", Pending(StampsRegistry)),
-        ("derive/slug.json", Pending(StampsRegistry)),
+        ("derive/bounded.json", Claimed(Runner::DeriveIds)),
+        ("derive/slug.json", Claimed(Runner::DeriveIds)),
         ("digest/row.json", Pending(JoinDigest)),
         ("digest/scope.json", Pending(JoinDigest)),
         ("envelope/credentials.json", Pending(DoorsLive)),
@@ -74,12 +73,12 @@ pub const LEDGER: Ledger = {
         ("fracindex/drop.json", Client),
         ("gym/admit.json", Product),
         ("hlc/jump.json", Client),
-        ("hlc/observe.json", Pending(StampsRegistry)),
+        ("hlc/observe.json", Claimed(Runner::Hlc)),
         ("hlc/offset.json", Client),
-        ("hlc/tick.json", Pending(StampsRegistry)),
+        ("hlc/tick.json", Claimed(Runner::Hlc)),
         ("hold/release.json", Client),
         ("hold/undo.json", Client),
-        ("identity/seeded.json", Pending(StampsRegistry)),
+        ("identity/seeded.json", Claimed(Runner::IdentitySeeded)),
         ("identity/table.json", Pending(Admission)),
         ("jcs/values.json", Claimed(Runner::Jcs)),
         ("join/born.json", Pending(JoinDigest)),
@@ -118,13 +117,16 @@ pub const LEDGER: Ledger = {
         ("refusal/pull-faults.json", Client),
         ("refusal/restamp.json", Client),
         ("refusal/transport.json", Client),
-        ("registry/ids.json", Pending(StampsRegistry)),
-        ("registry/references.json", Pending(StampsRegistry)),
-        ("registry/refusals.json", Pending(StampsRegistry)),
+        ("registry/ids.json", Claimed(Runner::RegistryIds)),
+        (
+            "registry/references.json",
+            Claimed(Runner::RegistryReferences),
+        ),
+        ("registry/refusals.json", Claimed(Runner::RegistryRefusals)),
         ("roadmap/admit.json", Product),
         ("roadmap/client.json", Client),
-        ("stamp/codec.json", Pending(StampsRegistry)),
-        ("stamp/order.json", Pending(StampsRegistry)),
+        ("stamp/codec.json", Claimed(Runner::StampCodec)),
+        ("stamp/order.json", Claimed(Runner::StampOrder)),
         ("text/diff3.json", Pending(JoinDigest)),
         ("text/merge.json", Pending(JoinDigest)),
         ("text/script.json", Pending(JoinDigest)),
@@ -242,7 +244,7 @@ mod tests {
             ("shared/one.json", Standing::Claimed(Runner::Jcs)),
             ("shared/two.json", Standing::Pending(Node::JoinDigest)),
             ("shared/two.json", Standing::Client),
-            ("shared/gone.json", Standing::Pending(Node::StampsRegistry)),
+            ("shared/gone.json", Standing::Pending(Node::JoinDigest)),
             ("devices/one.json", Standing::Pending(Node::Admission)),
             ("served/one.json", Standing::Client),
             ("loose/one.json", Standing::Client),

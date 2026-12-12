@@ -22,9 +22,46 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `Canonical::compare_record_ids` is the bytewise order records take by their ids.
   - `limits`: every constant `constants.json` holds, with durations as `std::time::Duration`, sizes as
     `ByteCount` and counts as `usize`, and the library's own bounds. A duration drops the corpus
-    name's `_MS` or `_DAYS`, since its type carries the unit.
-  - `errors`: every error the crate answers, `NumberError`, `LiteralError`, `JsonError` and
-    `CanonicalError`, each worded from the byte offset or value that caused it.
+    name's `_MS` or `_DAYS`, since its type carries the unit. A bound of one rule lives on the type
+    that keeps it instead, as an associated const (`Actor::MAX_BYTES`, `Pattern::MAX_STEPS`,
+    `DeriveRule::BASE_MAX_CHARS`, `TypeId::MAX_COUNT`, `ReplicaId::LENGTH`). 2^53 - 1 is
+    `Number::MAX_SAFE_INTEGER`, and as an unsigned count `Number::MAX_SAFE_COUNT`.
+  - `stamp` and `clock`: a `Stamp` parses once from its wire text (D-1) and orders by ms, counter and
+    the actor's bytes; its `Actor` is inline, 1 to 64 printable ASCII bytes. `Stamp::new` holds the
+    one 2^53 rule. `Hlc` is a pure value holding the last stamp it issued or observed; `tick` takes the
+    physical time as its argument (§10.3), builds the next stamp through `Stamp::new`, and on a refusal
+    names the physical time or the clock that would pass 2^53 ms.
+  - `id`: `RecordId`, a string or tuple id held as its JCS and ordered by those bytes; `RecordKey`; the
+    principals and request ids of §9.1 (`AccountId`, `ReplicaId`, `RequestId`); `ScopeRef` and the
+    `ScopeKey` it resolves to for the served account; D-26's `DeriveRule`, D-8's `SeededId` and
+    `MintRecipe`; and the `TypeId`, `FieldId`, `CommandId` and `ProductId` a registry interns, each
+    bounded by its `MAX_COUNT`.
+  - `declarations`: the registry of §2.4. `Registry::load` reads a registry document strictly: an
+    undeclared member, a name declared twice and every rule of the reference's `registry.js` and
+    `references.js` refuse it with a `RegistryError` naming the declaration and the rule. Every object
+    of declarations is read as a map in the bytewise order of its names, and products, types, fields
+    and commands are interned by their rank in those maps, so an id's order is its name's; each
+    declaration carries the id it got, and past an id's `MAX_COUNT` there are no names to load. A type
+    holds its own fields, which take consecutive field ids, and its identity holds the ids it accepts.
+    The refusals are the reference's and the schema's, never more: every member is read for its shape,
+    and one another identity or kind uses is otherwise ignored, as the reference ignores it. The
+    commands each kind of scope runs before a pull are found once, at load.
+    Its files: `reader` (the strict member reader), `names` (the name grammars and the interning of
+    names to ids), `pattern` (§2.4's portable patterns, compiled once to a bounded Pike machine whose
+    matcher steps in buffers it owns), `domain` (domains, bounds and quanta), `types` (types, their
+    scopes, origins and dead rows), `identity` (D-8's identities, id rules and id spaces), `fields`
+    (fields, their kinds and writers), `commands`, `products` (products, codes, devices and surfaces),
+    `leaves` (E-8's typed references, compiled once) and `values` (ids, field values and arguments
+    against the declarations).
+  - `composition`: `Composition::load` reads a `composition.json` and the registries it lists, checks
+    them as the reference's `composition.js` does, and loads them joined under the composition's name.
+    It reads no file past `Composition::MAX_FILE_BYTES`.
+  - `errors`: every error the crate answers, one variant per decision, each worded from the values
+    that decided it: `NumberError`, `LiteralError`, `JsonError` and `CanonicalError`; `StampError` and
+    `IdError`; `PatternError`, `RegistryError` and `ValueError`; and `CompositionError`. They are plain
+    data: the module imports no declaration or stamp, and a bound a refusal names travels in the
+    refusal. A value an error found prints through `FoundText`: whole up to 40 bytes of JCS, past that
+    by its kind.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
   - claimed by a runner of this crate;
@@ -44,19 +81,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
   answer with the file's `expect` by JCS. The test fails on a corpus file with no standing, a standing
   for a file that is gone, a file the role table gives no single role, a standing outside its file's
   role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
-  `constants.json` and `jcs/`.
+  `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/` and
+  `identity/seeded.json`. Its tests also load every `composition.json` under `packages/api-contract`
+  through the registries each lists.
 
 ## Crates
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`; stamps, ids, the registry, joins, text, digest, rows and cursors to come |
+| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`; joins, text, digest, rows and cursors to come |
 | `sync_server` | to come |
 | `sync_postgres` | to come |
 | `sync_http` | to come |
 | `sync_memory` | to come |
 | `sync_probe` | to come |
-| `sync_conformance` | built: the ledger and the `constants` and `jcs` runners |
+| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry` and `identity` runners |
 
 ## Dependency rule
 

@@ -1,0 +1,211 @@
+use std::fmt;
+
+use crate::errors::{DecimalError, StampError};
+use crate::number::{self, Number};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Stamp {
+    ms: u64,
+    counter: u32,
+    actor: Actor,
+}
+
+impl Stamp {
+    pub const UNSET: Self = Self {
+        ms: 0,
+        counter: 0,
+        actor: Actor::EMPTY,
+    };
+
+    pub fn new(ms: u64, counter: u32, actor: Actor) -> Result<Self, StampError> {
+        if ms > Number::MAX_SAFE_COUNT {
+            return Err(StampError::MsBeyondSafe {
+                ms: ms.to_string().into(),
+            });
+        }
+
+        Ok(Self { ms, counter, actor })
+    }
+
+    pub fn parse(text: &str) -> Result<Self, StampError> {
+        if text == "0:0:" {
+            return Ok(Self::UNSET);
+        }
+
+        let mut parts = text.splitn(3, ':');
+        let ms_text = parts.next().unwrap_or_default();
+        let Some(counter_text) = parts.next() else {
+            return Err(StampError::Colons(text.into()));
+        };
+        let Some(actor_text) = parts.next() else {
+            return Err(StampError::Colons(text.into()));
+        };
+
+        let ms = match number::plain_decimal(ms_text) {
+            Ok(ms) => ms,
+            Err(DecimalError::NotPlainDecimal) => {
+                return Err(StampError::MsNotDecimal(text.into()));
+            }
+            Err(DecimalError::BeyondU64) => {
+                return Err(StampError::MsBeyondSafe { ms: ms_text.into() });
+            }
+        };
+        let counter = match number::plain_decimal(counter_text).map(u32::try_from) {
+            Ok(Ok(counter)) => counter,
+            Err(DecimalError::NotPlainDecimal) => {
+                return Err(StampError::CounterNotDecimal(text.into()));
+            }
+            Err(DecimalError::BeyondU64) | Ok(Err(_)) => {
+                let counter = counter_text.into();
+                return Err(StampError::CounterBeyond { counter });
+            }
+        };
+        let actor = Actor::new(actor_text).map_err(|_| StampError::Actor {
+            text: text.into(),
+            max_bytes: Actor::MAX_BYTES,
+        })?;
+
+        Self::new(ms, counter, actor)
+    }
+
+    pub fn ms(&self) -> u64 {
+        self.ms
+    }
+
+    pub fn counter(&self) -> u32 {
+        self.counter
+    }
+
+    pub fn actor(&self) -> &Actor {
+        &self.actor
+    }
+
+    pub fn is_unset(&self) -> bool {
+        *self == Self::UNSET
+    }
+
+    // The same position in time, stamped by another actor.
+    pub fn with_actor(self, actor: Actor) -> Self {
+        Self { actor, ..self }
+    }
+}
+
+impl fmt::Display for Stamp {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{}:{}:{}",
+            self.ms,
+            self.counter,
+            self.actor.as_str()
+        )
+    }
+}
+
+// Bytes past the length stay zero and an actor holds no zero byte, so the derived order is bytewise.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Actor {
+    bytes: [u8; Actor::MAX_BYTES],
+    length: u8,
+}
+
+impl Actor {
+    pub const MAX_BYTES: usize = 64;
+
+    const EMPTY: Self = Self {
+        bytes: [0; Self::MAX_BYTES],
+        length: 0,
+    };
+
+    pub fn new(text: &str) -> Result<Self, StampError> {
+        let printable = text.bytes().all(|byte| matches!(byte, 0x20..=0x7e));
+        if text.is_empty() || text.len() > Self::MAX_BYTES || !printable {
+            return Err(StampError::Actor {
+                text: text.into(),
+                max_bytes: Self::MAX_BYTES,
+            });
+        }
+
+        let mut bytes = [0; Self::MAX_BYTES];
+        bytes[..text.len()].copy_from_slice(text.as_bytes());
+
+        Ok(Self {
+            bytes,
+            length: text.len() as u8,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        let bytes = &self.bytes[..usize::from(self.length)];
+        match std::str::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(_) => unreachable!("an actor holds printable ASCII only"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stamp_orders_by_ms_then_counter_then_actor_bytes() {
+        let mut stamps = [
+            "5:1:srv", "5:1:Srv", "0:0:", "5:10:a", "5:9:a", "5:1:ab", "0:0:!",
+        ]
+        .map(|text| Stamp::parse(text).unwrap());
+
+        stamps.sort();
+
+        let texts = stamps.map(|stamp| stamp.to_string());
+        assert_eq!(
+            texts,
+            [
+                "0:0:", "0:0:!", "5:1:Srv", "5:1:ab", "5:1:srv", "5:9:a", "5:10:a"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stamp_is_built_only_below_two_to_the_fifty_three_milliseconds() {
+        let actor = Actor::new("r_aaaaaaaaaaaa").unwrap();
+
+        let built = [9_007_199_254_740_991, 9_007_199_254_740_992]
+            .map(|ms| Stamp::new(ms, 0, actor).map(|stamp| stamp.to_string()));
+
+        assert_eq!(
+            built,
+            [
+                Ok("9007199254740991:0:r_aaaaaaaaaaaa".to_string()),
+                Err(StampError::MsBeyondSafe {
+                    ms: "9007199254740992".into()
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn each_refusal_names_the_part_that_failed() {
+        let refused = [
+            "1:0",
+            "01:0:a",
+            "18446744073709551616:0:a",
+            "1:+1:a",
+            "1:4294967296:a",
+            "5:0:",
+        ]
+        .map(|text| Stamp::parse(text).err().map(|error| error.to_string()));
+
+        assert_eq!(
+            refused,
+            [
+                Some(r#"the stamp "1:0" lacks the two colons of ms:counter:actor"#.into()),
+                Some(r#"the stamp "01:0:a" has an ms that is not plain decimal"#.into()),
+                Some("a stamp's ms of 18446744073709551616 is past 2^53 - 1".into()),
+                Some(r#"the stamp "1:+1:a" has a counter that is not plain decimal"#.into()),
+                Some("a stamp's counter of 4294967296 is past 2^32 - 1".into()),
+                Some(r#""5:0:" holds no actor of 1 to 64 printable ASCII bytes"#.into()),
+            ]
+        );
+    }
+}
