@@ -445,7 +445,7 @@ void AuthApi::googleCallback(const drogon::HttpRequestPtr& req, HttpCallback&& c
       }));
 }
 
-// Apple's native door: the app posts { authorizationCode, name? } and the session comes back as JSON
+// Apple's code door: the app posts { authorizationCode, name? } and the session comes back as JSON
 // for the Keychain (the cookie is set too). The caller's session is read BEFORE the exchange: a
 // provider sign-in taken while already signed in ATTACHES the door to that account, never resolves one.
 void AuthApi::apple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
@@ -474,8 +474,9 @@ void AuthApi::apple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) 
 
   apple_->exchangeCode(
       code, observedHttpCallback(req, [auth = auth_, secure = secureCookies_, scopes = cookieScopes_, name, caller = caller.user, ctx,
-             callback = std::move(callback)](std::optional<ProviderIdentity> identity) mutable {
-        respondApple(*auth, secure, scopes, identity, name, caller, ctx, callback);
+             callback = std::move(callback)](AppleCodeAnswer exchanged) mutable {
+        respondApple(*auth, secure, scopes, exchanged.grant ? exchanged.grant->identity : std::nullopt, name, caller,
+                     ctx, callback);
       }));
 }
 
@@ -494,16 +495,33 @@ void AuthApi::appleNative(const drogon::HttpRequestPtr& req, HttpCallback&& call
   }
   std::string name = json && (*json)["name"].isString() ? (*json)["name"].asString() : "";
   if (name.size() > 200) name.clear();
+  // Optional, and never a reason to refuse: an app that sends none, or one that is not a code, signs in as before.
+  std::string code = json && (*json)["authorizationCode"].isString() ? (*json)["authorizationCode"].asString() : "";
+  if (code.size() > 1024) code.clear();
   const SessionContext ctx = contextOf(req);
   const SentCaller caller = SentCaller::of(req, *auth_, ctx);
   if (caller.refused()) {
     callback(refusedCredentials());
     return;
   }
+  // The identity is the verified token's. Its code, redeemed after, only brings the refresh token Apple granted the
+  // same subject, kept sealed beside the door; a code Apple refuses or leaves unanswered, or one granted to another
+  // subject, keeps none, and the warning says which.
   appleNative_->verify(token, nonce,
-      observedHttpCallback(req, [auth = auth_, secure = secureCookies_, scopes = cookieScopes_, name, caller = caller.user, ctx,
-       callback = std::move(callback)](std::optional<ProviderIdentity> identity) mutable {
-        respondApple(*auth, secure, scopes, identity, name, caller, ctx, callback);
+      observedHttpCallback(req, [req, apple = apple_, code, auth = auth_, secure = secureCookies_, scopes = cookieScopes_,
+       name, caller = caller.user, ctx, callback = std::move(callback)](std::optional<ProviderIdentity> identity) mutable {
+        if (!identity || code.empty() || !apple || !apple->keepsTokens()) {
+          respondApple(*auth, secure, scopes, identity, name, caller, ctx, callback);
+          return;
+        }
+        apple->exchangeCode(code, observedHttpCallback(req, [auth, secure, scopes, name, caller, ctx,
+            identity = *identity, callback = std::move(callback)](AppleCodeAnswer exchanged) mutable {
+          const bool forSubject = exchanged.grant && exchanged.grant->subject == identity.subject;
+          if (forSubject) identity.appleRefreshToken = exchanged.grant->refreshToken;
+          else LOG_WARN << "apple native: the authorization code granted no token for the signed subject, none is kept "
+                        << "(cause=" << (exchanged.grant ? std::string("another-subject") : exchanged.answer) << ")";
+          respondApple(*auth, secure, scopes, identity, name, caller, ctx, callback);
+        }));
       }));
 }
 

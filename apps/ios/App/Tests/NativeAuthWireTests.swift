@@ -102,22 +102,27 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     #expect(try JSONSerialization.jsonObject(with: requests[0].body!) as? [String: String] == ["token": "abc_123", "sessionTransport": "bearer"])
   }
 
-  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearer() async throws {
+  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearerAndSendEachAppleCodeOnce() async throws {
     let success = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"body-session","created":true}"#
     let linked = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"linked-session","appleAttached":true}"#
-    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, "")])
-    guard case .ticket(let ticket) = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", name: "Sam") else { Issue.record("Expected ticket"); return }
+    let returning = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"returning-session"}"#
+    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, ""), (200, returning)])
+    guard case .ticket(let ticket) = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam") else { Issue.record("Expected ticket"); return }
     #expect(ticket.secret == "memory-secret" && ticket.expiresAt == Date(timeIntervalSince1970: 1790000000))
     #expect(try await auth.createApple(ticket: ticket).account == "account")
     let identity = try await auth.verifyCode(email: "sam@example.com", code: "482913", appleTicket: ticket)
     #expect(identity.appleAttached && identity.email == "sam@example.com")
-    guard case .attached = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", name: "Sam", token: identity.token) else { Issue.record("Expected attached"); return }
+    guard case .attached = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam", token: identity.token) else { Issue.record("Expected attached"); return }
     #expect(try await auth.signInMethods(token: identity.token) == [SignInMethod(kind: "email", email: "sam@example.com"), SignInMethod(kind: "apple", email: "relay@privaterelay.appleid.com", relay: true)])
     try await auth.removeApple(token: identity.token)
+    guard case .signedIn = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "fresh-code-secret", name: "Sam") else { Issue.record("Expected signed in"); return }
     let requests = AuthWireProtocol.state.withLock { $0.requests }
-    #expect(requests.map(\.path) == ["/v1/auth/apple/native", "/v1/auth/apple/create", "/v1/auth/verify-code", "/v1/auth/apple/native", "/v1/me", "/v1/me/sign-in-methods/apple"])
-    #expect(requests.map(\.method) == ["POST", "POST", "POST", "POST", "GET", "DELETE"])
-    #expect(requests.map(\.authorization) == [nil, nil, nil, "Bearer linked-session", "Bearer linked-session", "Bearer linked-session"])
+    #expect(requests.map(\.path) == ["/v1/auth/apple/native", "/v1/auth/apple/create", "/v1/auth/verify-code", "/v1/auth/apple/native", "/v1/me", "/v1/me/sign-in-methods/apple", "/v1/auth/apple/native"])
+    #expect(requests.map(\.method) == ["POST", "POST", "POST", "POST", "GET", "DELETE", "POST"])
+    #expect(requests.map(\.authorization) == [nil, nil, nil, "Bearer linked-session", "Bearer linked-session", "Bearer linked-session", nil])
+    #expect(try JSONSerialization.jsonObject(with: requests[0].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "authorizationCode": "code-secret", "name": "Sam"])
+    #expect(try JSONSerialization.jsonObject(with: requests[3].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "name": "Sam"])
+    #expect(try JSONSerialization.jsonObject(with: requests[6].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "authorizationCode": "fresh-code-secret", "name": "Sam"])
     #expect(try JSONSerialization.jsonObject(with: requests[1].body!) as? [String: String] == ["appleTicket": "memory-secret"])
     #expect(try JSONSerialization.jsonObject(with: requests[2].body!) as? [String: String] == ["appleTicket": "memory-secret", "email": "sam@example.com", "code": "482913", "sessionTransport": "bearer"])
     #expect(auth.session.configuration.httpCookieStorage == nil && !auth.session.configuration.httpShouldSetCookies)
@@ -129,7 +134,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let ticket = AppleTicket(secret: "secret-marker", expiresAt: .distantFuture)
     do { _ = try await auth.createApple(ticket: ticket); Issue.record("Accepted expired ticket") }
     catch let failure as AuthRefusal { #expect(failure == .expired) }
-    do { _ = try await auth.apple(identityToken: "secret-marker", nonce: "secret-marker", name: "secret-marker", token: SessionToken("secret-marker")); Issue.record("Accepted taken identity") }
+    do { _ = try await auth.apple(identityToken: "secret-marker", nonce: "secret-marker", authorizationCode: "secret-marker", name: "secret-marker", token: SessionToken("secret-marker")); Issue.record("Accepted taken identity") }
     catch let failure as AuthRefusal { #expect(failure == .identityTaken) }
     do { _ = try await auth.verifyCode(email: "secret-marker", code: "123456", appleTicket: ticket); Issue.record("Accepted code") }
     catch let failure as AuthRefusal { #expect(failure == .wrongCode) }
@@ -161,7 +166,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let model = try LineageFlowTests().fixture(server)
     model.journal.type("Keep this local page"); model.journal.done(); model.sheet = .keep
     let before = server.state.withLock { $0.server.state }
-    await model.authenticateApple { token in try await wire.apple(identityToken: "identity-secret", nonce: "nonce", name: "Sam", token: token) }
+    await model.authenticateApple { token in try await wire.apple(identityToken: "identity-secret", nonce: "nonce", authorizationCode: nil, name: "Sam", token: token) }
     #expect(model.account == nil && model.pendingSignIn == nil && model.signInSession == nil && model.sheet == .keep)
     #expect(model.appleTicket == nil && model.journal.document.body == "Keep this local page" && model.error != nil)
     #expect(try model.runtime!.store.read { try $0.device().meta.pendingSignIn } == nil)
@@ -176,10 +181,10 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
       (200, #"{"appleTicket":"unmatched-ticket","expiresAt":1790000000000}"#)
     ])
     for _ in 0..<2 {
-      guard case .signedIn(let identity) = try await wire.apple(identityToken: "identity", nonce: "nonce", name: "") else { Issue.record("Matched account refused"); return }
+      guard case .signedIn(let identity) = try await wire.apple(identityToken: "identity", nonce: "nonce", authorizationCode: nil, name: "") else { Issue.record("Matched account refused"); return }
       #expect(identity.account == "matched" && identity.token.value == "matched-session")
     }
-    guard case .ticket(let ticket) = try await wire.apple(identityToken: "identity", nonce: "nonce", name: "") else { Issue.record("Unmatched account did not return ticket"); return }
+    guard case .ticket(let ticket) = try await wire.apple(identityToken: "identity", nonce: "nonce", authorizationCode: nil, name: "") else { Issue.record("Unmatched account did not return ticket"); return }
     #expect(ticket.secret == "unmatched-ticket")
   }
 
@@ -208,7 +213,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let replica = try runtime.store.read { try $0.device().activeReplica.meta.replica }
     #expect(model.authPaused && model.accountEmail.isEmpty)
     model.sheet = .you
-    await model.authenticateApple { token in try await wire.apple(identityToken: "identity", nonce: "nonce", name: "", token: token) }
+    await model.authenticateApple { token in try await wire.apple(identityToken: "identity", nonce: "nonce", authorizationCode: nil, name: "", token: token) }
     model.email = "other@example.com"; await model.sendCode(); model.code = "482913"; await model.verifyCode()
     #expect(model.account == owner.account && model.pendingSignIn == nil && model.appleTicket != nil && model.error != nil)
     #expect(server.state.withLock { $0.appleDoors.isEmpty })

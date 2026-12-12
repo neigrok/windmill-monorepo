@@ -112,9 +112,18 @@ enum class Provider { google, apple };
 std::string toString(Provider provider);
 std::optional<Provider> parseProvider(std::string_view raw);
 
+// A secret kept at rest under the server's seal key (adapters/crypto/SecretSeal): `key` names the key it was sealed
+// under, `box` holds the nonce, the ciphertext and the tag as unpadded base64url. Only the seal opens it.
+struct SealedSecret {
+  std::string key;
+  std::string box;
+  bool operator==(const SealedSecret&) const = default;
+};
+
 // `subject` is the provider-issued stable key for this app: it never renders, and it is the only
 // field that may resolve an account on its own. `name` only seeds a new account, never overwrites
-// one.
+// one. `appleRefreshToken` is the refresh token Apple granted for this subject, sealed, kept beside its door so the
+// person's authorization can be revoked when the door goes; none when no authorization code came or none is kept.
 struct ProviderIdentity {
   Provider provider = Provider::google;
   std::string subject;
@@ -122,6 +131,7 @@ struct ProviderIdentity {
   std::string name;
   bool emailVerified = false;
   bool relayEmail = false;  // the provider said so itself (Apple's is_private_email)
+  std::optional<SealedSecret> appleRefreshToken;
 };
 
 // Apple's Hide My Email: tested on the published suffix, behind the provider's own claim.

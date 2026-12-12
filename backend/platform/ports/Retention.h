@@ -7,7 +7,7 @@ namespace wm {
 // How long the database keeps rows nobody owns. A window of zero or less means keep forever.
 // The three windows come from WINDMILL_EVENTS_RETENTION_DAYS, WINDMILL_FEEDBACK_RETENTION_DAYS and
 // WINDMILL_SERVER_ERROR_RETENTION_DAYS. OAuth rows and sign-in credentials carry their own window in
-// the row. User content is never swept from here.
+// the row, and a revoke owed to Apple is given up 30 days after it was owed. User content is never swept from here.
 struct RetentionWindows {
   int eventDays = 180;
   int feedbackDays = 365;
@@ -28,10 +28,11 @@ struct RetentionReport {
   int signInLinks = 0;
   int appleTickets = 0;
   int accountClosures = 0;
+  int appleRevokes = 0;
 
   int rows() const {
     return events + feedback + serverErrors + oauthCodes + oauthTokens + oauthClients + signInLinks +
-           appleTickets + accountClosures;
+           appleTickets + accountClosures + appleRevokes;
   }
 };
 

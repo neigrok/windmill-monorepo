@@ -389,7 +389,7 @@ resolves to `http://localhost:8088` outside a production build. Run the server o
 
 ```sh
 cmake --build build -j8
-ctest --test-dir build --output-on-failure       # five C++ suites and fourteen script checks
+ctest --test-dir build --output-on-failure       # five C++ suites and fifteen script checks
 ctest --test-dir build -V                        # …and their summary lines
 ```
 
@@ -416,7 +416,11 @@ after the signal and its log. `retired_routes` runs only under `WM_PG_TEST`: it 
 routes the move keeps, with a body none can parse: each of the former, signed out and signed in, answers 410
 `client-update-required` with the CORS headers an allow-listed origin reads, logged once under its static operation in a
 line that names no tree, session or body, and none of the kept routes answers 410. It asks the backend's AI allowance
-read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
+read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN completion and one WARN access line.
+`apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
+at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
+`DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries
+a value. `subtree_inventory` checks the subtree inventory tool's refusals; under `WM_PG_TEST` it builds
 databases of its own beside `DATABASE_URL`'s, which the role must be allowed to create, and checks the
 counts the tool prints, that they name no roadmap or account, that the tool writes nothing, and that it fails saying so
 when stdout takes nothing. `roadmap_seed_demo` checks the demo seeder's refusals; under `WM_PG_TEST`
@@ -444,7 +448,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|apple_settings)$' -V
 ```
 
 `period_grants` follows feed pages into `period_grants`, drives the grant sweep through
@@ -519,7 +523,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes` and `server_stop` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

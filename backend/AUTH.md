@@ -234,17 +234,21 @@ keyed to them, other people's progress on those trees included (the overlays oth
 trees are gone, so no reader is served one and no fork copies one. The delete of the `users` row,
 here or when an empty account is folded into another, records the unbind the account owes the
 subscription service through a trigger, and the subscriptions share wakes the service's sweep once the
-erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). Four kinds of row stay:
-`ai_installation_accounts` keeps the account's id, with no address or content, so an installation stays bound to the
-account that signed in on it (`platform/ai_installations/`); pending sign-in credentials belong to the address and go
-at their expiry; account-closure receipts retain their narrow result until their 35-day expiry; the
-owed unbind keeps the id alone until the subscription service takes it.
-The retention sweep collects both expiring kinds. `PgAuthRepositoryTest` inventories every table
-with an account-shaped column and fails on unexpected survivors.
+erasure commits ([subscriptions.md](../docs/foundation/subscriptions.md) §6.4). The delete of an Apple door that
+holds a refresh token records the revoke it owes Apple the same way ([Apple's tokens](#apples-tokens)). Five kinds of
+row stay: `ai_installation_accounts` keeps the account's id, with no address or content, so an installation stays
+bound to the account that signed in on it (`platform/ai_installations/`); pending sign-in credentials belong to the
+address and go at their expiry; account-closure receipts retain their narrow result until their 35-day expiry; the
+owed unbind keeps the id alone until the subscription service takes it; the owed Apple revoke keeps the sealed token
+alone, no id, until Apple takes it or 30 days pass.
+The retention sweep collects both expiring kinds, and the owed Apple revokes 30 days old. `PgAuthRepositoryTest`
+inventories every table with an account-shaped column and fails on unexpected survivors.
 
 Erasure reaches this database only. Events already forwarded to Amplitude, Sentry's issues and
 logs, Resend's delivery records and database backups keep what they hold until their own retention
-ends.
+ends. At Apple it revokes the refresh token the account's Apple door holds; an account whose door holds none revokes
+nothing, and Windmill stays authorized in that person's Apple Account until they stop it there
+([Apple's tokens](#apples-tokens)).
 
 ### `POST /v1/auth/apple` — the authorization-code door
 
@@ -258,7 +262,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
-| Apple refused, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
+| Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
 `session` is the same secret as the cookie, returned in the body so a native client can keep it and
@@ -271,10 +275,20 @@ subject, email, relay flag and once-only name. A ticket alone authenticates no r
 
 This route exists only with `APPLE_NATIVE_ENABLED=1` and a nonempty `APPLE_CLIENT_ID`; otherwise it
 is an ordinary `404`. Request
-`{ "identityToken": "<ASAuthorizationAppleIDCredential.identityToken as UTF-8>", "nonce": "<raw nonce>", "name": "Sam Gold" }`.
+`{ "identityToken": "<ASAuthorizationAppleIDCredential.identityToken as UTF-8>", "nonce": "<raw nonce>", "authorizationCode": "<ASAuthorizationAppleIDCredential.authorizationCode as UTF-8>", "name": "Sam Gold" }`.
 Before authorization, generate a fresh cryptographically random nonce, retain it for this attempt,
 and set `ASAuthorizationAppleIDRequest.nonce` to its lowercase SHA-256 hex digest. Post the original
 nonce here. `name` is optional and seeds a new account only.
+
+`authorizationCode` is optional and never a reason to refuse. Where the server keeps Apple's tokens, it redeems the
+code at Apple's token endpoint once the identity token verifies, and the refresh token Apple grants the same subject
+travels with the identity, sealed: onto the door, or onto the Apple ticket until the person answers it
+([Apple's tokens](#apples-tokens)). A code that is absent, not a string, longer than 1024 bytes, refused by Apple,
+unanswered within 3 s or granted to another subject keeps nothing, and the sign-in answers as it would without one.
+Apple's keys and its token endpoint each have 3 s, so a sign-in's two calls to Apple stay inside the 8 s the app waits.
+Apple redeems a code once, so the app sends each code once: a sign-in it replays after a paused session, once the
+person has confirmed the account by email, carries no code, and the token the first redemption sealed onto the Apple
+ticket follows it to the door it attaches.
 
 The server fetches Apple's signing keys from `https://appleid.apple.com/auth/keys` over HTTPS and
 verifies the RS256 signature and key id, issuer, bundle-id audience, expiry, issue time, optional
@@ -328,7 +342,8 @@ The optional `appleTicket` carries the Apple sign-in into email proof. The order
 
 Requires the caller's session cookie or Bearer credential. Deletes only the caller's Apple
 bindings and answers `204`, or `404` if none exist; signed out answers `401`. The account, email
-door, other providers and sessions remain. Removing Apple does not close an account.
+door, other providers and sessions remain. Removing Apple does not close an account. A removed door that held a
+refresh token owes Apple its revoke ([Apple's tokens](#apples-tokens)).
 
 ### `POST /v1/auth/link` — fold this account into the one the link names
 
@@ -375,6 +390,8 @@ create table if not exists user_identities (
   email_at_link text not null default '',   -- what the provider said when we linked; never re-read
   relay         boolean not null default false,
   created_at    timestamptz not null default now(),
+  refresh_token_sealed text,                -- Apple's refresh token, sealed; both or neither
+  seal_key      text,                       -- the id of the key that sealed it
   primary key (provider, subject)
 );
 create index if not exists user_identities_user on user_identities (user_id);
@@ -388,6 +405,45 @@ resolves to the same user.
 Apple's Hide My Email returns `<opaque>@privaterelay.appleid.com`. The name arrives exactly once,
 on the first authorization; the email remains in subsequent identity tokens. A subject-only
 identity resolves only an already-bound door.
+
+### Apple's tokens
+
+With the Sign in with Apple key (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY`) and `APPLE_TOKEN_SEAL_KEY` both
+set, the server keeps the refresh token Apple grants when it redeems an authorization code, at either Apple door, so it
+can revoke it later. It is kept only sealed — AES-256-GCM under the seal key, named by the key's id — in the door's
+`user_identities` row, or in an Apple ticket until the ticket is spent, when the ticket drops it; an expired ticket's
+goes with the ticket. A sign-in a ticket held may end instead on a door attached to a signed-in account: once the door
+is bound, the attach spends every ticket of the subject, and a door that holds no token takes the newest live one's, so
+the code that ticket redeemed is never sent to Apple again. A door that holds a token keeps its own, which may be sealed
+under a newer key than a ticket's. The bind and the spend are two transactions, the bind first: a refused attach leaves
+the tickets live, and a crash between the two leaves the door bound without the ticket's token and the tickets live
+until they lapse with theirs. A sign-in that brings a newer token replaces the one kept, which is not revoked:
+Apple revokes a whole authorization at once ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)),
+the newer token's included.
+
+Every delete of an Apple door that holds a token — an erasure, `DELETE /v1/me/sign-in-methods/apple` — records the
+revoke it owes Apple in `owed_apple_revokes`, through a trigger in the deleting transaction: the sealed token alone,
+with no account id. A door moved to another account (the resolution ladder below) keeps its token and owes nothing.
+`AppleRevokeSweep` posts the token to Apple's `/auth/revoke` as soon as an erasure commits and every minute after, the
+longest owed first, the wait for each doubling from one minute to at most an hour. Apple's 200 and its
+`invalid_grant`, a token it holds no authorization for, settle it; any other answer, or none, keeps it owed. The
+retention sweep gives up a revoke owed 30 days and deletes its token, whether or not the keys to send it are set. A
+revoke never holds up the erasure or the removal that owes it. Since Apple revokes the whole authorization, a revoke
+that lands late, after the person removed the door or was erased and then signed in with Apple again, ends the new
+authorization too.
+
+An account whose Apple door holds no token — every account that signed in before the server kept them, and every one
+while either key is unset — revokes nothing at erasure, and Windmill stays authorized in that person's Apple Account
+until they stop it there.
+
+With either key unset the server starts, both Apple doors answer as they do without tokens, no token is kept and
+none is revoked; one INFO `apple tokens: kept=no …` line at start says which setting is unset. A key set but malformed —
+a team id or key id that is not ten capital letters and digits, a `.p8` that is not an unencrypted PKCS#8 P-256 key,
+a seal key that is not 32 bytes, or a team id, key id or key set without the other two — refuses to start. The `.p8`
+is read as its file holds it or with its line breaks removed, the form one `.env` line carries. A revoke owed while
+the keys were set waits for them, at most 30 days. A token sealed under a seal key since replaced cannot be opened:
+its revoke stays owed as `unsealable`, should the old key come back, is reported once rather than hourly, since every
+attempt answers alike, and is given up after 30 days.
 
 ### The resolution ladder
 
@@ -543,26 +599,30 @@ its session secret; an insert failure rolls back the binding and revival.
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |
 | `APPLE_TEAM_ID` · `APPLE_KEY_ID` | The team, and the id of the Sign-in-with-Apple key | — |
-| `APPLE_PRIVATE_KEY` | The `.p8` key's PEM contents, used to sign each ES256 client secret | — |
+| `APPLE_PRIVATE_KEY` | The `.p8` key's PEM contents, as is or with its line breaks removed, used to sign each ES256 client secret | — |
+| `APPLE_TOKEN_SEAL_KEY` | 32 random bytes as unpadded base64url, the key Apple's refresh tokens are sealed under ([Apple's tokens](#apples-tokens)) | — |
 
 The authorization-code door stays dark until all four Apple inputs land: `configured()` is false
-and `/v1/auth/apple` answers `404`. The client secret is minted per exchange (ES256, one-hour life)
+and `/v1/auth/apple` answers `404`. A team id, key id or key set without the other two, or any of them malformed,
+refuses to start. The client secret is minted per call to Apple, an exchange or a revoke (ES256, one-hour life),
 rather than stored. The native identity-token door needs the bundle identifier and explicit enable
 flag, plus outbound HTTPS to Apple's key endpoint; it does not need a team key or client secret.
 
 ### Apple sign-in activation
 
-Compose defaults the native enable flag to `0` and the bundle identifier to empty. Deployment's
-environment renderer supplies neither input, so both Apple doors stay off in production.
+Compose defaults the native enable flag to `0` and the bundle identifier to empty.
+[deploy.yml](../.github/workflows/deploy.yml) passes both from the repository variables
+`APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, which mount the native identity-token door wherever
+both are set. It passes no team id, key id, private key or seal key, so the authorization-code door stays dark
+and no Apple token is kept in production.
 
 Native identity-token activation requires the Apple Developer app identifier for the app's actual
 bundle id, the team's signing configuration and `com.apple.developer.applesignin` entitlement.
-Configure `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED=1` only on the intended
-server. The owner must bind these inputs into deployment's environment renderer before enabling
-production; Compose already carries them with off defaults. Authorization-code activation additionally requires the Apple team id, key id
-and `.p8` private key. Its transport must preserve PEM newlines; the current renderer writes
-single-line values. Setting GitHub secrets alone is insufficient because
-[deploy.yml](../.github/workflows/deploy.yml) replaces the server environment.
+Set `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED` to `1`. Authorization-code
+activation additionally requires the Apple team id, key id and `.p8` private key, bound into
+deployment's environment renderer. Its transport must preserve PEM newlines; the current renderer
+writes single-line values. Setting GitHub secrets alone is insufficient because deploy.yml replaces
+the server environment.
 
 Verify first authorization, an existing account and a relay-email account from a signed app.
 Unsigned simulator launches and unit tests cannot verify Apple's flow. Identity resolution and

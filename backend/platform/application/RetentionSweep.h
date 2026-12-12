@@ -24,8 +24,8 @@ public:
   void start() {
     LOG_INFO << "retention: events " << window(windows_.eventDays) << ", feedback "
              << window(windows_.feedbackDays) << ", server errors " << window(windows_.serverErrorDays)
-             << ", expired oauth codes/tokens and sign-in credentials collected, up to " << windows_.batch
-             << " rows per table per pass";
+             << ", expired oauth codes/tokens, sign-in credentials and apple revokes collected, up to "
+             << windows_.batch << " rows per table per pass";
     heartbeat_.start(kFirstTickSeconds, kPeriodSeconds, [this] { run(); });
   }
 
@@ -43,7 +43,11 @@ public:
                << " feedback, " << report.serverErrors << " server errors, " << report.oauthCodes
                << " oauth codes, " << report.oauthTokens << " oauth tokens, " << report.oauthClients
                << " unattached oauth clients, " << report.signInLinks << " sign-in links, "
-               << report.appleTickets << " apple tickets, " << report.accountClosures << " account closure receipts";
+               << report.appleTickets << " apple tickets, " << report.accountClosures << " account closure receipts, "
+               << report.appleRevokes << " apple revokes given up after 30 days owed";
+      if (report.appleRevokes > 0)
+        LOG_WARN << "retention: gave up " << report.appleRevokes
+                 << " apple revokes Apple did not take in 30 days owed, their authorizations left to Apple";
       observation.finish();
       return report;
     } catch (const std::exception& error) {

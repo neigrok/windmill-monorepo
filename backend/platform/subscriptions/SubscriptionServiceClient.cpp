@@ -1,5 +1,6 @@
 #include "platform/subscriptions/SubscriptionServiceClient.h"
 
+#include "platform/adapters/http/VendorCall.h"
 #include "platform/adapters/json/JsonText.h"
 
 #include <drogon/HttpClient.h>
@@ -17,19 +18,6 @@
 namespace wm::subscriptions {
 
 namespace {
-// drogon's transport verdict as a bounded word; it reports an unknown name and a refused connection alike: `unreachable`.
-std::string answerFor(drogon::ReqResult result) {
-  switch (result) {
-    case drogon::ReqResult::Timeout: return "timeout";
-    case drogon::ReqResult::BadServerAddress: return "unreachable";
-    case drogon::ReqResult::BadResponse: return "bad-reply";
-    case drogon::ReqResult::HandshakeError:
-    case drogon::ReqResult::InvalidCertificate:
-    case drogon::ReqResult::EncryptionFailure: return "tls";
-    default: return "network";
-  }
-}
-
 // The host's address now, its first IPv4 where it has one, as the service binds; none when the name does not resolve.
 std::optional<std::string> addressOf(const std::string& host) {
   addrinfo hints{};
@@ -115,7 +103,7 @@ FeedPage SubscriptionServiceClient::page(Seq after, int limit) {
   request->setParameter("limit", std::to_string(limit));
 
   const auto [result, response] = send(request, kTimeoutSeconds);
-  if (result != drogon::ReqResult::Ok) throw FeedUnavailable(answerFor(result));
+  if (result != drogon::ReqResult::Ok) throw FeedUnavailable(unansweredWord(result));
   if (!response) throw FeedUnavailable("bad-reply");
   const int status = static_cast<int>(response->getStatusCode());
   if (status < 200 || status >= 300) throw FeedUnavailable(std::to_string(status));
@@ -135,7 +123,7 @@ ClaimAnswer SubscriptionServiceClient::claim(const UserId& account, const Signed
   request->setBody(dump(claim));
 
   const auto [result, response] = send(request, std::chrono::duration<double>(kClaimAnswerWait).count());
-  if (result != drogon::ReqResult::Ok) throw ClaimUnanswered(answerFor(result));
+  if (result != drogon::ReqResult::Ok) throw ClaimUnanswered(unansweredWord(result));
   if (!response) throw ClaimUnanswered("bad-reply");
   return ClaimAnswer{static_cast<int>(response->getStatusCode()), std::string(response->getBody())};
 }
@@ -146,7 +134,7 @@ UnbindAnswer SubscriptionServiceClient::unbind(const UserId& account) {
   request->setPath(prefix_ + "/internal/v1/accounts/" + account.str());
 
   const auto [result, response] = send(request, kTimeoutSeconds);
-  if (result != drogon::ReqResult::Ok) return UnbindAnswer{false, answerFor(result)};
+  if (result != drogon::ReqResult::Ok) return UnbindAnswer{false, unansweredWord(result)};
   if (!response) return UnbindAnswer{false, "bad-reply"};
   const int status = static_cast<int>(response->getStatusCode());
   return UnbindAnswer{status == 204, std::to_string(status)};

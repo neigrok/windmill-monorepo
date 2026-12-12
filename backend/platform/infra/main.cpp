@@ -38,6 +38,7 @@
 #include "platform/adapters/postgres/PgFeedbackRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
+#include "platform/adapters/postgres/PgOwedAppleRevokes.h"
 #include "products/roadmap/adapters/postgres/PgOgImageRepository.h"
 #include "products/roadmap/adapters/postgres/PgOgVideoRepository.h"
 #include "products/roadmap/adapters/postgres/PgOpLog.h"
@@ -56,6 +57,7 @@
 #include "products/roadmap/application/DoorForks.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
+#include "platform/application/AppleRevokeSweep.h"
 #include "platform/application/ClosedAccountSweep.h"
 #include "platform/application/RetentionSweep.h"
 #include "platform/application/ServerEventResender.h"
@@ -344,9 +346,41 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     lifetime.watch(unbindSweep, owedUnbinds, subscriptionService, systemClock);
   }
 
+  // Sign in with Apple (AUTH.md): the code door and Apple's tokens wait for the Sign in with Apple key, set whole — the
+  // team, the key id and the .p8 key — and the tokens for the seal key too. A key set but malformed refuses to start.
+  const auto setting = [](const char* name) {
+    const char* value = std::getenv(name);
+    return std::string(value ? value : "");
+  };
+  AppleSettings appleSettings{setting("APPLE_CLIENT_ID"), setting("APPLE_TEAM_ID"), setting("APPLE_KEY_ID"),
+                              setting("APPLE_PRIVATE_KEY"), setting("APPLE_TOKEN_SEAL_KEY")};
+#ifdef WM_TEST_CLOCK
+  if (const char* played = std::getenv("WM_TEST_APPLE_ORIGIN")) appleSettings.origin = played;
+#endif
+  std::shared_ptr<AppleOAuthClient> appleClient;
+  try {
+    appleClient = AppleOAuthClient::configure(appleSettings);
+  } catch (const std::invalid_argument& malformed) {
+    std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
+    return 1;
+  }
+  lifetime.watch(appleClient);
+  // With both keys, a sign-in that brings an authorization code keeps Apple's refresh token sealed beside its door, and
+  // every door deleted while holding one owes Apple its revoke: recorded by a trigger in the deleting transaction, tried
+  // once an erasure commits and every minute until Apple takes it. Without them a revoke owed from before waits.
+  std::shared_ptr<AppleRevokeSweep> appleRevokeSweep;
+  if (appleClient->keepsTokens()) {
+    auto owedAppleRevokes = std::make_shared<PgOwedAppleRevokes>(pool);
+    appleRevokeSweep = std::make_shared<AppleRevokeSweep>(*owedAppleRevokes, *appleClient, *systemClock);
+    lifetime.watch(appleRevokeSweep, owedAppleRevokes, appleClient, systemClock);
+  }
+  AccountErasure appleErasure{{}, [appleRevokeSweep](const std::vector<std::string>&) {
+                                if (appleRevokeSweep) appleRevokeSweep->soon();
+                              }};
+
   // Erasing a closed account takes, beside the platform's own rows, every product row that no foreign
   // key to users cascades from. Gym and journal rows all cascade; roadmap's trees do not. Once an erasure commits, the
-  // unbind it owes the subscription service is tried at once.
+  // unbind it owes the subscription service and the revoke it owes Apple are tried at once.
   AccountErasure roadmapErasure = roadmapAccountErasure();
   AccountErasure subscriptionErasure = subscriptions::unbindOnErasure([unbindSweep] {
     if (unbindSweep) {
@@ -357,7 +391,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 "unbind sweep is off while SUBSCRIPTIONS_INTERNAL_URL and SUBSCRIPTIONS_INTERNAL_TOKEN are unset";
   });
   auto authRepo = std::make_shared<PgAuthRepository>(
-      pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure}, oauthRepo, mcpKeyRepo);
+      pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure, appleErasure}, oauthRepo,
+      mcpKeyRepo);
   // The sessions live sync sockets hold: every session AuthService revokes closes its sockets at once.
   auto liveSessions = std::make_shared<LiveSessions>();
   auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
@@ -369,20 +404,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto googleClient = std::make_shared<GoogleOAuthClient>(googleClientId ? googleClientId : "",
                                                           googleClientSecret ? googleClientSecret : "",
                                                           apiBaseUrl + "/v1/auth/google/callback");
-  // Apple sign-in: dark until all four land — the bundle id the app ships, the team, the key id,
-  // and the .p8 key itself as PEM.
-  const char* appleClientId = std::getenv("APPLE_CLIENT_ID");
-  const char* appleTeamId = std::getenv("APPLE_TEAM_ID");
-  const char* appleKeyId = std::getenv("APPLE_KEY_ID");
-  const char* applePrivateKey = std::getenv("APPLE_PRIVATE_KEY");
-  auto appleClient = std::make_shared<AppleOAuthClient>(
-      appleClientId ? appleClientId : "", appleTeamId ? appleTeamId : "", appleKeyId ? appleKeyId : "",
-      applePrivateKey ? applePrivateKey : "");
+  // The native identity-token door: the bundle id the app ships and its flag.
   const char* appleNativeEnabledEnv = std::getenv("APPLE_NATIVE_ENABLED");
   auto appleNativeVerifier = std::make_shared<AppleIdentityTokenVerifier>(
-      appleNativeEnabledEnv && std::string(appleNativeEnabledEnv) == "1", appleClientId ? appleClientId : "");
+      appleNativeEnabledEnv && std::string(appleNativeEnabledEnv) == "1", appleSettings.clientId, appleSettings.origin);
   lifetime.watch(googleClient);
-  lifetime.watch(appleClient);
   lifetime.watch(appleNativeVerifier);
   // The origins allowed to send credentialed (cookie-bearing) requests. The app is always trusted;
   // WINDMILL_ALLOWED_ORIGINS adds more, comma-separated. Anything else gets no CORS grant.
@@ -634,6 +660,13 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto closedAccountSweep = std::make_shared<ClosedAccountSweep>(*authService);
   lifetime.watch(closedAccountSweep, authService, authRepo, systemClock);
   closedAccountSweep->start();
+  if (appleRevokeSweep) {
+    appleRevokeSweep->start();
+  } else {
+    const auto flag = [](const std::string& value) { return value.empty() ? "unset" : "set"; };
+    LOG_INFO << "apple tokens: kept=no client_id=" << flag(appleSettings.clientId)
+             << " sign_in_key=" << flag(appleSettings.teamId) << " seal_key=" << flag(appleSettings.tokenSealKey);
+  }
 
   // MCP runs in this process, so agent edits go through roadmap's door as every other server write does. Tokens are
   // audience-bound to the MCP resource URL, which defaults to this host.

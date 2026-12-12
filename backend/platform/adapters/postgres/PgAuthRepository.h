@@ -62,6 +62,7 @@ public:
       const ProviderIdentity& identity, const UserId& from, const UserId& to) override;
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override;
   std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) override;
+  void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) override;
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& ip,

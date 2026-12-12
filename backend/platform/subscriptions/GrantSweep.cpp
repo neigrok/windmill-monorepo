@@ -100,7 +100,7 @@ bool GrantSweep::deliver(const PeriodGrant& loaded, Attempt& attempt) {
     const int attempts = after ? after->owed->attempts : claimed->owed->attempts + 1;
     LOG_WARN << "subscription grant: a paid period's grant is still owed to the AI service (step=" << std::string(stepName(step))
              << " answer=" << answer.answer << " attempt=" << attempts << ")";
-    stillOwed(attempt, *claimed->owed, answeredAt,
+    stillOwed(attempt, *claimed->owed, answeredAt, pace_,
               {{"step", std::string(stepName(step))}, {"answer", answer.answer}, {"attempt", std::to_string(attempts)}});
     return answered;
   }

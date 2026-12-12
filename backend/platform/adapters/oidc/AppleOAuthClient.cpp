@@ -13,14 +13,18 @@
 #include <openssl/bn.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
+#include <openssl/objects.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
 #include <openssl/sha.h>
 #include <trantor/utils/Logger.h>
 
-#include <chrono>
 #include <array>
+#include <cctype>
+#include <chrono>
 #include <memory>
+#include <set>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -29,6 +33,11 @@ namespace wm {
 namespace {
 constexpr const char* kIssuer = "https://appleid.apple.com";
 constexpr long kSecretLifetimeSeconds = 3600;  // Apple allows six months; an hour is all we need
+// Both Apple doors answer an app's sign-in, which gives up after 8 s without a reply: each call to Apple has 3 s, so the
+// native door's two, its keys and then its code, stay inside 6 s. A revoke runs on the sweep's thread, where no one
+// waits.
+constexpr double kSignInCallSeconds = 3.0;
+constexpr double kRevokeCallSeconds = 10.0;
 
 std::string urlEncode(const std::string& in) {
   static const char* hex = "0123456789ABCDEF";
@@ -53,18 +62,12 @@ std::string base64Url(const std::string& bytes) {
 }
 
 // ECDSA P-256 over SHA-256, in the raw r||s form JWS requires — OpenSSL signs to DER, and the two
-// halves have to be left-padded to 32 bytes each. Empty on any failure, and the exchange that
+// halves have to be left-padded to 32 bytes each. Empty on any failure, and the call that
 // follows refuses rather than sending Apple a secret it will reject.
-std::string es256(const std::string& privateKeyPem, const std::string& message) {
-  const std::unique_ptr<BIO, decltype(&BIO_free)> bio(
-      BIO_new_mem_buf(privateKeyPem.data(), static_cast<int>(privateKeyPem.size())), &BIO_free);
-  if (!bio) return {};
-  const std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> key(
-      PEM_read_bio_PrivateKey(bio.get(), nullptr, nullptr, nullptr), &EVP_PKEY_free);
+std::string es256(EVP_PKEY* key, const std::string& message) {
   if (!key) return {};
-
   const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), &EVP_MD_CTX_free);
-  if (!ctx || EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha256(), nullptr, key.get()) != 1) return {};
+  if (!ctx || EVP_DigestSignInit(ctx.get(), nullptr, EVP_sha256(), nullptr, key) != 1) return {};
   if (EVP_DigestSignUpdate(ctx.get(), message.data(), message.size()) != 1) return {};
 
   std::size_t derLength = 0;
@@ -86,24 +89,92 @@ std::string es256(const std::string& privateKeyPem, const std::string& message) 
   return raw;
 }
 
-// The identity inside an Apple id_token, or nullopt if it's malformed, minted for another client,
-// or carries an unverified address. `sub` is Apple's stable per-app key for this human and the only
-// field allowed to resolve an account on its own.
-std::optional<ProviderIdentity> identityFromIdToken(const std::string& idToken, const std::string& clientId) {
+// The P-256 key a .p8 PEM holds, the PEM as the file holds it or with its line breaks removed, the way one .env line
+// carries it: the base64 between the PKCS#8 armour is wrapped again at 64 characters, as OpenSSL reads it. Null for
+// anything else, an encrypted key included: no passphrase is ever asked for.
+std::shared_ptr<EVP_PKEY> signingKeyFrom(const std::string& pem) {
+  const std::string header = "-----BEGIN PRIVATE KEY-----";
+  const std::string footer = "-----END PRIVATE KEY-----";
+  const std::size_t first = pem.find_first_not_of(" \t\r\n");
+  const std::size_t last = pem.find_last_not_of(" \t\r\n");
+  if (first == std::string::npos) return nullptr;
+  const std::string armoured = pem.substr(first, last - first + 1);
+  if (armoured.size() < header.size() + footer.size() || !armoured.starts_with(header) || !armoured.ends_with(footer))
+    return nullptr;
+
+  std::string base64;
+  for (const char character : armoured.substr(header.size(), armoured.size() - header.size() - footer.size()))
+    if (!std::isspace(static_cast<unsigned char>(character))) base64.push_back(character);
+  std::string wrapped = header + "\n";
+  for (std::size_t at = 0; at < base64.size(); at += 64) wrapped += base64.substr(at, 64) + "\n";
+  wrapped += footer + "\n";
+
+  const std::unique_ptr<BIO, decltype(&BIO_free)> bio(
+      BIO_new_mem_buf(wrapped.data(), static_cast<int>(wrapped.size())), &BIO_free);
+  if (!bio) return nullptr;
+  pem_password_cb* noPassphrase = [](char*, int, int, void*) { return 0; };
+  std::shared_ptr<EVP_PKEY> key(PEM_read_bio_PrivateKey(bio.get(), nullptr, noPassphrase, nullptr), &EVP_PKEY_free);
+  if (!key || EVP_PKEY_base_id(key.get()) != EVP_PKEY_EC) return nullptr;
+  char curve[64] = {};
+  std::size_t curveLength = 0;
+  if (EVP_PKEY_get_group_name(key.get(), curve, sizeof curve, &curveLength) != 1) return nullptr;
+  if (OBJ_sn2nid(curve) != NID_X9_62_prime256v1) return nullptr;
+  return key;
+}
+
+// Apple's identifiers for a team and a key: ten upper-case letters and digits.
+bool appleIdentifier(const std::string& text) {
+  return text.size() == 10 && text.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") == std::string::npos;
+}
+
+// A form POST to one of Apple's /auth endpoints.
+drogon::HttpRequestPtr formPost(const char* path, const std::string& form) {
+  auto req = drogon::HttpRequest::newHttpRequest();
+  req->setMethod(drogon::Post);
+  req->setPath(path);
+  req->setContentTypeString("application/x-www-form-urlencoded");
+  req->setBody(form);
+  return req;
+}
+
+// The `error` of Apple's 400 (ErrorResponse, and RFC 7009's own), or `400` for any other body: a bounded word, never
+// the body.
+std::string appleError(const std::string& body) {
+  static const std::set<std::string> words{"invalid_request", "invalid_client", "invalid_grant", "unauthorized_client",
+                                           "unsupported_grant_type", "invalid_scope", "unsupported_token_type"};
+  const std::optional<Json::Value> error = parseWhole(body);
+  const std::string word = error && error->isObject() ? stringClaim(*error, "error") : "";
+  return words.count(word) ? word : "400";
+}
+
+// Why Apple's reply to a call is no 200, in one bounded word: why no answer came, Apple's error word for a 400, or the
+// status.
+std::string refusalWord(drogon::ReqResult result, const drogon::HttpResponsePtr& response) {
+  if (result != drogon::ReqResult::Ok) return unansweredWord(result);
+  if (!response) return "bad-reply";
+  const int status = static_cast<int>(response->getStatusCode());
+  if (status != 400) return std::to_string(status);
+  return appleError(std::string(response->getBody()));
+}
+
+// What an Apple id_token grants, or nullopt when it is malformed or minted for another client. `sub` is Apple's stable
+// per-app key for this human and the only field allowed to resolve an account on its own; the identity comes with it
+// only when the token carries a verified address.
+std::optional<AppleCodeGrant> grantFrom(const std::string& idToken, const std::string& clientId) {
   const std::optional<Json::Value> claims = idTokenClaims(idToken);
   if (!claims) return std::nullopt;
-
   if (stringClaim(*claims, "aud") != clientId) return std::nullopt;
   if (stringClaim(*claims, "iss") != kIssuer) return std::nullopt;
-  if (!verifiedClaim(*claims, "email_verified")) return std::nullopt;
-
   const std::string subject = stringClaim(*claims, "sub");
-  const std::optional<Email> email = parseEmail(stringClaim(*claims, "email"));
-  if (subject.empty() || !email) return std::nullopt;
+  if (subject.empty()) return std::nullopt;
 
+  AppleCodeGrant grant{subject, std::nullopt, std::nullopt};
+  const std::optional<Email> email = parseEmail(stringClaim(*claims, "email"));
+  if (!email || !verifiedClaim(*claims, "email_verified")) return grant;
   ProviderIdentity identity{Provider::apple, subject, *email, "", true, false};
   identity.relayEmail = verifiedClaim(*claims, "is_private_email");
-  return identity;
+  grant.identity = identity;
+  return grant;
 }
 
 std::string decodeSegment(const std::string& encoded) {
@@ -162,10 +233,32 @@ bool verifiesRs256(const Json::Value& key, const std::string& signingInput, cons
 }
 
 AppleOAuthClient::AppleOAuthClient(std::string clientId, std::string teamId, std::string keyId,
-                                   std::string privateKeyPem)
+                                   std::string privateKeyPem, std::optional<SecretSeal> seal, std::string origin)
     : clientId_(std::move(clientId)), teamId_(std::move(teamId)), keyId_(std::move(keyId)),
-      privateKeyPem_(std::move(privateKeyPem)) {
+      signingKey_(signingKeyFrom(privateKeyPem)), seal_(std::move(seal)), origin_(std::move(origin)) {
   loop_.run();
+}
+
+std::shared_ptr<AppleOAuthClient> AppleOAuthClient::configure(const AppleSettings& settings) {
+  const int keyParts = !settings.teamId.empty() + !settings.keyId.empty() + !settings.privateKey.empty();
+  if (keyParts != 0 && keyParts != 3)
+    throw std::invalid_argument("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are set together or not at all");
+  if (keyParts == 3 && !appleIdentifier(settings.teamId))
+    throw std::invalid_argument("APPLE_TEAM_ID must be the ten-character Apple team identifier");
+  if (keyParts == 3 && !appleIdentifier(settings.keyId))
+    throw std::invalid_argument("APPLE_KEY_ID must be the ten-character identifier of the Sign in with Apple key");
+  if (keyParts == 3 && !signingKeyFrom(settings.privateKey))
+    throw std::invalid_argument("APPLE_PRIVATE_KEY must be the Sign in with Apple key's .p8, a PKCS#8 P-256 key");
+  std::optional<SecretSeal> seal;
+  if (!settings.tokenSealKey.empty()) {
+    try {
+      seal.emplace(settings.tokenSealKey);
+    } catch (const std::invalid_argument&) {
+      throw std::invalid_argument("APPLE_TOKEN_SEAL_KEY must be 32 random bytes as unpadded base64url");
+    }
+  }
+  return std::make_shared<AppleOAuthClient>(settings.clientId, settings.teamId, settings.keyId, settings.privateKey,
+                                            std::move(seal), settings.origin);
 }
 
 std::string AppleOAuthClient::clientSecret() const {
@@ -185,21 +278,20 @@ std::string AppleOAuthClient::clientSecret() const {
 
   const std::string signingInput = base64Url(dump(header)) + "." + base64Url(dump(payload));
 
-  const std::string signature = es256(privateKeyPem_, signingInput);
+  const std::string signature = es256(signingKey_.get(), signingInput);
   if (signature.empty()) return {};
   return signingInput + "." + base64Url(signature);
 }
 
-void AppleOAuthClient::exchangeCode(const std::string& code,
-                                    std::function<void(std::optional<ProviderIdentity>)> done) {
+void AppleOAuthClient::exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done) {
   if (!configured()) {
-    done(std::nullopt);
+    done(AppleCodeAnswer{std::nullopt, "unconfigured"});
     return;
   }
   const std::string secret = clientSecret();
   if (secret.empty()) {
     LOG_ERROR << "Apple client secret could not be signed — check APPLE_PRIVATE_KEY";
-    done(std::nullopt);
+    done(AppleCodeAnswer{std::nullopt, "unsigned"});
     return;
   }
 
@@ -207,36 +299,57 @@ void AppleOAuthClient::exchangeCode(const std::string& code,
   const std::string form = "grant_type=authorization_code&code=" + urlEncode(code) +
                            "&client_id=" + urlEncode(clientId_) + "&client_secret=" + urlEncode(secret);
 
-  auto client = drogon::HttpClient::newHttpClient(kIssuer, loop_.getLoop());
-  auto req = drogon::HttpRequest::newHttpRequest();
-  req->setMethod(drogon::Post);
-  req->setPath("/auth/token");
-  req->setContentTypeString("application/x-www-form-urlencoded");
-  req->setBody(form);
-
+  auto client = drogon::HttpClient::newHttpClient(origin_, loop_.getLoop());
   const std::string clientId = clientId_;
+  const std::optional<SecretSeal> seal = seal_;
   VendorCall call("apple", "exchange");
   client->sendRequest(
-      req,
-      [client, clientId, call, done = std::move(done)](drogon::ReqResult result,
-                                                       const drogon::HttpResponsePtr& resp) mutable {
+      formPost("/auth/token", form),
+      [client, clientId, seal, call, done = std::move(done)](drogon::ReqResult result,
+                                                             const drogon::HttpResponsePtr& resp) mutable {
         if (!call.succeeded(result, resp)) {
-          done(std::nullopt);
+          done(AppleCodeAnswer{std::nullopt, refusalWord(result, resp)});
           return;
         }
-        std::shared_ptr<Json::Value> body = resp->getJsonObject();
-        const std::string idToken = body ? stringClaim(*body, "id_token") : std::string();
-        if (idToken.empty()) {
-          done(std::nullopt);
+
+        const std::optional<Json::Value> body = parseWhole(std::string(resp->getBody()));
+        const bool object = body && body->isObject();
+        std::optional<AppleCodeGrant> grant = object ? grantFrom(stringClaim(*body, "id_token"), clientId) : std::nullopt;
+        if (!grant) {
+          done(AppleCodeAnswer{std::nullopt, "bad-reply"});
           return;
         }
-        done(identityFromIdToken(idToken, clientId));
+
+        const std::string refreshToken = stringClaim(*body, "refresh_token");
+        if (seal && !refreshToken.empty()) grant->refreshToken = seal->seal(refreshToken);
+        if (grant->identity) grant->identity->appleRefreshToken = grant->refreshToken;
+        done(AppleCodeAnswer{std::move(grant), "granted"});
       },
-      10.0);
+      kSignInCallSeconds);
 }
 
-AppleIdentityTokenVerifier::AppleIdentityTokenVerifier(bool enabled, std::string clientId)
-    : enabled_(enabled), clientId_(std::move(clientId)) {
+AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
+  if (!keepsTokens()) return {AppleRevokeOutcome::owed, "unconfigured"};
+  const std::optional<std::string> token = seal_->open(refreshToken);
+  if (!token) return {AppleRevokeOutcome::unsealable, "unsealable"};
+  const std::string secret = clientSecret();
+  if (secret.empty()) return {AppleRevokeOutcome::owed, "unsigned"};
+  const std::string form = "client_id=" + urlEncode(clientId_) + "&client_secret=" + urlEncode(secret) +
+                           "&token=" + urlEncode(*token) + "&token_type_hint=refresh_token";
+
+  auto client = drogon::HttpClient::newHttpClient(origin_, loop_.getLoop());
+  VendorCall call("apple", "revoke");
+  const auto [result, response] = client->sendRequest(formPost("/auth/revoke", form), kRevokeCallSeconds);
+  call.succeeded(result, response);
+  if (result == drogon::ReqResult::Ok && response && response->getStatusCode() == drogon::k200OK)
+    return {AppleRevokeOutcome::settled, "revoked"};
+  const std::string refusal = refusalWord(result, response);
+  if (refusal == "invalid_grant") return {AppleRevokeOutcome::settled, refusal};
+  return {AppleRevokeOutcome::owed, refusal};
+}
+
+AppleIdentityTokenVerifier::AppleIdentityTokenVerifier(bool enabled, std::string clientId, std::string origin)
+    : enabled_(enabled), clientId_(std::move(clientId)), origin_(std::move(origin)) {
   if (configured()) loop_.run();
 }
 
@@ -300,7 +413,7 @@ void AppleIdentityTokenVerifier::verify(const std::string& identityToken, const 
     done(std::nullopt);
     return;
   }
-  auto client = drogon::HttpClient::newHttpClient(kIssuer, loop_.getLoop());
+  auto client = drogon::HttpClient::newHttpClient(origin_, loop_.getLoop());
   auto req = drogon::HttpRequest::newHttpRequest();
   req->setMethod(drogon::Get);
   req->setPath("/auth/keys");
@@ -316,7 +429,7 @@ void AppleIdentityTokenVerifier::verify(const std::string& identityToken, const 
         const UnixMs now = std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::system_clock::now().time_since_epoch()).count();
         done(keys ? verifiedIdentity(identityToken, nonce, clientId, *keys, now) : std::nullopt);
-      }, 10.0);
+      }, kSignInCallSeconds);
 }
 
 }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace wm {
@@ -12,6 +13,13 @@ struct OwedPace {
   std::int64_t longestWaitMs = 3'600'000;     // and never passes an hour
   std::int64_t firstReportAfterMs = 300'000;  // reported once it has been owed five minutes, so a restart raises nothing
   std::int64_t reportEveryMs = 3'600'000;     // then once an hour per delivery owed
+
+  // This pace, but reported the first time alone: for a delivery every attempt will answer alike.
+  OwedPace reportedOnce() const {
+    OwedPace once = *this;
+    once.reportEveryMs = std::numeric_limits<std::int64_t>::max();
+    return once;
+  }
 };
 
 // A delivery owed another service until it takes it: since when, attempts it did not take, the next (none: at once).

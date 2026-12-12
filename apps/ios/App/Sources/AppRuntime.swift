@@ -482,8 +482,14 @@ final class NativeAuth {
                               body: ["token": token, "sessionTransport": "bearer"]) { try self.identity($0) }
   }
 
-  func apple(identityToken: String, nonce: String, name: String, token: SessionToken? = nil) async throws -> AppleAuthResponse {
-    return try await exchange("v1/auth/apple/native", operation: "auth_apple", body: ["identityToken": identityToken, "nonce": nonce, "name": name], token: token) { try self.appleResponse($0, attaching: token != nil) }
+  // Apple redeems an authorization code once: a sign-in replayed after a paused session sends its code no second time,
+  // and the token the first redemption kept follows the sign-in on the server.
+  private var sentAppleCodes: Set<String> = []
+
+  func apple(identityToken: String, nonce: String, authorizationCode: String?, name: String, token: SessionToken? = nil) async throws -> AppleAuthResponse {
+    var body = ["identityToken": identityToken, "nonce": nonce, "name": name]
+    if let authorizationCode, sentAppleCodes.insert(authorizationCode).inserted { body["authorizationCode"] = authorizationCode }
+    return try await exchange("v1/auth/apple/native", operation: "auth_apple", body: body, token: token) { try self.appleResponse($0, attaching: token != nil) }
   }
 
   func authorizeFakeApple(token: SessionToken? = nil) throws -> AppleAuthResponse {

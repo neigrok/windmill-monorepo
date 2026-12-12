@@ -39,7 +39,8 @@ bool UnbindSweep::deliver(const OwedUnbind& unbind, Attempt& attempt) {
   attempt.line.code(answer.answer);
   LOG_WARN << "subscription unbind: an erased account's unbind is still owed to the service (answer=" << answer.answer
            << " attempt=" << after.owed.attempts << ")";
-  stillOwed(attempt, unbind.owed, now, {{"code", answer.answer}, {"attempt", std::to_string(after.owed.attempts)}});
+  stillOwed(attempt, unbind.owed, now, pace_,
+            {{"code", answer.answer}, {"attempt", std::to_string(after.owed.attempts)}});
   return true;
 }
 
