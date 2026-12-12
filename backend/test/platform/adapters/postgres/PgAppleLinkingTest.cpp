@@ -494,27 +494,35 @@ TEST(pg_apple_a_ticket_carries_its_sealed_token_to_the_door_and_a_spent_ticket_k
                     "AND seal_key IS NULL AND refresh_token_sealed IS NULL")[0][0].as<int>(), 1);
 }
 
-TEST(pg_apple_spending_a_subjects_tickets_answers_the_newest_live_token_and_leaves_other_subjects_live) {
+TEST(pg_apple_spending_a_subjects_tickets_fills_a_door_holding_none_keeps_one_holding_its_own_and_leaves_others_live) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   auto older = f.identity;
   older.appleRefreshToken = SealedSecret{"pg-apple-key", "older-box"};
   auto newer = f.identity;
   newer.appleRefreshToken = SealedSecret{"pg-apple-key", "newer-box"};
+  auto held = f.identity;
+  held.subject = "pg-apple-held-subject";
+  held.appleRefreshToken = SealedSecret{"pg-apple-key", "door-box"};
+  auto heldTicket = held;
+  heldTicket.appleRefreshToken = SealedSecret{"pg-apple-key", "held-ticket-box"};
   auto other = f.identity;
   other.subject = "pg-apple-other-subject";
   other.appleRefreshToken = SealedSecret{"pg-apple-key", "other-box"};
+  REQUIRE(f.repo.tryBindIdentity(f.identity, f.mine.id));
+  REQUIRE(f.repo.tryBindIdentity(held, f.other.id));
   f.repo.insertAppleTicket("pg-apple-older", {older, f.now + 1'000});
   f.repo.insertAppleTicket("pg-apple-newer", {newer, f.now + 2'000});
   f.repo.insertAppleTicket("pg-apple-bare", {f.identity, f.now + 3'000});
   f.repo.insertAppleTicket("pg-apple-lapsed", {older, f.now});
+  f.repo.insertAppleTicket("pg-apple-held", {heldTicket, f.now + 2'000});
   f.repo.insertAppleTicket("pg-apple-other", {other, f.now + 2'000});
 
-  const auto spent = f.repo.spendAppleTickets(f.identity.subject, f.now);
-  const auto spentAgain = f.repo.spendAppleTickets(f.identity.subject, f.now);
+  f.repo.spendAppleTicketsOnDoor(f.identity.subject, f.now);
+  f.repo.spendAppleTicketsOnDoor(held.subject, f.now);
 
-  CHECK_EQ(spent, (std::optional<SealedSecret>{SealedSecret{"pg-apple-key", "newer-box"}}));
-  CHECK(!spentAgain);
+  CHECK_EQ(Fixture::kept(f.identity.subject), std::string("pg-apple-key/newer-box"));
+  CHECK_EQ(Fixture::kept(held.subject), std::string("pg-apple-key/door-box"));
   PgLease lease{*pgTestPool()};
   pqxx::read_transaction txn{*lease};
   const pqxx::result rows = txn.exec(
@@ -522,7 +530,8 @@ TEST(pg_apple_spending_a_subjects_tickets_answers_the_newest_live_token_and_leav
       "coalesce(refresh_token_sealed, '-') FROM apple_tickets WHERE token_hash LIKE 'pg-apple-%' ORDER BY token_hash");
   std::vector<std::string> tickets;
   for (pqxx::result::size_type at = 0; at < rows.size(); ++at) tickets.push_back(rows[at][0].as<std::string>());
-  CHECK_EQ(tickets, (std::vector<std::string>{"pg-apple-bare spent -", "pg-apple-lapsed spent -", "pg-apple-newer spent -",
+  CHECK_EQ(tickets, (std::vector<std::string>{"pg-apple-bare spent -", "pg-apple-held spent -",
+                                              "pg-apple-lapsed spent -", "pg-apple-newer spent -",
                                               "pg-apple-older spent -", "pg-apple-other live other-box"}));
 }
 

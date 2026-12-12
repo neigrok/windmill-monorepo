@@ -191,29 +191,24 @@ AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
     return AttachOutcome::takenByAnother;
   if (!bound && trustOf(identity) == AddressTrust::unusable) return AttachOutcome::refused;
 
-  // A sign-in a ticket of this subject held ends on this door instead: the code it redeemed is never sent again, so
-  // the token it sealed comes here, unless this sign-in brought one of its own.
-  ProviderIdentity door = identity;
-  if (identity.provider == Provider::apple) {
-    const std::optional<SealedSecret> ticketToken = repo_.spendAppleTickets(identity.subject, clock_.nowMs());
-    if (!door.appleRefreshToken) door.appleRefreshToken = ticketToken;
-  }
-
   if (mine) {
-    // The door is the caller's already: a refresh token this sign-in or its ticket brought replaces the one it keeps.
-    if (door.appleRefreshToken) repo_.tryBindIdentity(door, userId);
-    return AttachOutcome::alreadyMine;
-  }
-  if (bound) {
-    const auto revoked = repo_.takeOverIdentity(door, *bound, userId);
+    // The door is the caller's already: a refresh token this sign-in brought replaces the one it keeps.
+    if (identity.appleRefreshToken) repo_.tryBindIdentity(identity, userId);
+  } else if (bound) {
+    const auto revoked = repo_.takeOverIdentity(identity, *bound, userId);
     if (!revoked) return AttachOutcome::takenByAnother;
     revocations_.revoked(*revoked);
-    return AttachOutcome::attached;
+  } else if (identity.provider == Provider::apple) {
+    if (!repo_.tryBindIdentity(identity, userId)) return AttachOutcome::takenByAnother;
+  } else {
+    repo_.bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
   }
 
-  if (identity.provider == Provider::apple) {
-    if (!repo_.tryBindIdentity(door, userId)) return AttachOutcome::takenByAnother;
-  } else repo_.bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
+  // A sign-in a ticket of this subject held ended on this door instead, and the code it redeemed is never sent again:
+  // the token that ticket sealed fills the door, unless the door holds one.
+  if (identity.provider == Provider::apple) repo_.spendAppleTicketsOnDoor(identity.subject, clock_.nowMs());
+
+  if (mine) return AttachOutcome::alreadyMine;
   LOG_INFO << "auth: provider door attached provider=" << toString(identity.provider)
            << " user=" << userId.str();
   return AttachOutcome::attached;

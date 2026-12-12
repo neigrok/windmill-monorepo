@@ -125,9 +125,9 @@ struct AuthRepository : SessionReplicas {
       const ProviderIdentity& identity, const UserId& from, const UserId& to) = 0;
   virtual void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) = 0;
   virtual std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) = 0;
-  // Spends every ticket of `subject` not yet spent, answering the sealed token the newest live one held: the sign-in a
-  // ticket held ended on the subject's door another way, and its token goes there.
-  virtual std::optional<SealedSecret> spendAppleTickets(const std::string& subject, UnixMs now) = 0;
+  // Spends every ticket of `subject` not yet spent, the sign-in a ticket held having ended on the subject's bound door
+  // another way, and a door that holds no token takes the newest live ticket's. One transaction.
+  virtual void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) = 0;
   // Ticket spend, account creation/revival, conditional binding and session insertion commit together.
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,

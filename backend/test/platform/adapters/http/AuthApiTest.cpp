@@ -50,7 +50,8 @@ struct FakeAppleVerifier : AppleIdentityVerifier {
 };
 
 // Apple's token endpoint as the native door redeems a code at it: keeping tokens, unless built without a seal, and
-// answering every code with `answer`.
+// answering a code with `answer` the first time. As at Apple, a code redeemed again answers `invalid_grant` and
+// revokes the token its first redemption granted.
 struct FakeAppleCodes : AppleOAuthClient {
   explicit FakeAppleCodes(bool sealed)
       : AppleOAuthClient("com.example.windmill", "", "", "",
@@ -59,9 +60,17 @@ struct FakeAppleCodes : AppleOAuthClient {
   AppleCodeAnswer answer{AppleCodeGrant{"apple-subject", SealedSecret{"630dcd2966c43366", "first-box"}, std::nullopt},
                          "granted"};
   std::vector<std::string> codes;
+  std::map<std::string, std::optional<SealedSecret>> granted;  // code -> the token its first redemption granted
+  std::vector<SealedSecret> revoked;
   bool configured() const override { return true; }
   void exchangeCode(const std::string& code, std::function<void(AppleCodeAnswer)> done) override {
     codes.push_back(code);
+    const auto first = granted.find(code);
+    if (first != granted.end()) {
+      if (first->second) revoked.push_back(*first->second);
+      return done(AppleCodeAnswer{std::nullopt, "invalid_grant"});
+    }
+    granted.emplace(code, answer.grant ? answer.grant->refreshToken : std::nullopt);
     done(answer);
   }
 };
@@ -925,10 +934,44 @@ TEST(auth_native_apple_a_ticketed_sign_in_that_ends_attached_by_code_keeps_the_t
   CHECK_EQ(attached->getStatusCode(), drogon::k200OK);
   CHECK_EQ((*attached->getJsonObject())["attached"].asBool(), true);
   CHECK_EQ(created->getStatusCode(), drogon::k410Gone);
-  CHECK_EQ(apple->codes, (std::vector<std::string>{"first-code"}));
   CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject"), std::optional<UserId>{account});
   CHECK_EQ(h.authRepo.appleRefreshTokens,
            (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "first-box"}}}));
+  CHECK_EQ(apple->revoked, std::vector<SealedSecret>{});
+}
+
+TEST(auth_native_apple_a_tickets_token_fills_only_a_door_holding_none_and_a_sign_ins_own_token_still_replaces) {
+  Harness h;
+  const UserId account = h.signIn("s-caller", "john@example.com");
+  ProviderIdentity door{Provider::apple, "apple-subject", Email{"sam@example.com"}, "", true, false};
+  door.appleRefreshToken = SealedSecret{"630dcd2966c43366", "door-box"};
+  REQUIRE(h.authRepo.tryBindIdentity(door, account));
+  ProviderIdentity ticketed = door;
+  ticketed.appleRefreshToken = SealedSecret{"630dcd2966c43366", "ticket-box"};
+  auto verifier = std::make_shared<FakeAppleVerifier>();
+  auto apple = std::make_shared<FakeAppleCodes>(true);
+  apple->answer.grant->refreshToken = SealedSecret{"630dcd2966c43366", "fresh-box"};
+  h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr, kApp, apple,
+                                    verifier);
+
+  h.authRepo.insertAppleTicket("first-ticket", StoredAppleTicket{ticketed, h.clock->now + 900'000});
+  auto withoutCode = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
+  withoutCode->addHeader("Authorization", "Bearer s-caller");
+  const auto kept = call(h, &AuthApi::appleNative, withoutCode);
+  const auto afterTicket = h.authRepo.appleRefreshTokens;
+  h.authRepo.insertAppleTicket("second-ticket", StoredAppleTicket{ticketed, h.clock->now + 900'000});
+  auto withCode = request(drogon::Post, "/v1/auth/apple/native",
+                          R"({"identityToken":"t","nonce":"n","authorizationCode":"fresh-code"})");
+  withCode->addHeader("Authorization", "Bearer s-caller");
+  const auto replaced = call(h, &AuthApi::appleNative, withCode);
+
+  CHECK_EQ(kept->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(replaced->getStatusCode(), drogon::k200OK);
+  CHECK_EQ(afterTicket, (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "door-box"}}}));
+  CHECK_EQ(h.authRepo.appleRefreshTokens,
+           (std::map<std::string, SealedSecret>{{"apple-subject", {"630dcd2966c43366", "fresh-box"}}}));
+  CHECK(!h.authRepo.findAppleTicket("first-ticket", h.clock->now));
+  CHECK(!h.authRepo.findAppleTicket("second-ticket", h.clock->now));
 }
 
 TEST(auth_native_apple_signs_in_as_before_keeping_no_token_for_a_refused_foreign_absent_or_unkept_code) {

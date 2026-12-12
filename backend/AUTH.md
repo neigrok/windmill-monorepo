@@ -412,9 +412,12 @@ With the Sign in with Apple key (`APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE
 set, the server keeps the refresh token Apple grants when it redeems an authorization code, at either Apple door, so it
 can revoke it later. It is kept only sealed — AES-256-GCM under the seal key, named by the key's id — in the door's
 `user_identities` row, or in an Apple ticket until the ticket is spent, when the ticket drops it; an expired ticket's
-goes with the ticket. A sign-in a ticket held may end instead on a door attached to a signed-in account: the attach
-spends every ticket of the subject and keeps the newest one's token, unless it brought its own, so the code that ticket
-redeemed is never sent to Apple again. A sign-in that brings a newer token replaces the one kept, which is not revoked:
+goes with the ticket. A sign-in a ticket held may end instead on a door attached to a signed-in account: once the door
+is bound, the attach spends every ticket of the subject, and a door that holds no token takes the newest live one's, so
+the code that ticket redeemed is never sent to Apple again. A door that holds a token keeps its own, which may be sealed
+under a newer key than a ticket's. The bind and the spend are two transactions, the bind first: a refused attach leaves
+the tickets live, and a crash between the two leaves the door bound without the ticket's token and the tickets live
+until they lapse with theirs. A sign-in that brings a newer token replaces the one kept, which is not revoked:
 Apple revokes a whole authorization at once ([TN3194](https://developer.apple.com/documentation/technotes/tn3194-handling-account-deletions-and-revoking-tokens-for-sign-in-with-apple)),
 the newer token's included.
 
