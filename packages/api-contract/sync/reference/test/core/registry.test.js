@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { composeRegistry } from '../../core/composition.js';
 import { mintId, seededId } from '../../core/derive.js';
 import { Registry, RegistryError, isPortablePattern } from '../../core/registry.js';
 
@@ -14,6 +15,9 @@ const PRODUCTS = readdirSync(CONTRACT).filter((name) => name.endsWith('.registry
 // The registries a deployment composes (§2.4): composition.json names them.
 const COMPOSITION = read('composition.json');
 const COMPOSED = COMPOSITION.registries.map(read);
+// Roadmap's rails (roadmap-service.md §6.1): their composition and its registry, beside the roadmap contract.
+const RAILS = fileURLToPath(new URL('../../../../roadmap/sync/', import.meta.url));
+const readRails = (name) => JSON.parse(readFileSync(`${RAILS}${name}`, 'utf8'));
 
 // The JSON Schema 2020-12 keywords registry.schema.json uses, and no others: a failed keyword throws.
 function errorsOf(schema, value, path = '$', root = schema) {
@@ -239,6 +243,36 @@ test('the composed registries declare one version, and no product registry decla
   for (const declared of [names((r) => Object.keys(r.products)), names((r) => r.types.map((t) => t.type)), names((r) => r.commands.map((c) => c.name)), codes]) {
     assert.deepEqual(declared.filter((name, index) => declared.indexOf(name) !== index), []);
   }
+});
+
+// Roadmap's rails compose roadmap's registry alone. It continues the shared numbering at version 17, minimum 17, so every
+// behaviour a client gates by version holds, and it is the shared roadmap registry with folders added: the `folder` type,
+// `tree.folder` and the restore of a folder.
+test('roadmap\'s rails compose their registry alone at version 17, minimum 17: the shared roadmap registry with folders', () => {
+  const composition = readRails('composition.json');
+  assert.deepEqual(composition, { composition: 'roadmap', registries: ['roadmap.registry.json'] });
+  const rails = readRails('roadmap.registry.json');
+  assert.deepEqual(errorsOf(SCHEMA, rails), []);
+  assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'roadmap.registry.json': rails })));
+
+  const unfoldered = structuredClone(rails);
+  unfoldered.types = unfoldered.types.filter((type) => type.type !== 'folder');
+  delete unfoldered.types.find((type) => type.type === 'tree').fields.folder;
+  const restore = unfoldered.commands.find((command) => command.name === 'roadmap.restore');
+  restore.predicts = restore.predicts.filter((type) => type !== 'folder');
+  const shared = PRODUCTS.find((registry) => registry.registry === 'roadmap');
+  assert.deepEqual(unfoldered, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
+
+  assert.deepEqual(rails.types.find((type) => type.type === 'folder'), {
+    type: 'folder', scope: 'product:roadmap', identity: 'minted', idSpace: 'scope', idPattern: '^f_[0-9a-f]{16}$',
+    mint: { prefix: 'f_', alphabet: '0123456789abcdef', length: 16 }, life: true, revivable: false, deadRows: 'keep', origins: ['replica', 'server'], cap: 200,
+    fields: {
+      name: { kind: 'lww', writer: 'client', unit: 'chars', min: 1, max: 200, domain: { type: 'string' } },
+      guide: { kind: 'lww', writer: 'client', unit: 'chars', max: 5000, domain: { type: 'string' }, default: '' },
+    },
+  });
+  assert.deepEqual(rails.types.find((type) => type.type === 'tree').fields.folder,
+    { kind: 'lww', writer: 'client', ref: 'folder', domain: { type: 'string', nullable: true }, default: null });
 });
 
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {

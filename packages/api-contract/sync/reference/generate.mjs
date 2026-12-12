@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-// Generates the golden corpus (../corpus) from the reference model. `--check` writes nothing and exits
-// 1 when any file on disk differs from what the reference generates, or is no longer generated.
+// Generates the golden corpora from the reference model: the engine's (../corpus) and roadmap's rails vectors
+// (../../roadmap/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs from what the
+// reference generates, or is no longer generated.
 
-import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CONSTANTS } from './core/constants.js';
@@ -46,54 +47,61 @@ const BUILDERS = [
   stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, conformVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
 ];
 
-export const CORPUS = fileURLToPath(new URL('../corpus/', import.meta.url));
+// Each corpus: its directory, and the builders of its files, each naming them relative to that directory.
+const CORPORA = [
+  { dir: fileURLToPath(new URL('../corpus/', import.meta.url)), builders: [() => ({ 'constants.json': CONSTANTS }), ...BUILDERS.map((builder) => builder.files)] },
+  { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.railsFiles] },
+];
 
+// Every file's text, by its absolute path.
 export function generate() {
-  const files = { 'constants.json': CONSTANTS };
-  for (const builder of BUILDERS) {
-    for (const [path, content] of Object.entries(builder.files())) {
-      if (Object.hasOwn(files, path)) throw new Error(`two builders write ${path}`);
-      files[path] = content;
-    }
-  }
   const texts = {};
-  for (const [path, content] of Object.entries(files)) {
-    texts[path] = path.endsWith('.jsonl') ? `${content.map((line) => JSON.stringify(line)).join('\n')}\n` : `${JSON.stringify(content, null, 2)}\n`;
+  for (const { dir, builders } of CORPORA) {
+    for (const builder of builders) {
+      for (const [name, content] of Object.entries(builder())) {
+        const path = join(dir, name);
+        if (Object.hasOwn(texts, path)) throw new Error(`two builders write ${path}`);
+        texts[path] = name.endsWith('.jsonl') ? `${content.map((line) => JSON.stringify(line)).join('\n')}\n` : `${JSON.stringify(content, null, 2)}\n`;
+      }
+    }
   }
   return texts;
 }
 
 function onDisk(dir) {
+  if (!existsSync(dir)) return [];
   const found = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) found.push(...onDisk(path));
-    else if (/\.jsonl?$/.test(entry.name)) found.push(relative(CORPUS, path));
+    else if (/\.jsonl?$/.test(entry.name)) found.push(path);
   }
   return found;
 }
+
+const everyOnDisk = () => CORPORA.flatMap(({ dir }) => onDisk(dir));
 
 export function diff(texts) {
   const problems = [];
   for (const [path, text] of Object.entries(texts)) {
     let current = null;
     try {
-      current = readFileSync(join(CORPUS, path), 'utf8');
+      current = readFileSync(path, 'utf8');
     } catch {
-      problems.push(`${path}: missing`);
+      problems.push(`${relative(process.cwd(), path)}: missing`);
       continue;
     }
-    if (current !== text) problems.push(`${path}: differs`);
+    if (current !== text) problems.push(`${relative(process.cwd(), path)}: differs`);
   }
-  for (const path of onDisk(CORPUS)) if (!Object.hasOwn(texts, path)) problems.push(`${path}: no longer generated`);
+  for (const path of everyOnDisk()) if (!Object.hasOwn(texts, path)) problems.push(`${relative(process.cwd(), path)}: no longer generated`);
   return problems;
 }
 
 function write(texts) {
-  for (const path of onDisk(CORPUS)) if (!Object.hasOwn(texts, path)) rmSync(join(CORPUS, path));
+  for (const path of everyOnDisk()) if (!Object.hasOwn(texts, path)) rmSync(path);
   for (const [path, text] of Object.entries(texts)) {
-    mkdirSync(dirname(join(CORPUS, path)), { recursive: true });
-    writeFileSync(join(CORPUS, path), text);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
   }
 }
 
@@ -106,5 +114,5 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   }
   write(texts);
   const count = (text, path) => (path.endsWith('.jsonl') ? text.trim().split('\n').length : Array.isArray(JSON.parse(text)) ? JSON.parse(text).length : 1);
-  for (const [path, text] of Object.entries(texts).sort()) console.log(`${String(count(text, path)).padStart(5)}  ${path}`);
+  for (const [path, text] of Object.entries(texts).sort()) console.log(`${String(count(text, path)).padStart(5)}  ${relative(process.cwd(), path)}`);
 }

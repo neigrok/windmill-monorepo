@@ -1,7 +1,7 @@
 // Roadmap's server rules (engine.md Appendix A.1): its commands and their inverses, the life a change to a step or a
 // kind carries, a root's visibility and the reach of its branch, the end of a roadmap with Coach's records about it, the
-// owner's workspace and Coach's records.
-// corpus/README.md states the same rules.
+// owner's workspace and Coach's records; and, on roadmap's rails, that only a root takes a folder (roadmap-service.md
+// §5.5). corpus/README.md states the same rules, and roadmap/sync/corpus/README.md the folder's.
 
 import { DEFAULT_KINDS } from '../../../genesis.js';
 import { compareBytes, utf8 } from '../core/encoding.js';
@@ -498,10 +498,14 @@ export class RoadmapProduct {
 
 // One rule a type, on a joined record of this intent.
 const RULES = {
-  // Only a root is deleted by a person: a subtree goes with the step that owns it.
+  // Only a root is deleted by a person: a subtree goes with the step that owns it. Only a root takes a folder: a subtree
+  // is where its root is. A registry without folders refuses a tree's `folder` before any check, so that rule is the
+  // rails' alone.
   tree(ctx, record) {
-    if (ctx.origin !== 'replica' || !died(record) || valueOf(record.original, 'parent') == null) return;
-    if (ctx.deltas.some((delta) => delta.t === 'tree' && delta.id === record.after.id && delta.life?.[0] === 'dead')) throw new Refusal('not-a-root');
+    if (valueOf(record.original ?? record.after, 'parent') == null) return;
+    const deltas = ctx.deltas.filter((delta) => delta.t === 'tree' && delta.id === record.after.id);
+    if (ctx.origin === 'replica' && died(record) && deltas.some((delta) => delta.life?.[0] === 'dead')) throw new Refusal('not-a-root');
+    if (deltas.some((delta) => (delta.f?.folder?.[0] ?? null) !== null)) throw new Refusal('not-a-root');
   },
 
   // Only a root has a visibility; the owner's guide replaces one a fork inherited, unless the same intent says it is

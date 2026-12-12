@@ -128,6 +128,13 @@ and the backend's `Legend::bornWith` (by `LegendTest`,
 (`kGenesisKinds`, `sync/RoadmapRules.h`) are pinned to `Legend::bornWith`. `GENESIS_STAMP` is the stamp
 the kinds carry in a device's old local store, which the web's carry-over reads.
 
+## `roadmap/sync/`
+
+Roadmap's sync rails ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §6.1): the registry
+`roadmap.registry.json`, version 17, minimum 17, which is `sync/roadmap.registry.json` with folders added; its
+composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them.
+[roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has what they add to the shared roadmap vectors.
+
 ## `roadmap/layout/`
 
 Roadmaps and the picture the web's Graph draws of each — seats, tiers, link bows, framing and caption
