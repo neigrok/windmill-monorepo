@@ -337,12 +337,11 @@ public final class SyncEngine: Replica {
   // The sequence of the last change committed to the store; a read begun after taking it sees that change.
   public var lastChange: UInt64 { core.publisher.lastChange }
 
-  // §7.9 whether a pull since this engine started brought `scope` to its head, in the replica active now: a copy stored
-  // before it may hold what another device has changed since, which `firstPullComplete` cannot tell. False while the store
-  // cannot be read.
+  // §7.9 whether a pull asked since this engine started, the seat last changed and the app last came back to the
+  // foreground brought `scope` to its head: a copy stored before may hold what another device has changed since, which
+  // `firstPullComplete` cannot tell. Answered from memory, so it never fails.
   public func pulledSinceStart(_ scope: ScopeRef) -> Bool {
-    guard let replica = try? activeReplica() else { return false }
-    return core.pulledWhole.withLock { $0.holds(scope, in: replica) }
+    core.pulledWhole.withLock { $0.holds(scope) }
   }
 
   // Every event from now on, one stream per subscriber: terminal outcomes, telemetry and changes of the active replica.
@@ -409,10 +408,14 @@ public final class SyncEngine: Replica {
     await live.closeInBackground()
   }
 
-  // Back in the foreground: the sender goes again, every subscribed scope is pulled, and the live socket reopens.
+  // Back in the foreground: the sender goes again, every subscribed scope is pulled, and the live socket reopens. What
+  // was pulled before the app left counts no more (§7.9): another device may have written while it was away.
   public func foreground() {
     core.lifecycleGeneration.withLock { generation in
-      if !core.isForeground { generation += 1; core.foreground.store(true, ordering: .relaxed) }
+      guard !core.isForeground else { return }
+      generation += 1
+      core.foreground.store(true, ordering: .relaxed)
+      core.pulledWhole.withLock { $0.clear() }
     }
     core.pullWants.all()
     core.wakes.kickAll()

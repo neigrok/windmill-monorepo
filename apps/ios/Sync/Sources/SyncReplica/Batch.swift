@@ -69,8 +69,8 @@ public struct StoreChange: Sendable, Hashable {
   // A cursor, a known scope or the replica's state changed, so a scope's first pull may have completed or begun again
   // (§7.9).
   public var firstPulls = false
-  // A pull brought a scope to its head for the first time since the engine started or its seat changed, which no row of
-  // the store holds (§7.9).
+  // A pull brought a scope to its head for the first time since the engine started, its seat changed or the app came back
+  // to the foreground, which no row of the store holds (§7.9).
   public var pulledWhole = false
   public var replicas = false
   // Rows left every view, for the sweep to delete (§2.5).

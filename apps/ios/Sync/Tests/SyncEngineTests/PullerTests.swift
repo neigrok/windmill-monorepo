@@ -1,7 +1,7 @@
 import Foundation
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncReplica
 import SyncSchema
 import SyncStore
@@ -147,23 +147,99 @@ struct PullerTests {
   // MARK: Pulled since start (§7.9)
 
   // A process over a booted cursor has pulled nothing yet: the scope counts once a pull of its own reaches the head, even
-  // one that brings nothing new, and the views hear of it in one change more than such a pull makes, once a process.
+  // one that brings nothing new, and the views are told of it in one change, once a process.
   @Test func aScopeCountsAsPulledSinceStartOnceAPullOfThisProcessReachesItsHeadAndIsToldOnce() async throws {
     let (rig, card) = try Self.booted()
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
     #expect(rig.engine.pulledSinceStart(Rig.scope))
+
     let relaunched = try rig.relaunch()
+    let told = Mutex(0)
+    relaunched.core.publisher.tap(changes: { change in
+      if change.pulledWhole { told.withLock { $0 += 1 } }
+    })
     #expect(!relaunched.pulledSinceStart(Rig.scope))
-    var moved: [UInt64] = []
+
     for _ in 0..<2 {
       rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
       relaunched.foreground()
-      let before = relaunched.lastChange
       #expect(await relaunched.puller.step() == Self.applied(Rig.scope))
-      moved.append(relaunched.lastChange - before)
     }
     #expect(relaunched.pulledSinceStart(Rig.scope))
-    #expect(moved.count == 2 && moved[0] == moved[1] + 1)
+    #expect(told.withLock { $0 } == 1)
+  }
+
+  // A page that ends its scope, gone or not found, or lands outside the set counts for none of them, though it leaves
+  // nothing to pull; a page applied in chunks counts once its last lands.
+  @Test func aPageThatEndsItsScopeOrLandsOutsideTheSetDoesNotCount() async throws {
+    let rig = try Rig(account: "A", slicing: .fixed(.init(chunkRows: 2)))
+    let other = ScopeRef.tree("b_00000002")
+    try rig.engine.subscribe(Self.tree)
+    try rig.engine.subscribe(other)
+    let cards = try Self.cards()
+    rig.transport.willAnswerPull(200, Rig.pulled([
+      Rig.rows(cards, seq: 5), Rig.page(Self.tree, "gone"), Rig.rows(in: Self.overlay, seq: 0), Rig.page(other, "not-found"),
+      Rig.rows(in: .overlay("b_00000002"), seq: 0),
+    ]))
+
+    let reports = await rig.engine.puller.step()
+
+    #expect(reports == .pulled([
+      PageReport(scope: Rig.scope, outcome: .applied), PageReport(scope: Self.tree, outcome: .gone),
+      PageReport(scope: Self.overlay, outcome: .outside), PageReport(scope: other, outcome: .notFound),
+      PageReport(scope: .overlay("b_00000002"), outcome: .outside),
+    ]))
+    let scopes = [Rig.scope, Self.tree, Self.overlay, other, .overlay("b_00000002")]
+    #expect(scopes.map(rig.engine.pulledSinceStart) == [true, false, false, false, false])
+  }
+
+  // A return to the foreground forgets the scope until a pull asked after it reaches the head: one asked before it, which
+  // lands after, does not count, as another device may have written while the app was away.
+  @Test(.timeLimit(.minutes(1))) func aResumeForgetsTheScopeAndAPullAskedBeforeItDoesNotCount() async throws {
+    let (rig, card) = try Self.booted()
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    var pulled = [rig.engine.pulledSinceStart(Rig.scope)]
+
+    let gate = Gate()
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]), after: gate)
+    rig.engine.foreground()
+    let puller = rig.engine.puller
+    let stepping = Task { await puller.step() }
+    await gate.arrival()
+    try rig.engine.leave()
+    rig.engine.foreground()
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    gate.open()
+    #expect(await stepping.value == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+
+    #expect(pulled == [true, false, false, true])
+  }
+
+  // A boot asked before a sign-out that keeps the replica, which lands once the account has signed in again, does not
+  // count: the seat changed while it was in flight.
+  @Test(.timeLimit(.minutes(1))) func aPullAskedBeforeASignOutDoesNotCountOnceSignedInAgain() async throws {
+    let rig = try Rig(account: "A")
+    let kept = try rig.meta().replica
+    let card = try Rig.cardRow("card0001", "One", seq: 1)
+    let gate = Gate()
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([card], seq: 1)]), after: gate)
+    let puller = rig.engine.puller
+    let stepping = Task { await puller.step() }
+    await gate.arrival()
+
+    try await rig.engine.signOut().finish(.keep)
+    _ = try await rig.signIn("A", holds: ["probe": true])
+    gate.open()
+    let landed = await stepping.value
+
+    #expect(try rig.meta().replica == kept)
+    #expect(landed == Self.applied(Rig.scope))
+    #expect(!rig.engine.pulledSinceStart(Rig.scope))
   }
 
   // A page that stops short of the head does not count; a change of replica, a re-identify or a sign-out, forgets the

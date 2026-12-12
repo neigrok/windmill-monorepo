@@ -108,25 +108,26 @@ struct StuckPulls {
   }
 }
 
-// §7.9 the scopes a pull brought to their head since this process started, and the replica it pulled them for: a scope
-// counts only in that replica, and a change of seat forgets them all (`clear`), so a cursor stored before never counts.
+// §7.9 the scopes a pull brought to their head since this process started, the seat last changed or the app last came
+// back to the foreground, each of which begins a generation (`clear`). A pull counts only in the generation it was asked
+// in: one asked before a beginning and landing after it may miss what another device wrote meanwhile.
 struct PulledWhole {
-  var replica: String?
-  var scopes: Set<ScopeRef> = []
+  private(set) var generation = 0
+  private var scopes: Set<ScopeRef> = []
 
-  // A pull of `replica` brought `scope` to its head: whether for the first time since the process started or the seat
-  // last changed.
-  mutating func reached(_ scope: ScopeRef, in replica: String) -> Bool {
-    if self.replica != replica { self = PulledWhole(replica: replica) }
+  // A pull asked in `generation` brought `scope` to its head: whether it counts, for the first time in this generation.
+  mutating func reached(_ scope: ScopeRef, askedIn generation: Int) -> Bool {
+    guard generation == self.generation else { return false }
     return scopes.insert(scope).inserted
   }
 
-  func holds(_ scope: ScopeRef, in replica: String) -> Bool {
-    self.replica == replica && scopes.contains(scope)
+  func holds(_ scope: ScopeRef) -> Bool {
+    scopes.contains(scope)
   }
 
   mutating func clear() {
-    self = PulledWhole()
+    generation += 1
+    scopes = []
   }
 }
 
@@ -316,6 +317,7 @@ package actor Puller {
     guard core.connectivity.isOnline else { return .idle }
     var taken: [ScopeRef] = []
     var requestStart: Int64?
+    let generation = core.pulledWhole.withLock(\.generation)
     do {
       guard let meta = try core.seat() else { return .idle }
       var token: SessionToken?
@@ -351,7 +353,8 @@ package actor Puller {
       let send = core.clock.wall.reading()
       requestStart = send.mono
       let exchange = await core.answered(operation: "sync_pull") { [transport, token] in await transport.pull(request, token: token) }
-      let next = try record(exchange.reply, to: request, for: meta, under: token, timing: Timing(send: send, recv: core.clock.wall.reading()))
+      let next = try record(exchange.reply, to: request, for: meta, askedIn: generation, under: token,
+                            timing: Timing(send: send, recv: core.clock.wall.reading()))
       core.outcome("sync_pull_outcome", reply: exchange.reply, since: send.mono, failureKind: exchange.failureKind)
       return next
     } catch {
@@ -362,8 +365,9 @@ package actor Puller {
   }
 
   // §7.5 steps 1–2: the answer's transactions in order, each page's settling slices after its last chunk; a 401 pauses (§9.1).
-  func record(_ reply: Reply<PullResponse>, to request: PullRequest, for meta: ReplicaMeta, under token: SessionToken?,
-              timing: Timing) throws -> PullerStep {
+  // A scope it brings to its head counts as pulled whole (§7.9) in the generation the request was asked in alone.
+  func record(_ reply: Reply<PullResponse>, to request: PullRequest, for meta: ReplicaMeta, askedIn generation: Int,
+              under token: SessionToken?, timing: Timing) throws -> PullerStep {
     let scopes = request.scopes.map(\.scope)
     defer { endRepulls(scopes) }
     guard case .answered(let answer) = reply else {
@@ -423,8 +427,10 @@ package actor Puller {
         reports.append(PageReport(scope: page.scope, outcome: outcome))
         doubt(page, outcome)
         if result.unsettled, try !settle(page.scope, in: replica) { return .again }
-        // The views hear of a scope newly at its head, which no row of the store holds; a page that stops short does not count.
-        if outcome == .applied, !result.next.contains(page.scope), core.pulledWhole.withLock({ $0.reached(page.scope, in: replica) }) {
+        // The views hear of a scope newly at its head, which no row of the store holds; a page that stops short, ends its
+        // scope or lands outside the set does not count, nor one whose digest check reset its cursor.
+        if outcome == .applied, !result.next.contains(page.scope),
+           core.pulledWhole.withLock({ $0.reached(page.scope, askedIn: generation) }) {
           core.publish(\.pulledWhole)
         }
       }

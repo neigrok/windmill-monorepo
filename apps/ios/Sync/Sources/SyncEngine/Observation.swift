@@ -20,6 +20,7 @@ final class Publisher: Sendable {
     var nextSubscriber = 0
     var subscribers: [Int: AsyncStream<EngineEvent>.Continuation] = [:]
     var taps: [@Sendable (EngineEvent) -> Void] = []
+    var changeTaps: [@Sendable (StoreChange) -> Void] = []
   }
 
   let changes: AsyncStream<(sequence: UInt64, change: StoreChange)>
@@ -37,6 +38,7 @@ final class Publisher: Sendable {
         state.sequence += 1
         state.lastChange = state.sequence
         feed.yield((state.sequence, change))
+        for tap in state.changeTaps { tap(change) }
       }
       for event in events {
         for subscriber in state.subscribers.values { subscriber.yield(event) }
@@ -49,6 +51,11 @@ final class Publisher: Sendable {
   // that published it returns.
   func tap(_ tap: @escaping @Sendable (EngineEvent) -> Void) {
     state.withLock { $0.taps.append(tap) }
+  }
+
+  // Every change sent to the views from now on, handed over inside the writer's turn as events are.
+  func tap(changes tap: @escaping @Sendable (StoreChange) -> Void) {
+    state.withLock { $0.changeTaps.append(tap) }
   }
 
   // An empty change: the views take a turn with nothing new, in which each reads what it owes (after a first load landed,

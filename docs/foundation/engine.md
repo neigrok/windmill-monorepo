@@ -2932,10 +2932,14 @@ resolves no entry of a scope outside the set. The engine exposes `firstPullCompl
 `CursorRec.booted` for a scope the replica pulls, and true for a scope it does not pull (an `anon`
 replica pulls no product scope). It also exposes `pulledSinceStart(scope)`: true once a pull asked
 after this engine started has brought the scope to its head under the binding now active, on the web
-the tab's own pull or one its leader posted as `pulled`, and on iOS a pull of the replica now active,
-which a change of seat forgets. It begins empty at every start, a restore's included, so it proves a
-copy current since the app or the page started, which `firstPullComplete` and a clean checkpoint,
-both read from stored cursors, do not. Observers hear of a scope the first time it gets there.
+the tab's own pull or one its leader posted as `pulled`. It begins empty at every start, a restore's
+included, so it proves a copy current since the app or the page started, which `firstPullComplete`
+and a clean checkpoint, both read from stored cursors, do not. On iOS a change of seat and a return
+to the foreground begin it again too, and a pull counts only if it was asked since the last
+beginning, so one in flight across a sign-out and sign-in or a stay in the background counts for
+nothing; iOS answers from memory, never reading the store. A page whose digest check reset the
+cursor counts on the web, while iOS counts the scope only once the pull it goes again with reaches
+the head. Observers hear of a scope the first time it gets there.
 
 ### §7.10 Replica lifecycle
 
