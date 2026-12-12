@@ -109,6 +109,15 @@ group membership stays unverified, and no groups or distribution changed. It car
 places (Roadmap · iOS section 14). [Main-source iOS CI](https://github.com/neigrok/windmill-monorepo/actions/runs/48968044601)
 passes on the same commit.
 
+Release **0.2.0 (56)**, source `19c61e9db` (merge of PR #665), is uploaded to App Store Connect by
+[iOS release run 56](https://github.com/neigrok/windmill-monorepo/actions/runs/48994428785) on 2026-12-12. Apple
+confirmed *Upload succeeded* at 16:09:57 UTC; the status step read processing `VALID`, internal state
+`IN_BETA_TESTING` and external state `READY_FOR_BETA_SUBMISSION`. The run was dispatched without a reference pair, so
+group membership stays unverified, and no groups or distribution changed. It carries Talk you can see: the take's
+state beside the thumb, a tap, a hold and a lock, and the microphone opening at the press
+([Journal Talk · iOS](../../../docs/design/ios/journal-talk.md)). [Main-source iOS CI](https://github.com/neigrok/windmill-monorepo/actions/runs/48991282968)
+passes on the same commit.
+
 Anonymous Coach uses one installation boundary, durable request records retained per conversation
 and one domain import Action. The import validates every routine before one engine Plan commits routines and replay metadata.
 Installation issuance is coalesced across account transitions; its Keychain record is separate from
