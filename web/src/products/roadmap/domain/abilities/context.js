@@ -111,16 +111,14 @@ function within(context, list, count, entry) {
 // §5 The guides Coach reads before it works the roadmap, as the server's get_tree gives them to an outside assistant: on
 // a roadmap of the person's own, those of their roadmaps above it and its own, farthest first, the domain's `guides`
 // read; on one they only read, its own alone. `yours` says the words are the person's own: written, not inherited, on a
-// roadmap that is theirs. A folder's guide, which that read gives where the account it reads holds the person's folders,
-// is named by `folderId` and is always theirs.
+// roadmap that is theirs.
 /** @param {StandingRoadmap} roadmap @returns {JsonObject[]} */
 function guides(roadmap) {
   const { title, guide } = roadmap.header;
   const { account } = roadmap.roadmaps;
   if (!roadmap.tree.own) return guide === '' ? [] : [{ treeId: roadmap.id, title, text: guide, yours: false }];
-  return account.guides(roadmap.id).map((above) => ('folder' in above
-    ? { folderId: above.folder, title: above.title, text: above.text, yours: true }
-    : { treeId: above.tree, title: above.title, text: above.text, yours: above.own && account.trees.get(above.tree)?.own === true }));
+  return /** @type {import('../account.js').TreeGuide[]} */ (account.guides(roadmap.id)).map(({ tree, title: above, text, own }) => ({ treeId: tree,
+    title: above, text, yours: own && account.trees.get(tree)?.own === true }));
 }
 
 // §5 The diagnostics in summary: how many entries each list of get_diagnostics' report holds, and its smells, each

@@ -3,13 +3,14 @@
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
 import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
+import { Reader, Views } from '../../../platform/domain-kit/reading.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
 import { Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, folderNameKey, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapAccount } from './account.js';
 import { RoadmapFolder } from './records.js';
-import { Roadmap, RoadmapRemoval } from './roadmaps.js';
+import { Roadmap, RoadmapRemoval, readRoadmap } from './roadmaps.js';
 
 /** @typedef {import('../../../platform/domain-kit/entities.js').ViewRecord} ViewRecord */
 /** @typedef {import('../../../platform/domain-kit/acts.js').ActReader} ActReader */
@@ -51,17 +52,17 @@ export function readFolder(record) {
   return new RoadmapFolder({ id: String(record.id), present: record.life?.[0] === 'alive', born: record.born ?? null, name, guide });
 }
 
-// The folders the device draws, read as the account reads them, twins and all.
-/** @param {import('../../../platform/domain-kit/reading.js').Reader} account */
-function drawnFolders(account) {
-  return new RoadmapAccount([], { folders: account.views.visible('drawn', Folder.type).map(readFolder) });
+// The folders the device draws, read as the account reads them, twins and all, beside `trees`.
+/** @param {Reader} account @param {import('./records.js').RoadmapTree[]} [trees] */
+function drawnFolders(account, trees = []) {
+  return new RoadmapAccount(trees, { folders: account.views.visible('drawn', Folder.type).map(readFolder) });
 }
 
-// A folder's name collides with that of another present folder the device draws (R9): refused where the person names it.
-/** @param {FolderValue} folder @param {FolderValue[]} others */
-function checkNameFree(folder, others) {
-  const key = folderNameKey(folder.name);
-  if (others.some((other) => other.id.record !== folder.id.record && folderNameKey(other.name) === key)) {
+// A name collides with that of another present folder the device draws (R9): refused where the person names it.
+/** @param {string} name @param {FolderValue[]} others */
+function checkNameFree(name, others) {
+  const key = folderNameKey(name);
+  if (others.some((other) => folderNameKey(other.name) === key)) {
     throw new Violation(RoadmapChecks.takenName, new Path('name'), { kind: 'custom', custom: 'taken' });
   }
 }
@@ -92,7 +93,7 @@ export class CreateFolder {
   decide({ folders, moment }, ids) {
     const id = ids.mint(Folder, RoadmapScopes.account);
     const valid = new Valid(new FolderValue(id, { name: this.name, guide: this.guide }), moment);
-    checkNameFree(valid.value, folders);
+    checkNameFree(valid.value.name, folders);
     const plan = new Plan();
     plan.create(valid);
     plan.undoBy(UndoRecipe.createdRecord(Restore.account, id));
@@ -100,9 +101,10 @@ export class CreateFolder {
   }
 }
 
-// A folder's name or guide, each changed field written alone; a folder the device does not draw is gone, and a name another
-// folder holds is refused, while the folder's own in another case or spacing is not. Its Undo writes back what each field
-// held.
+// A folder's name or guide, as the folder the person sees: with twins, the name is written on every one of them, so they stay
+// one folder, and the guide on the eldest, the one read. Each changed field is written alone; a folder the device does not
+// draw is gone, and a name another folder holds is refused, while the folder's own in other capitals or spacing is not.
+// Its Undo writes back what each field held, on every record it wrote.
 export class ChangeFolder {
   /**
    * @param {string} folder
@@ -117,21 +119,30 @@ export class ChangeFolder {
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => ({ folder: account.repository(Folder).find(this.id, 'drawn'),
-      folders: account.repository(Folder).all('drawn'), moment: account.moment }));
+    return read.inScope(RoadmapScopes.account, (account) => {
+      const folders = account.repository(Folder);
+      const group = drawnFolders(account).sameFolder(String(this.id.record)).map((id) => /** @type {FolderValue} */ (folders.find(new Id(id, Folder), 'drawn')));
+      return { folder: folders.find(this.id, 'drawn'), group, folders: folders.all('drawn'), moment: account.moment };
+    });
   }
 
   /** @param {ReturnType<ChangeFolder['load']>} loaded */
-  decide({ folder, folders, moment }) {
+  decide({ folder, group, folders, moment }) {
     if (folder === null) return gone(Folder.type, this.id.record);
-    const valid = new Valid(folder.with(this.changes), moment, Object.keys(this.changes));
-    const before = /** @type {Record<string, string>} */ (folder.fields());
-    const changed = valid.checked.filter((name) => valid.written[name] !== before[name]);
-    if (changed.length === 0) return ActDecision.unchanged(null);
-    if (changed.includes('name')) checkNameFree(valid.value, folders);
+    const { name, guide } = new Valid(folder.with(this.changes), moment, Object.keys(this.changes)).value;
+    const [eldest] = group;
     const plan = new Plan();
-    plan.update(valid, { fields: changed });
-    plan.undoBy(restoring(Restore.account, folder.id, changed));
+    for (const member of group) {
+      const changes = { ...(this.changes.name === undefined ? {} : { name }), ...(this.changes.guide === undefined || member !== eldest ? {} : { guide }) };
+      const before = /** @type {Record<string, string>} */ (member.fields());
+      const changed = /** @type {('name' | 'guide')[]} */ (Object.keys(changes)).filter((field) => changes[field] !== before[field]);
+      if (changed.length === 0) continue;
+      plan.update(new Valid(member.with(changes), moment, changed), { fields: changed });
+      plan.undoBy(restoring(Restore.account, member.id, changed));
+    }
+    if (plan.operations.length === 0) return ActDecision.unchanged(null);
+    const named = group.map((member) => member.id.record);
+    if (this.changes.name !== undefined) checkNameFree(name, folders.filter((other) => !named.includes(other.id.record)));
     return writeIn(RoadmapScopes.account, plan, null);
   }
 }
@@ -158,7 +169,8 @@ export class FileRoadmap {
     return read.inScope(RoadmapScopes.account, (account) => {
       const roadmap = account.repository(Roadmap).find(this.id, 'drawn');
       const drawn = (/** @type {string | null} */ folder) => folder !== null && account.repository(Folder).find(new Id(folder, Folder), 'drawn') !== null;
-      return { roadmap, into: drawn(this.folder), was: roadmap !== null && drawn(roadmap.folder) ? roadmap.folder : null, moment: account.moment };
+      const was = roadmap?.folder != null && drawn(roadmap.folder) ? drawnFolders(account).sameFolder(roadmap.folder)[0] ?? null : null;
+      return { roadmap, into: drawn(this.folder), was, moment: account.moment };
     });
   }
 
@@ -175,8 +187,9 @@ export class FileRoadmap {
 }
 
 // Deletes a folder with its twins, held nine seconds, an Undo in the hold cancelling it, and permanent once the hold ends.
-// In the same hold go the roots the device draws filed in any of them, in id order, each with what `RoadmapRemoval` reads
-// for it, as `DeleteRoadmap` deletes it. A root another device filed there that the device does not yet draw there stays,
+// In the same hold go exactly the roots the person's list shows in it, read with their tree scopes as the account reads
+// them, in id order, each with what `RoadmapRemoval` reads for it, as `DeleteRoadmap` deletes it. A root the list does not
+// show there, one that does not stand or one another device filed there that the device does not yet draw there, stays,
 // and reads as in none once the folder is gone.
 export class DeleteFolder {
   /** @param {string} folder */
@@ -188,10 +201,28 @@ export class DeleteFolder {
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => {
+    const { folders, filed, listRead, made } = read.inScope(RoadmapScopes.account, (account) => {
       const folders = drawnFolders(account).sameFolder(String(this.id.record));
-      const roots = account.repository(Roadmap).all('drawn').filter((roadmap) => roadmap.parent === null && folders.includes(roadmap.folder ?? ''))
-        .map((roadmap) => roadmap.id).sort(Id.compare);
+      return {
+        folders,
+        filed: account.repository(Roadmap).all('drawn').filter((roadmap) => roadmap.parent === null && folders.includes(roadmap.folder ?? ''))
+          .map((roadmap) => /** @type {import('../../../platform/domain-kit/entities.js').ViewRecord} */ (account.repository(Roadmap).record(roadmap.id.record, 'drawn'))),
+        listRead: account.firstPullComplete(),
+        made: new Set(Object.keys(account.devices('made:')).map((key) => key.slice('made:'.length))),
+      };
+    });
+    const trees = filed.map((listed) => {
+      const id = String(listed.id);
+      const tree = read.inScope(RoadmapScopes.tree(id), (scope) => ({ drawn: [...scope.views.drawn.values()], stored: [...scope.views.stored.values()],
+        read: scope.firstPullComplete() }));
+      const overlay = read.inScope(RoadmapScopes.overlay(id), (scope) => ({ drawn: [...scope.views.drawn.values()], read: scope.firstPullComplete() }));
+      return readRoadmap(id, { listed, read: listRead && tree.read && overlay.read, made: made.has(id),
+        tree: new Reader(Views.ofRecords(read.registry, { drawn: tree.drawn, stored: tree.stored }), RoadmapScopes.tree(id), read.moment),
+        overlay: new Reader(Views.ofRecords(read.registry, { drawn: overlay.drawn, stored: overlay.drawn }), RoadmapScopes.overlay(id), read.moment) });
+    });
+    return read.inScope(RoadmapScopes.account, (account) => {
+      const shown = drawnFolders(account, trees).folders().find((listing) => listing.id === folders[0])?.roadmaps ?? [];
+      const roots = shown.map((id) => new Id(id, Roadmap)).sort(Id.compare);
       return { drawn: account.repository(Folder).find(this.id, 'drawn') !== null, folders, removal: RoadmapRemoval.read(account, roots) };
     });
   }

@@ -157,7 +157,9 @@ export const RoadmapChecks = Object.freeze({
 export function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
 
 // What a folder's name is compared by: trimmed as the kit trims, then folded. Two present folders whose names come to one
-// key collide: a device makes no second one, and those that land anyway are twins, read as the one born first.
+// key collide: a device refuses to make or rename one so, yet twins still land, from two devices or from one whose
+// cancelled delete brings a folder back beside its new namesake; they are read as the one born first, and a settle
+// repairs them, whatever made them.
 /** @param {string} name */
 export function folderNameKey(name) { return asciiLower(name.trim()); }
 

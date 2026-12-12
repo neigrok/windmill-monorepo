@@ -1796,6 +1796,61 @@
     ]
   },
   {
+    "name": "twins renamed together stay one folder, listed once under the new name with the roadmaps of both",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 200,
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Job",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Job",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Job",
+        "guide": "",
+        "roadmaps": [
+          "t_0000000000000002",
+          "t_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
     "name": "a person with no twins has none",
     "input": {
       "operation": "twins",

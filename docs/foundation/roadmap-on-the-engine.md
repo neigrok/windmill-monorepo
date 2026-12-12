@@ -226,23 +226,25 @@ Every gesture is an action on the domain kit, the same in each language.
   conversation and proposal about it or a subtree under it. The server does the rest (§4): the
   subtrees under it, and each step elsewhere whose pointer opens one of them. Undo cancels it only
   during its 9-second hold; after the hold ends the deletion is permanent.
-- **Make, rename and re-guide a folder** write the folder's record. Undo is the engine's restore: of
-  a new folder its death while nothing has changed it since, of a name or a guide the field's
-  earlier value.
+- **Make, rename and re-guide a folder** write the folder's record; with twins, a name is written on
+  each of them, so they stay one folder, and a guide on the eldest, the one read. Undo is the
+  engine's restore: of a new folder its death while nothing has changed it since, of a name or a
+  guide the field's earlier value on each record written.
 - **Folder names are unique.** Two names collide when they are one once trimmed (JavaScript's trim)
   and ASCII case-folded, A–Z read as a–z and every other character compared exactly, as MCP search
   folds. A device refuses a new folder, or a rename, whose name collides with another alive
-  folder's (`folder.name.taken`); a rename that changes only the case or spacing of the folder's own
-  name, or takes a deleted folder's name, is written.
+  folder's, its twins left out (`folder.name.taken`); a rename that changes only the case or spacing
+  of the folder's own name, or takes a deleted folder's name, is written.
 - **File a roadmap** writes its root's `folder`, or null to take it out of the one it is in. A
   folder the device knows as deleted, or never knew, is refused as gone; one deleted elsewhere that
   the device still shows takes the roadmap, which reads as in no folder once that delete arrives.
   The `tree` record governs its roadmap, so no restore writes its `folder` back: the gesture answers
-  the folder the roadmap was in, and its Undo files it back there.
-- **Delete a folder** is held, in one act with the roadmaps the device shows in it: the folder's
-  death with its twins' and, for each root read in any of them, exactly what deleting that roadmap
-  writes. A root another device filed there that this device does not yet show stays, and reads as
-  in no folder. Undo cancels it only during its 9-second hold.
+  the folder the roadmap was read in, the eldest of twins, and its Undo files it back there.
+- **Delete a folder** is held, in one act with exactly the roadmaps the list shows in it: the
+  folder's death with its twins' and, for each of those roots, exactly what deleting that roadmap
+  writes. A root the list does not show there stays (one that does not stand, or one another
+  device filed there that this device does not yet show) and reads as in no folder. Undo cancels
+  it only during its 9-second hold.
 - **Ungroup a folder** is held the same way and writes only the deaths of the folder and its twins.
   Its roadmaps stay, naming a folder that is gone, so they read as in none; the folder's name and
   guide are what is lost. Undo cancels it only during its hold.
