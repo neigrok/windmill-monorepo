@@ -45,6 +45,9 @@ public:
                << " unattached oauth clients, " << report.signInLinks << " sign-in links, "
                << report.appleTickets << " apple tickets, " << report.accountClosures << " account closure receipts, "
                << report.appleRevokes << " apple revokes given up after 30 days owed";
+      if (report.appleRevokes > 0)
+        LOG_WARN << "retention: gave up " << report.appleRevokes
+                 << " apple revokes Apple did not take in 30 days owed, their authorizations left to Apple";
       observation.finish();
       return report;
     } catch (const std::exception& error) {
