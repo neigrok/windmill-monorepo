@@ -42,7 +42,7 @@ export class TreeChoices {
     this.address = pastedTreeId(query, origin);
     this.pasted = pasted?.id === this.address ? pasted : null;
     this.own = this.address === null ? null : this.byId.get(this.address) ?? null;
-    this.chosen = this.own?.id ?? (this.byId.has(chosen) ? chosen : '');
+    this.chosen = this.byId.has(chosen) ? chosen : '';
     this.unresolved = this.address !== null && this.own === null && this.pasted === null;
     this.failed = this.pasted?.failed === true;
     const card = this.pasted?.card ?? null;
@@ -107,8 +107,12 @@ export class TreeChoices {
     return new TreeChoices({ rows, from, standing, chosen, query, open, pasted, origin, ...changes });
   }
 
-  // A new search opens the list anew to what it finds.
-  search(query) { return this.with({ query, open: null }); }
+  // A new search opens the list anew to what it finds; an address of one of the person's own roadmaps chooses its row, as
+  // a press on it would.
+  search(query) {
+    const found = this.with({ query, open: null });
+    return found.own ? found.choose(found.own.id) : found;
+  }
   // A row that would close a loop takes no choice.
   choose(id) { return this.byId.get(id)?.loops ? this : this.with({ chosen: id }); }
   // Opens a row to its subtrees, or closes it.

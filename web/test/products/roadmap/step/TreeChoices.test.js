@@ -166,6 +166,30 @@ test('a pasted address of one of the person’s own roadmaps, a subtree included
   assert.deepEqual(facts(choices.search(READ).search('')), { ...quiet, shown: TOP, chosen: READ, attachable: true, count: 4 });
 });
 
+test('a pasted address of the person’s own roadmap that would close a loop chooses nothing: its row shows dimmed under its trees, open, and the choice before stands', () => {
+  const choices = new TreeChoices({ rows: rows([YEAR, SAIL, HOLIDAYS, BUDGET]), from: SAIL, origin: ORIGIN }).choose(READ);
+  const pasted = (id) => {
+    const found = choices.search(`https://windmill.works/t/${id}`);
+    return { ...facts(found), open: [...found.open], loop: found.loop(found.byId.get(id)) };
+  };
+
+  assert.deepEqual([pasted(YEAR), pasted(SAIL), pasted(BUDGET)], [
+    { shown: [YEAR], chosen: READ, attachable: false, count: 1, searched: true, address: YEAR, unresolved: false, failed: false, blocked: null, outcome: 'own', open: [], loop: 'holds' },
+    { shown: [YEAR, SAIL], chosen: READ, attachable: false, count: 1, searched: true, address: SAIL, unresolved: false, failed: false, blocked: null, outcome: 'own', open: [YEAR], loop: 'self' },
+    { shown: [WORK, BUDGET], chosen: READ, attachable: false, count: 1, searched: true, address: BUDGET, unresolved: false, failed: false, blocked: null, outcome: 'own', open: [WORK], loop: 'opens' },
+  ]);
+  assert.deepEqual(facts(choices.search(BUDGET).search('')), { ...quiet, shown: TOP, chosen: READ, attachable: true, count: 4 });
+  assert.equal(new TreeChoices({ rows: rows([YEAR, SAIL]), from: SAIL, origin: ORIGIN }).search(YEAR).chosen, '');
+});
+
+test('a row the person presses under a pasted address of their own is the choice, not the address’s', () => {
+  const pasted = new TreeChoices({ rows: rows(), from: HOLIDAYS, origin: ORIGIN }).search(`windmill.works/t/${YEAR}`);
+  const pressed = pasted.toggle(YEAR).choose(SAIL);
+
+  assert.deepEqual({ before: pasted.chosen, after: facts(pressed) }, { before: YEAR, after: { shown: [YEAR, SAIL, COAST], chosen: SAIL, attachable: true, count: 1,
+    searched: true, address: YEAR, unresolved: false, failed: false, blocked: null, outcome: 'own' } });
+});
+
 test('a pasted address of a roadmap the person can only read waits for its read, then is the one blocked row, with nothing to attach', () => {
   const pasted = new TreeChoices({ rows: rows(), from: HOLIDAYS, origin: ORIGIN }).choose(WORK).search(`windmill.works/t/${REEF}`);
   assert.deepEqual(facts(pasted), { shown: [], chosen: WORK, attachable: false, count: 0, searched: true,

@@ -574,7 +574,8 @@ anon replica each row is tagged *on this device* as the switcher tags them, and 
 line stands. Attach acts only on a chosen row
 on screen. Only this app's address (`pastedTreeId`: `<origin>/t/<id>` or `<origin>/#/app/<id>`, the scheme and a step
 optional) or a bare tree id (`t_` and sixteen lowercase hex characters, the id the server mints) names a roadmap; any
-other text only filters and sends nothing. One of theirs selects its row. Any other is read once it was pasted or the
+other text only filters and sends nothing. One of theirs selects its row, as a press on it would: one that would close a
+loop selects nothing, and its dimmed row, under the trees above it, open, takes focus with its reason. Any other is read once it was pasted or the
 field has been still for 300 ms, and once per id, from the copy (Reading the device's copy): a read that answered stands
 for its id, and an id asked again before its read answers shares that one reading. A roadmap they can only read is the one blocked row
 and Fork tree is the only commit, and one they cannot read says so. Fork runs `ForkDoor`, which hands the copy back

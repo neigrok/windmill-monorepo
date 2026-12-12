@@ -418,6 +418,49 @@ for (const viewport of [DESKTOP, PHONE]) {
   });
 }
 
+for (const viewport of [DESKTOP, PHONE]) {
+  const band = viewport === PHONE ? 'phone' : 'desktop';
+
+  test(`${band}: a pasted address of the person’s own tree that would close a loop chooses nothing: its dimmed row is shown under its trees and focused with its reason`, async () => {
+    const errors = [];
+    const rows = [
+      topTree('t_3a2b000000000006', 'Work', 1, 5),
+      { id: 't_b0d9000000000007', title: 'Sail training budget', parent: { tree: 't_3a2b000000000006', step: 'budget' }, depth: 1, done: 1, total: 3, loops: true },
+      topTree('t_year', 'My year', 3, 6, true),
+      topTree('t_read', 'Reading list', 12, 12),
+    ];
+    const page = await openStep(viewport, { rows }, errors);
+    await attachATree(page);
+    await listed(page);
+    await page.getByRole('radio', { name: /Reading list/ }).click();
+    const field = page.getByLabel('Find a tree');
+    await field.evaluate((input) => input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true })));
+    await field.fill(`${origin}/t/t_b0d9000000000007`);
+    await page.waitForFunction(() => (window.events ?? []).some((line) => line.includes('"step":"paste"')));
+    const focusedRow = () => page.evaluate(() => {
+      const row = document.activeElement;
+      return `${row.dataset.treeId} · ${document.getElementById(row.getAttribute('aria-describedby'))?.textContent}`;
+    });
+
+    assert.deepEqual({ ...await picker(page), focused: await focusedRow() }, {
+      title: 'Attach a tree', context: 'For Learn to sail · 1 match',
+      rows: ['▾ ○ Work · 1 of 5 done', '  ○ Sail training budget · 1 of 3 done · Opens this tree'],
+      lines: ['Your Done mark is set aside while it opens a tree.'], said: [], fork: FORK_LINE, commit: ['Attach (disabled)'],
+      focused: 't_b0d9000000000007 · Opens this tree',
+    });
+    await field.fill('');
+    assert.deepEqual({ rows: (await picker(page)).rows, commit: (await picker(page)).commit }, {
+      rows: ['▸ ○ Work · 1 of 5 done', '○ My year · 3 of 6 done · This tree', '● Reading list · 12 of 12 done'], commit: ['Attach'],
+    });
+    assert.deepEqual(await events(page), [
+      `roadmap_tree_attach {"step":"open","band":"${band}","view":"board","place":"account"}`,
+      `roadmap_tree_attach {"step":"paste","outcome":"own","band":"${band}","view":"board","place":"account"}`,
+    ]);
+    assert.deepEqual(errors, []);
+    await page.context().close();
+  });
+}
+
 test('Find a tree narrows by title, / reaches it, the arrows walk the rows, and a search that matches nothing says so with the way out', async () => {
   const errors = [];
   const page = await openStep(DESKTOP, {}, errors);

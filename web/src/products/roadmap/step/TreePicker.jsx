@@ -121,8 +121,11 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
 
   useEffect(() => {
     if (settled === null) return undefined;
-    if (choices?.rows.some((row) => row.id === settled)) {
+    const own = choices?.byId.get(settled);
+    if (own) {
       countPaste(settled, 'own');
+      // One that would close a loop chooses nothing: its dimmed row, shown under its trees, takes focus to be read with its reason.
+      if (own.loops) rowList.current?.querySelector(`[data-tree-id="${settled}"]`)?.focus();
       return undefined;
     }
     const answered = (pasted) => setChoices((current) => (current?.address === settled ? current.resolved(pasted) : current));
