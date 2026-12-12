@@ -121,7 +121,7 @@ services/roadmap/
 | `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
 | `actions` | `domain`, `binding`, `sync_server` |
 | `mcp` | `domain`, `actions` |
-| `server` | every crate above, `sync_http` |
+| `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 | `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
