@@ -1797,4 +1797,4 @@ signed GET requests and retain bounded status artifacts. Pagination stays on the
 A failed read reports only its static route and allowlisted Apple error code/parameter; response text,
 resource IDs and user fields are excluded. A failed read leaves access unverified.
 If the status step fails after upload, do not rerun the release workflow: the upload already exists.
-The run's log and its `testflight-status-RUN_NUMBER` artifact, kept for 30 days, are the release's record.
+The run's log and its `testflight-status-RUN_NUMBER` artifact (kept 30 days) are the release's record.
