@@ -102,10 +102,10 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     #expect(try JSONSerialization.jsonObject(with: requests[0].body!) as? [String: String] == ["token": "abc_123", "sessionTransport": "bearer"])
   }
 
-  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearerAndSendTheAppleCodeOnce() async throws {
+  @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearerAndSendEachAppleCodeOnce() async throws {
     let success = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"body-session","created":true}"#
     let linked = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"linked-session","appleAttached":true}"#
-    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, "")])
+    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, ""), (200, success)])
     guard case .ticket(let ticket) = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam") else { Issue.record("Expected ticket"); return }
     #expect(ticket.secret == "memory-secret" && ticket.expiresAt == Date(timeIntervalSince1970: 1790000000))
     #expect(try await auth.createApple(ticket: ticket).account == "account")
@@ -114,12 +114,14 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     guard case .attached = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam", token: identity.token) else { Issue.record("Expected attached"); return }
     #expect(try await auth.signInMethods(token: identity.token) == [SignInMethod(kind: "email", email: "sam@example.com"), SignInMethod(kind: "apple", email: "relay@privaterelay.appleid.com", relay: true)])
     try await auth.removeApple(token: identity.token)
+    guard case .signedIn = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "fresh-code-secret", name: "Sam") else { Issue.record("Expected signed in"); return }
     let requests = AuthWireProtocol.state.withLock { $0.requests }
-    #expect(requests.map(\.path) == ["/v1/auth/apple/native", "/v1/auth/apple/create", "/v1/auth/verify-code", "/v1/auth/apple/native", "/v1/me", "/v1/me/sign-in-methods/apple"])
-    #expect(requests.map(\.method) == ["POST", "POST", "POST", "POST", "GET", "DELETE"])
-    #expect(requests.map(\.authorization) == [nil, nil, nil, "Bearer linked-session", "Bearer linked-session", "Bearer linked-session"])
+    #expect(requests.map(\.path) == ["/v1/auth/apple/native", "/v1/auth/apple/create", "/v1/auth/verify-code", "/v1/auth/apple/native", "/v1/me", "/v1/me/sign-in-methods/apple", "/v1/auth/apple/native"])
+    #expect(requests.map(\.method) == ["POST", "POST", "POST", "POST", "GET", "DELETE", "POST"])
+    #expect(requests.map(\.authorization) == [nil, nil, nil, "Bearer linked-session", "Bearer linked-session", "Bearer linked-session", nil])
     #expect(try JSONSerialization.jsonObject(with: requests[0].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "authorizationCode": "code-secret", "name": "Sam"])
     #expect(try JSONSerialization.jsonObject(with: requests[3].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "name": "Sam"])
+    #expect(try JSONSerialization.jsonObject(with: requests[6].body!) as? [String: String] == ["identityToken": "identity-secret", "nonce": "nonce-secret", "authorizationCode": "fresh-code-secret", "name": "Sam"])
     #expect(try JSONSerialization.jsonObject(with: requests[1].body!) as? [String: String] == ["appleTicket": "memory-secret"])
     #expect(try JSONSerialization.jsonObject(with: requests[2].body!) as? [String: String] == ["appleTicket": "memory-secret", "email": "sam@example.com", "code": "482913", "sessionTransport": "bearer"])
     #expect(auth.session.configuration.httpCookieStorage == nil && !auth.session.configuration.httpShouldSetCookies)
