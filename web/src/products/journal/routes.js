@@ -7,6 +7,7 @@ import { journalLandingHead } from './marketing/landingHead.js';
 import { CarryOver, forgetClosedAccount, forgetUnclaimedPages, settleSeat } from './carry.js';
 import { adoptDeviceRows, isWritten, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, watchClaims } from './pages.js';
 import { frontPicture } from './marketing/frontPicture.js';
+import { TalkStanding } from './talk/standing.js';
 import { t } from './i18n/entry/index.js';
 
 // The room, once a page asks for it. Talk comes with it, so a take runs only in a page that asked.
@@ -69,8 +70,9 @@ export const journalRoutes = {
   // signed out.
   settingsSections: { section: JournalSettingsSection, icon: BookOpen, exports: true, signedOut: true },
   // The old pages no account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave
-  // with it (carry.js).
+  // with it (carry.js). Talk's standing goes with the account it was read for, at every account change (D-7).
   forgetDevice: ({ previous, closed = false }) => {
+    new TalkStanding().forget();
     if (closed) forgetClosedAccount(previous);
     return forgetUnclaimedPages();
   },

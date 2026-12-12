@@ -2028,20 +2028,19 @@ a.journal-link:focus-visible {
   .journal-zoom-cell:hover { transform: none; }
 }
 
-/* ── Talk — words appear on today's page as you speak (03W) ───────────── */
-/* At rest the rail's last button; during a take Stop, a pill with the take's time that grows leftward from the rail's edge. */
-.journal-talk-tool { transition: opacity 180ms var(--ease-standard); }
-.journal-talk-tool.is-stop {
-  width: auto;
-  min-width: 44px;
-  padding: 0 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  border-color: var(--lamp-400);
+/* ── Talk — words appear on today's page as you speak (03TW) ──────────── */
+/* The rail's last button, pressed as the pointer goes down and held in the lamp's border while the pointer holds it; Stop, the square
+   alone, in its place once the take goes on hands-free. The browser takes no gesture of its own from it. */
+.journal-talk-tool {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition: opacity 180ms var(--ease-standard), border-color 180ms var(--ease-standard);
 }
-.journal-talk-tool.is-stop:not(.has-time) { padding: 0; }
+.journal-talk-tool.is-stop,
+.journal-talk-tool.is-held { border-color: var(--lamp-400); }
+.journal-talk-tool.is-held { transform: none; }
 .journal-talk-stop-mark {
   width: 12px;
   height: 12px;
@@ -2049,22 +2048,104 @@ a.journal-link:focus-visible {
   background: var(--lamp-400);
   flex: none;
 }
-.journal-talk-time {
+.journal-talk-tool:disabled,
+.journal-talk-tool[aria-disabled='true'] { opacity: 0.5; cursor: default; transform: none; }
+.journal-talk-tool.is-elsewhere { color: var(--journal-ink-dim); opacity: 1; }
+.journal-tools > .journal-tool:not(.journal-talk-tool) { animation: journal-fade-in 180ms var(--ease-standard) both; }
+
+/* The lock: one step of the rail above Talk while a hold is down, an open lock over a chevron; it shrinks toward the pointer as the
+   pointer rises, its lamp ring filling, and closes in the lamp at LOCK_TRAVEL. It takes no pointer of its own. */
+.journal-talk-lock {
+  --talk-rise: 0;
+  position: relative;
+  width: 44px;
+  height: calc(88px - 44px * var(--talk-rise));
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  border: 1px solid color-mix(in srgb, var(--lamp-400) 30%, transparent);
+  background: color-mix(in srgb, var(--surface-card) 88%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--journal-ink-dim);
+  pointer-events: none;
+  animation: journal-fade-in 150ms var(--ease-standard) both;
+}
+.journal-talk-lock > svg { position: absolute; left: 50%; transform: translateX(-50%); }
+.journal-talk-lock > svg:not(.journal-talk-lock-chevron) { top: 12px; }
+.journal-talk-lock-chevron { top: 55px; opacity: calc(1 - 2 * var(--talk-rise)); }
+.journal-talk-lock-ring {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: conic-gradient(var(--lamp-400) calc(var(--talk-rise) * 360deg), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 2px));
+}
+.journal-talk-lock.is-locked { color: var(--lamp-400); border-color: var(--lamp-400); }
+.journal-talk-lock.is-locked rect { fill: currentColor; }
+
+/* The Talk line: the take's state in the band's place, on the band's surface, from the press until the last words have settled. While
+   the microphone is open it holds the lit microphone, the level and the time; while it is closed, one icon alone, centred. */
+.journal-take {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: min(640px, calc(100% - 32px));
+  height: 58px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 18px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-surface);
+  background: color-mix(in srgb, var(--surface-card) 88%, transparent);
+  backdrop-filter: blur(4px);
+  box-shadow: 0 10px 15px rgba(0, 0, 0, 0.28);
+  color: var(--lamp-400);
+  z-index: 45;
+}
+.journal-take.is-closed { justify-content: center; color: var(--journal-ink-dim); }
+.journal-take-turning { animation: journal-talk-turn 900ms linear infinite; }
+.journal-take-microphone { flex: none; }
+.journal-take-microphone path:first-child { fill: currentColor; }
+.journal-take-level {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  color: var(--lamp-400);
+}
+.journal-take.is-bridging,
+.journal-take.is-bridging .journal-take-level { color: var(--journal-ink-dim); }
+.journal-take-time {
+  flex: none;
   font-family: var(--font-text);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 20px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--journal-ink);
   white-space: nowrap;
 }
-.journal-talk-tool:disabled,
-.journal-talk-tool[aria-disabled='true'] { opacity: 0.5; cursor: default; transform: none; }
-.journal-talk-tool.is-elsewhere { color: var(--journal-ink-dim); opacity: 1; }
-.journal-tools > .journal-tool:not(.journal-talk-tool) { animation: journal-fade-in 180ms var(--ease-standard) both; }
+@media (max-width: 684px) {
+  .journal-take {
+    left: 16px;
+    right: 76px;
+    width: auto;
+    transform: none;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (forced-colors: active) {
+  .journal-talk-tool.is-held,
+  .journal-talk-lock.is-locked { border-color: Highlight; }
+  .journal-talk-lock-ring { background: conic-gradient(Highlight calc(var(--talk-rise) * 360deg), transparent 0); }
+}
 
-/* The Talk line: its icon alone, under today's words while a take runs; its state is its label, never announced while the
-   microphone is open. Another tab's take adds the words that say why the page takes no typing. */
+/* The line under today's words in a tab whose day another tab's take holds: why the page takes no typing. */
 .journal-talk-line {
   display: flex;
   align-items: flex-start;
@@ -2079,12 +2160,6 @@ a.journal-link:focus-visible {
   place-items: center;
   flex: none;
 }
-.journal-talk-icon.is-turning svg { animation: journal-talk-turn 900ms linear infinite; }
-.journal-talk-icon.is-level svg {
-  transform: scaleY(calc(0.45 + 0.55 * var(--talk-level, 0)));
-  transition: transform 100ms linear;
-}
-.journal-talk-icon.is-still { color: var(--journal-ink-dim); }
 .journal-talk-line-words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .journal-talk-line-state {
   font-family: var(--font-text);
@@ -2197,8 +2272,9 @@ a.journal-link:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .journal-talk-icon.is-turning svg { animation: none; }
-  .journal-talk-icon.is-level svg { transform: none; transition: none; }
+  .journal-take-turning { animation: none; }
+  .journal-talk-lock { animation: none; height: 88px; }
+  .journal-talk-lock.is-locked { height: 44px; }
   .journal-talk-unsettled { transition: none; }
   .journal-band { animation: none; }
 }

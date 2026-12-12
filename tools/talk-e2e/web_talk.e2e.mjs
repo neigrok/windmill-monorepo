@@ -47,9 +47,10 @@ async function until(what, holds, ms = 30_000) {
   throw new Error(`${what}: not within ${ms} ms`);
 }
 
-// A take's events as the page names them (web/OBSERVABILITY.md): it started, then ended by `cause` with its bridges and
-// failed reads, and what else `ended` names.
-const take = (ended) => [{ name: 'journal_talk_started' }, { name: 'journal_talk_ended', bridges: 0, reads_failed: 0, ...ended }];
+// A take's events as the page names them (web/OBSERVABILITY.md): it started, opened slow or quick, then ended by `cause` with
+// how it was pressed, its bridges and failed reads, and what else `ended` names.
+const take = ({ open = 'slow', pressed = 'tap', ...ended }) => [{ name: 'journal_talk_started', open },
+  { name: 'journal_talk_ended', pressed, open, bridges: 0, reads_failed: 0, ...ended }];
 
 // A case begun with the events and the Sentry reports it must cause, and finished once the page has posted as many events as it
 // names: a browser closed sooner drops the events it still holds.
@@ -60,6 +61,8 @@ async function begin(name, events, { allowance = 'funded', reports = [] } = {}) 
   named.set(name, events.length);
   return JSON.parse(readFileSync(SESSION, 'utf8')).token;
 }
+
+const account = () => JSON.parse(readFileSync(SESSION, 'utf8')).account;
 
 async function finish(name, context) {
   await until(`the ${name} case’s events at the intake`, async () => {
@@ -119,6 +122,17 @@ async function room(context, { leads = true } = {}) {
 }
 
 const field = (page) => page.getByRole('textbox', { name: 'Write today' });
+const NARROW = { width: 390, height: 844 };
+const DESKTOP = { width: 1440, height: 900 };
+// A screenshot at the desktop's width and at 390, named for the board it matches.
+async function shots(page, name) {
+  await page.screenshot({ path: `${SHOTS}/${name}-desktop.png` });
+  await page.setViewportSize(NARROW);
+  await pause(300);
+  await page.screenshot({ path: `${SHOTS}/${name}-narrow.png` });
+  await page.setViewportSize(DESKTOP);
+  await pause(300);
+}
 const talk = (page) => page.getByRole('button', { name: 'Talk', exact: true });
 const stop = (page) => page.getByRole('button', { name: /^Stop/ });
 const line = (page, name) => page.getByRole('img', { name });
@@ -154,7 +168,7 @@ async function kill(context, page) {
 async function takeCase(browser) {
   const token = await begin('take', [
     ...take({ cause: 'person', bridges: 1, bridge_1: 'transport' }), { name: 'journal_talk_undone', outcome: 'removed' },
-    ...take({ cause: 'person' })]);
+    ...take({ open: 'quick', cause: 'person' })]);
   const context = await contextFor(browser, token);
   const page = await room(context);
   const day = await today(page);
@@ -228,7 +242,7 @@ async function takeCase(browser) {
 async function blockedCase() {
   const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-device-for-media-stream'] });
   try {
-    const token = await begin('blocked', [{ name: 'journal_talk_refused', reason: 'microphone', phase: 'before' }]);
+    const token = await begin('blocked', [{ name: 'journal_talk_refused', reason: 'microphone', phase: 'before', open: 'slow' }]);
     const context = await contextFor(browser, token);
     const page = await room(context);
     await talk(page).click();
@@ -243,10 +257,13 @@ async function blockedCase() {
 }
 
 // An allowance of one LIVE_SLICE: the service ends the take once a minute of audio is heard, the take's words stay on the
-// page and on the server, and a second press is refused with the same reason and opens no session.
+// page and on the server, and the browser's standing for the account turns slow. A second press in a browser whose standing
+// still says quick, as one whose allowance another device used up, opens the microphone at the press; the check refuses it with
+// the same reason, the microphone closes, and no session opens.
 async function allowanceCase(browser) {
   const token = await begin('allowance', [...take({ cause: 'service', code: 'subject_exhausted' }),
-    { name: 'journal_talk_refused', reason: 'allowanceUsed', code: 'subject_exhausted', phase: 'before' }], { allowance: 'short' });
+    { name: 'journal_talk_refused', reason: 'allowanceUsed', code: 'subject_exhausted', phase: 'before', open: 'quick' },
+    { name: 'journal_talk_ended', pressed: 'tap', open: 'quick', cause: 'refused', bridges: 0, reads_failed: 0 }], { allowance: 'short' });
   const context = await contextFor(browser, token);
   const page = await room(context);
   const day = await today(page);
@@ -267,14 +284,20 @@ async function allowanceCase(browser) {
   await until('the field holding the take', async () => (await field(page).inputValue()) === passage);
   await saved(page, day, passage);
   await page.screenshot({ path: `${SHOTS}/allowance-1-cut.png` });
-  check('the allowance cuts the take, the band says so, and its words stay on the page and on the server');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('journalTalkStanding'))), { account: account(), quick: false });
+  check('the allowance cuts the take, the band says so, its words stay on the page and on the server, and the standing turns slow');
 
+  await page.evaluate((id) => localStorage.setItem('journalTalkStanding', JSON.stringify({ account: id, quick: true })), account());
+  const streams = (await tracks(page)).length;
   await talk(page).click();
   await page.getByRole('button', { name: 'Dismiss', exact: true }).waitFor({ timeout: 30_000 });
   assert.equal(await page.getByText(sentence, { exact: true }).count(), 1);
   assert.equal(await stop(page).count(), 0);
+  holds((await tracks(page)).length > streams, 'the quick press opened the microphone');
+  assert.deepEqual([...new Set(await tracks(page))], ['ended']);
   assert.equal((await state('allowance')).sessions.length, 1);
-  check('a second press is refused with the same reason and opens no session');
+  await shots(page, 'refused-after-the-microphone-opened');
+  check('a quick press the check refuses opens the microphone, closes it, says the same reason and opens no session');
   await finish('allowance', context);
 }
 
@@ -282,7 +305,7 @@ async function allowanceCase(browser) {
 // holds what the take had saved for as long as the service's answer is held at the origin; then that answer replaces the part
 // once, and a fresh browser pulls that page from the server. The killed take tells no end of its own.
 async function recoveredCase(browser) {
-  const token = await begin('recovered', [{ name: 'journal_talk_started' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
+  const token = await begin('recovered', [{ name: 'journal_talk_started', open: 'slow' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
     { name: 'journal_talk_recovered', cause: 'recovered', sessions: 1, answered: 1, gone: 0, written: 1 }]);
   const context = await contextFor(browser, token);
   let page = await room(context);
@@ -324,7 +347,7 @@ async function recoveredCase(browser) {
 // recovery reads nothing until this load's pull of the journal has landed. Then it reads the service's answer and, the page
 // no longer the one its mark was saved with, writes nothing (§5.6): the other browser's typing survives.
 async function staleCase(browser) {
-  const token = await begin('stale', [{ name: 'journal_talk_started' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
+  const token = await begin('stale', [{ name: 'journal_talk_started', open: 'slow' }, { name: 'journal_talk_recovery_waiting', reason: 'scope' },
     { name: 'journal_talk_recovered', cause: 'recovered', sessions: 1, answered: 1, gone: 0, written: 0 }]);
   const context = await contextFor(browser, token);
   let page = await room(context);
@@ -391,7 +414,7 @@ async function earlyCase(browser) {
   await talk(page).waitFor({ timeout: 30_000 });
   const pressed = Date.now();
   await talk(page).click();
-  await line(page, 'Connecting…').waitFor({ timeout: 5_000 });
+  await line(page, 'Connecting').waitFor({ timeout: 5_000 });
   await page.screenshot({ path: `${SHOTS}/early-connecting.png` });
   let door = false;
   await until('Listening', async () => {
@@ -436,9 +459,9 @@ async function returningCase(browser) {
   await talk(page).waitFor({ timeout: 30_000 });
   holds((await field(page).inputValue()) === '', 'the returning browser shows its own copy of the page');
   await talk(page).click();
-  await line(page, 'Connecting…').waitFor({ timeout: 5_000 });
+  await line(page, 'Connecting').waitFor({ timeout: 5_000 });
   await pause(5_000);
-  assert.equal(await line(page, 'Connecting…').count(), 1);
+  assert.equal(await line(page, 'Connecting').count(), 1);
   assert.equal(await line(page, 'Listening').count(), 0);
   assert.equal((await state('returning')).sessions.length, 0);
   await page.screenshot({ path: `${SHOTS}/returning-connecting.png` });
@@ -464,7 +487,7 @@ async function returningCase(browser) {
 // listens within seconds, the leader having pulled the journal for the tab once it started. Then a third tab is left leading
 // when the first two close, and its press listens too.
 async function tabsCase(browser) {
-  const token = await begin('tabs', [...take({ cause: 'person' }), ...take({ cause: 'person' })]);
+  const token = await begin('tabs', [...take({ cause: 'person' }), ...take({ open: 'quick', cause: 'person' })]);
   const context = await contextFor(browser, token);
   const first = await room(context);
   await pause(3_000);
@@ -504,7 +527,7 @@ async function askingCase(browser) {
   await page.evaluate(() => { globalThis.__gated = true; });
   await talk(page).click();
   await until('the page asking the browser', () => page.evaluate(() => typeof globalThis.__open === 'function'));
-  await line(page, 'Waiting for the microphone…').waitFor({ timeout: 5_000 });
+  await line(page, 'Waiting for the microphone').waitFor({ timeout: 5_000 });
   await stop(page).click();
   await talk(page).waitFor({ timeout: 10_000 });
   await page.evaluate(() => globalThis.__open());
@@ -516,8 +539,110 @@ async function askingCase(browser) {
   await finish('asking', context);
 }
 
+// The press a person makes (D-6, D-7), at the desktop's width and at 390: the room at rest; a first press, slow, connecting while its
+// door is held and listening once it has started; then quick presses, whose microphone opens at the touch, before any session:
+// one held and raised to the lock, which runs on hands-free with Stop in Talk's place; one held at 390 and raised to the lock;
+// and one held and let go, which ends the take.
+async function pressCase(browser) {
+  const token = await begin('press', [...take({ cause: 'person' }), ...take({ open: 'quick', pressed: 'lock', cause: 'person' }),
+    ...take({ open: 'quick', pressed: 'lock', cause: 'person' }), ...take({ open: 'quick', pressed: 'hold', cause: 'person' }),
+    ...take({ open: 'quick', cause: 'person' })]);
+  const context = await contextFor(browser, token);
+  const page = await room(context);
+  await shots(page, 'at-rest');
+
+  await control('/fault/silence');
+  await talk(page).click();
+  await line(page, 'Connecting').waitFor({ timeout: 10_000 });
+  await stop(page).waitFor({ timeout: 5_000 });
+  await shots(page, 'slow-connecting');
+  await control('/fault/clear');
+  await line(page, 'Listening').waitFor({ timeout: 30_000 });
+  await until('a first turn settled', async () => (await field(page).inputValue()).trim().length > 0);
+  await shots(page, 'listening');
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  check('a first press opens slow: Connecting while its door is held, then Listening, and Stop ends it');
+
+  // A hold on Talk: the pointer down at its centre, still past HOLD_MIN, then raised.
+  const held = async () => {
+    const box = await talk(page).boundingBox();
+    const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.locator('.journal-talk-lock').waitFor({ timeout: 5_000 });
+    return at;
+  };
+  const parts = async () => (await field(page).inputValue()).split('\n\n').length;
+  const first = await parts();
+  const sessions = (await state('press')).sessions.length;
+  await control('/fault/silence');
+  const touched = Date.now();
+  const at = await held();
+  await line(page, 'Listening').waitFor({ timeout: 2_000 });
+  report.timings.quickTouchToListening = Date.now() - touched;
+  assert.equal((await state('press')).sessions.length, sessions);
+  holds((await tracks(page)).filter((track) => track === 'live').length === 1, 'the quick press opened the microphone at the touch');
+  assert.equal(await page.getByRole('button', { name: 'Talk', exact: true, pressed: true }).count(), 1);
+  await page.screenshot({ path: `${SHOTS}/hold-with-lock-desktop.png` });
+  await page.mouse.move(at.x, at.y - 27, { steps: 4 });
+  await page.screenshot({ path: `${SHOTS}/hold-rising-desktop.png` });
+  await page.mouse.move(at.x, at.y - 60, { steps: 4 });
+  await page.locator('.journal-talk-lock.is-locked').waitFor({ timeout: 2_000 });
+  await page.screenshot({ path: `${SHOTS}/hold-locked-desktop.png` });
+  await page.mouse.up();
+  await stop(page).waitFor({ timeout: 2_000 });
+  await control('/fault/clear');
+  await until('a turn of the locked take settling', async () => (await parts()) > first);
+  await shots(page, 'locked');
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  check('a quick press opens the microphone at the touch, before any session; a hold raised 54 px locks and runs on with Stop');
+
+  const written = await parts();
+  await page.setViewportSize(NARROW);
+  await pause(300);
+  const narrow = await held();
+  await page.screenshot({ path: `${SHOTS}/hold-with-lock-narrow.png` });
+  await page.mouse.move(narrow.x, narrow.y - 27, { steps: 4 });
+  await page.screenshot({ path: `${SHOTS}/hold-rising-narrow.png` });
+  await page.mouse.move(narrow.x, narrow.y - 60, { steps: 4 });
+  await page.locator('.journal-talk-lock.is-locked').waitFor({ timeout: 2_000 });
+  await page.screenshot({ path: `${SHOTS}/hold-locked-narrow.png` });
+  await page.mouse.up();
+  await stop(page).waitFor({ timeout: 2_000 });
+  await until('a turn of the narrow take settling', async () => (await parts()) > written);
+  await stop(page).click();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  await page.setViewportSize(DESKTOP);
+  await pause(300);
+  check('at 390 a hold raised to the lock locks too');
+
+  const before = await parts();
+  await held();
+  await until('a turn of the held take settling', async () => (await parts()) > before);
+  await page.mouse.up();
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  assert.equal(await stop(page).count(), 0);
+  await pause(1_000);
+  assert.deepEqual([...new Set(await tracks(page))], ['ended']);
+  check('a hold let go ends its take as Stop does, and every microphone track has ended');
+
+  const keyed = await parts();
+  await talk(page).focus();
+  await page.keyboard.press('Enter');
+  await stop(page).waitFor({ timeout: 5_000 });
+  assert.equal(await page.locator('.journal-talk-lock').count(), 0);
+  await until('a turn of the keyed take settling', async () => (await parts()) > keyed);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
+  check('a key presses Talk as a tap with no lock, and the same key ends it on Stop, which keeps the focus');
+  assert.deepEqual(await control('/case/press/end'), { sessions: 5, settled: 5, open: 0, charges: 5, boundSeconds: 60 });
+  await finish('press', context);
+}
+
 const CASES = { take: takeCase, blocked: blockedCase, allowance: allowanceCase, recovered: recoveredCase, stale: staleCase,
-  early: earlyCase, returning: returningCase, tabs: tabsCase, asking: askingCase };
+  early: earlyCase, returning: returningCase, tabs: tabsCase, asking: askingCase, press: pressCase };
 const browser = await chromium.launch({ channel: 'chromium', args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
   `--use-file-for-fake-audio-capture=${SPEECH}`, '--autoplay-policy=no-user-gesture-required'] });
 const failed = [];

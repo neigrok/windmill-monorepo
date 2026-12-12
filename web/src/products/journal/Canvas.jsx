@@ -7,7 +7,7 @@ import { ScaleStrip } from './ScaleStrip.jsx';
 import { PageEchoes } from './echoes/PageEchoes.jsx';
 import { writerTookTheScroll } from './openingGesture.js';
 import { proseRuns } from './links.js';
-import { TalkLine } from './talk/Talk.jsx';
+import { TalkElsewhere } from './talk/Talk.jsx';
 import { t } from './i18n/index.js';
 import { FORMAT_LOCALE, capitalized } from '../../platform/i18n/index.js';
 
@@ -288,7 +288,7 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
                 <Prose text={painted} inert unsettled={taking ? talkPage.unsettled : []} lit={lit} />
               </div>
             </div>
-            {talk && <TalkLine talk={talk} />}
+            {talk && <TalkElsewhere talk={talk} />}
             {echoes && <PageEchoes echoes={echoes} day={today} standing={today === standingOn} />}
           </div>
           <ScaleStrip day={today} mood={mood} energy={energy} onMood={holdsPage ? ignore : setMood} onEnergy={holdsPage ? ignore : setEnergy} why={why} />

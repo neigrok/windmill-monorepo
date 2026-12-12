@@ -56,3 +56,29 @@ test('a worklet that fails while it listens stops the capture as failed and is r
   capture.node.onprocessorerror();
   assert.deepEqual([heard, reports, browser.tracks[0].readyState], [[{ kind: 'stopped', stop: 'failed' }], ['processor'], 'ended']);
 });
+
+test('a capture listened to before its microphone opens hears the microphone taken once it has', async () => {
+  const browser = playedBrowser();
+  const capture = new MicrophoneCapture({ media: browser.media, AudioContext: browser.AudioContext });
+  capture.prepare();
+  const heard = [];
+  capture.listen((event) => heard.push(event));
+  const acquiring = capture.acquire();
+  assert.equal(capture.open, false);
+  browser.allow();
+  assert.equal(await acquiring, null);
+  assert.equal(capture.open, true);
+  browser.tracks[0].onmute();
+  assert.deepEqual([heard, capture.open, browser.tracks[0].readyState], [[{ kind: 'stopped', stop: 'taken' }], false, 'ended']);
+});
+
+test('audio starts while the pointer is down where the context runs at once or the press gave the page its activation', () => {
+  const browser = playedBrowser();
+  class Suspended extends browser.AudioContext { constructor() { super(); this.state = 'suspended'; } }
+  const starts = (AudioContext, active) => {
+    const capture = new MicrophoneCapture({ media: browser.media, AudioContext, activation: () => active });
+    capture.prepare();
+    return capture.startsWhileDown;
+  };
+  assert.deepEqual([starts(browser.AudioContext, false), starts(Suspended, true), starts(Suspended, false)], [true, true, false]);
+});
