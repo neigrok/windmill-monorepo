@@ -1,0 +1,505 @@
+# The roadmap service
+
+The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, principles (`P-n`),
+invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadmap nodes can cite them.
+
+## §0 Status and scope
+
+**Status:** Designed, not built. Roadmap runs inside the C++ backend (`backend/products/roadmap`),
+on the shared sync engine. The build tree is opened by the step `rewrite-roadmap-s-backend` of the
+Windmill tree (`t_9362d9bc883e0a1e`), and each of its nodes lands as one pull request. The parity
+survey and the owner's decisions of 2026-12-12 are in the doc
+[Roadmap feature parity](https://claude.ai/artifact/XrkQHYADzq8CYsCwArYukP).
+
+**Scope:** `services/roadmap` is a Rust service that owns everything roadmap keeps on a server:
+- the roadmap scopes and their sync, on rails of its own, through the sync-server library
+  ([sync-server.md](sync-server.md));
+- the roadmap MCP endpoint;
+- the REST routes and pages roadmap serves;
+- the Coach records;
+- folders.
+
+**Not here:** What roadmap's records mean and how a device edits them stays in
+[roadmap-on-the-engine.md](roadmap-on-the-engine.md): the registry, its rules, gestures and landing.
+This document cites it and changes it only where this design burns or adds something (§2). The apps
+change in one way: they sync roadmap with this service as a second replica (§10). Their credentials
+and every REST call stay as they are.
+
+## §1 Why a rewrite
+
+The C++ roadmap went through several changes of direction, and each one left its machinery behind:
+- the socket-era CRDT room now plans MCP writes;
+- a legacy command algebra still drives the activity feed;
+- two loaders feed one read domain, and they already disagree;
+- reminders, adoption and the legacy tables are still built and deployed;
+- gallery reads scan every owner's roadmaps under time budgets.
+
+The owner ruled on 2026-12-12:
+- rewrite roadmap's backend in Rust and refactor it tightly;
+- burn the legacy instead of porting it;
+- give roadmap sync rails of its own;
+- switch over in one step with downtime, since roadmap has no users besides the owner;
+- copy the data from one database to the other.
+
+## §2 Principles
+
+- **P-1 Parity is the wire the current apps speak.** The rewrite answers every request the shipped web
+  and iPhone apps make, with the same credentials, and only the sync base URL changes (§10). It does not
+  answer what only older builds sent, and legacy is no reason to keep code.
+- **P-2 One model.** Engine records decode into one domain model, and every door reads that model:
+  MCP, REST, pages and fork. There is one loader, one tree builder and one place for each rule.
+- **P-3 Writes are records.** An edit computes the record changes it wants and hands them to admission
+  as one server-origin intent. No intermediate CRDT and no second clock exist (sync-server.md R-10).
+- **P-4 Read models are projections.** Anything a door lists across owners, such as the gallery, fork
+  counts or activity, is a product table that admission writes in the same transaction. No door
+  scans roadmaps to answer.
+- **P-5 The domain is pure.** The `domain` crate has no dependencies. Every rule, read and edit plan
+  is a function over its records and is unit-tested there.
+
+### §2.1 What burns
+
+| C++ today | In the rewrite |
+|---|---|
+| `TreeRoom`, `LooseGraph`, `Legend`, `Graft`, `Subgraph`, `Crdt.h`, `GraphState`, `VersionVector` | gone: an edit plans record changes directly (§5.4) |
+| The `Command` algebra and `CommandJson`, with `RepositionNode`, `TransitiveReduction`, `PruneDangling` and `ReorderKinds` | gone: activity derives typed deeds from record changes (§6.3) |
+| `RoadmapRows` beside `PgRoadmapRecords`, and three `TreeData` builders | one decoder into `domain::Account` (§5.2) |
+| `SkillTree`, `TrunkTree` (the " · cross-branch" suffix) | gone |
+| `NodeQuery`, `Vec2`, `TreeDiagnostics::assess`, `maskedWork`, `forkState`, `admitStampedGuide` | gone (dead today) |
+| Reminders: domain, sweep, API, repository, mail and webhook stream | burned (owner, 2026-12-12) |
+| `adoption/`, `roadmap_seed_demo`, the tables `trees`, `tree_nodes`, `tree_edges`, `tree_kinds`, `node_progress`, the status shims (`active`, `inProgress`) | burned; the house account's roadmaps arrive by the copy like any other (§9) |
+| The 8 retired `/v1/trees*` routes (`/guides` among them) and `/v1/socket`, each answering 410 | burned, and the 410 with them |
+| `tree_ops`: legacy verbs, `hlc ''`, a 10 000-row scan | `roadmap.activity`, typed deeds, indexed by `(tree, seq)` (§6.3) |
+| Gallery follows: per-owner scans, a 750 ms budget and an in-memory cool-off | `roadmap.listings`, one indexed read (§6.3) |
+| `tree_og_images`, `tree_og_videos`, `PUT`/`GET og-image` and `og-video` | burned: no app uploads either; the share page and the gallery use the site's card, and `/og/{id}.png` stays only as a `302` to it for links already shared |
+| `kMaxTreeDepth`, `kMaxDepth` and the legacy trigger | one `MAX_DEPTH` in `domain` |
+| `RoadmapDoor`'s worker pool and `DoorBusy` | the engine's admission slots (sync-server.md §11) |
+| `McpAuth`'s shared token, its `dev` fallback user and the `everything` scope | gone: every MCP request carries a credential (§8.2) |
+| Unprefixed MCP tool aliases | gone: tools keep the `roadmap_` names agents use today |
+
+### §2.2 What is new
+
+- **Folders** are in from the first landing (§5.5), per the rulings on node `rule-how-folders-work`
+  (tree `t_ddf7bb59673e8e4c`) and the approved Figma flow.
+- **The MCP gaps are fixed from the start** (§7.1): protocol version negotiation, an authorised
+  session `DELETE`, and output schemas on every tool.
+- **Retention runs**, through the library's sweeps (sync-server.md §9.3).
+- **Hello names its composition**, `roadmap` (sync-server.md R-9).
+
+## §3 Vocabulary
+
+Roadmap's words are roadmap-on-the-engine.md's: roadmap, subtree, step, edge, kind, mark, pointer,
+opening, reach, guide, branch and Coach thread. This document adds:
+- **Rails:** a product's own sync deployment, meaning its service, database, composition and replica on
+  each device.
+- **Credential resolution:** the service asks the C++ backend, which owns sessions, whose a credential
+  is (§8.2).
+- **Projection:** a product table written in the admitting transaction (sync-server.md §5.3).
+- **Copy:** the one-off move of roadmap's data from the C++ database into this service's (§9).
+
+## §4 Structure
+
+```text
+services/roadmap/
+  crates/
+    domain/     records, the account model, rules, reads, edit plans, fork plan, deeds, listings,
+                and the ports of the product's own tables
+    binding/    the engine binding: registry, record codec, rules, commands, projection
+    actions/    one file per operation the doors call, over the engine and the domain's ports
+    storage/    the `roadmap` schema: activity and listings, implementing the domain's ports
+    mcp/        the MCP protocol, tool catalog, arguments, error sentences, read shapes, quickstart
+    server/     the composition root: config, HTTP routes, pages, internal doors, credentials, telemetry
+  migrations/   the `roadmap` schema (the `sync` schema is the library's own)
+  tools/copy/   the one-off copy from the C++ database (§9)
+  tests/api/    functional tests, one crate, laid out as the routes are
+  check-dependencies.sh  ARCHITECTURE.md  RUNBOOK.md  Dockerfile  rust-toolchain.toml
+```
+
+| Crate | May depend on |
+|---|---|
+| `domain` | nothing |
+| `binding` | `domain`, `sync_core`, `sync_server` |
+| `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
+| `actions` | `domain`, `binding`, `sync_server` |
+| `mcp` | `domain`, `actions` |
+| `server` | every crate above, `sync_http` |
+| `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
+
+`check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
+`ActivityRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
+and `server` wires the two together.
+
+## §5 Domain (`domain`)
+
+### §5.1 Records
+
+Each registry type is one record struct with private fields and getters: `Tree`, `Meta`, `Step`,
+`Edge`, `Kind`, `Mark`, `Pointer`, `Subtask`, `StepLink`, `StepNote`, `Folder`, `CoachThread`,
+`CoachMessage`, `CoachProposal` and `CoachWriteFate`. Every id is a newtype (`TreeId`, `StepId`,
+`KindId`, `FolderId`, `ThreadId`, …) that is built only from a value matching its registry pattern.
+Statuses, colours, hues, visibilities and marks are enums, and every match on them is exhaustive.
+
+### §5.2 The account model
+
+`Account` holds one account's roadmaps as the engine holds them, decoded once:
+- its `tree` and `folder` records;
+- each tree's meta, steps, edges and kinds;
+- its own overlays.
+
+The binding builds it from the store's typed range reads, in one read snapshot. Everything a door
+answers is a read of it:
+- **Standing:** which roadmaps stand, their places, paths and depths (D-3).
+- **Openings:** subtree, else pointer; loaded, unread, unknown or dangling.
+- **Graph:** what a step follows through absent steps (D-5), its state, what it unlocks.
+- **Progress:** completed steps in authored order with their dates.
+- **Legend:** hue owners, collisions and choices.
+- **Search:** ranked as today.
+- **Diagnostics and pointer diagnostics:** as today, capped as today.
+- **Guides:** the folder's guide first, then the eight nearest non-empty guides, farthest first
+  (§5.5).
+
+The shapes and caps of these reads are today's (`backend/products/roadmap/domain/read`). They are pinned
+by the shared vectors in `packages/api-contract/roadmap/domain`, which this crate claims.
+
+### §5.3 Rules
+
+Roadmap's rules are roadmap-on-the-engine.md §4's:
+- reach follows the holder across a branch;
+- a step's death or revival rewrites reach;
+- a roadmap's death ends its subtrees, its Coach threads and proposals, and the steps elsewhere that
+  open it (`openers_deleted`);
+- `not-a-root`, `depth-limit`, `step-opens-a-tree`, `step-gone`, `branch-unconfirmed`,
+  `owns-a-subtree`, `opens-a-tree`, owner-only overlay types (`forbidden`), clearing `guideInherited`,
+  revive on change, and Coach's `turn-final`.
+
+Each rule is a pure function over the records it reads and returns the record changes it appends. The
+binding (§6) calls them from the engine's `check`. `MAX_DEPTH` is 8, defined once.
+
+### §5.4 Edit plans
+
+Each MCP write and each REST write is a plan: a pure function from the account model and the tool's
+parsed arguments to `Planned`, which holds the record changes by scope, the ids it minted and the
+receipt it answers. The plans:
+- `update_nodes`, `change_edges`, `create_node`, `add_kind`, `update_kind`, `remove_kind`,
+  `import_subgraph`;
+- `create_tree`, `create_subtree`, `update_tree`, `delete_tree`, `delete_node`;
+- `update_folders`;
+- `fork`.
+
+Ids a plan mints derive as today:
+- with a `requestId`, `t_` and the first 16 hex characters of `sha256(caller\nrequestId)`;
+- without one, random bytes from the engine's `Entropy`, since a call with no `requestId` is not
+  deduplicated (engine.md §6.3);
+- a fork's copies from `sha256(owner\nkey\nsource)`.
+
+A plan never stamps: admission mints every stamp.
+
+### §5.5 Folders
+
+`folder` is a record in the owner's product scope (`self/roadmap`):
+- **Identity.** Minted, in the scope's id space: `f_` and 16 hex characters.
+- **Life.** Revivable, with dead rows kept, so the Undo of a delete or an ungroup revives it as it was.
+  Capped at 200 folders a scope.
+- **Fields.** `name`, at most 200 characters, and `guide`, at most 5 000. The device and MCP trim a name
+  before they write it; the registry bounds the raw value.
+- **Membership.** `tree.folder` is a nullable `ref<folder>`, and only a root takes one: a folder on a
+  subtree is refused `not-a-root`.
+- **Duplicate names.** Two folders collide when their names are equal after trimming and folding ASCII
+  case. MCP refuses a create or rename that collides with an alive folder, and a device refuses it
+  before it commits. Admission never refuses a replica's colliding folder, because an offline creation
+  always lands. Folders that still meet, from two offline devices or a sign-in, read as one: the first
+  born keeps its name and guide, and a device settles them by moving the other's roadmaps in and
+  deleting it.
+- **Delete and ungroup.** Deleting a folder takes exactly the roadmaps the person saw in it, which the
+  intent names. A roadmap that another device moved in meanwhile stays, in no folder. Ungroup deletes
+  the folder and keeps its roadmaps, in no folder.
+- **Reads.** A roadmap whose folder is gone reads as in no folder. A fork arrives in no folder.
+- **Privacy.** Folders and their guides live in the owner's scope, so only the owner and the owner's
+  agents ever read them.
+- **Over MCP:** `update_folders` (§7.2), and the `folder` argument of `list_trees`, `create_tree` and
+  `update_tree`. A row that deletes needs the delete grant.
+
+### §5.6 Coach
+
+The Coach's agent loop runs on the device, which calls models through the AI service. The server
+keeps the four Coach records: replica-origin only, `turn-final`, and the cascades on thread, message
+and roadmap death. Nothing else of the Coach is a server concern.
+
+## §6 The engine binding (`binding`)
+
+### §6.1 Registry and composition
+
+- **Registry.** Roadmap's rails registry is `packages/api-contract/roadmap/sync/registry.json`, with
+  its composition `roadmap` beside it.
+  - Its numbering continues from the shared composition: version 17, minimum 17. Clients gate
+    behaviour by version, for example `REVIVAL_VALUES_SCHEMA = 14` in the JS and Swift restore, so a
+    fresh numbering would turn those behaviours off.
+  - It holds every type and field the current apps use, plus `folder` and `tree.folder`, and nothing
+    retired.
+- **Vectors.** Its corpus vectors live under `packages/api-contract/roadmap/sync/corpus/`. They are
+  generated by the JS reference's roadmap product, which learns folders in the same landing.
+- **The old files.** `packages/api-contract/sync/roadmap.registry.json` and its vectors stay as the
+  C++ server claims them until the C++ roadmap is removed (§11 step 9).
+
+### §6.2 Rules and commands
+
+- **Codec.** `RecordCodec` decodes engine `Record`s into domain records and encodes domain changes back
+  into deltas. It is the only code that knows both shapes.
+- **Rules.** `RoadmapRules` implements the library's `Rules`: `declare` names the effect scopes of
+  reach, deaths and openers; `check` calls the domain rules (§5.3).
+- **Product commands:** `roadmap.createSubtree`, `roadmap.recolourKind`, `roadmap.undoCreateRoadmap`,
+  `roadmap.undoCreateSubtree` and `roadmap.redoCreateSubtree`. The capture and restore commands are the
+  library's.
+
+### §6.3 Projections
+
+`RoadmapProjection` projects each commit purely, and adds its writes to the admission's batch
+(sync-server.md §6.4):
+- **`roadmap.activity`** `(tree, seq, gesture, actor, deeds jsonb, at)`, primary key `(tree, seq)`.
+  - Deeds are a typed enum derived from the record changes of the commit, such as step added, renamed
+    or completed, edge drawn and kind recoloured.
+  - Later intents of one gesture fold into its row, which moves to the latest seq.
+  - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders
+    today, and any verb the web no longer renders is dropped.
+- **`roadmap.listings`**, one row per root, holding what the gallery shows of it whoever asks.
+  - **Fields:** title, `done` and `total` (from the owner's overlay marks), `dominantKind`,
+    `updatedAt` (the owner's latest `markedAt` or the roadmap's last change), forks, source, reach and
+    life.
+  - **Computed** by the pure `domain::Listing` from the root's branch and its owner's overlay. Today's
+    rules are kept: a title that is empty or only whitespace is left out, as are roadmaps under three
+    steps and the house account's.
+  - **Recomputed** by every commit that touches the branch's tree scopes, the owner's overlay of it, a
+    source it was forked from (a rename or a death) or a fork of it.
+  - **Read:** the gallery reads one index in today's order and adds what depends on who asks at read
+    time: `mine`, `forked`, the total `count`, and `sourceTitle` under its privacy rule.
+
+`scope_purged` and `account_erased` delete what each projection keyed by that scope or account.
+
+## §7 MCP (`mcp`)
+
+### §7.1 Protocol
+
+- **Transport.** Streamable HTTP at `/roadmap/mcp`, with JSON-RPC 2.0.
+- **Version negotiation.** `initialize` agrees a protocol version: the client's when the service
+  supports it, else the newest the service supports. Later requests carry `MCP-Protocol-Version` and
+  are refused `400` on an unsupported version. The supported versions are one constant, pinned by a
+  test.
+- **Sessions.** A session id is issued at `initialize` and bound to the principal. `DELETE` ends a
+  session only with that principal's credential: another principal's answers `404`, and an absent
+  credential answers `401`.
+- **Tools.** Every tool declares an input schema and an output schema, answers `structuredContent`, and
+  carries annotations: read-only, destructive, idempotent.
+- **Discovery.** `/.well-known/oauth-protected-resource/roadmap/mcp` names the C++ backend as the
+  authorization server.
+
+### §7.2 Tools
+
+There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments, limits and receipts.
+`requestId` stays optional, as roadmap-on-the-engine.md §7 has it:
+- **Read:** `get_nodes`, `list_trees`, `get_tree`, `get_diagnostics`, `get_progress`, `find_nodes`.
+- **Write:** `update_nodes`, `change_edges`, `create_tree`, `create_subtree`, `update_tree`,
+  `create_node`, `add_kind`, `update_kind`, `import_subgraph`, `update_folders`.
+- **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
+
+A grant is `roadmap:read`, `roadmap:write` or `roadmap:delete`, and none implies another. Every write
+is a server-origin call (sync-server.md §9.1), deduplicated when it carries a `requestId`, with its
+builder reading under the scope lock, so a tool's reads and writes come from one snapshot. That includes `create_subtree`,
+whose holder C++ reads in a separate snapshot today.
+
+### §7.3 Errors and limits
+
+- **Error sentences.** A tool error keeps today's sentence shape: `<tool>: <argument|JSON path> <what's
+  wrong>, <value given>, <limit or legal set>. <next move>`. It is built in one place
+  (`mcp/arguments.rs`) from the values that decided the refusal. Caps count code points, after the UTF-8
+  and NUL checks.
+- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's.
+- **`busy`.** It is answered when the engine answers `503 unavailable` or `request-running`: "send the
+  same call again".
+
+### §7.4 The transcript
+
+Today's golden (`backend/products/roadmap/adapters/mcp/golden/wire_corpus.json`) keeps its argument
+plan in C++. Before the C++ code goes, the plan is exported to data:
+`packages/api-contract/roadmap/mcp/transcript.jsonl`, with one line per call holding its arguments and
+whole expected envelope. The Rust endpoint replays it byte for byte. Where this design changes an answer
+(output schemas, the burned `active` status, the protocol fixes), the transcript changes in the same
+landing, and the review reads the difference.
+
+## §8 Doors
+
+### §8.1 Sync
+
+`/roadmap/v1/sync/hello`, `push`, `pull` and `live`, served by `sync_http`, so a client's transport
+base is `/roadmap`. Caddy sends the service only its own paths, ahead of the backend:
+- `/roadmap/v1/*` and `/roadmap/mcp`;
+- `/.well-known/oauth-protected-resource/roadmap/mcp`;
+- `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`.
+
+The web's landing page at `/roadmap/` stays with the static site. Caddy forwards `Cookie` and
+`Authorization` untouched, as engine.md §9.1 requires of an edge.
+
+### §8.2 Credentials
+
+The service accepts exactly engine.md §9.1's credentials, the `wm_session` cookie and `Authorization:
+Bearer`, with its rules on how many a request may send and which combinations answer `401`. The C++
+backend owns sessions, so the service resolves each token through it:
+- **Resolution.** `POST /internal/credentials/resolve` on the C++ internal listener takes a token and
+  answers its account and session, or unknown.
+  - It resolves session tokens.
+  - For `/roadmap/mcp`, it also resolves OAuth access tokens bound to that resource and personal MCP
+    keys, with their grants.
+  - The service caches each answer for `CREDENTIAL_CACHE_MS` (30 s), keyed by the token's hash.
+- **Revocation.** Every deletion of a session or MCP credential in the C++ backend, whatever its cause,
+  goes through one path:
+  1. It marks the credential unusable, so resolution answers unknown at once.
+  2. It calls `POST /internal/sessions/{sid}/revoke` on the service, which drops the cached answer and
+     closes the session's sockets before it answers (sync-server.md §8.4).
+  3. It deletes the session only after that acknowledgement, retrying until it comes.
+
+  So no frame follows a deletion, as engine.md §6.8 requires.
+- **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
+  `PUT /internal/sessions/{sid}/replicas/roadmap`. A failure is reported and changes no answer.
+
+Before resolution, a request whose credentials break §9.1's rules answers `401`. A request with none is
+anonymous and reads what is open to readers.
+
+### §8.3 REST
+
+| Route | Caller today | Notes |
+|---|---|---|
+| `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call; `Idempotency-Key` or `requestId`; answers today's `201` shape |
+| `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
+| `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
+| `GET /v1/gallery?limit&cursor` | web | one read of `roadmap.listings`, `limit ≤ 60`, plus `forkedSources` for a signed-in caller |
+
+Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
+resolved as §8.2 says.
+
+### §8.4 Pages
+
+`GET /t/{id}` serves the web's `index.html` with the roadmap's share meta (title, step count, reach,
+lineage) spliced between its markers. `og:image` is the site's card. `GET /gallery` is served as today
+from `roadmap.listings`, each card showing the site's card. Both read the deployed web root, which is
+mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
+
+### §8.5 Internal doors
+
+Both services' internal listeners sit on the `internal-doors` network only, and each request carries
+the shared secret of the service it calls.
+
+The C++ backend calls these doors on the roadmap service:
+
+| Door | Does |
+|---|---|
+| `PUT /internal/accounts/{id}` | `put_account`: the name on sign-up and on rename (sync-server.md §9.4) |
+| `DELETE /internal/accounts/{id}` | `erase_account`, idempotent; called inside account deletion before the platform's own rows go |
+| `GET /internal/accounts/{id}/footprint` | whether the account holds roadmap data, for the account's footprint |
+| `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
+| `POST /internal/signup-forks` | plants the fork in the new account, keyed `signup-<source>`, idempotent |
+| `POST /internal/sessions/{sid}/revoke` | drops the cached resolution and closes the session's sockets, then answers |
+
+The roadmap service calls these doors on the C++ backend:
+
+| Door | Does |
+|---|---|
+| `POST /internal/credentials/resolve` | a token's account, session and grants, or unknown (§8.2) |
+| `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
+
+## §9 The copy
+
+`tools/copy` moves roadmap's data from the C++ database into the service's, once, at the cut-over:
+1. **Refuse** unless the target's `sync` schema holds no scope.
+2. **Read** the source in one `REPEATABLE READ` snapshot:
+   - every roadmap scope (`acct:*/roadmap`, `tree:*` and the overlays of roadmap trees);
+   - each type's rows from its typed table, rebuilt as the C++ `feed` returns them;
+   - `sync_spent`, the step-note revisions, `tree_ops`;
+   - the owners' names.
+3. **Prove the rebuild.** Each scope's digest, recomputed from the rebuilt rows, MUST equal the digest
+   the C++ server stored, or the copy stops and names the scope.
+4. **Map** each row into the rails registry: retired fields dropped, `seq`, `rc` and `ru` kept, the
+   digest recomputed. Ids are kept, so links, MCP clients and notes still resolve. `tree_ops` becomes
+   activity deeds, and `roadmap.listings` is built from the records.
+5. **Write** the engine's part through `sync_postgres::import` (sync-server.md §9.6), under a fresh
+   epoch, and the product's tables through `storage`'s repositories, in one transaction. No replica,
+   result or request is copied: the devices start new replicas.
+6. **Verify:**
+   - `sync-digest audit` is clean;
+   - each scope's row counts by type equal the source's;
+   - for every roadmap, the service's `get_tree` with all fields equals the C++ server's, after the
+     documented changes are applied to the C++ answer.
+
+It runs as a CI workflow, the only route to production, and its report is encrypted to the ops key,
+because the repository's logs are public.
+
+## §10 Clients
+
+Each app runs a second replica for roadmap, with its own store, server base (`/roadmap`) and live
+socket. Both replicas send the same session credential. Sign-in, sign-out and account switch drive both.
+- **Web.**
+  - `SyncSession` becomes instantiable, and the registries split.
+  - The store and the tab-leadership lock names carry the store's name.
+  - The roadmap product imports its own session.
+  - The rails replica requires hello's `composition`.
+- **iPhone.**
+  - A second schema target, store, `HTTPTransport` base, `SyncEngine` and lifecycle.
+  - The token store is shared, or split where the engine's start-up pruning requires it.
+- **C++ composition.** Gym and journal stay on the C++ server. At the cut-over it withholds roadmap
+  (engine.md §9.2), which changes no version, so no gym or journal client has to upgrade. Dropping
+  roadmap from the composition waits for a regular client release (§11 step 9).
+
+## §11 Cut-over
+
+1. **Dark launch.** The service is deployed dark, with an empty database and no Caddy route. TestFlight
+   holds an iPhone build with the second replica, and the web build is ready.
+2. **Drain.** The owner opens web and iPhone and lets every roadmap edit send.
+3. **Window opens.** Deploy the C++ build that withholds roadmap, together with the Caddy routes (§8).
+   The C++ roadmap tables are left as they are.
+4. **Copy.** Run the copy (§9) and read its report.
+5. **Smoke.** Run hello and pull through Caddy, and MCP `get_tree`, on the owner's roadmaps.
+6. **Clients.** Deploy the web and install the iPhone build. MCP clients add `/roadmap/mcp` beside
+   `/mcp` until the gateway presents both as one server.
+7. **Check.** The owner checks their roadmaps on web and iPhone.
+8. **Way back.** While the C++ data is untouched, the way back is to redeploy the prior images and
+   routes. Edits made on the service in between would be lost, which the owner accepted on 2026-12-12.
+9. **Remove C++ roadmap.** After a week, delete the C++ roadmap code, its tables, the old registry and
+   its vectors. Drop roadmap from the shared composition with the next regular client release, as
+   engine.md §2.4 requires.
+
+## §12 Observability
+
+- **Library telemetry.** `sync.*` spans and metrics, as sync-server.md §10.
+- **Roadmap operations.** `roadmap.mcp.<tool>`, `roadmap.rest.<route>`, `roadmap.page.<page>` and
+  `roadmap.internal.<door>`, each with its outcome code and duration.
+- **Privacy.** No roadmap text, title, guide, note or Coach content is a field of any span, log or
+  Sentry event. A test inserts synthetic identifying text and scans every captured line.
+
+## §13 Testing
+
+- **`domain`.** Unit tests, and the shared read vectors (`packages/api-contract/roadmap/domain`).
+- **`binding`.** The rails corpus (§6.1) through `sync_conformance`, over both stores, and the
+  differential fuzz against the JS reference's roadmap product.
+- **`mcp`.** The transcript (§7.4) and the error contract: every refusal's sentence pinned once.
+- **`tests/api`.** One functional crate laid out as the routes are: sync through HTTP and the socket,
+  each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only.
+- **The copy.** It runs against a dump of synthetic accounts taken from a C++ server seeded through
+  its own doors.
+
+## §14 Rulings
+
+- **R-1 Burn, don't port.** §2.1 lists what goes. Nothing on it comes back without a caller in a
+  shipped app.
+- **R-2 A rails registry continuing the numbering.** The rails registry starts at version 17, minimum
+  17, so every version-gated client behaviour holds. The old registry serves C++ until it is removed.
+- **R-3 Projections over scans.** Gallery, fork counts and activity are tables written by admission.
+- **R-4 Per-tree OG media burned.** No app uploads it. The share page uses the site's card.
+- **R-5 Credentials resolved by the platform.** The service accepts the platform's own credentials and
+  resolves them through the C++ backend, with a short cache that revocation clears. A session is
+  deleted only after the service has acknowledged its revocation. Short-lived passes were rejected: a
+  browser on the same origin sends its cookie anyway (engine.md §9.1), the shipped apps call the REST
+  routes with their sessions, and a pass outlives a deletion unless the service keeps revocations of
+  its own.
+- **R-6 Withhold, then drop.** At the cut-over the C++ server withholds roadmap, with no version change.
+  It drops roadmap from its composition in a regular release.
+- **R-7 Own MCP endpoint until the gateway.** `/roadmap/mcp` serves roadmap's tools under their
+  current names. The gateway that later presents C++ and Rust as one server passes them through.
+- **R-8 Data by copy, ids kept.** The copy keeps every id and every row's seq, so a C++ digest proves
+  the rebuild before anything is written.
