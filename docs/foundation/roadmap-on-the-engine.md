@@ -616,4 +616,4 @@ What changes is built only from boards marked ✅ Ready for dev:
 | R-5 | How the data moves | One planned cutover with a short maintenance window and a verified backup. What browsers hold is carried over at their next load. (2026-11-17) |
 | R-6 | Presence and remote cursors | They end with the move. (2026-11-17) |
 | R-7 | Undo after a roadmap's delete window | A roadmap deletion is permanent once its 9-second hold ends. Undo is available only during that hold. (2026-11-17) |
-| R-8 | Undo creating a subtree | The connection is reversible: `node.branch` is nullable server LWW. Undo clears it and deletes the created subtree together only while the connection and subtree contents remain unchanged. Redo creates a fresh subtree. Approved by the owner on 2026-11-17. |
+| R-8 | Undo creating a subtree | The connection is reversible: `node.branch` is nullable server LWW. Undo clears it and deletes the created subtree together only while the connection and subtree contents remain unchanged and no step of another roadmap opens the subtree or a subtree under it. Redo creates a fresh subtree. Approved by the owner on 2026-11-17. |
