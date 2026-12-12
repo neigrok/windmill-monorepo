@@ -20,13 +20,6 @@ import SyncCore
 // D-4: one direct write, for the conversation's receipt: the ability, the roadmap and the step it wrote, and the Undo of
 // its act, the handle the room's act runner answered with the checks its plans named, held in this process's memory.
 public struct WriteReceipt: Equatable, Sendable {
-  // What an Undo came to once the engine settled it, or as the phone draws it on a copy no server settles: the write taken
-  // back, `skipped` where a later write stood in its way, or `unavailable` where the engine no longer holds the write or a
-  // check its act named refuses what stands.
-  public enum Undo: String, Sendable {
-    case undone, skipped, unavailable
-  }
-
   public let ability: String
   public let treeId: String
   public let nodeId: String
@@ -44,7 +37,7 @@ public final class RoadmapToolHost {
   let about: String?
   let settles: Bool
   let standing: () throws -> StandingRoadmaps
-  let told: (_ receipt: WriteReceipt, _ undo: WriteReceipt.Undo) -> Void
+  let told: (_ receipt: WriteReceipt, _ undo: UndoOutcome) -> Void
   // Each act the host keeps the engine holding: a landed write's, until its Undo is asked or its receipt forgotten, and an
   // Undo's own, until the engine has settled it.
   var held: [String] = []
@@ -55,11 +48,11 @@ public final class RoadmapToolHost {
   var proposed: [String] = []
 
   // `runner` is the room's act runner over the phone's copy; `about` the roadmap the conversation is about, none for all of
-  // the person's; `settles` whether a server settles the Undos of that copy, which it does of an account's and not of the
-  // phone's own signed out, which sends nothing; `standing` reads the standing roadmap, by default the copy's through the
-  // runner; and `told` hears what each Undo came to, by the receipt it takes back.
+  // the person's; `settles` whether a server settles the Undos of that copy, as it does an account's, where the phone's own
+  // signed out sends nothing until a sign-in adds its work; `standing` reads the standing roadmap, by default the copy's
+  // through the runner; and `told` hears what each Undo came to, by the receipt it takes back.
   public init(runner: ActionRunner, about: String?, settles: Bool, standing: (() throws -> StandingRoadmaps)? = nil,
-              told: @escaping (_ receipt: WriteReceipt, _ undo: WriteReceipt.Undo) -> Void) {
+              told: @escaping (_ receipt: WriteReceipt, _ undo: UndoOutcome) -> Void) {
     self.runner = runner
     self.about = about
     self.settles = settles
@@ -146,11 +139,13 @@ public final class RoadmapToolHost {
   }
 
   // Takes back one direct write by the kit's Undo of its act, asked with the receipt's handle and so with every check the
-  // act's plans named, which spares anything written since: a later write of the same field, the person's change of an item
-  // it added, or a mark the person set since; a completion's first date is not restored. One a check refuses where it is
-  // asked takes nothing back and is unavailable, as the room's own Undo is. What it came to is told once the engine has
-  // settled it: at once, or as the copy changes (`follow`), or, on a copy no server settles, at once as the phone draws it.
-  // An Undo asked again while the engine settles the first asks nothing.
+  // act's plans named. Where a server settles it, it spares anything written since: a later write of the same field, the
+  // person's change of an item it added, or a mark the person set since; on a copy that sends nothing, it writes back what
+  // the act replaced over them. A completion's first date is not restored. One a check refuses where it is asked takes
+  // nothing back and is unavailable, as the room's own Undo is. What it came to is told once the engine has settled it, at
+  // once or as the copy changes (`follow`); on a copy that sends nothing, at once as the phone draws it, though the server a
+  // sign-in later adds the copy's work to may still skip it. An Undo asked again while the engine settles the first asks
+  // nothing.
   public func undo(_ receipt: WriteReceipt) throws {
     guard !settling.contains(where: { $0.receipt == receipt }) else { return }
     try settle(receipt, try runner.undo(receipt.undo))
@@ -180,23 +175,19 @@ public final class RoadmapToolHost {
     for act in held { try letGo(act) }
   }
 
-  // An Undo the engine answered: one a server still settles waits, its own act held until it has, as the engine forgets an
-  // Undo whose act it let go of; one it settled, or one on a copy no server settles, final as the phone draws it, is told
-  // first, and its act let go of last.
+  // An Undo the engine answered: one a server settles and has not yet waits, its own act held until it has, as the engine
+  // forgets an Undo whose act it let go of. Any other is told as the phone draws it, a pending one on a copy that sends
+  // nothing among them, and its act let go of last.
   func settle(_ receipt: WriteReceipt, _ result: InverseResult) throws {
-    let finish = { (undo: WriteReceipt.Undo, inverse: String) throws in
-      self.told(receipt, undo)
-      self.hold(inverse)
-      try self.letGo(inverse)
-    }
     switch result {
     case .unavailable: told(receipt, .unavailable)
-    case .pending(_, let inverse, let changed) where !settles: try finish(changed ? .undone : .skipped, inverse)
-    case .pending(let request, let inverse, _):
+    case .pending(let request, let inverse, _) where settles:
       hold(inverse)
       settling.append(Settling(receipt: receipt, request: request))
-    case .cancelled(_, let inverse, let changed): try finish(changed ? .undone : .skipped, inverse)
-    case .settled(_, let inverse, _, let applied, _): try finish(applied > 0 ? .undone : .skipped, inverse)
+    case .pending(_, let inverse, _), .cancelled(_, let inverse, _), .settled(_, let inverse, _, _, _):
+      told(receipt, UndoOutcome(result))
+      hold(inverse)
+      try letGo(inverse)
     }
   }
 

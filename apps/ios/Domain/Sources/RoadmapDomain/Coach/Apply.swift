@@ -375,8 +375,10 @@ public struct RejectProposal: ActAction {
   }
 }
 
-// What an Undo came to as the device draws it: `undone` where it took something back, cancelled in its hold, drawn while it
-// waits for the server or settled; `skipped` where it took nothing back; `unavailable` where there was none to ask.
+// What an Undo came to, a direct write's or an Apply's, as the device draws it: `undone` where it took something back,
+// cancelled in its hold, settled, or drawn while it is pending; `skipped` where it took nothing back, a later write in its
+// way; `unavailable` where there was none to ask, the engine no longer holding the act or a check its act named refusing
+// what stands.
 public enum UndoOutcome: String, Sendable {
   case undone, skipped, unavailable
 

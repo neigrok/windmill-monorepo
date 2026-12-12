@@ -476,14 +476,14 @@ person's next Undo takes back their own act.
   same field; for a subtask it added, the person's change of the item since, and otherwise the item
   goes again; for a mark, a mark the person has set on the step since, and otherwise the step's mark
   goes back to what it was, a completion's first date not restored. An Undo a later write stood in the
-  way of is skipped, and says so. Signed out, where no server settles an Undo, it writes back what the
-  act replaced even over a later write; sparing it there is the node `signed-out-undo-spares-later-writes`
-  of the Roadmap Coach roadmap tree (`t_0a2c521ceb13e900`). The means to undo live in the process's
-  memory.
+  way of is skipped, and says so. Signed out, the device's own copy sends nothing until a sign-in adds
+  its work, so the Undo writes back what the act replaced even over a later write; sparing it there is
+  the node `signed-out-undo-spares-later-writes` of the Roadmap Coach roadmap tree
+  (`t_0a2c521ceb13e900`). The means to undo live in the process's memory.
 - A message's receipts are final once its turn has ended. What became of a write afterwards, that it
   was undone or that the server refused it, is a record of its own (§9), so the receipt can read
-  "Undone" on every device. Signed out, no server settles an Undo, so a write is undone as the device
-  draws it.
+  "Undone" on every device. Signed out, the copy sends nothing until a sign-in adds its work, so a write
+  is undone as the device draws it, and the server may still skip that Undo once the work reaches it.
 - A write that could not land afterwards joins the one list the room keeps of those
   ([Roadmap on the sync engine](roadmap-on-the-engine.md) §6).
 
@@ -937,7 +937,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     or `already-decided` where another device decided the proposal first; and
     `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
-    it, or, on a signed-out device's own copy, whose Undos no server settles, as the device draws it:
+    it, or, on a signed-out device's own copy, which sends nothing until a sign-in adds its work, as the
+    device draws it, though the server may still skip it then:
     `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
     longer holds the write;
   - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the

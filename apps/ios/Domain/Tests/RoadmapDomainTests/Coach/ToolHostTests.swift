@@ -178,8 +178,9 @@ struct ToolHostTests {
     #expect(try Self.drawn(tree, on: phone)["Tie a bowline"] != nil)
   }
 
-  // The phone's own copy signed out sends nothing, so no server settles its Undos: each is told at once, as the phone draws it.
-  @Test func onACopyNoServerSettlesAnUndoIsToldAtOnceAsThePhoneDrawsIt() throws {
+  // The phone's own copy signed out sends nothing until a sign-in adds its work: each Undo is told at once, as the phone
+  // draws it.
+  @Test func onACopyThatSendsNothingAnUndoIsToldAtOnceAsThePhoneDrawsIt() throws {
     let phone = RoadmapsTests.phone(signedOut: true)
     let (tree, steps, host, heard) = try Self.planted(on: phone.runner, settles: false, syncing: phone.sync)
     let (dock, knot) = (JSON.string(steps["dock"]!), JSON.string(steps["knot"]!))
@@ -192,6 +193,20 @@ struct ToolHostTests {
     let drawn = try Self.drawn(tree, on: phone)
     #expect(drawn["Tie a bowline"] != nil && drawn["Tie a cleat hitch"] == nil)
     #expect(drawn["Leave the dock"]?["done"] == false)
+    try host.close()
+  }
+
+  // A pending Undo on a copy that sends nothing is told as the phone draws it: one that drew nothing back is skipped at once,
+  // its act let go of, and nothing is left waiting on a server.
+  @Test func onACopyThatSendsNothingAPendingUndoThatDrewNothingBackIsToldSkipped() throws {
+    let phone = RoadmapsTests.phone(signedOut: true)
+    let (tree, steps, host, heard) = try Self.planted(on: phone.runner, settles: false, syncing: phone.sync)
+    let knot = JSON.string(steps["knot"]!)
+    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a cleat hitch"]).receipt)
+
+    try host.settle(renamed, .pending(requestId: "request0001", inverseActId: "inverse0001", localChanged: false))
+    #expect(heard.told == ["update_node skipped"])
+    #expect(host.settling.isEmpty && !host.held.contains("inverse0001"))
     try host.close()
   }
 

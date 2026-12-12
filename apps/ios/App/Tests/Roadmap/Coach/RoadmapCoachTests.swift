@@ -290,8 +290,8 @@ import WindmillPlatform
     #expect(phone.coach.hosts.isEmpty, "an Undo told leaves no tool host open")
   }
 
-  // Signed out, the phone's own copy sends nothing and no server settles its Undos: the band's Undo of Coach's write is final
-  // as the phone draws it, so the receipt reads Undone on its own.
+  // Signed out, the phone's own copy sends nothing until a sign-in adds its work: the band's Undo of Coach's write is told at
+  // once as the phone draws it, so the receipt reads Undone with no server to wait for.
   @Test func aSignedOutUndoOfCoachsWriteIsFinalAsThePhoneDrawsItAndItsReceiptReadsUndone() async throws {
     let phone = try await phone(account: nil, seat: { Agent.Seat(kind: .anon, key: "installation") })
     let read = step("read", of: phone)
@@ -300,7 +300,6 @@ import WindmillPlatform
     #expect(try subtasks(phone) == ["Note the wind direction"])
 
     phone.room.undo()
-    await settle(phone) { phone.room.band?.says == .coachUndone }
     #expect(try subtasks(phone) == [])
     #expect(phone.room.band?.says == .coachUndone)
     let fates = try #require(phone.coach.conversation?.fates)
