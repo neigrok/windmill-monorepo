@@ -1,7 +1,8 @@
 import XCTest
 
 // The boards of a step that opens a roadmap (Roadmap · iOS 04.6, 05.1's Roadmap row, 07.1 to 07.12b), on the simulator's
-// nested boards: *Become a day skipper*, whose *Learn to sail* opens *Learn to sail*.
+// nested boards: *Become a day skipper*, whose *Learn to sail* opens *Learn to sail*; and of a roadmap opened from many
+// places (14.1 to 14.13), in Dark: *My year*'s subtree *Learn to sail*, which steps of *Holidays* and *Work* open.
 final class RoadmapNestedCaptures: DesignCapture {
   // The board's Board at rest; a band stands one second, so an act's band has gone by the time a later screen is taken.
   func skipper(_ look: Look, board: String = "roadmap-nested", standing seconds: Int? = nil) -> XCUIApplication {
@@ -247,6 +248,134 @@ final class RoadmapNestedCaptures: DesignCapture {
       app.buttons["roadmap-new-step"].tap()
       XCTAssertTrue(app.buttons["roadmap-form-roadmap"].waitForExistence(timeout: 10))
       return app
+    }
+  }
+
+  // Section 14's board at rest, on *Holidays* unless the variation opens another roadmap.
+  func manyPlaces(_ look: Look, board: String = "roadmap-nested-many", on roadmap: String = "Holidays", showing step: String = "Charter a boat") -> XCUIApplication {
+    let app = launch(board, look)
+    XCTAssertTrue(app.navigationBars[roadmap].waitForExistence(timeout: 60))
+    XCTAssertTrue(app.roadmapStep(step).waitForExistence(timeout: 30))
+    return app
+  }
+
+  // An attach list's row by the roadmap's name, and its disclosure opened by the chevron at the row's end, past the name
+  // that chooses it.
+  func choice(_ name: String, in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", name)).firstMatch
+  }
+
+  func disclose(_ name: String, in app: XCUIApplication) {
+    let row = choice(name, in: app)
+    XCTAssertTrue(row.waitForExistence(timeout: 10))
+    app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.maxX - 36, dy: row.frame.midY)).tap()
+  }
+
+  // Inside *Learn to sail*, gone into through *Holidays*' *Charter a boat*, by its page's Roadmap row.
+  func insideLearnToSail(_ app: XCUIApplication) {
+    page(of: "Charter a boat", in: app)
+    app.buttons["roadmap-step-roadmap"].tap()
+    XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.roadmapStep("Sail solo").waitForExistence(timeout: 10))
+  }
+
+  // 14.1 to 14.4b: Attach a Roadmap from *Holidays*, collapsed, disclosed and searched; and from inside *Learn to sail*, with
+  // the roadmaps a step there would close a loop with dimmed, and *Work*'s copied link pasted.
+  func testAttachFromManyPlaces() {
+    captureBoard("14.1-roadmap-attach-outline", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      attachList(of: "Sail to the islands", in: app)
+      XCTAssertTrue(choice("Reading list", in: app).waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("14.2-roadmap-attach-outline-disclosed", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      attachList(of: "Sail to the islands", in: app)
+      disclose("My year", in: app)
+      disclose("Learn to sail", in: app)
+      XCTAssertTrue(choice("Rig the boat", in: app).waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("14.3-roadmap-attach-outline-searched", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      attachList(of: "Sail to the islands", in: app)
+      let field = app.searchFields.firstMatch
+      XCTAssertTrue(field.waitForHittable(timeout: 10))
+      field.tap()
+      field.typeText("sail")
+      XCTAssertTrue(choice("Sail training budget", in: app).waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("14.4-roadmap-attach-outline-loops", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      insideLearnToSail(app)
+      attachList(of: "Sail solo", in: app)
+      disclose("My year", in: app)
+      disclose("Learn to sail", in: app)
+      XCTAssertTrue(choice("Rig the boat", in: app).waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("14.4b-roadmap-attach-pasted-loop", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      insideLearnToSail(app)
+      attachList(of: "Sail solo", in: app)
+      paste(in: app)
+      XCTAssertTrue(app.staticTexts["roadmap-attach-refusal"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.navigationBars["Roadmap"].exists)
+      return app
+    }
+  }
+
+  // 14.5 to 14.8: *Holidays*' Board with the pill of the subtree its step opens, that step's page, the way back from the
+  // subtree gone into through it, and *Work*, two of whose steps open it.
+  func testOpenedFromManyPlaces() {
+    captureBoard("14.5-roadmap-board-opens-a-subtree", in: Look.dark, settle: 1.5) { look in manyPlaces(look) }
+    captureBoard("14.6-roadmap-step-opens-a-subtree", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      page(of: "Charter a boat", in: app)
+      return app
+    }
+    captureBoard("14.7-roadmap-way-back", in: Look.dark) { look in
+      let app = manyPlaces(look)
+      insideLearnToSail(app)
+      // Back held down lists the way back, and a finger lifted away from the list leaves it standing.
+      let back = app.navigationBars.firstMatch.buttons.element(boundBy: 0)
+      XCTAssertTrue(back.waitForHittable(timeout: 10))
+      back.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        .press(forDuration: 1.2, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.03)))
+      for screen in ["Charter a boat", "Holidays"] {
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == %@ AND identifier == %@", screen, "")).firstMatch.waitForExistence(timeout: 5))
+      }
+      return app
+    }
+    captureBoard("14.8-roadmap-board-two-steps-open-a-subtree", in: Look.dark, settle: 1.5) { look in
+      manyPlaces(look, board: "roadmap-nested-many-work", on: "Work", showing: "Team sail day")
+    }
+  }
+
+  // 14.11 to 14.13: deleting *My year*, deleting its *Learn to sail*, and *Holidays* once it is gone.
+  func testDeleteWhatManyPlacesOpen() {
+    captureBoard("14.11-roadmap-delete-roadmap-opened-elsewhere", in: Look.dark) { look in
+      let app = manyPlaces(look, board: "roadmap-nested-many-year", on: "My year", showing: "Learn to sail")
+      let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "My year")).firstMatch
+      XCTAssertTrue(title.waitForHittable(timeout: 10))
+      title.tap()
+      XCTAssertTrue(app.buttons["Delete Roadmap"].waitForExistence(timeout: 5))
+      app.buttons["Delete Roadmap"].tap()
+      XCTAssertTrue(app.staticTexts["Delete My year?"].waitForExistence(timeout: 5))
+      return app
+    }
+    captureBoard("14.12-roadmap-delete-step-with-a-subtree-opened-elsewhere", in: Look.dark) { look in
+      let app = manyPlaces(look, board: "roadmap-nested-many-year", on: "My year", showing: "Learn to sail")
+      page(of: "Learn to sail", in: app)
+      app.buttons["roadmap-step-more"].tap()
+      XCTAssertTrue(app.buttons["Delete Step"].waitForExistence(timeout: 5))
+      app.buttons["Delete Step"].tap()
+      XCTAssertTrue(app.staticTexts["Delete Learn to sail?"].waitForExistence(timeout: 5))
+      return app
+    }
+    captureBoard("14.13-roadmap-board-subtree-not-found", in: Look.dark, settle: 1.5) { look in
+      manyPlaces(look, board: "roadmap-nested-many-gone")
     }
   }
 }

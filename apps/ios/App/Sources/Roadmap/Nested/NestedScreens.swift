@@ -54,7 +54,7 @@ struct OpenedSection: View {
   // roadmap stands on the stack already.
   var visit: RoadmapModel.Visit? {
     guard opening.leads else { return .attach(to: row.id) }
-    return roadmap.goesIn(to: opening) ? .roadmap(opening.tree, by: .step) : nil
+    return roadmap.goesIn(to: opening) ? .roadmap(opening.tree, through: row.id, by: .step) : nil
   }
 
   var label: some View {

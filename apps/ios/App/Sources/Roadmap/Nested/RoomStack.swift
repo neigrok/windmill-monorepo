@@ -1,8 +1,9 @@
 import Foundation
 
-// The room's one stack (Roadmap on iOS §6; Roadmap · iOS 07.1b, 07.2, 07.3, 07.11b): the root's room and a room of its own
-// for each roadmap gone into, each over the one it was gone into from. Every screen pushed stands on the one stack, the
-// band is the stack's one band, and Back lets each room it passes go, the deepest first.
+// The room's one stack (Roadmap on iOS §6; Roadmap · iOS 07.1b, 07.2, 07.3, 07.11b, 14.7): the root's room and a room of
+// its own for each roadmap gone into, each over the one it was gone into from through one of its steps. Every screen
+// pushed stands on the one stack, the band is the stack's one band, and Back is the way the person came, never a
+// subtree's home: it lets each room it passes go, the deepest first.
 extension RoadmapModel {
   // A screen as the room's one stack holds it: a visit made in the root's room or in a roadmap gone into, by how deep.
   struct Stacked: Hashable {
@@ -51,12 +52,13 @@ extension RoadmapModel {
   // Into the roadmap a step opens (07.1b, 07.2, 07.11): its room is pushed on the stack over the screen gone in from.
   func goIn(_ row: Row, by door: Visit.Door) {
     guard owns, let opening = row.opening, goesIn(to: opening) else { return }
-    path.append(.roadmap(opening.tree, by: door))
+    path.append(.roadmap(opening.tree, through: row.id, by: door))
   }
 
-  // A roadmap gone into: a room of its own over the copy this room reads, told as the web tells going in.
-  func wentIn(_ tree: String, by door: Visit.Door) {
-    let subtree = shown?.rows.values.contains { $0.opening.map { $0.owned && $0.tree.utf8.elementsEqual(tree.utf8) } == true } ?? false
+  // A roadmap gone into through one of this room's steps: a room of its own over the copy this room reads, told as the web
+  // tells going in, as a subtree where that step owns it and as a roadmap where its pointer opens it, a subtree included.
+  func wentIn(_ tree: String, through step: String, by door: Visit.Door) {
+    let subtree = shown?.step(step)?.opening?.owned == true
     let room = RoadmapModel(records: records, runner: runner, phone: phone, telemetry: telemetry, wait: wait, role: .inside(tree, subtree: subtree))
     room.outside = self
     inside = room
@@ -74,8 +76,8 @@ extension RoadmapModel {
 
   // §10, a Coach proposal's review: the room comes to show the proposal's roadmap on top, as its own navigation reaches it,
   // its deepest room compared. A root of the person's list is opened, and a subtree gone into from its root down, each through
-  // its parent's step, the rooms already on that way kept and those past them let go. A roadmap the room cannot reach leaves
-  // the room as it stands.
+  // the step that owns it, never a step whose pointer opens it, the rooms already on that way kept and those past them let
+  // go. A roadmap the room cannot reach leaves the room as it stands.
   func bringUp(_ treeId: String) {
     let root = self.root
     guard root.deepest.standing.map({ !$0.utf8.elementsEqual(treeId.utf8) }) ?? true else { return }
@@ -93,7 +95,7 @@ extension RoadmapModel {
   }
 
   // The way `bringUp` set, gone on with: the rooms past the way let go, and the next roadmap on it gone into from the deepest
-  // room on the way through the step that opens it, once that room has read its roadmap.
+  // room on the way through the step that owns it, once that room has read its roadmap.
   func goOnBringing() {
     guard let way = bringing else { return }
     let rooms = self.rooms
@@ -103,7 +105,8 @@ extension RoadmapModel {
     if room.inside != nil, depth == way.count || room.inside?.standing.map({ !$0.utf8.elementsEqual(way[depth].utf8) }) ?? true { room.path = [] }
     guard depth < way.count else { return bringing = nil }
     guard let shown = room.shown else { return }
-    guard let row = shown.rows.values.first(where: { $0.opening.map { $0.tree.utf8.elementsEqual(way[depth].utf8) } == true }) else { return bringing = nil }
+    let owner = room.account.trees.first { $0.id.utf8.elementsEqual(way[depth].utf8) }?.parent?.step
+    guard let row = owner.flatMap({ shown.step($0) }), row.opening?.owned == true else { return bringing = nil }
     room.goIn(row, by: .card)
     guard room.inside != nil else { return bringing = nil }
     goOnBringing()

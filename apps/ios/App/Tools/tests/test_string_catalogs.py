@@ -106,9 +106,10 @@ class StringCatalogTests(unittest.TestCase):
             "'Set %lld of %lld': its value 'Set %1$lld' does not read as its key",
         ])
 
-    def test_a_key_without_a_word_is_not_for_translators_unless_it_joins_by_comma_or_colon(self):
-        keys = ["", "  ", "%@", "%lld", "100", "•", "✓", " · %@", "%@ %@", "%@ · %@", "%@ – %@", "/ %@", "%@ × %lld", "%@, %@", "%@: %@", "Set %lld", "kg"]
-        self.assertEqual([key for key in keys if string_catalogs.translatable(key)], ["%@, %@", "%@: %@", "Set %lld", "kg"])
+    def test_a_key_without_a_word_is_not_for_translators_unless_it_joins_by_comma_colon_or_full_stop(self):
+        keys = ["", "  ", "%@", "%lld", "100", "•", "✓", " · %@", "%@ %@", "%@ · %@", "%@ – %@", "/ %@", "%@ × %lld", "%@, %@", "%@: %@",
+                "%@. %@", "Set %lld", "kg"]
+        self.assertEqual([key for key in keys if string_catalogs.translatable(key)], ["%@, %@", "%@: %@", "%@. %@", "Set %lld", "kg"])
 
     def test_a_sync_xcstringstool_skips_fails(self):
         unreadable = self.root / "Localizable.xcstrings"

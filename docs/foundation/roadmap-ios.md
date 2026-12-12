@@ -199,8 +199,10 @@ changes it and detaches it, forking first a roadmap they can only read; a person
 guide and the guides above it, and an owner edits their own.
 
 - These are the domain's actions and reads, the web's own.
+- A step's pointer may open any standing roadmap of the person's, a subtree included, and any number of steps may open
+  one; a subtree gone into through a pointer goes back to the step gone through.
 - Forking first needs a connection, as every fork does.
-- Each state is built from its board in the design's sections 07 and 08.
+- Each state is built from its board in the design's sections 07, 08 and 14.
 
 ## §7 A roadmap and its kinds
 

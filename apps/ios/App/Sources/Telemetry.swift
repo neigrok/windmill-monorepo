@@ -118,7 +118,7 @@ nonisolated enum TelemetryPrivacy {
     // for Coach came from.
     "decision": ["applied", "rejected", "stale", "replaced"],
     "source": ["library", "camera", "file"],
-    "target": ["workout", "routine", "none", "roadmap", "step"],
+    "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree"],
     "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "draft_step", "unoffered"],
     "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
@@ -155,8 +155,9 @@ nonisolated enum TelemetryPrivacy {
     // Of a plan: New Roadmap's door, a copied plan or a file, as it was read back, cleared or could not be read, and the
     // roadmap made with its steps as a bucket under `count`; Paste Steps read back, added with its steps as a bucket,
     // refused with the domain's refusal, cancelled, undone, or reading nothing for an empty clipboard or a paste not
-    // allowed, and Settings opened from that band. Of a step that opens a roadmap: attached, changed or detached, and the
-    // attach list opened, a link pasted into it and a roadmap forked first.
+    // allowed, and Settings opened from that band. Of a step that opens a roadmap: attached, changed or detached, whether
+    // the roadmap attached is a top-level one or a subtree under `target`, and the attach list opened, a link pasted into it
+    // and a roadmap forked first.
     "act": ["complete", "reset", "delete", "create", "edit", "subtaskToggle", "subtaskDelete", "linkDelete", "recolor", "removeKind", "guide", "graft",
             "attach", "change", "detach"],
     "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
@@ -186,7 +187,7 @@ nonisolated enum TelemetryPrivacy {
     "count": ["0", "1", "2-5", "6-20", "21+"],
     "view": ["board", "graph"],
     "column": ["locked", "upNext", "done"],
-    "openers": ["none", "some"],
+    "openers": ["none", "some", "unknown"],
     "description": ["true", "false"],
     "kind": ["true", "false"],
     "prerequisites": ["true", "false"],

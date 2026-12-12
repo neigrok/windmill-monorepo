@@ -80,8 +80,8 @@ final class RoadmapModel {
   // A screen on the room's stack over the Board: All Roadmaps; a roadmap's Activity; a step's page with what opened it as
   // its event names it, a Board row, the web's card, a row of another step's page, the Graph's bar of the selected step,
   // a row of Activity, or the band's Show of a line told once; a step's note over its page; a step's History; the list a
-  // roadmap is attached to a step from; the roadmap a step opens, gone into by a Board row's swipe, the step page's
-  // Roadmap row or its foot's button; or the public gallery, from All Roadmaps.
+  // roadmap is attached to a step from; the roadmap a step opens, gone into through that step by a Board row's swipe, the
+  // step page's Roadmap row or its foot's button; or the public gallery, from All Roadmaps.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
@@ -93,7 +93,7 @@ final class RoadmapModel {
     case note(of: String)
     case history(of: String)
     case attach(to: String)
-    case roadmap(String, by: Door)
+    case roadmap(String, through: String, by: Door)
     case gallery
 
     // The step whose page, note, History or attach list the screen is.
@@ -106,18 +106,18 @@ final class RoadmapModel {
 
     // The roadmap the screen has gone into.
     var roadmap: String? {
-      guard case .roadmap(let roadmap, _) = self else { return nil }
+      guard case .roadmap(let roadmap, _, _) = self else { return nil }
       return roadmap
     }
 
     // Whether the screen still has what it shows in the roadmap the room has open: Activity its roadmap, a step's screens
-    // their step, and a roadmap gone into a step that still leads into it.
+    // their step, and a roadmap gone into the step gone through, while it still leads into it.
     func stands(in open: OpenRoadmap) -> Bool {
       switch self {
       case .roadmaps, .gallery: true
       case .activity(let roadmap): open.listed.id.utf8.elementsEqual(roadmap.utf8)
       case .step(let step, _), .note(let step), .history(let step), .attach(let step): open.step(step) != nil
-      case .roadmap(let roadmap, _): open.rows.values.contains { $0.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true }
+      case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
       }
     }
   }
@@ -173,10 +173,13 @@ final class RoadmapModel {
         entry.kind.map { (Array(entry.hue.utf8), $0) }
       }) { first, _ in first }
       let kept = EffectsRead(graph, ids: [String]()).kept
+      // The names two or more of the person's roadmaps carry, which a pill says with the roadmap a subtree stands in.
+      let named = openings.isEmpty ? [:] : Dictionary(account.openable(from: listed.id).map { ($0.title ?? "", 1) }, uniquingKeysWith: +)
+      let shared = Set(named.filter { $0.value > 1 }.keys)
       let rows = Dictionary(board.cards.compactMap { (card: BoardRead.Card) -> ([UInt8], Row)? in
         guard let held = tree.step(card.id) else { return nil }
         let read = openings[Array(card.id.utf8)]
-        let opening = read.map { Opened($0, in: account, of: held) }
+        let opening = read.map { Opened($0, in: account, of: held, shared: shared) }
         let marks = EffectsRead(graph, ids: [card.id]).marks == true
         return (Array(card.id.utf8), Row(
           step: held, card: card, kind: owners[Array(held.color.utf8)],
@@ -275,23 +278,28 @@ final class RoadmapModel {
     case menu, list, empty, gallery, card
   }
 
-  // What else a roadmap's delete takes: the server deletes each step of the person's other roadmaps whose pointer opens
-  // it. The steps are counted, and the roadmaps that hold them named as each is known, a roadmap a step owns by that
-  // step: those the list holds first, in its order.
+  // The steps of the person's other roadmaps whose pointer opens a roadmap or one under it, as the domain reads them
+  // (`RoadmapAccount.openers`, C-5′): what the server deletes with a roadmap that dies, and what shows Not found once the
+  // step that owns a subtree goes. The steps are counted, the roadmaps that hold them named in the order Attach a Roadmap
+  // lists them, a subtree by its step, and a hidden one last and by no name, as it is counted and never named; and whether
+  // one of the steps opens a roadmap under it rather than it.
   struct Openers: Equatable {
     let steps: Int
     let roadmaps: [String?]
+    let subtrees: Bool
   }
 
   // The question a delete asks before anything is written, standing where it was asked.
   enum Question {
-    // A step's, on its Board row or on its page: the step, the gesture that asked, and how many steps follow the
-    // step, which is what the delete costs.
-    case step(Row, by: Door, followers: Int)
+    // A step's, on its Board row or on its page: the step, the gesture that asked, how many steps follow the step, which
+    // is what the delete costs, and of a step that owns a subtree, the steps elsewhere that open it (none until the phone
+    // has read every roadmap of the person's).
+    case step(Row, by: Door, followers: Int, openers: Openers?)
     // Several steps', on the bottom toolbar's Delete N Steps: the steps chosen, and how many steps outside them follow
     // one of them.
     case steps([Row], followers: Int)
-    // A roadmap's, under the title whose menu asked or on its row in All Roadmaps: the roadmap, and what else goes.
+    // A roadmap's, under the title whose menu asked or on its row in All Roadmaps: the roadmap, and what else goes (none
+    // until the phone has read every roadmap of the person's).
     case roadmap(ListedRoadmap, from: Place, openers: Openers?)
   }
 
@@ -492,7 +500,7 @@ final class RoadmapModel {
       }
       guard path.count > oldValue.count, let pushed = path.last else { return }
       switch pushed {
-      case .roadmap(let tree, let door): wentIn(tree, by: door)
+      case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
       case .attach: telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "page"])
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
       case .gallery: telemetry.event("roadmap_gallery", properties: ["step": "open"])
@@ -1026,7 +1034,8 @@ final class RoadmapModel {
   func askDelete(_ row: Row, by door: Door) {
     guard case .open(let open) = phase else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "delete"]) }
-    question = .step(row, by: door, followers: open.effects(of: [row.id]).follow.count)
+    let subtree = row.opening.flatMap { $0.owned ? $0.tree : nil }
+    question = .step(row, by: door, followers: open.effects(of: [row.id]).follow.count, openers: subtree.flatMap { openers(of: $0) })
   }
 
   // The question's answer: Delete Step or Delete Roadmap deletes what was asked of; closed any other way, nothing is
@@ -1035,7 +1044,7 @@ final class RoadmapModel {
     guard let asked = question else { return }
     question = nil
     switch asked {
-    case .step(let row, let door, _):
+    case .step(let row, let door, _, _):
       telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
       if confirmed { delete(row, by: door) }
     case .steps(let rows, _):
@@ -1168,19 +1177,25 @@ final class RoadmapModel {
     telemetry.event("roadmap_sheet", properties: ["step": "rename"])
   }
 
-  // What goes with a roadmap: the pointers of every other roadmap that stands outside its branch. None where no step
-  // opens it.
+  // The steps elsewhere that open the roadmap `roadmap` or one under it. None until the phone has read every roadmap of the
+  // person's, standing or hidden: a step that opens it may stand in any of them, and a count from fewer says less than
+  // goes.
   func openers(of roadmap: String) -> Openers? {
-    let listed = roadmaps.map(\.id)
-    let owned = account.trees.map(\.id).filter { (tree: String) -> Bool in !listed.contains { $0.utf8.elementsEqual(tree.utf8) } }
-    let holders = (listed + owned).compactMap { (tree: String) -> (title: String?, steps: Int)? in
-      let location = account.location(of: tree)
-      guard let root = location.place?.root, !root.utf8.elementsEqual(roadmap.utf8) else { return nil }
-      let steps = account.openings(of: tree).count { $0.opening.kind == .pointer && $0.opening.tree.utf8.elementsEqual(roadmap.utf8) }
-      return steps == 0 ? nil : (location.title, steps)
+    let account = self.account
+    guard account.trees.allSatisfy({ !$0.own || !$0.present || $0.read == .loaded }) else { return nil }
+    let order = account.openable(from: roadmap).map(\.id)
+    let place = { (tree: String) in order.firstIndex { $0.utf8.elementsEqual(tree.utf8) } ?? order.count }
+    let holders = account.openers(of: roadmap).enumerated().sorted { a, b in
+      (place(a.element.tree), a.offset) < (place(b.element.tree), b.offset)
+    }.map(\.element)
+    let opensUnder = { (holder: PointingSteps) in
+      let tree = account.trees.first { $0.id.utf8.elementsEqual(holder.tree.utf8) }
+      return holder.steps.contains { step in tree?.pointer(on: step).map { !$0.opens.utf8.elementsEqual(roadmap.utf8) } ?? false }
     }
-    guard !holders.isEmpty else { return nil }
-    return Openers(steps: holders.reduce(0) { (sum: Int, holder: (title: String?, steps: Int)) -> Int in sum + holder.steps }, roadmaps: holders.map(\.title))
+    return Openers(steps: holders.reduce(0) { $0 + $1.steps.count }, roadmaps: holders.map { holder in
+      let location = account.location(of: holder.tree)
+      return location.standing == .standing ? ListedRoadmap.name(of: location.title) : nil
+    }, subtrees: holders.contains(where: opensUnder))
   }
 
   // Delete Roadmap asks once, with what else goes.
@@ -1193,7 +1208,8 @@ final class RoadmapModel {
   // list is read without it the room opens the most recent other roadmap, or holds none.
   func delete(_ roadmap: ListedRoadmap, from place: Place, taking openers: Openers?) {
     guard let written = write(DeleteRoadmap(tree: ID(RecordID(roadmap.id))), as: "deleteRoadmap").committed else { return }
-    telemetry.event("roadmap_deletion", properties: ["step": "held", "door": place.rawValue, "openers": openers == nil ? "none" : "some"])
+    telemetry.event("roadmap_deletion", properties: ["step": "held", "door": place.rawValue,
+                                                     "openers": openers.map { $0.steps == 0 ? "none" : "some" } ?? "unknown"])
     var wasOpen = false
     if case .open(let shown) = phase { wasOpen = shown.listed.id.utf8.elementsEqual(roadmap.id.utf8) }
     show(Band(.deletedRoadmap(roadmap.title), of: written.receipt, act: .roadmapDelete(reopens: wasOpen ? roadmap.id : nil)))

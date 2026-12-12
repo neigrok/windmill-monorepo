@@ -92,10 +92,11 @@ def sync(path, files):
         raise SystemExit(f"error: xcstringstool could not read what it syncs: {skipped[0]}")
 
 
-# A key that holds no word is not for translators, unless it joins by comma or colon, whose marks vary by language.
+# A key that holds no word is not for translators, unless it joins by comma, colon or full stop, whose marks vary by
+# language.
 def translatable(key):
     bare = PLACEHOLDER.sub("", key)
-    return any(character.isalpha() for character in bare) or "," in bare or ":" in bare
+    return any(character.isalpha() for character in bare) or any(mark in bare for mark in ",:.")
 
 
 def marked(catalog):
