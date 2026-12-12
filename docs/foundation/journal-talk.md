@@ -189,6 +189,8 @@ listens. Steps 1 to 5 run as written while the device keeps what it captures in 
 - A row of §4 that holds, a first message `failed`, a first session lost, or no `started` within
   `OPEN_WAIT` closes the microphone, drops what it kept unsent, and ends the take as step 3 ends a
   refused one. Leaving the foreground drops it too (INV-3, R-8).
+- A microphone allowed but not opened at the press, none found or held by another app, ends the take
+  as capture failing ends one (§5.4), before any check is read.
 - Step 5's refusals, and that of a page with no room (§5.3), are made before the microphone opens.
 
 The room keeps the screen awake while a take runs, so Auto-Lock does not end it. (R-11)
@@ -384,8 +386,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 
 What a person sees on the iPhone is built from [Journal Talk's design](../design/ios/journal-talk.md)
 and its boards, marked ✅ Ready for dev. A refusal is said in the room's band, in one sentence, never
-in a sheet or an alert. (R-12) While a take runs the Talk line is its icon alone; its state is given
-to the screen reader and written nowhere on screen. (R-19)
+in a sheet or an alert. (R-12) While a take runs the Talk line holds no word; its state is given to
+the screen reader and written nowhere on screen. (R-19)
 
 The design MUST draw, for the iPhone and the web: a tap, a hold, its lock and its release; a quick
 open listening from the press, and one refused after the microphone opened; a slow open's
@@ -550,7 +552,7 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | R-16 | A recovery's answer arrives while the page is being edited | Unsaved typing is saved first and wins; a recovery's write is read into the editor at once, the caret keeping its place in the text. (2026-11-30) |
 | R-17 | A first press of Talk on a first run | A press that begins a take lifts the first-run notes, as the first keystroke does; one refused, or ended at once, retires nothing, and a sheet it opens lifts the ink notes as any sheet does. (2026-12-01) |
 | R-18 | What Talk says about the audio | Nothing, on any surface: "Windmill keeps no audio. The service that writes it down keeps it for 30 days." leaves the product. The privacy policy says it and names the service. The microphone permission text says only what Talk uses the microphone for: "Talk uses the microphone to write what you say on today’s page." (2026-12-05) |
-| R-19 | What the Talk line shows while a take runs | Its icon alone: the spinner while connecting and finishing, the level while listening, dim while a connection is bridged. No word stands on it; its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05) |
+| R-19 | What the Talk line shows while a take runs | No word: the spinner while connecting and finishing, the level and the take's time while listening, dim while a connection is bridged. Its state is given to the screen reader, as the line's accessibility label, and never written on screen. A refusal, and a take that ended by itself, keep their one sentence in the band (R-12). (2026-12-05; held on 2026-12-12, when the line moved into the bar's row) |
 | R-20 | The web's live Talk | Its boards, Journal · Web 03W, are approved, with "Talk is part of Windmill One." on the web as R-13 says it on the iPhone, the web's own wordings, Escape stopping a take, and a screen wake lock held while a take runs. (2026-12-05) |
 | R-21 | How Talk is pressed | A tap starts a take that runs until Stop. A press held runs a take while the finger is down and ends it when the finger lifts; sliding the finger up to the lock while holding locks it, with a haptic and an animation, and the take then runs until Stop. (2026-12-12) |
 | R-22 | When the microphone opens | At the press, when the microphone is allowed already, this device's last check found Windmill One with Talk funded, and the device has a connection: what it captures is kept in memory until `started` and sent ahead of the live audio, and the first words reach the page a little late. Otherwise after every check, at `started`. R-10 still decides when the microphone is asked for. (2026-12-12) |
