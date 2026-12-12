@@ -1,6 +1,9 @@
 #include "test/products/roadmap/adapters/mcp/DoorHarness.h"
 
+#include "platform/adapters/mcp/CompositeToolHost.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/application/sync/Admission.h"
+#include "platform/domain/sync/Wire.h"
 #include "products/roadmap/adapters/auth/ForkSignup.h"
 #include "products/roadmap/application/DoorForks.h"
 #include "products/roadmap/adapters/mcp/RoadmapToolCatalog.h"
@@ -840,11 +843,23 @@ std::string lifeOf(DoorHarness& h, const std::string& tree, const std::string& s
   });
 }
 
+// What a write line tells of the steps a death took elsewhere: each line carrying `openers_deleted`, as
+// `operation severity bucket`.
+Json::Value openersCounted(const std::vector<WriteCompletion>& lines) {
+  Json::Value counted(Json::arrayValue);
+  for (const WriteCompletion& line : lines) {
+    if (!line.metadata.contains("openers_deleted")) continue;
+    const char* severity = line.severity == WriteSeverity::info ? "info" : line.severity == WriteSeverity::debug ? "debug" : "warn";
+    counted.append(line.operation + " " + severity + " " + line.metadata.at("openers_deleted"));
+  }
+  return counted;
+}
+
 }
 
 // A roadmap's death takes every step of the caller's other alive roadmaps that opens it by its pointer, one in a hidden
 // subtree included, and names each; a step that owns a subtree opens its own, so a pointer it holds takes it nowhere.
-// The write's line counts the steps it took, as a bounded label.
+// The request's INFO line, the MCP tool's, counts the steps it took as a bounded label, and so does the admission's.
 TEST(door_delete_tree_takes_and_names_a_step_of_a_hidden_subtree_and_spares_a_step_that_owns_one) {
   DoorHarness h;
   chain(h);
@@ -866,19 +881,62 @@ TEST(door_delete_tree_takes_and_names_a_step_of_a_hidden_subtree_and_spares_a_st
     return call.admit(roadmap::intentIn("self/overlay/" + h.tree, deltas));
   });
 
+  CompositeToolHost surface(std::vector<ToolModule>{{h.tools, "roadmap"}});
   std::vector<WriteCompletion> lines;
   installWriteSink([&](const WriteCompletion& line) { lines.push_back(line); });
-  const ToolResult removed = h.call("delete_tree", with("treeId", other.c_str()));
+  const ToolResult removed = surface.callTool("roadmap_delete_tree", with("treeId", other.c_str()), h.actor);
   installWriteSink({});
   REQUIRE(!removed.isError);
   CHECK_EQ(body(removed), parse(R"({"deleted":true,"id":")" + other + R"(","branch":{"subtrees":0,"steps":0},
     "removed":[{"treeId":")" + hidden + R"(","nodeIds":["in"]}]})"));
   CHECK_EQ(lifeOf(h, hidden, "in"), std::string("dead"));
   CHECK_EQ(lifeOf(h, h.tree, "c"), std::string("alive"));
-  Json::Value counted(Json::arrayValue);
-  for (const WriteCompletion& line : lines)
-    if (line.metadata.contains("openers_deleted")) counted.append(line.operation + " " + line.metadata.at("openers_deleted"));
-  CHECK_EQ(counted, list({"sync.admit 1"}));
+  CHECK_EQ(openersCounted(lines), list({"sync.admit debug 1", "mcp.roadmap_delete_tree info 1"}));
+}
+
+// A device's delete of a roadmap takes the steps elsewhere that open it, and its push's INFO line counts them, summed
+// over the push's intents, as the admission that took each counts its own.
+TEST(door_a_push_that_deletes_roadmaps_counts_the_steps_they_took_on_its_line) {
+  DoorHarness h;
+  const std::string first = h.plant(h.caller, "First");
+  const std::string second = h.plant(h.caller, "Second");
+  for (const auto& [id, opens] : {std::pair{"a", first}, std::pair{"b", first}, std::pair{"c", second}}) {
+    Json::Value opener = step(id, id);
+    opener["opens"] = opens;
+    REQUIRE(!h.call("create_node", opener).isError);
+  }
+  const auto death = [&](const std::string& tree) {
+    const std::optional<Hlc> born = h.door.read([&](sync::SyncTxn& txn) { return h.door.rows().account(txn, h.caller).tree(tree)->lattice.born; });
+    Json::Value delta(Json::objectValue);
+    delta["t"] = "tree";
+    delta["id"] = tree;
+    delta["born"] = toString(*born);
+    delta["life"] = Json::Value(Json::arrayValue);
+    delta["life"].append("dead");
+    delta["life"].append(std::to_string(h.clock.ms) + ":0:r_phone");
+    Json::Value deltas(Json::arrayValue);
+    deltas.append(delta);
+    return roadmap::intentIn("self/roadmap", deltas);
+  };
+
+  sync::Admission admission(h.world.catalog(), h.world.store(), h.world.feed, h.world.clock(), h.world.failures);
+  std::vector<WriteCompletion> lines;
+  installWriteSink([&](const WriteCompletion& line) { lines.push_back(line); });
+  {
+    WriteObservation push("sync.push", "platform", "sync");
+    WriteContext context(push);
+    std::uint64_t n = 0;
+    for (const std::string& tree : {first, second}) {
+      const Json::Value intent = death(tree);
+      const sync::AdmitOutcome outcome = admission.admit(sync::ReplicaOrigin{h.caller, "r_phone", ++n, sync::intentDigest(intent)}, intent, h.clock.ms);
+      REQUIRE(std::holds_alternative<sync::Admitted>(outcome));
+      CHECK_EQ(std::get<sync::Admitted>(outcome).result["s"].asString(), std::string("ok"));
+    }
+    push.finish();
+  }
+  installWriteSink({});
+  CHECK_EQ(body(h.call("get_tree", kNoArgs))["count"].asUInt64(), 0u);
+  CHECK_EQ(openersCounted(lines), list({"sync.admit debug 2-5", "sync.admit debug 1", "sync.push info 2-5"}));
 }
 
 // A fork sent again under its request key answers what its first send answered: each pointer at a roadmap of the branch

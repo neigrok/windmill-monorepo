@@ -424,3 +424,30 @@ TEST(WriteObservation_a_count_bucket_carries_its_label_never_the_count_and_canno
   }
   CHECK_EQ(recording.lines.size(), buckets.size());
 }
+
+TEST(WriteObservation_the_requests_info_line_carries_the_tallies_of_its_writes_that_succeeded) {
+  Recording recording;
+  wm::WriteObservation request("mcp.roadmap_delete_tree", "roadmap", "mcp");
+  wm::WriteContext requestContext(request);
+  std::thread worker([&] {
+    wm::WriteContext workerContext(request);
+    for (const std::uint64_t taken : {2u, 3u}) {
+      wm::WriteObservation admission("sync.admit", "roadmap", "server-origin");
+      wm::WriteContext admissionContext(admission);
+      wm::labelCurrentWriteCount("openers_deleted", taken);
+      admission.finish();
+    }
+    wm::WriteObservation refused("sync.admit", "roadmap", "server-origin");
+    wm::WriteContext refusedContext(refused);
+    wm::labelCurrentWriteCount("openers_deleted", 40);
+    refused.finish("scope-dead");
+  });
+  worker.join();
+  request.finish();
+  std::vector<std::string> told;
+  for (const wm::WriteCompletion& line : recording.lines)
+    told.push_back(line.operation + " " + line.outcome + " " + (line.metadata.contains("openers_deleted") ? line.metadata.at("openers_deleted") : "-"));
+  CHECK(told == (std::vector<std::string>{"sync.admit ok 2-5", "sync.admit ok 2-5", "sync.admit scope-dead over-20",
+                                          "mcp.roadmap_delete_tree ok 2-5"}));
+  CHECK_EQ(recording.lines.back().severity, wm::WriteSeverity::info);
+}
