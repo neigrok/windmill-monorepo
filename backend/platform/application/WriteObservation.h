@@ -7,6 +7,7 @@
 #include <exception>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -77,8 +78,8 @@ void countCurrentWriteRefused(std::uint64_t count);
 // The write in progress carries `value` under `field`'s key on its line, when `field` admits it: the bounded word a check
 // beneath the door names its refusal by.
 void labelCurrentWrite(const WriteMetadataField& field, const std::string& value);
-// The write in progress carries `count` under `key` on its line as a bounded label (WriteObservation::countBucket): how
-// many of something a consequence beneath the door met.
+// The write in progress tallies `count` under `key` (WriteObservation::tally): how many of something a consequence
+// beneath the door met.
 void labelCurrentWriteCount(const std::string& key, std::uint64_t count);
 void markCurrentWrite();
 
@@ -112,6 +113,10 @@ public:
   // `key` on the line holds `count` as a bounded label, never the count itself: `0`, `1`, `2-5`, `6-20` or `over-20`,
   // the clients' event buckets in the line's alphabet.
   void countBucket(const std::string& key, std::uint64_t count);
+  // Adds `count` under `key` to this write's tally. A write that succeeds carries its tally on its line as count buckets
+  // and adds it to its request's, and the line that owns the request's INFO carries the request's whole tally, so a count
+  // met beneath the door reaches the one line production keeps; a refused or failed write's tally is dropped.
+  void tally(const std::string& key, std::uint64_t count) { tally_[key] += count; }
   void failureOperation(std::string operation) { failureOperation_ = std::move(operation); }
   void skip();
   void ownInfo();
@@ -141,6 +146,7 @@ private:
   bool succeeded_ = false;
   std::string failedOutcome_ = "failed";
   std::string settledOutcome_;
+  std::map<std::string, std::uint64_t> tally_;
   std::string failureOperation_;
 };
 

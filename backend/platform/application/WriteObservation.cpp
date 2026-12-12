@@ -21,6 +21,8 @@ struct WriteRequestState {
   std::atomic<std::uint64_t> transportOwner{0};
   std::atomic<bool> infoEmitted{false};
   std::atomic<std::uint64_t> writes{0};
+  std::mutex tallyMutex;
+  std::map<std::string, std::uint64_t> tally;  // the tallies of the request's writes that succeeded, summed
 };
 
 namespace {
@@ -134,7 +136,7 @@ void labelCurrentWrite(const WriteMetadataField& field, const std::string& value
   if (currentObservation) currentObservation->metadata({&field, 1}, {{std::string(field.key), value}});
 }
 void labelCurrentWriteCount(const std::string& key, std::uint64_t count) {
-  if (currentObservation) currentObservation->countBucket(key, count);
+  if (currentObservation) currentObservation->tally(key, count);
 }
 void markCurrentWrite() {
   if (current) ++current->writes;
@@ -221,6 +223,16 @@ void WriteObservation::finish(std::string outcome) {
   if (failed_ || completion_.outcome == "failed") completion_.severity = WriteSeverity::error;
   else if (succeeded_ || completion_.outcome == "ok" || completion_.outcome == "unchanged" || completion_.outcome == "stopped")
     completion_.severity = state_->infoOwner == serial_ && !state_->infoEmitted.exchange(true) ? WriteSeverity::info : WriteSeverity::debug;
+  std::map<std::string, std::uint64_t> carried;
+  {
+    std::lock_guard lock(state_->tallyMutex);
+    if (completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug) {
+      for (const auto& [key, count] : tally_) state_->tally[key] += count;
+      carried = tally_;
+    }
+    if (state_->infoOwner == serial_) carried = state_->tally;
+  }
+  for (const auto& [key, count] : carried) countBucket(key, count);
   std::function<void(const WriteCompletion&)> sink;
   {
     std::lock_guard lock(configurationMutex);
