@@ -17,8 +17,10 @@ struct ToolHostTests {
     var told: [String] = []
   }
 
-  // The person's roadmap on a phone, synced: `dock` and `knot` lead to `sail`; and a host of a conversation about it.
-  static func planted(on runner: ActionRunner, syncing sync: () -> Void) throws -> (tree: String, steps: [String: String], host: RoadmapToolHost, heard: Heard) {
+  // The person's roadmap on a phone, synced: `dock` and `knot` lead to `sail`; and a host of a conversation about it, on a
+  // copy a server settles the Undos of unless `settles` says otherwise.
+  static func planted(on runner: ActionRunner, settles: Bool = true, syncing sync: () -> Void) throws
+    -> (tree: String, steps: [String: String], host: RoadmapToolHost, heard: Heard) {
     let planted = ImportedSteps(
       steps: [ImportedStep(key: "dock", .init(label: "Leave the dock")), ImportedStep(key: "knot", .init(label: "Tie a bowline")),
               ImportedStep(key: "sail", .init(label: "Sail with an instructor"))],
@@ -28,7 +30,7 @@ struct ToolHostTests {
     }
     sync()
     let heard = Heard()
-    let host = RoadmapToolHost(runner: runner, about: created.tree.description) { heard.told.append("\($0.ability) \($1.rawValue)") }
+    let host = RoadmapToolHost(runner: runner, about: created.tree.description, settles: settles) { heard.told.append("\($0.ability) \($1.rawValue)") }
     return (created.tree.description, Dictionary(uniqueKeysWithValues: created.steps.map { ($0.key, $0.id.description) }), host, heard)
   }
 
@@ -176,6 +178,23 @@ struct ToolHostTests {
     #expect(try Self.drawn(tree, on: phone)["Tie a bowline"] != nil)
   }
 
+  // The phone's own copy signed out sends nothing, so no server settles its Undos: each is told at once, as the phone draws it.
+  @Test func onACopyNoServerSettlesAnUndoIsToldAtOnceAsThePhoneDrawsIt() throws {
+    let phone = RoadmapsTests.phone(signedOut: true)
+    let (tree, steps, host, heard) = try Self.planted(on: phone.runner, settles: false, syncing: phone.sync)
+    let (dock, knot) = (JSON.string(steps["dock"]!), JSON.string(steps["knot"]!))
+    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a cleat hitch"]).receipt)
+    let completed = try #require(try host.run("set_progress", ["treeId": .string(tree), "nodeId": dock, "status": "complete"]).receipt)
+
+    try host.undo(renamed)
+    try host.undo(completed)
+    #expect(heard.told == ["update_node undone", "set_progress undone"])
+    let drawn = try Self.drawn(tree, on: phone)
+    #expect(drawn["Tie a bowline"] != nil && drawn["Tie a cleat hitch"] == nil)
+    #expect(drawn["Leave the dock"]?["done"] == false)
+    try host.close()
+  }
+
   @Test func aReleaseThatFailsLosesNoOutcomeAndLeavesItsActHeldForClose() throws {
     let (engine, replica, runner) = Self.notedPhone()
     let (tree, steps, host, heard) = try Self.planted(on: runner, syncing: engine.sync)
@@ -206,7 +225,7 @@ struct ToolHostTests {
     _ = try host.run("set_progress", ["treeId": .string(tree), "nodeId": .string(steps["dock"]!), "status": "complete"])
     engine.sync()
     try host.undo(renamed)
-    let open = RoadmapToolHost(runner: runner, about: tree) { _, _ in }
+    let open = RoadmapToolHost(runner: runner, about: tree, settles: true) { _, _ in }
     _ = try open.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["sail"]!), "label": "Sail alone"])
 
     try host.close()
@@ -262,7 +281,7 @@ struct ToolHostTests {
     let id = ID<RoadmapEntry>(RecordID(tree))
     let (dock, knot, sail) = (ID<RoadmapStep>(RecordID(steps["dock"]!)), ID<RoadmapStep>(RecordID(steps["knot"]!)), ID<RoadmapStep>(RecordID(steps["sail"]!)))
     let before = try StandingRoadmaps(reading: phone.runner)
-    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: { before }) { heard.told.append("\($0.ability) \($1.rawValue)") }
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, settles: true, standing: { before }) { heard.told.append("\($0.ability) \($1.rawValue)") }
     for act in [AnyActAction<RoadmapRefusal>(ChangeStep(tree: id, step: knot, changes: .init(label: "Tie a cleat hitch"))),
                 AnyActAction(MarkStep.complete(tree: id, step: dock)), AnyActAction(ChangePrerequisites(tree: id, step: knot, add: [dock]))] {
       guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the person's write was not taken") }

@@ -376,7 +376,11 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
     }
-    let tools = RoadmapToolHost(runner: runner, about: about.treeId) { [weak self] receipt, undo in self?.told(receipt, undo, of: turn.coach) }
+    // A server settles the Undos of an account's copy; the phone's own copy signed out sends nothing, so its Undos are final as
+    // the phone draws them. A seat change closes every host, so the turn's seat holds for its host's life.
+    let tools = RoadmapToolHost(runner: runner, about: about.treeId, settles: seat.kind == .bound) { [weak self] receipt, undo in
+      self?.told(receipt, undo, of: turn.coach)
+    }
     hosts[turn.coach] = Host(tools: tools)
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, draftStep: form?.step.description)
     asked = (question, picture, self.about, form)
@@ -527,9 +531,10 @@ import WindmillPlatform
 
   // MARK: - Receipts and their Undo
 
-  // The band's Undo of a receipt: the tool host takes the write back, and what it came to is told as the engine settles it.
-  // An Undo asked again of a write it is taking back asks nothing; one whose host has closed brought nothing back. An Undo
-  // that throws reports under the room's own write failure (§13).
+  // The band's Undo of a receipt: the tool host takes the write back, and what it came to is told as the engine settles it,
+  // or at once, as the phone draws it, on its own copy signed out. An Undo asked again of a write it is taking back asks
+  // nothing; one whose host has closed brought nothing back. An Undo that throws reports under the room's own write failure
+  // (§13).
   func undo(_ write: CoachWrite) {
     guard let host = hosts[write.message] else {
       room?.show(.init(unrestored: .coachWrote(write.facts)))
