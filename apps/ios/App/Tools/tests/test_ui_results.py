@@ -1,5 +1,6 @@
 from collections import Counter
 import importlib.util
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -91,3 +92,34 @@ class UIResultChecks(unittest.TestCase):
             log = self.started(("SampleTests", "testTwo")) + self.entry(("SampleTests", "testTwo"), "passed")
             with self.assertRaises(AssertionError):
                 results.check_results(log, results.expected_tests(selection, root))
+
+    def test_every_case_that_reaches_a_skip_is_listed_with_its_reason(self):
+        # A skip is thrown in a case itself, in a helper its file calls, or in a fixture type's init any case constructs.
+        sources = {path: path.read_text() for path in sorted((Path(__file__).parents[2] / "UITests").rglob("*.swift"))}
+        starts = r"(?<![.\w])(?:func\s+(\w+)|init)\s*\("
+        direct, gates = {}, {}
+        for path, text in sources.items():
+            owners = list(re.finditer(starts, text))
+            for skip in re.finditer(r'XCTSkip\("([^"]+)"\)', text):
+                owner = [start for start in owners if start.start() < skip.start()][-1]
+                if owner.group(1) and owner.group(1).startswith("test"):
+                    direct[(path, owner.group(1))] = skip.group(1)
+                elif owner.group(1):
+                    gates[(path, rf"(?<![.\w]){owner.group(1)}\(")] = skip.group(1)
+                else:
+                    kind = re.findall(r"^(?:@\w+\s+)*(?:final\s+)?(?:struct|class)\s+(\w+)", text[:owner.start()], re.M)[-1]
+                    gates[(None, rf"(?<![.\w]){kind}\(")] = skip.group(1)
+        reached = {}
+        for path, text in sources.items():
+            declared = re.findall(r"\bclass\s+(\w+)\s*:\s*XCTestCase", text)
+            owners = list(re.finditer(starts, text))
+            for index, start in enumerate(owners):
+                if not declared or not (start.group(1) or "").startswith("test"):
+                    continue
+                body = text[start.end():owners[index + 1].start() if index + 1 < len(owners) else len(text)]
+                reasons = {reason for (where, call), reason in gates.items() if where in (None, path) and re.search(call, body)}
+                reasons |= {direct[(path, start.group(1))]} if (path, start.group(1)) in direct else set()
+                self.assertLessEqual(len(reasons), 1, f"{declared[0]}.{start.group(1)} reaches {reasons}")
+                if reasons:
+                    reached[(declared[0], start.group(1))] = reasons.pop()
+        self.assertEqual(reached, results.EXPECTED_SKIPS)

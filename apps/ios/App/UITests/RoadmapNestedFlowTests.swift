@@ -38,9 +38,9 @@ import XCTest
     app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", name)).firstMatch
   }
 
-  // Roadmap · iOS 07.1 to 07.3, 07.1b: *Learn to sail* carries its roadmap's pill; its page says how far that roadmap is
-  // and what completes the step, and Open Roadmap pushes the roadmap's Board, whose Back returns to the page; on the Board
-  // the row's leading swipe offers Open.
+  // Roadmap · iOS 07.1 to 07.3, 07.1b, 11.3: *Learn to sail* carries its roadmap's pill; its page says how far that roadmap
+  // is and what completes the step, and Open Roadmap, with Coach's circle beside it, pushes the roadmap's Board, whose Back
+  // returns to the page; on the Board the row's leading swipe offers Open.
   func testAStepThatOpensARoadmapGoesInByItsPageAndItsSwipeAndComesBack() {
     let app = launch("roadmap-nested")
     XCTAssertTrue(app.roadmapStep("Learn to sail").waitForExistence(timeout: 30))
@@ -51,6 +51,7 @@ import XCTest
     XCTAssertEqual(app.staticTexts["roadmap-step-roadmap-rule"].label, "Done when every step in Learn to sail is done.")
     XCTAssertFalse(app.buttons["roadmap-complete"].exists)
     XCTAssertEqual(app.buttons["roadmap-open-roadmap"].label, "Open Roadmap")
+    XCTAssertTrue(app.buttons["roadmap-coach-circle"].exists)
 
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))

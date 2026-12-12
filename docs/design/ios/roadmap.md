@@ -108,8 +108,9 @@ One `NavigationStack`, no `TabView`.
 - **The foot**, one `.safeAreaBar(edge: .bottom)`: at most one band (a receipt with *Undo*, a told-once
   sync line with *Show*, a refusal; on the Graph the *Next* bar or the selected step), then the Coach
   composer and, at its trailing end, a glass `+` — New step, in thumb reach; a long press is the `Menu`
-  *New Step*, *Paste Steps*. On an Up next step page the foot is *Complete* with the composer minimised to
-  a Coach circle beside it. While several steps are selected the foot is the bottom toolbar (*Recolor*,
+  *New Step*, *Paste Steps*. On an Up next step page the foot is its primary, *Complete*, or *Open Roadmap*,
+  *Open Subtree* or *Choose Roadmap* on a step that opens a roadmap not already on the stack, with the
+  composer minimised to a Coach circle beside it. While several steps are selected the foot is the bottom toolbar (*Recolor*,
   *Delete N Steps*). A reader's cover has *Fork Roadmap* there and no composer.
 - **A roadmap gone into** is pushed on the same stack: Back · its title and progress · a `…` `Menu` of its
   own verbs, the same *Guide*, *Kinds* and *Activity* `ControlGroup` over *Export* (07.11b).
