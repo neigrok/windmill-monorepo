@@ -1,10 +1,12 @@
 import Foundation
 import Testing
 import DomainKit
+import DomainKitTesting
 import JournalDomain
 import SyncCore
 import SyncEngine
-import SyncModelServer
+import SyncIOS
+import SyncSchema
 import SyncTesting
 import WindmillPlatform
 @testable import Windmill

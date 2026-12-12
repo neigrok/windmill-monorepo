@@ -4,6 +4,7 @@ import DomainKit
 import JournalDomain
 import SyncCore
 import SyncEngine
+import SyncSchema
 import Synchronization
 import WindmillPlatform
 
