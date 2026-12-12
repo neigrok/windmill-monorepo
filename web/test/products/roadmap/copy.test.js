@@ -500,6 +500,11 @@ test('deleteCostLine — many children read in the plural', () => {
   assert.equal(deleteCostLine(7), 'Removes this step · 7 branches resplice');
 });
 
+test('deleteCostLine — a step that owns a subtree says the subtree goes with it, every time', () => {
+  assert.deepEqual([0, 1, 3].map((children) => deleteCostLine(children, { subtree: true })),
+    ['Removes this step and its subtree', 'Removes this step and its subtree · 1 branch resplices', 'Removes this step and its subtree · 3 branches resplice']);
+});
+
 test('Board and Graph share the shipped Recolor spelling for every action label', async () => {
   const { RECOLOR } = await import('../../../src/products/roadmap/copy.js');
   assert.deepEqual({ button: BULK.recolor, kind: RECOLOR.kind('Learn'), steps: RECOLOR.steps, selection: RECOLOR.selection('Learn') }, {
@@ -527,6 +532,20 @@ test('a card’s pill and the phone Graph’s bar say done of total or the one t
   assert.deepEqual(eachTree((opening) => treeLine(opening, 'Coast trip')), {
     open: 'Coast trip · 3 of 8', complete: 'Coast trip · 12 of 12', empty: 'Coast trip · No steps', loop: 'Coast trip · Loops back',
     missing: 'Coast trip · Not found', unread: null,
+  });
+});
+
+test('a subtree a pointer opens is said with the tree it stands in: on the step’s row always, on the pill where the card leads with it', () => {
+  const read = (state, done, total, loop = false) => new Opening({ treeId: 't_sail', read: true, valid: true, complete: state === 'complete', title: 'Learn to sail',
+    done, total, loop, home: 'My year', namesake: true });
+  const subtrees = { open: read('open', 3, 8), complete: read('complete', 12, 12), empty: read('open', 0, 0), loop: read('open', 3, 8, true) };
+  const said = (say) => Object.fromEntries(Object.entries(subtrees).map(([face, opening]) => [face, say(opening)]));
+
+  assert.deepEqual(said((opening) => [treeState(opening, 'Holidays'), treeLine(opening, 'Learn to sail', 'My year'), treeLine(opening)]), {
+    open: ['My year › Learn to sail · 3 of 8 done', 'My year › Learn to sail · 3 of 8', '3 of 8'],
+    complete: ['My year › Learn to sail · 12 of 12 done', 'My year › Learn to sail · 12 of 12', '12 of 12'],
+    empty: ['No steps', 'Learn to sail · No steps', 'No steps'],
+    loop: ['3 of 8 done · opens Holidays back', 'Learn to sail · Loops back', 'Loops back'],
   });
 });
 

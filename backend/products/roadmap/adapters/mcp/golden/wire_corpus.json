@@ -1,5 +1,5 @@
 {
-  "schemaVersion" : 29,
+  "schemaVersion" : 30,
   "steps" : 
   [
     {
@@ -1263,7 +1263,7 @@
         "content" : 
         [
           {
-            "text" : "create_node: opens names \"t_0000000000000000\", which is not a tree of yours \u2014 a node opens only a tree you own: list_trees lists them, and someone else's tree is copied into one of yours first, with create_tree then import_subgraph",
+            "text" : "create_node: opens names \"t_0000000000000000\", which is not a tree of yours \u2014 a node opens only a tree you own, top-level or a subtree: list_trees lists the top-level ones and get_tree the subtrees under each, and someone else's tree is copied into one of yours first, with create_tree then import_subgraph",
             "type" : "text"
           }
         ],

@@ -378,10 +378,16 @@ export function runRead(input) {
       const graph = account.graph(input.tree);
       return graph === null ? null : new EffectsRead(graph, input.ids, { links: input.links ?? null, attach: input.attach ?? null, graft: input.graft ?? null, account }).result();
     }
+    if (input.operation === 'board') {
+      const graph = account.graph(input.tree);
+      return graph === null ? null : new BoardRead(graph, input.query).result();
+    }
     if (input.operation === 'progress') return account.progress(input.tree);
     if (input.operation === 'openings') return account.openingsOf(input.tree);
     if (input.operation === 'list') return account.list();
     if (input.operation === 'listing') return account.listing(input.tree);
+    if (input.operation === 'openable') return account.openable(input.tree);
+    if (input.operation === 'openers') return account.openersOf(input.tree);
     return input.operation === 'guides' ? account.guides(input.tree) : pointerDiagnostics(account, input.tree);
   }
   const tree = new RoadmapTree(input.tree);

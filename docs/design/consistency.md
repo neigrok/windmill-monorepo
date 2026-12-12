@@ -811,6 +811,20 @@ words centred beneath in balanced lines.
   nine seconds with *Undo* (R-7); and *Your roadmaps* with no roadmap left shows only its heading. To draw, for the web's
   owner: the confirm's copy (or no confirm, since Undo stands for nine seconds), and the empty *Your roadmaps*. Phones
   have no door to delete a roadmap today, so 51.03 is reached only by address.
+- **Roadmap · section 58 · what the web builds otherwise.** Built from *A roadmap opened from many places*
+  ([desktop](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1904-82866),
+  [phone](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1913-26592)), approved 2026-12-12. For the
+  designer, or the web's owner to rule:
+  - 58.11 on the phone deletes My year from the title menu; the phone's title opens the roadmap sheet, which deletes
+    nothing (above), so the line naming what a deletion takes shows on desktop only.
+  - 58.11 on desktop draws the confirm as its own block, the question at the row's edge and Delete a filled pill; the
+    switcher keeps its confirm inside the row, indented under the glyph, with text buttons.
+  - 58.02 draws Attach enabled with the tree the step already opens chosen; the build enables it only for another tree,
+    as attaching the same one changes nothing.
+  - The phone picker's foot on 58.02 and 58.04 sets the fork line at 12/16 on one line and the field at 13px; the
+    build's phone foot keeps 14px, so the fork line takes two lines.
+  - A subtree's home (*My year › Learn to sail*) is drawn on the open and complete pill and meta line only. A loop, or
+    a subtree with no steps, is drawn without it, and the build says none there.
 - **Roadmap · iOS · what the web does differently.** [Roadmap · iOS](ios/roadmap.md) is drawn as one room and
   is ✅ Ready for dev. Where it and the web now disagree, for the web's owner to rule or redraw: the web
   says *tree* where iOS says *roadmap* (*Fork this tree*, *Attach a tree*, *Open tree*); the web's phone has no

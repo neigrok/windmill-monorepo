@@ -1,5 +1,5 @@
 // roadmap/admit.json: §6.1 admission against a roadmap server state, under roadmap.registry.json and roadmap's binding
-// (Appendix A.1): its commands and their inverses, the life a change carries, the reach of a branch, the end of a root,
+// (Appendix A.1): its commands and their inverses, the life a change carries, the reach of a branch, the end of a roadmap,
 // the owner's workspace, Coach's records, and the caps and bounds the registry states.
 // roadmap/client.json: one device committing roadmap's commands offline and settling by the server's answers.
 
@@ -29,6 +29,7 @@ const H = 't_0000000000000005';
 const Y = 't_0000000000000004';
 const Z = 't_0000000000000006';
 const F = 't_0000000000000007';
+const YS = 't_0000000000000008';
 const NEW = 't_00000000000000a1';
 const NEW2 = 't_00000000000000a2';
 const ACCOUNT = 'acct:A/roadmap';
@@ -210,9 +211,14 @@ function inverses() {
   const rootProof = (state) => evidence({ unchangedCreatedRecords: [created(state, ACCOUNT, 'self/roadmap', 'tree', F)], unchangedCreatedScopes: [{ scope: `tree/${F}`, seq: state.scopes[`tree:${F}`].seq }] });
   const uncreate = (proofOf) => inverse('self/roadmap', 'roadmap.undoCreateRoadmap', { tree: F }, proofOf);
   const markedRoot = after(made, { scope: `self/overlay/${F}`, d: [{ t: 'progress', id: 'first', f: { mark: [MARK, a(6000)] } }] });
+  const pointAt = (state, tree, holder = Y, step = 'other') => after(state, { scope: `self/overlay/${holder}`,
+    d: [{ t: 'pointer', id: step, life: ['alive', a(5000)], f: { opens: [tree, a(5000)] } }] });
 
   return [
     admitted('undoCreateSubtree while the connection and the subtree are unchanged kills the subtree and clears the step\'s branch together', planted, undo({})),
+    admitted('undoCreateSubtree while a step of another roadmap points at the subtree skips scope-changed and deletes no step', pointAt(planted, NEW), undo({})),
+    admitted('undoCreateSubtree while the step that owns the subtree points at it too skips scope-changed: its pointer would be read once its branch clears',
+      pointAt(planted, NEW, R, 'basics'), undo({})),
     admitted('undoCreateSubtree after a step was added in the subtree skips scope-changed', grown, undo({})),
     admitted('undoCreateSubtree after the owner marked the subtree skips scope-changed', marked, undo({})),
     admitted('undoCreateSubtree after the branch moved skips version-changed', planted,
@@ -222,6 +228,9 @@ function inverses() {
     admitted('redoCreateSubtree while the Undo\'s branch stands plants a new subtree under a fresh id', undone, redo()),
     admitted('redoCreateSubtree after the step took another subtree skips version-changed', replanted, redo()),
     admitted('undoCreateRoadmap while the roadmap is as its creation left it kills it', made, uncreate(rootProof(made))),
+    admitted('undoCreateRoadmap while a step of another roadmap points at it skips scope-changed and deletes no step', pointAt(made, F), uncreate(rootProof(made))),
+    admitted('undoCreateRoadmap kills it while the only step that points at it owns a subtree, whose pointer is not read, and deletes no step',
+      pointAt(made, F, R, 'ownership'), uncreate(rootProof(made))),
     admitted('undoCreateRoadmap after the owner marked a step of it skips scope-changed', markedRoot, uncreate(rootProof(made))),
     admitted('undoCreateRoadmap without proof of its scope is invalid', made, uncreate(evidence({ unchangedCreatedRecords: rootProof(made).unchangedCreatedRecords }))),
   ];
@@ -254,6 +263,20 @@ function visibilities() {
 
 function consequences() {
   const base = stateOf(world());
+  const pointer = (step, opens, seq) => rec('pointer', step, seq, { life: ['alive', a(1900)], f: { opens: [opens, a(1900)] } });
+  // Y's `other` points at S2, under R; S's `borrowing` points at R, the root above it; R's `basics` points at S2.
+  const pointed = stateWith((scopes) => {
+    scopes[`acct:A/overlay/${Y}`].rows.push(pointer('other', S2, 3));
+    scopes[`acct:A/overlay/${S}`] = { scope: overlay('A', S), rows: [pointer('borrowing', R, 1)] };
+    scopes[`acct:A/overlay/${R}`].rows.push(pointer('basics', S2, 2));
+  });
+  // Y's `rust` owns the subtree YS and still points at R; Y's `other` points at R.
+  const spared = stateWith((scopes) => {
+    scopes[ACCOUNT].rows.push(rec('tree', YS, 7, { ...alive(srv(2700)), f: place(Y, 'rust', srv(2700)) }));
+    replaceIn(scopes, `tree:${Y}`, node('rust', 2, { ord: ['a0', a(1500)], branch: [YS, srv(2700)] }));
+    scopes[`tree:${YS}`] = { scope: tree(YS), rows: [subtreeMeta(Y, Y, 'rust', 1, 'private', srv(2700))] };
+    scopes[`acct:A/overlay/${Y}`].rows.push(pointer('other', R, 3));
+  });
   const withoutOwnership = (edit = () => {}) => stateWith((scopes) => {
     replaceIn(scopes, `tree:${R}`, node('ownership', 5, { ord: ['a1', a(1000)], color: ['olive', a(1000)], branch: [S, srv(2000)] }, ['dead', a(5000)]));
     replaceIn(scopes, `tree:${S}`, subtreeMeta(R, R, 'ownership', 1, 'private', srv(2000), srv(5000)));
@@ -272,11 +295,13 @@ function consequences() {
     }), revive),
     admitted('an Undo restoring a deleted step writes the reach above back on the subtrees under it', withoutOwnership(), restore),
     admitted('a step deleted under a private root changes no reach', base, inTree(Y, [{ t: 'node', id: 'rust', born: a(1000), life: ['dead', a(5000)] }])),
-    admitted('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it', base,
+    admitted('a root\'s death kills every subtree under it and deletes each step of the owner\'s other roadmaps whose pointer opens it or a subtree under it; a step inside its branch that points at it dies with the branch', pointed,
+      { scope: 'self/roadmap', d: [{ t: 'tree', id: R, born: a(1000), life: ['dead', a(5000)] }] }),
+    admitted('a root\'s death spares a step of another roadmap that owns a subtree, whose pointer at the root is not read, and deletes a step there whose pointer opens it', spared,
       { scope: 'self/roadmap', d: [{ t: 'tree', id: R, born: a(1000), life: ['dead', a(5000)] }] }),
     admitted('a person\'s delete of a subtree\'s record is refused not-a-root', base,
       { scope: 'self/roadmap', d: [{ t: 'tree', id: S, born: srv(2000), life: ['dead', a(5000)] }] }),
-    admitted('the server\'s door deletes a subtree with every subtree under it', base,
+    admitted('the server\'s door deletes a subtree with every subtree under it, and each step of the owner\'s other roadmaps, the root above it included, whose pointer opens one of them', pointed,
       { scope: 'self/roadmap', d: [{ t: 'tree', id: S, born: srv(2000), life: ['dead', null] }] }, DOOR),
   ];
 }

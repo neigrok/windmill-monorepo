@@ -6,9 +6,9 @@ import { t } from '../i18n/index.js';
 import { BoundaryFailure } from '../reportFailure.js';
 
 // What the identity row reads and does: Find's handoff, the switcher and the phone's sheet, and the up-next steps Focus ⌄
-// lists. `listTrees` reads the account's roadmaps as the device's copy keeps them. The room's verbs are the head's
-// (`useHeadVerbs.js`).
-export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room: { replicaRef }, listTrees }) {
+// lists. `listTrees` reads the account's roadmaps as the device's copy keeps them, and `openersOf` what deleting one takes
+// from the others. The room's verbs are the head's (`useHeadVerbs.js`).
+export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room: { replicaRef }, listTrees, openersOf }) {
   const { boardActive, switchView } = view;
   const { completed, completedAt } = progress;
   const boardQueryRef = useRef(boardQuery);
@@ -55,6 +55,7 @@ export function useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQu
   const switcher = {
     current: currentRoadmap,
     listTrees,
+    openersOf,
     onNew: newRoadmap,
     onPreviewTitle: (id, title) => {
       if (id === treeId) document.title = t('roadmap.room.pageTitle', { title: title.trim() || t('roadmap.common.untitled') });

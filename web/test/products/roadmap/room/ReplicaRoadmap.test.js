@@ -139,3 +139,65 @@ test('a held roadmap is readable exactly where the domain reads it as read, in e
   }));
   assert.equal(cases.length, 10);
 });
+
+test('a roadmap opened from many places: what a step may open, a subtree under its home, and what a death takes from the others, in the order the picker lists them', async () => {
+  const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  try {
+    const roadmap = async (title, labels) => {
+      const { tree, steps } = committed(await a.runner.runAct(new CreateRoadmap(title, { steps: labels.map((label, at) => ({ key: `s${at}`, label })), links: [] })));
+      return { tree, steps: labels.map((_, at) => steps[`s${at}`]) };
+    };
+    const year = await roadmap('My year', ['Learn to sail', 'Plan the year']);
+    const { subtree: sail } = committed(await a.runner.runAct(new CreateSubtree(year.tree, year.steps[0])));
+    const rigging = committed(await a.runner.runAct(new CreateStep(sail, { label: 'Rig the boat' }, [])));
+    const { subtree: rig } = committed(await a.runner.runAct(new CreateSubtree(sail, rigging)));
+    const holidays = await roadmap('Holidays', ['Charter a boat']);
+    const work = await roadmap('Work', ['Team sail day', 'Skipper the client trip']);
+    const course = await roadmap('Learn to sail', ['Find a school']);
+    committed(await a.runner.runAct(SetPointer(holidays.tree, holidays.steps[0], sail)));
+    committed(await a.runner.runAct(SetPointer(work.tree, work.steps[0], sail)));
+    committed(await a.runner.runAct(SetPointer(work.tree, work.steps[1], rig)));
+    const drawn = (scope) => a.engine.observe(scope).getSnapshot().drawn;
+    const listed = (id) => drawn(RoadmapScopes.account).find((record) => record.t === 'tree' && record.id === id) ?? null;
+    const held = (id) => new HeldRoadmap({ id, tree: drawn(RoadmapScopes.tree(id)), overlay: listed(id) ? drawn(RoadmapScopes.overlay(id)) : [], record: listed(id) });
+    const room = new ReplicaRoadmap(roadmapRegistry, holidays.tree, [holidays.tree, year.tree, sail, rig, work.tree, course.tree].map(held));
+    const titled = { [year.tree]: 'My year', [sail]: 'Learn to sail', [rig]: 'Rig the boat', [holidays.tree]: 'Holidays', [work.tree]: 'Work', [course.tree]: 'Learn to sail (root)' };
+    const name = (id) => titled[id];
+
+    assert.deepEqual(room.openable(sail).map((row) => [name(row.id), row.title, row.parent && name(row.parent.tree), row.depth, row.done, row.total, row.loops]),
+      room.account.openable(sail).map((row) => [name(row.id), row.title ?? '', row.parent && name(row.parent.tree), row.depth, row.counts?.done, row.counts?.total, row.loops]),
+      'the picker’s rows are the account’s, with their counts');
+    assert.deepEqual(room.openable(sail).filter((row) => row.loops).map((row) => name(row.id)).sort(), ['Holidays', 'Learn to sail', 'My year', 'Work']);
+
+    const charter = room.seed.nodes.find((step) => step.id === holidays.steps[0]).opening;
+    assert.deepEqual({ title: charter.title, home: charter.home, namesake: charter.namesake, lead: charter.leadBeside({ label: 'Charter a boat' }) },
+      { title: 'Learn to sail', home: 'My year', namesake: true, lead: { lead: 'Learn to sail', home: 'My year' } });
+
+    assert.deepEqual(room.openable(holidays.tree).map((row) => name(row.id)), ['Work', 'Learn to sail (root)', 'Holidays', 'My year', 'Learn to sail', 'Rig the boat'],
+      'the list’s order, the roadmap touched last first, each root followed by the roadmaps under it');
+    const openers = (id) => room.openersOf(id).map(({ treeId, ...opener }) => ({ tree: name(treeId), ...opener }));
+    assert.deepEqual({ sail: openers(sail), rig: openers(rig), year: openers(year.tree), holidays: openers(holidays.tree) }, {
+      sail: [{ tree: 'Work', title: 'Work', steps: 2, subtrees: true }, { tree: 'Holidays', title: 'Holidays', steps: 1, subtrees: false }],
+      rig: [{ tree: 'Work', title: 'Work', steps: 1, subtrees: false }],
+      year: [{ tree: 'Work', title: 'Work', steps: 2, subtrees: true }, { tree: 'Holidays', title: 'Holidays', steps: 1, subtrees: true }],
+      holidays: [],
+    });
+
+    assert.deepEqual([room.card(rig), room.card(course.tree), room.card('t_00000000000000aa')], [
+      { id: rig, title: 'Rig the boat', author: null, steps: 0, mine: true },
+      { id: course.tree, title: 'Learn to sail', author: null, steps: 1, mine: true },
+      null,
+    ], 'a way back names a subtree as it names a root');
+
+    const pulling = new HeldRoadmap({ id: work.tree, tree: drawn(RoadmapScopes.tree(work.tree)).map((record) => ({ ...record, ru: 1_800_000_000_000 })),
+      record: listed(work.tree), read: false });
+    const others = [holidays.tree, year.tree, sail, rig, course.tree].map(held);
+    const waiting = new ReplicaRoadmap(roadmapRegistry, holidays.tree, [...others, pulling]);
+    const unlisted = new ReplicaRoadmap(roadmapRegistry, holidays.tree, [...others, held(work.tree)], { listRead: false });
+    assert.deepEqual({ work: waiting.account.trees.get(work.tree).read, pulling: waiting.openersOf(sail), unlisted: unlisted.openersOf(sail) },
+      { work: 'unread', pulling: null, unlisted: null },
+      'what a death takes is said once the device has read the list and every roadmap of the person’s, as one still in its first pull may hold a step that opens it');
+  } finally {
+    a.close();
+  }
+});

@@ -181,7 +181,7 @@ The table uses product-local names; external MCP prefixes each with `roadmap_`.
 
 | | Tool | Effect |
 | --- | --- | --- |
-| registry | `create_tree` · `list_trees` · `delete_tree` | plant / discover / soft-delete a roadmap you own; `list_trees` lists your roots, a subtree counting in its parent as the step that owns it; `delete_tree` also deletes your Coach conversations and proposals about it and its subtrees (Roadmap Coach §9), and the steps of your other trees that open it, which the engine deletes with it (their links stay, read through while the steps are absent), and answers `{deleted, id, removed: [{treeId, nodeIds}]}`, those steps per tree (see The door); a removal is final; a subtree's id is refused under `not-a-root`, naming the step it hangs from: a subtree goes and comes back with that step; `create_tree` refuses a `title` past 200 characters (`title is 250 characters, 50 over the 200 cap`) and plants no tree; it plants the legend sent in `kinds` (1–6 of `import_subgraph`'s kind items, each id and hue once, replacing the default Build/Learn/Milestone whole and in order; `[]`, a repeated id or hue, or seven refuse the call and plant nothing) and answers `{treeId, url, kinds: [{id, hue, label}]}`, the legend planted; each `list_trees` row carries the tree's `url` too (see `url`); a node later written with neither `color` nor `kind` is terracotta, so a legend with no terracotta kind leaves such a node under no kind |
+| registry | `create_tree` · `list_trees` · `delete_tree` | plant / discover / soft-delete a roadmap you own; `list_trees` lists your roots, a subtree counting in its parent as the step that owns it; `delete_tree` also deletes your Coach conversations and proposals about it and its subtrees (Roadmap Coach §9), and the steps of your other trees that open it or a subtree under it, a step that owns a subtree excepted, which the engine deletes with it (their links stay, read through while the steps are absent), and answers `{deleted, id, removed: [{treeId, nodeIds}]}`, those steps per tree (see The door); a removal is final; a subtree's id is refused under `not-a-root`, naming the step it hangs from: a subtree goes and comes back with that step; `create_tree` refuses a `title` past 200 characters (`title is 250 characters, 50 over the 200 cap`) and plants no tree; it plants the legend sent in `kinds` (1–6 of `import_subgraph`'s kind items, each id and hue once, replacing the default Build/Learn/Milestone whole and in order; `[]`, a repeated id or hue, or seven refuse the call and plant nothing) and answers `{treeId, url, kinds: [{id, hue, label}]}`, the legend planted; each `list_trees` row carries the tree's `url` too (see `url`); a node later written with neither `color` nor `kind` is terracotta, so a legend with no terracotta kind leaves such a node under no kind |
 | registry | `create_subtree` | give an existing step its subtree (see A step's subtree): `nodeId` names the step, and `kinds` the legend the subtree is born with, judged as `create_tree`'s; without it the subtree gets the default legend, since the server never copies the parent's. Answers `{created, subtree: {id, root, parent: {tree, step}, depth}, parentSeq}`, and sent again the subtree the step owns with `created: false`, writing nothing, completing `unchanged` and saying in `kindsError` that kinds it sent were not planted |
 | registry | `update_tree` | rename the tree with `title`, set its guide with `guide`, or both — at least one, each set only when sent; on a root both land at one seq (`TreeRoom::describe`). A subtree's title is its owning step's label, written as a rename of that step in its parent (see A step's subtree). A title past 200 characters, counted as it was sent, is refused (`title is 250 characters, 50 over the 200 cap`) with nothing set, and one equal to the name the tree has is not written and answers `unchanged: true` with the head; a tree that already holds a longer title keeps it and reads as it is; a guide is written whenever it is sent, even as the tree holds it, which is also how a fork's owner makes an inherited guide theirs; the guide is a plain-text note on what the tree is and how to work it, at most 5000 characters, and `""` or only whitespace clears it. Owner only; answers `{applied, seq}`, `seq` the head after the call |
 | read | `get_tree` | title + `url` (see `url`) + where the tree sits, `root`, `parent`, `path` and `depth`, on every page (see A step's subtree) + `guide: {text, yours}` (the only read that carries it, on every page; `yours` is true when the caller owns the tree and wrote its current guide, false on a guide a fork copied from someone else's tree until its owner writes one) + `guides` on the first page (see `guides`) + nodes (label, icon, color, `kind`, description, links, `opens`, `subtree`, `url`) + per-node prerequisites + seq; its default fields are `id`, `label`, `color`, `prerequisites` and `subtree`; `includeEdges: true` adds every live edge as a flat `edges: [{from, to}]` |
@@ -413,23 +413,24 @@ A node may point at another tree: `opens` holds that tree's id.
 - **The target is checked at this door only.** Which rule judges an `opens` depends on the step it is sent. A step that
   owns a subtree, present or deleted, is judged by its register alone, whatever the `opens` names (A step that owns a
   subtree, below), so such a pointer never refuses the rest of the call. Every other non-empty `opens` in a call must be
-  valid — a root that stands and is the caller's (`SPEC.md`, Model) — judged on the caller's roadmaps read in the
-  call, before anything is written and before a `dryRun` answers. Otherwise the whole call is refused naming the argument path and the id — `opens`,
-  `updates[3].opens`, `nodes[2].opens`. A subtree of the caller's whose branch stands is refused as
-  one, in words that say the step that owns it opens it and `list_trees` lists the roots a node may
-  open, under the outcome `opens-a-subtree`. A tree that is not there, a deleted one, a hidden
-  subtree and someone else's are refused in one sentence, so the refusal confirms no id, under the
-  outcome `opens-not-yours`. A node may open the tree it is in while that tree is a root.
+  valid — a tree of the caller's that stands as the read domain reads it, a root or a subtree (`SPEC.md`, Model) —
+  judged on the caller's roadmaps read in the call, before anything is written and before a `dryRun` answers.
+  Otherwise the whole call is refused naming the argument path and the id — `opens`, `updates[3].opens`,
+  `nodes[2].opens`. A tree that is not there, a deleted one, a root whose creation has not finished, a hidden subtree
+  and someone else's are refused in one sentence, so the refusal confirms no id, under the outcome `opens-not-yours`;
+  a tree the caller's account does not hold is refused before any of its rows is read.
+  Any number of steps, in one tree or in several, may open one tree. A node may open the tree it is in or a tree above
+  it: that closes a loop, which lands and is diagnosed (below).
 - **Read.** `opens` is a `fields` value on `get_tree`, `get_nodes` and `find_nodes`, never in a
   default. A node answers `opens: {treeId, title, state}` when the caller can write the tree being
-  read and the node opens a tree: its pointer is valid — the opened tree a root that stands and is
-  theirs — or it owns a subtree (below). The key is omitted otherwise, for a pointer at a subtree too,
-  so a reader of someone else's tree and a signed-out caller never receive it. `state` is
-  `complete` or `open`, and the title is the opened tree's stored one.
-- **The node follows the tree, for its owner.** A pointer is valid when its target is a root that
-  stands and belongs to the owner of the tree the node is in. For a caller who can write the tree, a
-  node with a valid pointer is `complete` exactly when the opened tree is complete for them, whatever its own
-  prerequisites, and `locked` or `available` by its prerequisites until then; a mark it already
+  read and the node opens a tree: its pointer is valid — the opened tree stands and is theirs — or it
+  owns a subtree (below). The key is omitted otherwise, so a reader of someone else's tree and a
+  signed-out caller never receive it. `state` is `complete` or `open`, and the title is the opened
+  tree's name: a root's stored title, a subtree's owning step's label.
+- **The node follows the tree, for its owner.** A pointer is valid when its target is a tree that
+  stands, a root or a subtree, and belongs to the owner of the tree the node is in. For a caller who
+  can write the tree, a node with a valid pointer is `complete` exactly when the opened tree is
+  complete for them, whatever its own prerequisites, and `locked` or `available` by its prerequisites until then; a mark it already
   holds is kept, answered as `status` and by `get_progress`, and decides nothing. A tree is
   complete when it holds at least one node and every node of it is complete, a node with a valid
   pointer by its tree and any other by the caller's mark; that is judged once over all the caller's
@@ -473,7 +474,7 @@ A node may point at another tree: `opens` holds that tree's id.
   opened from a step that owns no subtree; a row whose only change was that `opens` is among
   `unchangedNodeIds`. A call whose whole write was such a pointer answers `unchanged` and completes under
   the outcome `owns-a-subtree`, and its `dryRun` completes `ok`; every line but a dry run's counts the
-  refused pointers as `refused`. A pointer at a subtree from any other step leads nowhere.
+  refused pointers as `refused`. Any other step may open the subtree by a pointer, as it opens any tree.
   `list_trees` lists roots alone. `update_tree` with a `title` aimed at a subtree renames its owning step in the
   parent, the subtree's name. `get_tree` names a subtree by that label. Deleting the step hides the subtree and
   everything under it until the step is revived (`create_node` on its id, or an `import_subgraph` that re-sends
@@ -491,9 +492,10 @@ A node may point at another tree: `opens` holds that tree's id.
   first, this tree last, so a node that opens the tree it is in has a path of this tree alone;
   where two ways are as short the smaller tree id is taken, ids compared as bytes. A loop among
   other trees that does not lead back to this one is not listed: it is reported when one of those
-  trees is read. `danglingPointers` holds one `{node, treeId}` per node whose pointer is not valid
-  — the tree was removed, is someone else's, or the text names none — with the pointer as it is
-  stored; this door refuses to set such a pointer. Neither makes
+  trees is read. `danglingPointers` holds one `{node, treeId}` per node whose pointer names a tree of
+  the caller's that does not stand — deleted, a root whose creation has not finished, or a hidden subtree —
+  with the pointer as it is stored; a pointer at a tree the caller does not own, or at no tree, is in neither
+  list. This door refuses to set any of them. Neither makes
   a tree unclean: `diagnosticsClean` and `TreeDiagnostics::clean()` stay
   a statement about the graph. Both are repaired by re-pointing or clearing the node's `opens`.
   A reader who cannot write the tree is answered the graph's diagnostics alone, in the bytes a
@@ -557,11 +559,11 @@ most 8 levels below its root (`SPEC.md`, Model, Subtrees).
   completion of the subtree that `subtree` shows, whatever mark the reader holds, and the step takes no hand mark from
   anyone — a reader's on `update_nodes` is refused `opens-a-tree` as the owner's is there and on an
   import's `progress[]`, in a row that says the step shows its owner's progress. The reader's own marks on every other step are theirs.
-- **Edits keep the boundary.** No write makes a tree a step's child: an `opens` sent a step that owns no subtree names a
-  root of the caller's (`opens`, above), so one aimed at a subtree — a peer's, the one another step owns, or the one the
-  step is in — is refused `opens-a-subtree`, another account's tree `opens-not-yours`, whole and with nothing written,
-  a dry run's too. A pointer at a root of the caller's, a peer or the root above, is
-  the legacy pointer between roots, which opens that root and never owns it. A step that owns a subtree keeps it
+- **Edits keep the boundary.** No write makes a tree a step's child: an `opens` sent a step that owns no subtree opens a
+  tree of the caller's that stands (`opens`, above) — a root, a peer subtree, the subtree another step owns, the one the
+  step is in or the root above — and never owns it: the subtree keeps the one step that owns it, which alone decides
+  where it sits, who may read it and when it is hidden. Another account's tree is refused `opens-not-yours`, whole and
+  with nothing written, a dry run's too. A step that owns a subtree keeps it
   whatever a call sends: any `opens` that would change its register, whatever it names, is refused for that step alone
   (`opensRefused`, `owns-a-subtree`) with the rest of the call applied, an omitted one keeps it, a read sent back names
   its own subtree, an echo, and a revive brings the subtree back with the step. Prerequisites stay on one canvas: an id
@@ -730,8 +732,10 @@ What the door answers, each pinned by `golden/wire_corpus.json` or `DoorToolsTes
 - A write is committed before it answers, and the owner's roadmaps are read in the reply's snapshot.
 - A step's pointer is written in the owner's overlay after the tree write, only where the call sends one: a step an
   import brings back from a delete keeps the pointer the overlay holds for it, as it keeps its links.
-- `delete_tree` answers in `removed` the steps of the owner's other roadmaps whose pointer opened it, which the engine
-  deletes with it; their links stay, read through while the steps are absent.
+- `delete_tree` answers in `removed` exactly the steps the engine deletes with it (`read::RoadmapAccount::openersOf`):
+  the present steps of the owner's other alive roadmaps outside the deleted branch, standing or hidden, whose pointer
+  opened it or a roadmap under it; a step that owns a subtree opens its own and is neither named nor deleted. Their
+  links stay, read through while the steps are absent.
 - `list_trees` answers `updatedAt` as the newest write among a roadmap's records and the caller's marks, newest first.
 - A root stands only once its tree scope holds its `meta`: a `create_tree`, or a fork (`application/DoorForks`), cut
   short after its record and before its meta is listed, counted and opened nowhere until the same call sent again

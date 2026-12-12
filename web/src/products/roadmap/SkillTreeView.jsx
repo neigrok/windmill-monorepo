@@ -297,7 +297,7 @@ export function SkillTreeView({ treeId, demo = false }) {
   const treeActs = holder !== null && syncSession?.ready ? {
     view: boardActive ? 'board' : 'graph',
     trees: holder.place === 'device' ? { place: 'device', signedIn: status === 'signed-in', ...load.heldTrees } : { place: 'account', ...load.heldTrees },
-    set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? ''),
+    set: (id, chosen) => boardActs.setTree(id, chosen?.id ?? '', chosen?.parent ? 'subtree' : 'root'),
   } : null;
   // Coming back from a step's tree lands on that step once the roadmap and its view stand: selected and in view on either one.
   const landedRef = useRef(false);
@@ -383,7 +383,7 @@ export function SkillTreeView({ treeId, demo = false }) {
     track('roadmap_verb', { verb: 'fork', door: 'pill', view: 'graph', band: 'phone' });
     setForkOpen(true);
   };
-  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees });
+  const verbs = useRowVerbs({ treeId, tree, boardTree, shownStats, view, boardQuery, setBoardQuery, progress, revealOnGraph, room, listTrees: load.listTrees, openersOf: load.heldTrees.openersOf });
   const headVerbs = useHeadVerbs({
     treeId, standing: !loading && Boolean(tree), who, view, shareable: Boolean(tree) && !inSubtree, forkable: !owner && forkPresent,
     canAddStep: owner && boardFacts.loaded, coach, graphUnavailable,

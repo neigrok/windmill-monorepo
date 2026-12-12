@@ -54,7 +54,10 @@ for an `edge` record.
 
 - **D-1 Root, subtree, branch.** A *subtree* is a roadmap a step owns. A *root* is a roadmap no
   step owns. A root's *branch* is the root and every subtree under it.
-- **D-2 Pointer.** A step's reference to another roadmap of the same owner, which the step *opens*.
+- **D-2 Pointer.** A step's reference to another roadmap of the same owner, a root or a subtree,
+  which the step *opens*. A roadmap has one home, the step that owns it or none (D-1), and its home
+  alone decides where it sits, who may read it and when it stands; any number of its owner's steps,
+  in one roadmap or several, may open it.
 - **D-3 Standing.** A subtree stands while its root stands and every step that owns a roadmap on
   its path is present.
 - **D-4 Present, absent.** A step is present while its record is alive and absent otherwise.
@@ -166,7 +169,8 @@ Each scope kind has the engine's capture command and restore command (K-3), and 
 product inverses, each all or nothing on the evidence the engine builds from the act's receipts:
 
 - `roadmap.undoCreateRoadmap {input: {tree}}` kills a root while its record, its tree scope and
-  its owner's overlay of it are as the creation left them.
+  its owner's overlay of it are as the creation left them, and no step its death would delete
+  points at it.
 - `roadmap.undoCreateSubtree {input: {tree, step, subtree}}` and `roadmap.redoCreateSubtree
   {input: {tree, root, step, subtree}}` (R-8, §5).
 
@@ -176,9 +180,12 @@ product inverses, each all or nothing on the evidence the engine builds from the
   `reach` of every subtree of its branch: the visibility where it stands, `private` elsewhere.
 - A step's death that ends a subtree's standing writes `reach` `private` on every subtree under it,
   and the step's revival writes it back.
-- A roadmap's death kills every subtree under it, and the Roadmap Coach conversations and proposals
-  about each ([Roadmap Coach](roadmap-coach.md) §9). A root's also deletes each step of the owner's
-  other roadmaps whose pointer opened it.
+- A roadmap's death, a root's or a subtree's, kills every subtree under it, and the Roadmap Coach
+  conversations and proposals about each ([Roadmap Coach](roadmap-coach.md) §9). It also deletes each
+  present step of the owner's roadmaps that stay alive, standing or hidden, whose pointer opened one
+  of those that die, except a step that owns a subtree, whose subtree is read before its pointer. A step
+  inside the dying branch dies with it. Only a person's delete and the server door's kill delete
+  such steps: an Undo of a creation waits while one points into what it would kill (§5).
 
 ## §5 Gestures and reading
 
@@ -207,11 +214,13 @@ Every gesture is an action on the domain kit, the same in each language.
   alike. Removing a followed link that is read through an absent step retires the link from that
   step.
 - **Delete a roadmap** is held, and writes the `tree` record's death and the death of each Coach
-  conversation and proposal about it or a subtree under it. The server does the rest (§4). Undo
-  cancels it only during its 9-second hold; after the hold ends the deletion is permanent.
+  conversation and proposal about it or a subtree under it. The server does the rest (§4): the
+  subtrees under it, and each step elsewhere whose pointer opens one of them. Undo cancels it only
+  during its 9-second hold; after the hold ends the deletion is permanent.
 - **Complete and Reset** write the step's `progress` mark. A step that owns a subtree, or whose
-  pointer opens a standing roadmap, is complete exactly when that roadmap is: a mark on it is kept
-  and not read. A step whose pointer opens nothing standing reads the mark it holds. On a device
+  pointer opens a standing roadmap, a root or a subtree, is complete exactly when that roadmap is,
+  so the roadmap blocks every step that follows any step that opens it: a mark on it is kept and not
+  read. A step whose pointer opens nothing standing reads the mark it holds. On a device
   neither takes a new one: the domain refuses to mark or reset a step that owns a subtree or holds
   a pointer, whatever the pointer opens, and no room offers it. The server's REST and MCP doors
   still let the owner mark a step whose pointer opens nothing standing, which only a race with the
@@ -227,14 +236,17 @@ Every gesture is an action on the domain kit, the same in each language.
   What a client writes, the engine's restore commands write back; what the server writes, a
   product inverse does (§4). Undo of a visibility change is the restore of that field, and the
   server writes the branch's reach back. Undo creating a roadmap deletes it while nothing has
-  changed in it since. A product inverse draws nothing on the device until the server answers it:
+  changed in it since and no step elsewhere points at it: an Undo never deletes a step elsewhere,
+  so while one does it changes nothing. A product inverse draws nothing on the device until the server answers it:
   with no connection, such an Undo waits, and the roadmap or subtree stays as it is until then.
   Undo of a kind's delete, or of a present kind's recolour, brings the kind back onto a hue, so it is checked where it is
   asked as a kind made or changed is: while another present kind wears that hue it is refused before anything is
   written, as is the Undo of its Redo. The server refuses no such Undo.
 - **Undo creating a subtree** conditionally clears its step's `branch` and deletes the created
   subtree together, only while both the connection and subtree contents remain unchanged since
-  creation, the owner's marks and workspace in it included. Otherwise it changes neither. Redo
+  creation, the owner's marks and workspace in it included, and no step points at the subtree, its
+  own step included, whose pointer would be read once its `branch` clears. Otherwise it changes
+  neither. Redo
   creates a new subtree under a fresh id and connects it while the step's `branch` is still the
   one Undo cleared; it never revives the deleted subtree. (R-8)
 - **Hidden.** A subtree that does not stand is hidden on every device, the owner's included: it is
@@ -324,7 +336,8 @@ What a device tells a person when a change of theirs met one made elsewhere.
 - **Fork is the server's.** It copies the branch of a readable roadmap into the caller's account
   under new ids and new stamps, so a step's created time is when it joined the copy. `status` is
   cleared, the guide is marked inherited when it was another person's, and pointers are copied only
-  into the owner's own fork. A device forks with a connection and receives the copy by sync. A fork sent with a
+  into the owner's own fork: one at a roadmap of the forked branch opens that roadmap's copy, any other
+  opens what it opened. A device forks with a connection and receives the copy by sync. A fork sent with a
   request key is one fork however often it is sent: its copies take ids derived from the caller, the key and the
   source, and a resend completes the writes the first left undone and answers the same copy. The fork at sign-up
   takes its key from the sign-up. A root stands only once its tree scope holds its `meta`, which a fork writes last: a
@@ -604,4 +617,4 @@ What changes is built only from boards marked ✅ Ready for dev:
 | R-5 | How the data moves | One planned cutover with a short maintenance window and a verified backup. What browsers hold is carried over at their next load. (2026-11-17) |
 | R-6 | Presence and remote cursors | They end with the move. (2026-11-17) |
 | R-7 | Undo after a roadmap's delete window | A roadmap deletion is permanent once its 9-second hold ends. Undo is available only during that hold. (2026-11-17) |
-| R-8 | Undo creating a subtree | The connection is reversible: `node.branch` is nullable server LWW. Undo clears it and deletes the created subtree together only while the connection and subtree contents remain unchanged. Redo creates a fresh subtree. Approved by the owner on 2026-11-17. |
+| R-8 | Undo creating a subtree | The connection is reversible: `node.branch` is nullable server LWW. Undo clears it and deletes the created subtree together only while the connection and subtree contents remain unchanged and no step of another roadmap opens the subtree or a subtree under it. Redo creates a fresh subtree. Approved by the owner on 2026-11-17. |

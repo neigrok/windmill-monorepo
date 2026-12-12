@@ -99,6 +99,28 @@ function reaches(roadmaps, subtrees, { reachOf, row }) {
 
 const metaReach = (reach) => ({ t: 'meta', id: 'meta', f: { reach: [reach, null] } });
 
+// §4 the steps that go with the roadmaps `lost`: those of the owner's alive roadmaps outside them, standing or hidden,
+// whose present pointer opens one of them, each present and owning no subtree, whose pointer is not read. `uprooted`
+// names a step whose subtree the intent takes, read as owning none. Each roadmap whose overlay and tree are declared, in
+// id order, with its steps in id order; `row(scopeKey, t, id)` reads a step as the caller leaves it.
+function openersInto(ctx, roadmaps, lost, { row = ctx.storedIn, uprooted = null } = {}) {
+  const found = [];
+  for (const tree of [...roadmaps.rows.keys()].filter((id) => roadmaps.isAlive(id) && !lost.has(id)).sort(compareIds)) {
+    const overlay = overlayOf(ctx, tree);
+    if (!ctx.declared(overlay) || !ctx.declared(`tree:${tree}`)) continue;
+    const steps = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && lost.has(valueOf(pointer, 'opens')))
+      .map((pointer) => pointer.id)
+      .filter((step) => {
+        const node = row(`tree:${tree}`, 'node', step);
+        const owns = valueOf(node, 'branch') != null && !(uprooted?.tree === tree && uprooted.step === step);
+        return present(node) && !owns;
+      })
+      .sort(compareIds);
+    if (steps.length) found.push({ tree, steps });
+  }
+  return found;
+}
+
 // The rows of the declared scopes as this intent leaves them: stored, then joined, then what the rules append.
 class Outcome {
   constructor(ctx, changes) {
@@ -197,8 +219,9 @@ export class RoadmapProduct {
 
   // Discovery reads the owner's roadmaps and declares every scope a command or a consequence reads or writes: the
   // branch under a step whose life the intent touches, the branch under a roadmap whose visibility it writes, the scopes
-  // a subtree command plants or uproots, and, for a dying root, the overlays and trees of the steps whose pointer opens
-  // it.
+  // a subtree command plants or uproots, and, for each roadmap the intent would kill, root or subtree, with every roadmap
+  // under it, the overlays and trees of the steps that go with them, and those steps' branches: an Undo of a creation
+  // reads them to wait while any stands.
   discoverEffectScopes(ctx, cmd) {
     const account = accountOf(ctx);
     const roadmaps = new Roadmaps(ctx.scopedRows(account, 'tree'));
@@ -236,20 +259,19 @@ export class RoadmapProduct {
       case 'roadmap.undoCreateSubtree':
         declare(input.tree);
         declare(input.subtree);
-        return [...keys];
+        break;
       default:
         break;
     }
-    const deaths = cmd?.name === 'roadmap.undoCreateRoadmap' ? [input.tree] : ctx.deltas.filter((delta) => delta.t === 'tree' && delta.life?.[0] === 'dead').map((delta) => delta.id);
-    const roots = deaths.filter((id) => roadmaps.isAlive(id) && roadmaps.placeOf(id) === null);
-    const lost = new Set(roots.flatMap((id) => [id, ...roadmaps.under(id)]));
-    for (const tree of [...roadmaps.rows.keys()].filter((id) => roadmaps.isAlive(id) && !lost.has(id)).sort(compareIds)) {
-      const overlay = overlayOf(ctx, tree);
-      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && roots.includes(valueOf(pointer, 'opens')));
-      if (!opening.length) continue;
-      keys.add(overlay);
+    const deaths = cmd?.name === 'roadmap.undoCreateRoadmap' ? [input.tree]
+      : cmd?.name === 'roadmap.undoCreateSubtree' ? [input.subtree]
+        : ctx.deltas.filter((delta) => delta.t === 'tree' && delta.life?.[0] === 'dead').map((delta) => delta.id);
+    const lost = new Set(deaths.filter((id) => roadmaps.isAlive(id)).flatMap((id) => [id, ...roadmaps.under(id)]));
+    const uprooted = cmd?.name === 'roadmap.undoCreateSubtree' ? { tree: input.tree, step: input.step } : null;
+    for (const { tree, steps } of openersInto(ctx, roadmaps, lost, { uprooted })) {
+      keys.add(overlayOf(ctx, tree));
       declare(tree);
-      for (const pointer of opening) branch(tree, pointer.id);
+      for (const step of steps) branch(tree, step);
     }
     return [...keys];
   }
@@ -347,7 +369,8 @@ export class RoadmapProduct {
   }
 
   // K-3: Undo of creating a roadmap. While its record, its tree scope and its owner's overlay of it are as the creation
-  // left them, the roadmap dies as any root dies (§4's consequences).
+  // left them, and no step elsewhere points at it, the roadmap dies as any root dies (§4's consequences): an Undo never
+  // deletes a step elsewhere.
   undoCreateRoadmap(ctx, { input: { tree }, evidence }) {
     const proves = evidence.unchangedCreatedRecords.some(({ record }) => sameJson(record, { scope: 'self/roadmap', t: 'tree', id: tree }))
       && evidence.unchangedCreatedScopes.some(({ scope }) => scope === `tree/${tree}`);
@@ -357,11 +380,14 @@ export class RoadmapProduct {
     const record = ctx.stored('tree', tree);
     if (valueOf(record, 'parent') != null) throw new Refusal('not-a-root');
     if ((ctx.scope(overlayOf(ctx, tree))?.seq ?? 0) > 0) return skipped('scope-changed');
+    const roadmaps = new Roadmaps(ctx.rowsOf('tree'));
+    if (openersInto(ctx, roadmaps, new Set([tree, ...roadmaps.under(tree)])).length) return skipped('scope-changed');
     return { deltas: [{ t: 'tree', id: tree, born: record.born, life: ['dead', null] }], write: [], detail: inverseDetail('applied') };
   }
 
-  // R-8 Undo of creating a subtree: while the step's `branch` is the act's, and the subtree's record, its tree scope and
-  // its owner's overlay are as the creation left them, the subtree dies and the step's `branch` clears, together.
+  // R-8 Undo of creating a subtree: while the step's `branch` is the act's, the subtree's record, its tree scope and its
+  // owner's overlay are as the creation left them, and no step, the step itself once its `branch` clears included, points
+  // at it, the subtree dies and the step's `branch` clears, together.
   undoCreateSubtree(ctx, { input: { tree, step, subtree }, evidence }) {
     const proves = evidence.ownedFields.some(({ target }) => sameJson(target, { scope: `tree/${tree}`, t: 'node', id: step, slot: { kind: 'field', name: 'branch' } }))
       && evidence.unchangedCreatedRecords.some(({ record }) => sameJson(record, { scope: 'self/roadmap', t: 'tree', id: subtree }))
@@ -372,6 +398,8 @@ export class RoadmapProduct {
     const record = ctx.stored('tree', subtree);
     if (!sameJson(valueOf(record, 'parent') ?? null, { tree, step })) throw new Refusal('invalid');
     if ((ctx.scope(overlayOf(ctx, subtree))?.seq ?? 0) > 0) return skipped('scope-changed');
+    const roadmaps = new Roadmaps(ctx.rowsOf('tree'));
+    if (openersInto(ctx, roadmaps, new Set([subtree, ...roadmaps.under(subtree)]), { uprooted: { tree, step } }).length) return skipped('scope-changed');
     return {
       deltas: [{ t: 'tree', id: subtree, born: record.born, life: ['dead', null] }],
       into: [{ scopeKey: `tree:${tree}`, deltas: [written(ctx.storedIn(`tree:${tree}`, 'node', step), { branch: [null, null] })] }],
@@ -410,9 +438,10 @@ export class RoadmapProduct {
     }
   }
 
-  // §4: a roadmap's death kills every subtree under it, and a root's deletes each step of the owner's other roadmaps
-  // whose pointer opens it. Roadmap Coach §9: each roadmap that dies so takes the conversations about it, as their own
-  // deaths would, and the proposals about it.
+  // §4: a roadmap's death, a root's or a subtree's, kills every subtree under it, and deletes the steps that go with
+  // them (`openersInto`); a step inside the dying branch dies with it, and a step that owns a subtree stays.
+  // Roadmap Coach §9: each roadmap that dies so takes the conversations about it, as their own deaths would, and the
+  // proposals about it.
   endBranches(ctx, changes, outcome) {
     const account = accountOf(ctx);
     const roadmaps = new Roadmaps(outcome.rows(account, 'tree'));
@@ -425,18 +454,11 @@ export class RoadmapProduct {
         ended.push(id);
       }
     }
-    if (ended.length) outcome.coach(account).endAbout(ended);
-    const roots = deaths.filter((record) => valueOf(record.original, 'parent') == null).map((record) => record.after.id);
-    if (!roots.length) return;
-    const standing = outcome.rows(account, 'tree').filter(present).map((row) => row.id).sort(compareIds);
-    for (const tree of standing) {
-      const overlay = overlayOf(ctx, tree);
-      if (!ctx.declared(overlay)) continue;
-      const opening = ctx.scopedRows(overlay, 'pointer').filter((pointer) => present(pointer) && roots.includes(valueOf(pointer, 'opens')));
-      for (const pointer of opening.sort((a, b) => compareIds(a.id, b.id))) {
-        const node = outcome.row(`tree:${tree}`, 'node', pointer.id);
-        if (node) outcome.kill(`tree:${tree}`, node);
-      }
+    if (!ended.length) return;
+    outcome.coach(account).endAbout(ended);
+    const row = (scopeKey, t, id) => outcome.row(scopeKey, t, id);
+    for (const { tree, steps } of openersInto(ctx, roadmaps, new Set(ended), { row })) {
+      for (const step of steps) outcome.kill(`tree:${tree}`, row(`tree:${tree}`, 'node', step));
     }
   }
 

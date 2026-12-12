@@ -60,7 +60,7 @@ Json::Value icon() { return typed("string", "An icon name or an emoji; \"\" for 
 
 Json::Value opens() {
   return typed("string",
-               "The id of a top-level roadmap of yours for this node to open; \"\" for none. A step that owns a "
+               "The id of a roadmap of yours to open, top-level or a subtree; \"\" for none. A step that owns a "
                "subtree keeps its own.");
 }
 
@@ -280,8 +280,8 @@ std::vector<ToolDeclaration> roadmapToolCatalog() {
   }
   {
     tools.push_back(treeTool("delete_tree", Access::del,
-        "Delete a roadmap you own, every subtree under it, the steps of your other roadmaps that open it, and your "
-        "Coach conversations about them. This cannot be undone.",
+        "Delete a roadmap you own, every subtree under it, the steps of your other roadmaps that open it or a "
+        "subtree under it, and your Coach conversations about them. This cannot be undone.",
         Json::Value(Json::objectValue), {}));
   }
   {

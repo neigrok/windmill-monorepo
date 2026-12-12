@@ -1002,7 +1002,7 @@
     "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": true, "follow": [], "marks": false, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": ["sail"], "opens": ["plan", "sail"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
   },
   {
-    "name": "A new step its draft points at a complete subtree lands Up next: a pointer opens only a root, so it dangles and the step holds no mark",
+    "name": "A new step its draft points at a complete subtree lands Done: a pointer opens any roadmap that stands, a subtree included, and completes with it",
     "input": {
       "operation": "effects",
       "trees": [
@@ -1031,7 +1031,7 @@
       "ids": ["new"],
       "links": {"requires": ["plan"], "opens": [], "roadmap": "K"}
     },
-    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "upNext", "unmet": []}, "pasted": null}
+    "expect": {"kept": "plan", "under": "plan", "takesEveryStart": false, "deletable": false, "follow": [], "marks": null, "relocks": [], "setAside": null, "attachRelocks": null, "loops": {"requires": [], "opens": ["plan"]}, "lands": {"column": "done", "unmet": []}, "pasted": null}
   },
   {
     "name": "A new step its draft points at its own roadmap lands Up next: the pointer closes a loop, which never completes",
