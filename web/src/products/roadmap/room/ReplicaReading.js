@@ -302,11 +302,20 @@ export class ReplicaReading {
     return this.roadmap().list(this.engine.getSnapshot().state === 'bound' ? 'account' : 'device');
   }
 
-  // An address of one of the person's roadmaps, as the tree picker reads one: null where the replica keeps no such roadmap
-  // of theirs.
+  // The person's roadmaps a step of `from` may open, as the tree picker lists them, and what the death of the roadmap `id`
+  // takes from their others, as a delete's question counts it; null before the engine stands, as the list is.
+  openable(from) {
+    return this.engine ? this.roadmap().openable(from) : null;
+  }
+
+  openersOf(id) {
+    return this.engine ? this.roadmap().openersOf(id) : null;
+  }
+
+  // An address of one of the person's roadmaps, a root or a subtree, as the tree picker reads one and a way back names it:
+  // null where the replica keeps no such roadmap of theirs.
   card(id) {
-    const row = this.list()?.find((each) => each.id === id);
-    return row ? { id, title: row.title, author: null, steps: row.total ?? null, mine: true } : null;
+    return this.engine ? this.roadmap().card(id) : null;
   }
 
   // The write door: the kit's runner over the engine, and the room's session over it, which takes the room's writes on

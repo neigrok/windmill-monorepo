@@ -674,10 +674,30 @@ button.st-step-count:hover {
   font: 500 16px/24px var(--font-text);
   color: var(--text-primary);
 }
-.st-step-confirm p {
+.st-step-confirm-cost {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 2px 0 16px;
+}
+.st-step-confirm p {
+  margin: 0;
   font: 400 14px/20px var(--font-text);
   color: var(--text-secondary);
+}
+/* The steps elsewhere that will show Not found: neutral, as they are not removed. */
+.st-step-confirm p.st-step-confirm-openers {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-mark);
+  background: var(--surface-sunken);
+  overflow-wrap: anywhere;
+  font: 400 12px/16px var(--font-text);
+}
+.st-step-confirm-openers > svg {
+  flex: none;
+  margin-top: 1px;
 }
 .st-step-confirm-buttons {
   display: flex;

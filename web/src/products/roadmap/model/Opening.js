@@ -6,7 +6,9 @@
 // server has confirmed a pointer.
 
 export class Opening {
-  constructor({ treeId, read, valid = false, complete = false, title = '', done = 0, total = 0, loop = false, own = false, provisional = false, owned = false }) {
+  // `home` is the name of the roadmap the tree a pointer opens stands in, where that tree is a subtree, and `namesake` says
+  // another of the person's roadmaps carries the opened tree's name.
+  constructor({ treeId, read, valid = false, complete = false, title = '', done = 0, total = 0, loop = false, own = false, provisional = false, owned = false, home = null, namesake = false }) {
     this.treeId = treeId;
     this.read = read;
     this.owned = owned;
@@ -18,6 +20,8 @@ export class Opening {
     this.done = done;
     this.total = total;
     this.loop = loop;
+    this.home = home;
+    this.namesake = namesake;
     Object.freeze(this);
   }
 
@@ -79,9 +83,11 @@ export class Opening {
     return this.total === 0 ? 0 : this.done / this.total;
   }
 
-  // The tree's title where it says more than the step's own.
-  titleBeside(step) {
-    return this.title && this.title !== step.label ? this.title : null;
+  // What leads the card's pill: the tree's title where it says more than the step's own; and where another of the
+  // person's roadmaps carries that title, the title with the roadmap it stands in, as `home`.
+  leadBeside(step) {
+    if (this.namesake && this.home !== null) return { lead: this.title, home: this.home };
+    return { lead: this.title && this.title !== step.label ? this.title : null, home: null };
   }
 }
 

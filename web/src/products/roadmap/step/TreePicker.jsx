@@ -1,14 +1,16 @@
-// The owner's trees in a nested dialog, with phone inputs and Attach in the reach band.
-// Fork makes a readable tree the person's own before Attach can choose it.
+// The owner's trees in a nested dialog, with phone inputs and Attach in the reach band: each top-level tree, opened by its
+// leading chevron to the subtrees under it, the trees that would close a loop dimmed with the reason. Fork makes a
+// readable tree the person's own before Attach can choose it.
 
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronLeft } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '../../../design-system';
 import { track } from '../../../telemetry/beacon.js';
 import { handleMenuKey } from '../board/BoardControls.jsx';
 import { boardKey } from '../shortcuts/shortcutMap.js';
 import { ForkDoor } from '../share/ForkDoor.jsx';
+import { OpeningGlyph } from '../OpeningMarks.jsx';
 import { reportUnexpectedFailure } from '../reportFailure.js';
 import { PickerSearch } from './PrerequisitePicker.jsx';
 import { TreeChoices } from './TreeChoices.js';
@@ -20,10 +22,18 @@ import './composer.css';
 // An address in the field is read once it has been still this long, or at once when it was pasted.
 const ADDRESS_STILL_MS = 300;
 
-// `trees` reads the person's roadmaps (`list`) and the roadmap an address names (`read`) where they live (`place`:
-// 'account' on the server, 'device' on this device, and then `signedIn`), from the device's copy: a read that fails is
-// one the copy could not answer. `attachment(complete)` says what attaching a tree, complete or not, does to a
-// hand's mark on the step: the steps it returns to Locked, or null where the step holds no mark. `onAttach(row)` sets the tree and answers whether the picker is done.
+// Why a dimmed row would close a loop, by `TreeChoices.loop`.
+const LOOP_NOTES = {
+  self: t('roadmap.treePicker.loopSelf'),
+  holds: t('roadmap.treePicker.loopHolds'),
+  opens: t('roadmap.treePicker.loopOpens'),
+};
+
+// `trees` reads the person's roadmaps a step of the tree `treeId` may open (`openable`) and the roadmap an address names
+// (`read`) where they live (`place`: 'account' on the server, 'device' on this device, and then `signedIn`), from the
+// device's copy: a read that fails is one the copy could not answer. `attachment(complete)` says what attaching a tree,
+// complete or not, does to a hand's mark on the step: the steps it returns to Locked, or null where the step holds no
+// mark. `onAttach(row)` sets the tree and answers whether the picker is done.
 export function TreePicker({ step, treeId, standing, attachment, trees, layout, headingId, band, view, onAttach, onCancel }) {
   const phone = layout === 'phone';
   const { place } = trees;
@@ -43,6 +53,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
   const [settled, setSettled] = useState(null);
   const [addressAttempt, setAddressAttempt] = useState(0);
   const [forking, setForking] = useState(false);
+  const rowsId = useId();
   const viewport = useComposerViewport(phone);
   const trapTab = useComposerFocus(region, true, { restore: false });
 
@@ -82,7 +93,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
   useEffect(() => {
     let wanted = true;
     resolutions.current = new Map();
-    trees.list().then(({ rows, authoritative }) => {
+    trees.openable(treeId).then(({ rows, authoritative }) => {
       if (!wanted) return;
       if (!authoritative) {
         readFailed('list', Object.assign(new Error('Roadmap list not read'), { status: 0 }));
@@ -90,9 +101,8 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
         return;
       }
       setListFailed(false);
-      const others = rows.filter((row) => row.id !== treeId)
-        .map((row) => ({ id: row.id, title: row.title?.trim() || t('roadmap.common.untitled'), done: row.done ?? 0, total: row.total ?? 0 }));
-      setChoices((current) => (current ? current.listed(others) : new TreeChoices({ rows: others, standing })));
+      const openable = rows.map((row) => ({ ...row, title: row.title?.trim() || t('roadmap.common.untitled'), done: row.done ?? 0, total: row.total ?? 0 }));
+      setChoices((current) => (current ? current.listed(openable) : new TreeChoices({ rows: openable, from: treeId, standing })));
     });
     return () => { wanted = false; };
   }, [listAttempt, place]);
@@ -136,7 +146,7 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
   const blocked = choices?.blocked ?? null;
   const listed = choices !== null && !listFailed;
   const addressFailed = listed && choices.failed;
-  const mark = listed && !blocked && !addressFailed && choices.rows.length > 0
+  const mark = listed && !blocked && !addressFailed && choices.others
     ? attachment(Boolean(choices.chosenRow) && choices.chosenRow.total > 0 && choices.chosenRow.done === choices.chosenRow.total)
     : null;
   const known = listed && !choices.unresolved && !addressFailed;
@@ -144,11 +154,14 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
     ? t('roadmap.treePicker.forMatches', { step, count: choices.count, shown: formatCount(choices.count) })
     : known && choices.rows.length > 0
       ? (onDevice
-        ? t('roadmap.treePicker.forDeviceTrees', { step, count: choices.rows.length, shown: formatCount(choices.rows.length) })
-        : t('roadmap.treePicker.forTrees', { step, count: choices.rows.length, shown: formatCount(choices.rows.length) }))
+        ? t('roadmap.treePicker.forDeviceTrees', { step, count: choices.trees, shown: formatCount(choices.trees) })
+        : t('roadmap.treePicker.forTrees', { step, count: choices.trees, shown: formatCount(choices.trees) }))
       : pickerFor({ step, total: null });
   const unmatched = known && choices.searched && choices.count === 0 && choices.outcome !== 'unreadable';
   const tabStop = choices?.shown.find((row) => row.id === choices.chosen)?.id ?? choices?.shown[0]?.id ?? null;
+  // The rows shown under each tree, by the tree they stand in, '' for the top.
+  const shownUnder = new Map();
+  for (const row of choices?.shown ?? []) shownUnder.set(row.parent?.tree ?? '', [...shownUnder.get(row.parent?.tree ?? '') ?? [], row]);
 
   const narrow = (query) => {
     if (!choices) return;
@@ -179,6 +192,51 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
     track('roadmap_tree_attach', { step: 'fork', band, view, place });
     setForking(true);
   };
+  // ↑ and ↓ walk the rows shown, → opens a row to its subtrees and ← closes it.
+  const onRowsKey = (event) => {
+    const id = event.target.closest('[role="radio"]')?.dataset.treeId;
+    const row = id && choices.byId.get(id);
+    if (row && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+      if (choices.holds(row) && choices.open.has(id) === (event.key === 'ArrowLeft')) setChoices(choices.toggle(id));
+      event.preventDefault();
+      return;
+    }
+    handleMenuKey(event, { root: rowList.current, selector: '[role="radio"]' });
+  };
+  // A row's name and count choose it, the rest of the row with them; its chevron only opens or closes it.
+  const branch = (under) => (shownUnder.get(under) ?? []).map((row) => {
+    const chosen = row.id === choices.chosen;
+    const loop = choices.loop(row);
+    const opened = choices.open.has(row.id);
+    const group = `${rowsId}-${row.id}`;
+    return (
+      <React.Fragment key={row.id}>
+        <div className={`st-tree-picker-item${chosen ? ' is-chosen' : ''}${loop ? ' is-loop' : ''}`} style={{ '--st-tree-depth': row.depth }}
+          onClick={() => setChoices(choices.choose(row.id))}>
+          {choices.holds(row)
+            ? (
+              <button type="button" tabIndex={-1} className="st-tree-picker-disclosure" aria-expanded={opened} aria-controls={opened ? group : undefined}
+                aria-label={t('roadmap.treePicker.subtreesOf', { title: row.title })}
+                onClick={(event) => { event.stopPropagation(); setChoices(choices.toggle(row.id)); }}>
+                <ChevronRight size={16} strokeWidth={1.66667} absoluteStrokeWidth aria-hidden />
+              </button>
+            )
+            : <span className="st-tree-picker-disclosure" aria-hidden />}
+          {row.parent && <span className="st-tree-picker-mark"><OpeningGlyph face="open" size={16} /></span>}
+          <button type="button" role="radio" data-tree-id={row.id} aria-checked={chosen} aria-disabled={loop ? 'true' : undefined}
+            aria-describedby={loop ? `${group}-loop` : undefined} tabIndex={row.id === tabStop ? 0 : -1} className="st-tree-picker-choice">
+            <span className="st-tree-picker-name">{row.title}</span>
+            <span className="st-tree-picker-count">
+              {row.parent && row.total === 0 ? t('roadmap.subtree.noSteps') : treeProgress(row)}{onDevice && <>{' · '}{ON_DEVICE}</>}
+            </span>
+          </button>
+          {loop && <span id={`${group}-loop`} className="st-tree-picker-note">{LOOP_NOTES[loop]}</span>}
+          {chosen && <Check className="st-tree-picker-check" size={16} strokeWidth={1.66667} absoluteStrokeWidth aria-hidden />}
+        </div>
+        {opened && shownUnder.has(row.id) && <div id={group} className="st-tree-picker-group">{branch(row.id)}</div>}
+      </React.Fragment>
+    );
+  });
   const onKeyDown = (event) => {
     if (event.key === 'Escape') {
       event.preventDefault();
@@ -235,42 +293,24 @@ export function TreePicker({ step, treeId, standing, attachment, trees, layout, 
           </div>
         )}
         {listed && choices.shown.length > 0 && (
-          <div ref={rowList} className="st-board-tree-picker-rows" role="radiogroup" aria-labelledby={headingId}
-            onKeyDown={(event) => handleMenuKey(event, { root: rowList.current, selector: '[role="radio"]' })}>
-            {choices.shown.map((row) => (
-              <button
-                key={row.id}
-                type="button"
-                role="radio"
-                aria-checked={row.id === choices.chosen}
-                tabIndex={row.id === tabStop ? 0 : -1}
-                className="st-board-picker-row st-board-tree-picker-row"
-                onClick={() => setChoices(choices.choose(row.id))}
-              >
-                <span className="st-board-picker-row-text">
-                  <strong>{row.title}</strong>
-                  <span>{treeProgress(row)}{onDevice && <>{' · '}{ON_DEVICE}</>}</span>
-                </span>
-                <span className="st-board-tree-picker-choice" aria-hidden>
-                  {row.id === choices.chosen ? <Check size={20} strokeWidth={1.73} /> : <span className="st-board-tree-picker-radio" />}
-                </span>
-              </button>
-            ))}
+          <div ref={rowList} className="st-tree-picker-rows" role="radiogroup" aria-labelledby={headingId} onKeyDown={onRowsKey}>
+            {branch('')}
           </div>
         )}
         {blocked && (
           <>
-            <div role="radio" aria-checked="false" aria-disabled="true" className="st-board-picker-row st-board-tree-picker-row is-blocked">
-              <span className="st-board-picker-row-text">
-                <strong>{blocked.title.trim() || t('roadmap.common.untitled')}</strong>
-                <span>{blocked.author ? t('roadmap.treePicker.readableBy', { author: blocked.author }) : t('roadmap.treePicker.readable')}</span>
-              </span>
+            <div className="st-tree-picker-item is-blocked">
+              <span className="st-tree-picker-disclosure" aria-hidden />
+              <div role="radio" aria-checked="false" aria-disabled="true" className="st-tree-picker-choice">
+                <span className="st-tree-picker-name">{blocked.title.trim() || t('roadmap.common.untitled')}</span>
+                <span className="st-tree-picker-count">{blocked.author ? t('roadmap.treePicker.readableBy', { author: blocked.author }) : t('roadmap.treePicker.readable')}</span>
+              </div>
             </div>
             <p className="st-board-tree-picker-line st-board-tree-picker-line--rule">{t('roadmap.treePicker.ownOnly')}</p>
           </>
         )}
         {listed && choices.outcome === 'unreadable' && <p className="st-board-tree-picker-line" role="status">{t('roadmap.treePicker.unreadable')}</p>}
-        {listed && !choices.searched && choices.rows.length === 0 && <p className="st-board-tree-picker-line" role="status">{t('roadmap.treePicker.noOthers')}</p>}
+        {listed && !choices.searched && !choices.others && <p className="st-board-tree-picker-line" role="status">{t('roadmap.treePicker.noOthers')}</p>}
         {unmatched && (
           <div className="st-board-picker-empty" role="status">
             <h3>{t('roadmap.treePicker.noMatch', { query: choices.query.trim() })}</h3>

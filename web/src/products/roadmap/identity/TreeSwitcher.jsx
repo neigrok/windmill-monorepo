@@ -11,7 +11,7 @@ import { dismissOverlayOutside } from '../board/BoardControls.jsx';
 import { LABELS, ON_DEVICE, ROADMAP_SHEET, formatCount, roadmapMatches, roadmapsHeading } from '../copy.js';
 import { t } from '../i18n/index.js';
 import { OpeningGlyph } from '../OpeningMarks.jsx';
-import { deleteCost, withoutTree } from './deleteCost.js';
+import { deleteCost } from '../model/deleteCost.js';
 import { HeldDeletion } from './HeldDeletion.js';
 import { roadmapMatch, SEARCH_THRESHOLD } from './roadmapSearch.js';
 import './identity.css';
@@ -42,7 +42,9 @@ function agoFrom(updatedAt) {
 }
 
 // `guide` is the guide's own row (`GuideEntry`'s menu door), drawn last after a hairline; choosing it closes the menu.
-export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTitle, onDelete, guide = null }) {
+// `openersOf(id)` reads what deleting a roadmap takes from the person's others (`deleteCost.js`), null where the device
+// cannot say.
+export function TreeSwitcher({ current, listTrees, openersOf = () => null, onNew, onRename, onPreviewTitle, onDelete, guide = null }) {
   const [open, setOpen] = useState(false);
   const [trees, setTrees] = useState(null); // null = not loaded; [] = loaded, none
   const [hoverId, setHoverId] = useState(null);
@@ -294,7 +296,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
       }
       track('roadmap_sheet', { step: 'delete', door: 'switcher', openers: cost ? 'some' : 'none', place });
       const listedIds = listedRef.current;
-      const remaining = updateTrees((latest) => withoutTree(Array.isArray(latest) ? latest : [], tree.id));
+      const remaining = updateTrees((latest) => (Array.isArray(latest) ? latest : []).filter((row) => row.id !== tree.id));
       if (menuRef.current !== menuAtDelete || readNavigation().hash !== routeAtDelete || currentRef.current?.id !== currentAtDelete) return;
       const removedFocus = tree.id === currentAtDelete ? menuRef.current : rowRefs.current.get(tree.id);
       if (removedFocus?.contains(document.activeElement)) {
@@ -413,7 +415,7 @@ export function TreeSwitcher({ current, listTrees, onNew, onRename, onPreviewTit
                 const editing = editingId === tree.id;
                 const confirming = confirmId === tree.id;
                 const hinted = typed && tree.id === highlighted?.id;
-                const cost = confirming ? deleteCost(tree, rows, { untitled: t('roadmap.common.untitled') }) : null;
+                const cost = confirming ? deleteCost(openersOf(tree.id), { untitled: t('roadmap.common.untitled'), order: rows.map((each) => each.id) }) : null;
                 return (
                   <div key={tree.id} role="menuitem" tabIndex={0} aria-label={match ? rowTitle : undefined}
                     ref={(element) => { if (element) rowRefs.current.set(tree.id, element); else rowRefs.current.delete(tree.id); }}
@@ -570,15 +572,25 @@ function readout(tree) {
   return [count, ago].filter(Boolean).join(' · ');
 }
 
-// The cost line's one sentence, the titles of the trees it names in bold.
+// The cost line's one sentence, the titles of the trees it names in bold; it names the subtrees where a step it counts
+// opens one.
 function costSentence(cost) {
   const shown = formatCount(cost.steps);
-  if (cost.form === 'one') return t('roadmap.switcher.costOne', { count: cost.steps, shown, tree: <strong>{cost.tree}</strong> });
-  if (cost.form === 'two') return t('roadmap.switcher.costTwo', { count: cost.steps, shown, first: <strong>{cost.first}</strong>, second: <strong>{cost.second}</strong> });
-  if (cost.form === 'more') {
-    return t('roadmap.switcher.costMore', { count: cost.steps, shown, first: <strong>{cost.first}</strong>, second: <strong>{cost.second}</strong>, more: cost.more });
+  const first = <strong>{cost.first}</strong>;
+  const second = <strong>{cost.second}</strong>;
+  if (cost.form === 'one') {
+    const tree = <strong>{cost.tree}</strong>;
+    return cost.subtrees ? t('roadmap.switcher.costSubtreesOne', { count: cost.steps, shown, tree }) : t('roadmap.switcher.costOne', { count: cost.steps, shown, tree });
   }
-  return t('roadmap.switcher.costUnnamed', { count: cost.steps, shown, trees: cost.trees });
+  if (cost.form === 'two') {
+    return cost.subtrees ? t('roadmap.switcher.costSubtreesTwo', { count: cost.steps, shown, first, second }) : t('roadmap.switcher.costTwo', { count: cost.steps, shown, first, second });
+  }
+  if (cost.form === 'more') {
+    return cost.subtrees ? t('roadmap.switcher.costSubtreesMore', { count: cost.steps, shown, first, second, more: cost.more })
+      : t('roadmap.switcher.costMore', { count: cost.steps, shown, first, second, more: cost.more });
+  }
+  return cost.subtrees ? t('roadmap.switcher.costSubtreesUnnamed', { count: cost.steps, shown, trees: cost.trees })
+    : t('roadmap.switcher.costUnnamed', { count: cost.steps, shown, trees: cost.trees });
 }
 
 // The tag span is keyed by its text so a live flip remounts it into the cross-fade.

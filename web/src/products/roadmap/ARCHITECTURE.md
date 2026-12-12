@@ -497,8 +497,8 @@ holder (`useRoomHolder` in `room/useRoomAuthority.js`, the one answer to who hol
 engine's binding answers (whether the active replica is bound): the owner's roadmap in the browser's anon replica is
 whoever's at the device (`place: 'device'`) until a sign-in's lineage rule takes it to an account, and one in a replica
 bound to the account is the account's (`place: 'account'`), with no connection and through a lapse too, as its copy is.
-The way back shows where the holder's list on the device's copy holds the roadmap it leads to, under its title there
-(`heldCard`, the reading's `card`). Without a holder, anywhere a reader, there is no way back, no carried view or step,
+The way back shows where the device's copy holds the holder's roadmap it leads to, a top-level one or a subtree, under
+its title there (`heldCard`, the reading's `card`). Without a holder, anywhere a reader, there is no way back, no carried view or step,
 no door into a tree by a pointer and no event; a subtree's are anyone's who reads it (A subtree, below). An arrival is settled as the room
 opens: the step and the view leave the entry, which keeps the roadmap it was reached from, so a reload shows the way
 back and is otherwise an ordinary visit. The identity row shows the way back as a chip in its first slot from 744px, and
@@ -530,11 +530,22 @@ no write, so nothing is attached, changed or detached there.
 
 The doors lead into a subtree for anyone who reads the roadmap, holder or not (`useTreeVisit` with `visitor`: a room that
 reads a tree that is not its own, demo aside): on the app's address for the app's rooms, on the share's (`#/t/<id>`)
-for a share's. The entries record that the step owns the tree gone into (`subtree`), and the subtree's way back is where
+for a share's. The entries record that the step owns the tree gone into (`subtree`). The way back is the way the person
+came, as the step gone through decides: a subtree its holder went into by a pointer goes back through the history to the
+step gone in from, as any tree a pointer opens does, never up to its home. Reached any other way, its way back is where
 it sits: the chip names its parent (`TreePlace.up`), and its press goes back through the history where the person came
 down that step, else up to the parent with that step open, arrived at as a return through it is. So a link to a
-subtree leads up to its owning step. Going in emits `roadmap_subtree_open` and coming back up `roadmap_subtree_back`,
-each with `role`.
+subtree leads up to its owning step. Going in by its owning step emits `roadmap_subtree_open` and coming back up
+`roadmap_subtree_back`, each with `role`; a pointer's way in and back are `roadmap_tree_open` and `roadmap_tree_back`.
+
+Any number of the person's steps, in any of their roadmaps, may point at a subtree of theirs, as at any roadmap they
+hold (Attaching, below); each is done exactly when the subtree is. Such a step names the subtree by its owning step's
+label, and its page says where the subtree stands, in the meta line (*My year › Learn to sail · 3 of 8 done*,
+`Opening.home`); its card's pill says so only where another of the person's roadmaps carries the same name (`namesake`,
+*My year › Learn to sail · 3 of 8*), and else reads as any pointer's. Deleting the step that owns the subtree takes the
+subtree, and the step page's question says so every time (*Removes this step and its subtree*); where steps elsewhere
+open it (`openersOf` on the device's copy), a neutral line says they will show *Not found*, as they stay, opening a
+roadmap that no longer stands.
 
 Inside a subtree the room offers no switcher, no roadmap sheet, no Share and no Fork, and a milestone offers no share:
 a subtree is shared and forked as its root is. Its name is its owning step's label, which only the parent's room writes:
@@ -550,10 +561,15 @@ copy (`place`). With it ⋯ offers Attach a tree on a
 step that opens no tree, and Change tree and Detach tree on one that does, `unread` included.
 
 Attach a tree and Change tree open `TreePicker`: a nested dialog over the step page from 744px and a full-screen page over the Shell
-on phones, with the field and the commit in the reach band. `TreeChoices` is its model: the person's roadmaps on the
-device's copy but the one they are in, in the switcher's order, one choice, the tree the step opens arriving chosen, and
-Find a tree narrowing by title as the prerequisites picker does; on the browser's anon replica each is tagged *on this
-device* as the switcher tags them, and with nobody signed in the closing line says what signing in adds where the fork
+on phones, with the field and the commit in the reach band. `TreeChoices` is its model, over what the account reads that
+a step of the roadmap may open (`RoadmapAccount.openable`, the room's `heldTrees.openable`): each of the person's
+top-level roadmaps in the switcher's order, the subtrees under it depth first. A row's name chooses and a separate
+leading chevron opens it one level (→ and ← from the keyboard); a subtree carries the tree mark and indents a level. A
+roadmap a pointer from here would close a loop with stands dimmed with how, *This tree*, *Holds this tree* (one this
+roadmap stands under) or *Opens this tree*, takes focus and no choice, and keeps its chevron. One choice, the tree the
+step opens arriving chosen with the trees above it open and the rest closed; the context line counts the top-level
+trees. Find a tree matches titles at every depth and shows each match under the trees above it, open; on the browser's
+anon replica each row is tagged *on this device* as the switcher tags them, and with nobody signed in the closing line says what signing in adds where the fork
 line stands. Attach acts only on a chosen row
 on screen. Only this app's address (`pastedTreeId`: `<origin>/t/<id>` or `<origin>/#/app/<id>`, the scheme and a step
 optional) or a bare tree id (`t_` and sixteen lowercase hex characters, the id the server mints) names a roadmap; any
@@ -758,15 +774,14 @@ in that menu and route. Delete completions remove from the current list, preserv
 permits one pending delete; a held Enter cannot confirm or repeat it, and a fresh activation can retry a failed request.
 
 **The switcher's delete.** A row's trash turns the row into its confirmation: the question (*Delete Learn to sail?
-This can’t be undone*), then Delete and Keep. A list that knows which steps in the person's other trees open a tree
-carries `openers` on its row: one `{ treeId, steps }` per such tree, `[]` where there are none; the device's copy's list
-carries none. Where the confirming row's `openers` holds an entry, one line stands between the question and the buttons
-and says what goes with the tree (`deleteCost` in `identity/deleteCost.js`): the steps summed, the first two of those
-trees by title in the menu's own order and how many more; an opener the menu does not hold counts among the trees and is
-never named. The row then aligns to its top, the ring on the question's first line, and Delete is described by the line.
-A row without the field, or with `[]`, asks the question alone, centred. Nothing in the row is cut: the question and the
-line wrap. A delete in the open menu takes the tree's row and its place among the other rows' openers, as its steps went
-with it.
+This can’t be undone*), then Delete and Keep. What goes with the tree is read from the device's copy as the row asks
+(`openersOf`, the account's `openersOf`): one `{ treeId, title, steps, subtrees }` per roadmap of the person's whose
+steps open the tree or a subtree under it, a hidden one with no title. Where it holds an entry, one line stands between
+the question and the buttons and says what goes with the tree (`deleteCost` in `model/deleteCost.js`): the steps summed,
+the first two of those trees by title in the menu's own order and how many more, a hidden tree counted among the trees
+and never named, and where a counted step opens a subtree, that the steps open it or its subtrees. The row then aligns
+to its top, the ring on the question's first line, and Delete is described by the line. A tree nothing opens, or one the
+copy cannot say of, asks the question alone, centred. Nothing in the row is cut: the question and the line wrap.
 
 **A held deletion on the device's copy.** The confirmed delete is the domain's
 `DeleteRoadmap` (`ReplicaSession.deleteRoadmap`), held nine seconds and permanent once the hold ends (R-7): the roadmap

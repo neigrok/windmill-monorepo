@@ -119,9 +119,16 @@ export function useTreeVisit({ room, arrival, holder, heldCard, visitor = false,
     return true;
   }, [room, band, holder, role, route, place]);
 
-  // A subtree's way back leads up to its owning step: back through the history where the person came down that step,
-  // else to its parent with that step open.
-  const up = roams ? place?.up ?? null : null;
+  // The way back is the way the person came, as the step gone through decides: one that does not own this tree, a
+  // pointer's or the guide's door, leads back through the history to the holder's roadmap it stands in. A subtree reached
+  // any other way leads up to its owning step: back through the history where the person came down that step, else to its
+  // parent with that step open.
+  const came = useMemo(() => {
+    if (!holder || !arrival.from || arrival.downFromParent) return null;
+    const row = heldCard(arrival.from);
+    return row?.title ? { id: row.id, title: row.title } : null;
+  }, [holder, heldCard, arrival.from, arrival.downFromParent]);
+  const up = roams && !came ? place?.up ?? null : null;
   const back = useCallback(() => requestNavigation({ key: 'tree:back', run: (tx) => {
     if (up && !(arrival.downFromParent && arrival.from === up.treeId)) {
       const view = room.viewRef.current;
@@ -132,12 +139,7 @@ export function useTreeVisit({ room, arrival, holder, heldCard, visitor = false,
     return tx.traverse(-1);
   } }), [up, arrival, route]);
 
-  const from = useMemo(() => {
-    if (up) return { id: up.treeId, title: up.title };
-    if (!holder || !arrival.from || arrival.downFromParent) return null;
-    const row = heldCard(arrival.from);
-    return row?.title ? { id: row.id, title: row.title } : null;
-  }, [holder, heldCard, arrival.from, arrival.downFromParent, up]);
+  const from = up ? { id: up.treeId, title: up.title } : came;
   if (!roams) return { from: null, through: null, view: null, door: null, open: null, back };
   if (!ours) return { from, through: null, view: null, door: null, open, back };
   return { from, through: arrival.through, view: arrival.view, door: arrival.door, open, back };

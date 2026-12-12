@@ -241,19 +241,21 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
   }, []);
 
   // The open room's switcher's list, the account's roadmaps as the replica keeps them; and the person's roadmaps as the
-  // recovery switcher and the tree picker read a list: not authoritative before the device's copy opens, when it cannot
-  // say which are theirs, the copy's failure already told. An address of one of them is read there, and any other from
-  // the copy too, by a reading of its own that subscribes the roadmap while it reads it, as a reader's room does: one
-  // reading an address at a time, whose answer every read of that address asks while it is out shares.
+  // recovery switcher reads its list and the tree picker the roadmaps a step may open: not authoritative before the
+  // device's copy opens, when it cannot say which are theirs, the copy's failure already told. An address of one of them
+  // is read there, and any other from the copy too, by a reading of its own that subscribes the roadmap while it reads it,
+  // as a reader's room does: one reading an address at a time, whose answer every read of that address asks while it is
+  // out shares. What the death of a roadmap takes from the others is read there too, null before the copy opens.
   const listTrees = useCallback(async () => readingRef.current?.list() ?? [], []);
   const card = useCallback((id) => readingRef.current?.card(id) ?? null, []);
+  const openersOf = useCallback((id) => readingRef.current?.openersOf(id) ?? null, []);
   const heldTrees = useMemo(() => {
     const asked = new Map();
+    const authoritative = (rows) => (rows === null ? { rows: [], authoritative: false } : { rows, authoritative: true });
     return {
-      list: async () => {
-        const rows = readingRef.current?.list() ?? null;
-        return rows === null ? { rows: [], authoritative: false } : { rows, authoritative: true };
-      },
+      list: async () => authoritative(readingRef.current?.list() ?? null),
+      openable: async (from) => authoritative(readingRef.current?.openable(from) ?? null),
+      openersOf,
       read: async (id) => {
         const held = readingRef.current?.card(id) ?? null;
         if (held) return held;
@@ -267,11 +269,11 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
         return asked.get(id);
       },
     };
-  }, []);
+  }, [openersOf]);
 
   return {
     loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides,
-    listTrees, card, heldTrees,
+    listTrees, card, heldTrees, openersOf,
     retryLoad: useCallback(() => setReloadKey((key) => key + 1), []),
   };
 }

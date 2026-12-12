@@ -76,9 +76,11 @@ export class HeldRoadmap {
 }
 
 // A step's opening as the room's surfaces read it (`model/Opening.js`), from what the domain says the roadmap it opens
-// comes to; `title` is that roadmap's name where it stands. A subtree that stands on its step takes `told`, what the
-// server said it has come to, where that names the same subtree: a reader's device holds none of the owner's marks of it.
-function openingOf(opening, title, told) {
+// comes to; `title` is that roadmap's name where it stands, and `home` the name of the roadmap a subtree stands in, with
+// `namesake` saying another of the person's roadmaps carries its name. A subtree that stands on its step takes `told`,
+// what the server said it has come to, where that names the same subtree: a reader's device holds none of the owner's
+// marks of it.
+function openingOf(opening, { title, home, namesake }, told) {
   const counted = opening.status === 'loaded' && opening.counts !== null;
   if (opening.kind === 'subtree') {
     if (opening.status === 'dangling') return new Opening({ treeId: opening.tree, read: true, owned: true });
@@ -89,7 +91,7 @@ function openingOf(opening, title, told) {
   if (opening.status === 'dangling') return new Opening({ treeId: opening.tree, read: true });
   if (!counted) return Opening.unread(opening.tree);
   return new Opening({ treeId: opening.tree, read: true, valid: true, complete: opening.complete, title: title ?? '',
-    done: opening.counts.done, total: opening.counts.total, loop: opening.loop });
+    done: opening.counts.done, total: opening.counts.total, loop: opening.loop, home, namesake });
 }
 
 // The roadmaps the replica holds, as the domain's account reads them, and each in the room's shapes, the open one first
@@ -98,6 +100,7 @@ function openingOf(opening, title, told) {
 // else's. The account is read on first asking, so a reading still waiting on the open roadmap's pull reads no roadmap.
 export class ReplicaRoadmap {
   #account = null;
+  #names = null;
 
   constructor(registry, treeId, held, { listRead = true } = {}) {
     this.registry = registry;
@@ -110,6 +113,15 @@ export class ReplicaRoadmap {
   get account() { return (this.#account ??= new RoadmapAccount([...this.held.values()].map((roadmap) => roadmap.tree(this.registry)))); }
 
   get open() { return this.held.get(this.treeId); }
+
+  // How many of the person's roadmaps, roots and subtrees alike, carry each name.
+  get names() {
+    if (this.#names === null) {
+      this.#names = new Map();
+      for (const { title } of this.account.openable(this.treeId)) this.#names.set(title ?? '', (this.#names.get(title ?? '') ?? 0) + 1);
+    }
+    return this.#names;
+  }
 
   // `waiting` while the device has not read the roadmap (`HeldRoadmap.readable`: the server's whole copy, or one the device
   // made), a roadmap above it or, for one not in it, the account's list; `missing` where it holds no such roadmap, or the
@@ -157,7 +169,9 @@ export class ReplicaRoadmap {
     const tree = this.account.trees.get(id);
     const location = this.account.locate(id);
     const openings = new Map(this.account.openingsOf(id).map((opening) => {
-      const shown = openingOf(opening, this.account.locate(opening.tree).title, told.get(opening.node));
+      const { title, place: opened } = this.account.locate(opening.tree);
+      const home = opened?.parent ? opened.path.at(-1)?.title ?? null : null;
+      const shown = openingOf(opening, { title, home, namesake: (this.names.get(title ?? '') ?? 0) > 1 }, told.get(opening.node));
       return [opening.node, opening.tree === id ? shown.inItsOwnTree() : shown];
     }));
     const place = new TreePlace(location.place);
@@ -199,6 +213,36 @@ export class ReplicaRoadmap {
   // The guides above the open roadmap and its own, farthest first, in the shape the guide's read answers.
   get guides() {
     return { guides: this.account.guides(this.treeId).map((guide) => ({ treeId: guide.tree, title: guide.title, text: guide.text })) };
+  }
+
+  // One of the person's roadmaps that stand, a root or a subtree, as a card names it: null for any other.
+  card(id) {
+    const { standing, title, place } = this.account.locate(id);
+    if (standing !== 'standing' || !this.account.trees.get(place.root)?.own) return null;
+    return { id, title: title ?? '', author: null, steps: this.account.counts(id)?.total ?? null, mine: true };
+  }
+
+  // The person's roadmaps a step of `from` may open, as the tree picker lists them (`RoadmapAccount.openable`): each root
+  // in the list's order followed by the roadmaps under it, done of total where the device has read it, and whether a
+  // pointer from `from` would close a loop.
+  openable(from) {
+    return this.account.openable(from).map(({ id, title, parent, depth, counts, loops }) => ({
+      id, title: title ?? '', parent, depth, done: counts?.done, total: counts?.total, loops }));
+  }
+
+  // What the death of the roadmap `id` takes from the person's other roadmaps, as a delete's question counts it
+  // (`RoadmapAccount.openersOf`): each roadmap whose steps open `id` or a roadmap under it, in the order the picker lists
+  // the person's roadmaps in, and a hidden one last, with no title, as it is counted and never named; how many of its
+  // steps go; and whether one of them opens a roadmap under `id` rather than `id` itself.
+  openersOf(id) {
+    const order = this.account.openable(id).map((row) => row.id);
+    const at = (tree) => (order.includes(tree) ? order.indexOf(tree) : order.length);
+    return this.account.openersOf(id).sort((a, b) => at(a.tree) - at(b.tree)).map(({ tree, steps }) => {
+      const { standing, title } = this.account.locate(tree);
+      const pointers = this.account.trees.get(tree).pointers;
+      return { treeId: tree, title: standing === 'standing' ? title ?? '' : null, steps: steps.length,
+        subtrees: steps.some((step) => pointers.get(step)?.opens !== id) };
+    });
   }
 
   // The person's roadmaps as the switcher lists them, in the domain's order, each in the hue most of its steps wear.

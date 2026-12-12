@@ -15,26 +15,39 @@ test('an opening is built from each shape the server answers', () => {
   };
 
   assert.deepEqual(Object.fromEntries(Object.entries(read).map(([name, opening]) => [name, facts(opening)])), {
-    open: { treeId: 't_sail', read: true, valid: true, complete: false, title: 'Learn to sail', done: 3, total: 8, loop: false, owned: false, own: false, provisional: false, dangling: false, leads: true, face: 'open', gauge: 3 / 8 },
-    complete: { treeId: 't_read', read: true, valid: true, complete: true, title: 'Reading list', done: 12, total: 12, loop: false, owned: false, own: false, provisional: false, dangling: false, leads: true, face: 'complete', gauge: 1 },
-    loop: { treeId: 't_loop', read: true, valid: true, complete: false, title: 'Learn to sail', done: 3, total: 8, loop: true, owned: false, own: false, provisional: false, dangling: false, leads: true, face: 'loop', gauge: 3 / 8 },
-    empty: { treeId: 't_book', read: true, valid: true, complete: false, title: 'Book draft', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, dangling: false, leads: true, face: 'empty', gauge: 0 },
-    missing: { treeId: 't_bike', read: true, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, dangling: true, leads: false, face: 'missing', gauge: null },
+    open: { treeId: 't_sail', read: true, valid: true, complete: false, title: 'Learn to sail', done: 3, total: 8, loop: false, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: false, leads: true, face: 'open', gauge: 3 / 8 },
+    complete: { treeId: 't_read', read: true, valid: true, complete: true, title: 'Reading list', done: 12, total: 12, loop: false, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: false, leads: true, face: 'complete', gauge: 1 },
+    loop: { treeId: 't_loop', read: true, valid: true, complete: false, title: 'Learn to sail', done: 3, total: 8, loop: true, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: false, leads: true, face: 'loop', gauge: 3 / 8 },
+    empty: { treeId: 't_book', read: true, valid: true, complete: false, title: 'Book draft', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: false, leads: true, face: 'empty', gauge: 0 },
+    missing: { treeId: 't_bike', read: true, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: true, leads: false, face: 'missing', gauge: null },
   });
 });
 
 test('a pointer with no facts read is unread: it names its tree and claims nothing else', () => {
   assert.deepEqual(facts(Opening.unread('t_sail')), {
-    treeId: 't_sail', read: false, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, dangling: false, leads: true, face: 'unread', gauge: null,
+    treeId: 't_sail', read: false, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, owned: false, own: false, provisional: false, home: null, namesake: false, dangling: false, leads: true, face: 'unread', gauge: null,
   });
 });
 
-test('the tree is named beside the step only where its title says more', () => {
+test('the tree is named beside the step only where its title says more, and a subtree with its home where another tree shares its name', () => {
   const opening = Opening.fromWire({ treeId: 't_coast', title: 'Coast trip', state: 'open', done: 0, total: 5, loop: false });
+  const subtree = (namesake) => new Opening({ treeId: 't_sail', read: true, valid: true, title: 'Learn to sail', done: 3, total: 8, home: 'My year', namesake });
 
-  assert.equal(opening.titleBeside({ label: 'Sail the coast' }), 'Coast trip');
-  assert.equal(opening.titleBeside({ label: 'Coast trip' }), null);
-  assert.equal(Opening.unread('t_coast').titleBeside({ label: 'Sail the coast' }), null);
+  assert.deepEqual([
+    opening.leadBeside({ label: 'Sail the coast' }),
+    opening.leadBeside({ label: 'Coast trip' }),
+    Opening.unread('t_coast').leadBeside({ label: 'Sail the coast' }),
+    subtree(false).leadBeside({ label: 'Learn to sail' }),
+    subtree(true).leadBeside({ label: 'Learn to sail' }),
+    subtree(true).leadBeside({ label: 'Charter a boat' }),
+  ], [
+    { lead: 'Coast trip', home: null },
+    { lead: null, home: null },
+    { lead: null, home: null },
+    { lead: null, home: null },
+    { lead: 'Learn to sail', home: 'My year' },
+    { lead: 'Learn to sail', home: 'My year' },
+  ]);
 });
 
 test('once the projection holds what the server holds, it takes its openings by the pointer each step holds now', () => {
@@ -197,12 +210,12 @@ test('the subtree a step owns is read from the node that owns it: how far it is,
   };
 
   assert.deepEqual(Object.fromEntries(Object.entries(read).map(([name, opening]) => [name, facts(opening)])), {
-    open: { treeId: 't_sail', read: true, owned: true, own: false, provisional: false, valid: true, complete: false, title: '', done: 3, total: 8, loop: false, dangling: false, leads: true, face: 'open', gauge: 3 / 8 },
-    complete: { treeId: 't_rig', read: true, owned: true, own: false, provisional: false, valid: true, complete: true, title: '', done: 1, total: 1, loop: false, dangling: false, leads: true, face: 'complete', gauge: 1 },
-    empty: { treeId: 't_wind', read: true, owned: true, own: false, provisional: false, valid: true, complete: false, title: '', done: 0, total: 0, loop: false, dangling: false, leads: true, face: 'empty', gauge: 0 },
-    unread: { treeId: 't_hoist', read: false, owned: true, own: false, provisional: false, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, dangling: false, leads: true, face: 'unread', gauge: null },
+    open: { treeId: 't_sail', read: true, owned: true, own: false, provisional: false, valid: true, complete: false, title: '', done: 3, total: 8, loop: false, home: null, namesake: false, dangling: false, leads: true, face: 'open', gauge: 3 / 8 },
+    complete: { treeId: 't_rig', read: true, owned: true, own: false, provisional: false, valid: true, complete: true, title: '', done: 1, total: 1, loop: false, home: null, namesake: false, dangling: false, leads: true, face: 'complete', gauge: 1 },
+    empty: { treeId: 't_wind', read: true, owned: true, own: false, provisional: false, valid: true, complete: false, title: '', done: 0, total: 0, loop: false, home: null, namesake: false, dangling: false, leads: true, face: 'empty', gauge: 0 },
+    unread: { treeId: 't_hoist', read: false, owned: true, own: false, provisional: false, valid: false, complete: false, title: '', done: 0, total: 0, loop: false, home: null, namesake: false, dangling: false, leads: true, face: 'unread', gauge: null },
   });
-  assert.equal(read.open.titleBeside({ label: 'Learn to sail' }), null);
+  assert.deepEqual(read.open.leadBeside({ label: 'Learn to sail' }), { lead: null, home: null });
 });
 
 test('a step that owns a subtree opens it whatever its pointer holds, and a reader’s room stands the subtrees and no pointer', () => {

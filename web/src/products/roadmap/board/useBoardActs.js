@@ -144,9 +144,10 @@ export class BoardActs {
   }
 
   // Sets the tree a step opens from its page over either view, `''` for none, and says so with its Undo; its events say
-  // where the room's holder acts (`place`). A mark the step holds is set aside while the pointer stands and is back once
-  // it goes. A step that opens that tree already, as when a peer set it meanwhile, takes nothing and is told nothing.
-  setTree(id, opens) {
+  // where the room's holder acts (`place`), and an attach or a change whether the tree is a top-level one or a subtree,
+  // as `target` says of the tree `opens` names. A mark the step holds is set aside while the pointer stands and is back
+  // once it goes. A step that opens that tree already, as when a peer set it meanwhile, takes nothing and is told nothing.
+  setTree(id, opens, target = 'root') {
     const c = this.collaborators;
     if ((!c.active && !c.graphActive) || !c.owner || !c.tree) return { ok: false };
     const tree = this.held ? this.held.projected(c.tree) : c.tree;
@@ -155,6 +156,7 @@ export class BoardActs {
     if ((step.opens ?? '') === opens) return { ok: true };
     const view = c.active ? 'board' : 'graph';
     const mark = c.progress.completed.has(id) ? 'kept' : 'none';
+    const attach = step.opens ? 'change' : 'attach';
     let receipt = null;
     let failed = false;
     try {
@@ -166,7 +168,9 @@ export class BoardActs {
     }
     if (!receipt) {
       c.showToast(TREE_TOAST.failed, { act: 'notice' });
-      c.track('roadmap_tree_attach', { step: !opens ? 'detach' : step.opens ? 'change' : 'attach', band: c.band, view, place: c.place, mark, outcome: failed ? 'failed' : 'refused' });
+      const outcome = failed ? 'failed' : 'refused';
+      if (opens) c.track('roadmap_tree_attach', { step: attach, band: c.band, view, place: c.place, mark, target, outcome });
+      else c.track('roadmap_tree_attach', { step: 'detach', band: c.band, view, place: c.place, mark, outcome });
       return { ok: false };
     }
     const detached = mark === 'kept' ? TREE_TOAST.detachedMarkBack : TREE_TOAST.detached;
@@ -180,7 +184,8 @@ export class BoardActs {
           onFailure: (error) => this.collaborators.report('roadmap-tree-attach', error),
         }),
       });
-      c.track('roadmap_tree_attach', { step: !opens ? 'detach' : step.opens ? 'change' : 'attach', band: c.band, view, place: c.place, mark });
+      if (opens) c.track('roadmap_tree_attach', { step: attach, band: c.band, view, place: c.place, mark, target });
+      else c.track('roadmap_tree_attach', { step: 'detach', band: c.band, view, place: c.place, mark });
     });
     return { ok: true };
   }
