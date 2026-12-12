@@ -657,12 +657,15 @@ in the developer portal and assigned to `works.windmill.app` and `works.windmill
 entitlement files declare the associated domain `applinks:windmill.works`, which claims a roadmap's link for the
 Roadmap room in every build. The App ID carries Associated Domains, which the release workflow's automatic signing
 turns on, so a release archive is signed with that domain ([Roadmap on iOS](foundation/roadmap-ios.md) §4).
-Apple sign-in remains postponed pending developer-portal setup and a real-device check.
-`CFBundleVersion` follows `CURRENT_PROJECT_VERSION`. The app's `PrivacyInfo.xcprivacy` declares
-UserDefaults for local app state and monotonic time for elapsed durations, with no tracking. Its
-collection declarations distinguish journal/auth synchronization from analytics; writing and scale
-values have only the app-functionality purpose. Sentry and GRDB bundle their own manifests. The
-manifest follows [Apple's required API reasons](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
+The release workflow sets `WM_APPLE_SIGN_IN_ENABLED` from the repository variable `IOS_APPLE_SIGN_IN_ENABLED`, which
+is `YES`. `CFBundleVersion` follows `CURRENT_PROJECT_VERSION`. The app's `PrivacyInfo.xcprivacy` declares UserDefaults
+for the app's own state (CA92.1) and the system uptime for elapsed durations (35F9.1), with no tracking. It declares
+every type the app's own code sends for us or a processor to keep, each linked to the account: the email address, the
+name Apple passes and the IDs; weigh-ins and journal mood and energy as Health and the workout log as Fitness; Coach's
+pictures, Talk's audio and every other writing; App Store purchases; product events and AI usage; and durations and
+failures. Writing and scale values have only the app-functionality purpose. Sentry and GRDB bundle their own
+manifests, and Sentry's declares its crash reports, not linked. The manifest follows
+[Apple's required API reasons](https://developer.apple.com/documentation/bundleresources/describing-use-of-required-reason-api)
 and [data collection categories](https://developer.apple.com/documentation/bundleresources/app-privacy-configuration/nsprivacycollecteddatatypes/nsprivacycollecteddatatype).
 
 `.github/workflows/ios-release.yml` runs only through `workflow_dispatch`, with Xcode 27.1. It uses
