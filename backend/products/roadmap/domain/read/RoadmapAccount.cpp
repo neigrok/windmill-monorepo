@@ -46,6 +46,13 @@ RoadmapAccount::RoadmapAccount(std::vector<RoadmapTree> trees, std::vector<Folde
     if (!folderIds.insert(folder.id).second) throw std::invalid_argument("Duplicate normalized folder identity");
     if (folder.present) folders_.emplace(folder.id, std::move(folder));
   }
+  std::vector<const Folder*> byBirth;
+  for (const auto& [id, folder] : folders_) byBirth.push_back(&folder);
+  std::stable_sort(byBirth.begin(), byBirth.end(), [](const Folder* a, const Folder* b) {
+    return a->born != b->born ? a->born < b->born : byteLess(a->id, b->id);
+  });
+  std::map<std::string, std::string> elderByName;
+  for (const Folder* folder : byBirth) elders_.emplace_back(folder->id, elderByName.try_emplace(folder->nameKey(), folder->id).first->second);
   for (const auto& [id, tree] : trees_) locate(id);
 
   std::vector<std::string> ready;
@@ -398,13 +405,16 @@ std::vector<std::string> RoadmapAccount::list() const {
 std::optional<std::string> RoadmapAccount::folderOf(const std::string& id) const {
   const Location location = locationOf(id);
   const RoadmapTree* root = location.place ? tree(location.place->root) : nullptr;
-  if (!root || !root->folder || !folders_.contains(*root->folder)) return std::nullopt;
-  return root->folder;
+  if (!root || !root->folder) return std::nullopt;
+  for (const auto& [folder, elder] : elders_)
+    if (folder == *root->folder) return elder;
+  return std::nullopt;
 }
 
 std::vector<FolderListing> RoadmapAccount::folders() const {
   std::vector<FolderListing> listings;
-  for (const auto& [id, folder] : folders_) listings.push_back(FolderListing{id, folder.name, folder.guide, {}});
+  for (const auto& [id, elder] : elders_)
+    if (id == elder) listings.push_back(FolderListing{id, folders_.at(id).name, folders_.at(id).guide, {}});
   std::stable_sort(listings.begin(), listings.end(), [](const FolderListing& a, const FolderListing& b) {
     return a.name != b.name ? byteLess(a.name, b.name) : byteLess(a.id, b.id);
   });
@@ -413,6 +423,17 @@ std::vector<FolderListing> RoadmapAccount::folders() const {
     for (const std::string& root : listed)
       if (folderOf(root) == listing.id) listing.roadmaps.push_back(root);
   return listings;
+}
+
+std::vector<FolderTwins> RoadmapAccount::twins() const {
+  std::vector<FolderTwins> groups;
+  for (const FolderListing& listing : folders()) {
+    FolderTwins group{listing.id, {}};
+    for (const auto& [id, elder] : elders_)
+      if (elder == listing.id && id != listing.id) group.twins.push_back(id);
+    if (!group.twins.empty()) groups.push_back(std::move(group));
+  }
+  return groups;
 }
 
 }

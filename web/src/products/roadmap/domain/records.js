@@ -12,7 +12,7 @@ import { HUES, RoadmapScopes } from './roadmapRules.js';
 /** @typedef {{tree:string,step:string}} Parent */
 /** @typedef {{title:string,guide:string,guideInherited:boolean,root:string,depth:number,visibility:string,reach:string,forkedFrom:string|null}} Metadata */
 /** @typedef {{id:string,present?:boolean,read?:'loaded'|'unread',own?:boolean,folder?:string|null,updatedAt?:number|null,stampedAt?:number|null,parent?:Parent|null,meta?:Partial<Metadata>|null,nodes?:StepInput[],edges?:Edge[],kinds?:KindInput[],marks?:MarkInput[],pointers?:Pointer[]}} TreeInput */
-/** @typedef {{id:string,present?:boolean,name?:string,guide?:string}} FolderInput */
+/** @typedef {{id:string,present?:boolean,born?:string|null,name?:string,guide?:string}} FolderInput */
 
 export class Step {
   /** @param {StepInput} input */
@@ -195,12 +195,14 @@ export class RoadmapTree {
   }
 }
 
-// A folder of the person's roadmaps, normalized: `present` while its record is alive.
+// A folder of the person's roadmaps, normalized: `present` while its record is alive, `born` its engine stamp, unset where
+// nothing says.
 export class RoadmapFolder {
   /** @param {FolderInput} input */
-  constructor({ id, present = true, name = '', guide = '' }) {
+  constructor({ id, present = true, born = null, name = '', guide = '' }) {
     this.id = id;
     this.present = present;
+    this.born = born ?? Stamp.UNSET;
     this.name = name;
     this.guide = guide;
     Object.freeze(this);

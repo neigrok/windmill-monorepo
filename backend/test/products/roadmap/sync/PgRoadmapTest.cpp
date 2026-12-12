@@ -311,4 +311,11 @@ TEST(a_persons_folders_and_a_roots_filing_reach_the_servers_read_domain) {
 
   CHECK_EQ(deleted, jcs(parseJson(R"([{"n": 5, "s": "ok", "seq": 3}])")));
   CHECK_EQ(folders(), jcs(parseJson(R"([{"id": "f_00000000000000f1", "name": "Work", "guide": "Ship weekly.", "roadmaps": ["t_00000000000000f1"]}])")));
+
+  const std::string twin = pushed({R"({"n": 6, "scope": "self/roadmap", "d": [
+      {"t": "folder", "id": "f_00000000000000f3", "born": "1500:0:r_eeeeeeeeeeee", "life": ["alive", "1500:0:r_eeeeeeeeeeee"],
+       "f": {"name": [" WORK", "1500:0:r_eeeeeeeeeeee"], "guide": ["", "1500:0:r_eeeeeeeeeeee"]}}]})"});
+
+  CHECK_EQ(twin, jcs(parseJson(R"([{"n": 6, "s": "ok", "seq": 4}])")));
+  CHECK_EQ(folders(), jcs(parseJson(R"([{"id": "f_00000000000000f3", "name": " WORK", "guide": "", "roadmaps": ["t_00000000000000f1"]}])")));
 }

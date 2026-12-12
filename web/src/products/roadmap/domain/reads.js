@@ -3,7 +3,7 @@ import { compareText } from '../../../platform/domain-kit/entities.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapTree } from './records.js';
 import { FollowGraph } from './graph.js';
-import { HUES } from './roadmapRules.js';
+import { HUES, asciiLower } from './roadmapRules.js';
 
 // A roadmap's legend, read from its kinds and the colours its steps wear: a RoadmapTree's, or any roadmap's held so.
 export class LegendRead {
@@ -53,9 +53,6 @@ export class LegendRead {
     };
   }
 }
-
-/** @param {string} text */
-function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
 
 /** @param {RoadmapTree} tree @param {{query?:string,color?:string,kind?:string}} filter */
 export function selectNodes(tree, filter = {}) {

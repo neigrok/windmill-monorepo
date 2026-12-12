@@ -1,12 +1,13 @@
 // @ts-check
 
-import { ActDecision } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
+import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
+import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
-import { Path } from '../../../platform/domain-kit/values.js';
-import { Restore, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, restoring, writeIn } from './roadmapRules.js';
+import { Path, Violation } from '../../../platform/domain-kit/values.js';
+import { Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, folderNameKey, gone, restoring, writeIn } from './roadmapRules.js';
+import { RoadmapAccount } from './account.js';
 import { RoadmapFolder } from './records.js';
 import { Roadmap, RoadmapRemoval } from './roadmaps.js';
 
@@ -47,11 +48,26 @@ export const Folder = new EntityType({
 /** @param {ViewRecord} record */
 export function readFolder(record) {
   const { name, guide } = Folder.decode(Fields.record(record));
-  return new RoadmapFolder({ id: String(record.id), present: record.life?.[0] === 'alive', name, guide });
+  return new RoadmapFolder({ id: String(record.id), present: record.life?.[0] === 'alive', born: record.born ?? null, name, guide });
 }
 
-// A new folder under a minted id, its name without the white space around it, never blank. Its Undo deletes it again
-// while its own writes are all that changed it.
+// The folders the device draws, read as the account reads them, twins and all.
+/** @param {import('../../../platform/domain-kit/reading.js').Reader} account */
+function drawnFolders(account) {
+  return new RoadmapAccount([], { folders: account.views.visible('drawn', Folder.type).map(readFolder) });
+}
+
+// A folder's name collides with that of another present folder the device draws (R9): refused where the person names it.
+/** @param {FolderValue} folder @param {FolderValue[]} others */
+function checkNameFree(folder, others) {
+  const key = folderNameKey(folder.name);
+  if (others.some((other) => other.id.record !== folder.id.record && folderNameKey(other.name) === key)) {
+    throw new Violation(RoadmapChecks.takenName, new Path('name'), { kind: 'custom', custom: 'taken' });
+  }
+}
+
+// A new folder under a minted id, its name without the white space around it, never blank and no other folder's. Its Undo
+// deletes it again while its own writes are all that changed it.
 export class CreateFolder {
   /**
    * @param {string} name
@@ -66,24 +82,27 @@ export class CreateFolder {
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => ({ moment: account.moment }));
+    return read.inScope(RoadmapScopes.account, (account) => ({ folders: account.repository(Folder).all('drawn'), moment: account.moment }));
   }
 
   /**
    * @param {ReturnType<CreateFolder['load']>} loaded
    * @param {import('../../../platform/domain-kit/acts.js').ActIDSource} ids
    */
-  decide({ moment }, ids) {
+  decide({ folders, moment }, ids) {
     const id = ids.mint(Folder, RoadmapScopes.account);
+    const valid = new Valid(new FolderValue(id, { name: this.name, guide: this.guide }), moment);
+    checkNameFree(valid.value, folders);
     const plan = new Plan();
-    plan.create(new Valid(new FolderValue(id, { name: this.name, guide: this.guide }), moment));
+    plan.create(valid);
     plan.undoBy(UndoRecipe.createdRecord(Restore.account, id));
     return writeIn(RoadmapScopes.account, plan, String(id.record));
   }
 }
 
-// A folder's name or guide, each changed field written alone; a folder the device does not draw is gone. Its Undo writes
-// back what each field held.
+// A folder's name or guide, each changed field written alone; a folder the device does not draw is gone, and a name another
+// folder holds is refused, while the folder's own in another case or spacing is not. Its Undo writes back what each field
+// held.
 export class ChangeFolder {
   /**
    * @param {string} folder
@@ -98,16 +117,18 @@ export class ChangeFolder {
 
   /** @param {ActReader} read */
   load(read) {
-    return read.inScope(RoadmapScopes.account, (account) => ({ folder: account.repository(Folder).find(this.id, 'drawn'), moment: account.moment }));
+    return read.inScope(RoadmapScopes.account, (account) => ({ folder: account.repository(Folder).find(this.id, 'drawn'),
+      folders: account.repository(Folder).all('drawn'), moment: account.moment }));
   }
 
   /** @param {ReturnType<ChangeFolder['load']>} loaded */
-  decide({ folder, moment }) {
+  decide({ folder, folders, moment }) {
     if (folder === null) return gone(Folder.type, this.id.record);
     const valid = new Valid(folder.with(this.changes), moment, Object.keys(this.changes));
     const before = /** @type {Record<string, string>} */ (folder.fields());
     const changed = valid.checked.filter((name) => valid.written[name] !== before[name]);
     if (changed.length === 0) return ActDecision.unchanged(null);
+    if (changed.includes('name')) checkNameFree(valid.value, folders);
     const plan = new Plan();
     plan.update(valid, { fields: changed });
     plan.undoBy(restoring(Restore.account, folder.id, changed));
@@ -153,10 +174,10 @@ export class FileRoadmap {
   }
 }
 
-// Deletes a folder, held nine seconds, an Undo in the hold cancelling it, and permanent once the hold ends. In the same hold
-// go the roots the device draws filed in it, in id order, each with what `RoadmapRemoval` reads for it, as `DeleteRoadmap`
-// deletes it. A root another device filed there that the device does not yet draw there stays, and reads as in none once
-// the folder is gone.
+// Deletes a folder with its twins, held nine seconds, an Undo in the hold cancelling it, and permanent once the hold ends.
+// In the same hold go the roots the device draws filed in any of them, in id order, each with what `RoadmapRemoval` reads
+// for it, as `DeleteRoadmap` deletes it. A root another device filed there that the device does not yet draw there stays,
+// and reads as in none once the folder is gone.
 export class DeleteFolder {
   /** @param {string} folder */
   constructor(folder) {
@@ -168,18 +189,89 @@ export class DeleteFolder {
   /** @param {ActReader} read */
   load(read) {
     return read.inScope(RoadmapScopes.account, (account) => {
-      const roots = account.repository(Roadmap).all('drawn').filter((roadmap) => roadmap.parent === null && roadmap.folder === this.id.record)
+      const folders = drawnFolders(account).sameFolder(String(this.id.record));
+      const roots = account.repository(Roadmap).all('drawn').filter((roadmap) => roadmap.parent === null && folders.includes(roadmap.folder ?? ''))
         .map((roadmap) => roadmap.id).sort(Id.compare);
-      return { folder: account.repository(Folder).find(this.id, 'drawn'), removal: RoadmapRemoval.read(account, roots) };
+      return { drawn: account.repository(Folder).find(this.id, 'drawn') !== null, folders, removal: RoadmapRemoval.read(account, roots) };
     });
   }
 
   /** @param {ReturnType<DeleteFolder['load']>} loaded */
-  decide({ folder, removal }) {
-    if (folder === null) return ActDecision.unchanged(null);
+  decide({ drawn, folders, removal }) {
+    if (!drawn) return ActDecision.unchanged(null);
     const plan = new Plan();
-    plan.remove(this.id);
+    for (const folder of [...folders].sort(compareText)) plan.remove(new Id(folder, Folder));
     removal.writeTo(plan);
     return writeIn(RoadmapScopes.account, plan, null);
+  }
+}
+
+// Ungroups a folder: its death and its twins', and nothing else, held nine seconds as a delete is, an Undo in the hold
+// cancelling it. Its roadmaps stay, read in no folder once it is gone; the folder's name and guide are what is lost.
+export class UngroupFolder {
+  /** @param {string} folder */
+  constructor(folder) {
+    this.id = new Id(folder, Folder);
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    return read.inScope(RoadmapScopes.account, (account) => ({
+      drawn: account.repository(Folder).find(this.id, 'drawn') !== null, folders: drawnFolders(account).sameFolder(String(this.id.record)),
+    }));
+  }
+
+  /** @param {ReturnType<UngroupFolder['load']>} loaded */
+  decide({ drawn, folders }) {
+    if (!drawn) return ActDecision.unchanged(null);
+    const plan = new Plan();
+    for (const folder of [...folders].sort(compareText)) plan.remove(new Id(folder, Folder));
+    return writeIn(RoadmapScopes.account, plan, null);
+  }
+}
+
+// Settles twins (R10): for each folder that has them, files into it every root filed in a younger twin, gives it the
+// guide of the eldest twin that has one where its own is empty, and writes each younger twin's death. Two devices that
+// settle at once write the same values. The deaths are held as any folder's is, and the hold covers the act; it opts into
+// no Undo.
+export class SettleFolderTwins {
+  constructor() {
+    this.refusals = RoadmapRefusals;
+    Object.freeze(this);
+  }
+
+  /** @param {ActReader} read */
+  load(read) {
+    return read.inScope(RoadmapScopes.account, (account) => {
+      const folders = drawnFolders(account);
+      return {
+        twins: folders.twins().map(({ folder, twins }) => ({
+          folder: /** @type {FolderValue} */ (account.repository(Folder).find(new Id(folder, Folder), 'drawn')),
+          twins: twins.map((twin) => /** @type {FolderValue} */ (account.repository(Folder).find(new Id(twin, Folder), 'drawn'))),
+        })),
+        roots: account.repository(Roadmap).all('drawn').filter((roadmap) => roadmap.parent === null).sort((a, b) => Id.compare(a.id, b.id)),
+        moment: account.moment,
+      };
+    });
+  }
+
+  /** @param {ReturnType<SettleFolderTwins['load']>} loaded */
+  decide({ twins, roots, moment }) {
+    if (twins.length === 0) return ActDecision.unchanged(null);
+    const settled = new Plan();
+    const deaths = new Plan();
+    for (const { folder, twins: younger } of twins) {
+      const named = younger.map((twin) => twin.id.record);
+      for (const root of roots.filter((roadmap) => named.includes(roadmap.folder ?? ''))) {
+        settled.update(new Valid(root.filedIn(String(folder.id.record)), moment, ['folder']), { fields: ['folder'] });
+      }
+      const guide = younger.find((twin) => twin.guide !== '')?.guide;
+      if (folder.guide === '' && guide !== undefined) settled.update(new Valid(folder.with({ guide }), moment, ['guide']), { fields: ['guide'] });
+      for (const twin of younger) deaths.remove(twin.id);
+    }
+    const segments = [...(settled.operations.length === 0 ? [] : [settled]), deaths].map((plan) => new ScopedPlan(RoadmapScopes.account, plan));
+    return ActDecision.write(new ActPlan(segments), null);
   }
 }

@@ -2,6 +2,7 @@
 import { compareText } from '../../../platform/domain-kit/entities.js';
 import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { RoadmapFolder, RoadmapTree } from './records.js';
+import { folderNameKey } from './roadmapRules.js';
 import { components, FollowGraph } from './graph.js';
 
 /** @typedef {{root:string,parent:import('./records.js').Parent|null,path:{tree:string,step:string,title:string|null}[],depth:number}} Place */
@@ -28,14 +29,25 @@ export function completedOf(tree, openingOf) {
 export class RoadmapAccount {
   // `told` is what a read elsewhere says roadmaps have come to, as a reader's progress answer names its subtrees: one the
   // device holds no read copy of counts as it is told, and completes once it has steps and every one is done. `folders` are
-  // the person's folders; a deleted one files nothing, as one the account does not hold.
+  // the person's folders; a deleted one files nothing, as one the account does not hold. Present folders whose names
+  // collide (`folderNameKey`) are twins, read as one: the one born first, then by id, which `elders` names for each.
   /** @param {RoadmapTree[]} trees @param {{told?: Told[], folders?: import('./records.js').FolderInput[]}} [elsewhere] */
   constructor(trees, { told = [], folders = [] } = {}) {
     this.trees = new Map([...trees].sort((a, b) => compareText(a.id, b.id)).map((tree) => [tree.id, tree]));
     if (this.trees.size !== trees.length) throw new TypeError('Duplicate normalized tree identity');
     if (new Set(folders.map((folder) => folder.id)).size !== folders.length) throw new TypeError('Duplicate normalized folder identity');
     /** @type {Map<string,RoadmapFolder>} */
-    this.foldersById = new Map(folders.map((folder) => new RoadmapFolder(folder)).filter((folder) => folder.present).map((folder) => [folder.id, folder]));
+    this.foldersById = new Map(folders.map((folder) => new RoadmapFolder(folder)).filter((folder) => folder.present)
+      .sort((a, b) => Stamp.compare(a.born, b.born) || compareText(a.id, b.id)).map((folder) => [folder.id, folder]));
+    /** @type {Map<string,string>} */
+    const elderByName = new Map();
+    /** @type {Map<string,string>} */
+    this.elders = new Map();
+    for (const folder of this.foldersById.values()) {
+      const key = folderNameKey(folder.name);
+      if (!elderByName.has(key)) elderByName.set(key, folder.id);
+      this.elders.set(folder.id, /** @type {string} */ (elderByName.get(key)));
+    }
     /** @type {Map<string,Location>} */
     this.locations = new Map();
     for (const id of this.trees.keys()) this.locate(id);
@@ -270,22 +282,39 @@ export class RoadmapAccount {
     ];
   }
 
-  // The folder a roadmap that stands is in: its root's, while that folder is present. A subtree is where its root is, so
-  // the folder its own record names is never read; a root filed in a deleted folder, or one the account does not hold,
-  // is in none.
+  // The folder a roadmap that stands is in: its root's, while that folder is present, read as the eldest of its twins. A
+  // subtree is where its root is, so the folder its own record names is never read; a root filed in a deleted folder, or
+  // one the account does not hold, is in none.
   /** @param {string} id @returns {string | null} */
   folderOf(id) {
     const root = this.locate(id).place?.root;
     const folder = root === undefined ? null : this.trees.get(root)?.folder ?? null;
-    return folder !== null && this.foldersById.has(folder) ? folder : null;
+    return folder === null ? null : this.elders.get(folder) ?? null;
   }
 
-  // The person's folders as their list shows them: each present one by name in byte order, then id, with the roadmaps of
-  // `list` in it, in that order.
+  // The person's folders as their list shows them: each present one that is no younger twin, by name in byte order, then
+  // id, under its own name and guide, with the roadmaps of `list` in it or in its twins, in that order.
   folders() {
     const listed = this.list();
-    return [...this.foldersById.values()].sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id))
+    return [...this.foldersById.values()].filter((folder) => this.elders.get(folder.id) === folder.id)
+      .sort((a, b) => compareText(a.name, b.name) || compareText(a.id, b.id))
       .map(({ id, name, guide }) => ({ id, name, guide, roadmaps: listed.filter((row) => this.folderOf(row.id) === id).map((row) => row.id) }));
+  }
+
+  // The folders that have twins, as `folders` lists them, each with its younger twins in the order they were born.
+  twins() {
+    return this.folders().flatMap(({ id }) => {
+      const [, ...twins] = this.sameFolder(id);
+      return twins.length === 0 ? [] : [{ folder: id, twins }];
+    });
+  }
+
+  // The present folders read as one with `folder`: the eldest, then its younger twins in the order they were born;
+  // `folder` alone where it has none.
+  /** @param {string} folder @returns {string[]} */
+  sameFolder(folder) {
+    const elder = this.elders.get(folder);
+    return elder === undefined ? [folder] : [...this.elders].filter(([, of]) => of === elder).map(([id]) => id);
   }
 
   // What each step of one tree opens comes to, read without reading every tree: whether that tree is complete, how far

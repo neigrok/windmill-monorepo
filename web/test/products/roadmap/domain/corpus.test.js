@@ -12,7 +12,7 @@ const READS = ['account', 'activity', 'board', 'diagnostics', 'effects', 'folder
 const ACTIONS = ['carry', 'roadmaps', 'folders', 'steps', 'kinds', 'progress', 'workspace', 'landing', 'conversation', 'apply'].map((name) => `${name}-actions.json`);
 // A turn's records beyond its opening and end run in turnRecords.test.js.
 const TURN = ['turn-records-actions.json'];
-const SCENES = ['undo.json'];
+const SCENES = ['undo.json', 'folders-undo.json'];
 const PINNED = ['rules.json', 'values.json'];
 // §7 the review of a proposal's record over the copy as it stands.
 const REVIEW = ['proposal-review.json'];

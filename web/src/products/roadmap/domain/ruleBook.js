@@ -25,6 +25,7 @@ export class RoadmapRules {
       Rule.localCheck(RoadmapChecks.wornHue, 'kind'),
       Rule.localCheck(RoadmapChecks.opening, 'progress'),
       Rule.localCheck(RoadmapChecks.question, 'coachMessage'),
+      Rule.localCheck(RoadmapChecks.takenName, 'folder'),
       Rule.serverDecided('tree.root', ['not-a-root'], 'tree'),
       Rule.serverDecided('tree.alive', ['scope-dead'], 'tree'),
       Rule.serverDecided('tree.reach', ['forbidden', 'not-found'], 'tree'),

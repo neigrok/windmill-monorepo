@@ -83,6 +83,7 @@ public enum RoadmapRules {
       .local(RoadmapChecks.wornHue, subject: RoadmapKind.type),
       .local(RoadmapChecks.opening, subject: StepMark.type),
       .local(RoadmapChecks.question, subject: CoachMessage.type),
+      .local(RoadmapChecks.takenName, subject: RoadmapFolder.type),
       .serverDecided("tree.root", codes: [Roadmap.Codes.notARoot], subject: RoadmapEntry.type),
       .serverDecided("tree.alive", codes: [.scopeDead], subject: RoadmapEntry.type),
       .serverDecided("tree.reach", codes: [.forbidden, .notFound], subject: RoadmapEntry.type),
@@ -158,6 +159,7 @@ public enum RoadmapChecks {
   public static let wornHue = "kind.hue.worn"
   public static let opening = "progress.opening"
   public static let question = "coachMessage.question"
+  public static let takenName = "folder.name.taken"
 }
 
 // Roadmap's one refusal: every code its rules declare, mapped from the code, the subject, the path and a cap's detail.

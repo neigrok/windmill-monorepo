@@ -413,7 +413,7 @@
     ]
   },
   {
-    "name": "folders are listed by name in byte order, capitals first, a shared name by id",
+    "name": "folders are listed by name in byte order: capitals first, a name past A to Z last",
     "input": {
       "operation": "folders",
       "trees": [],
@@ -427,19 +427,19 @@
         {
           "id": "f_0000000000000003",
           "present": true,
-          "name": "alpha",
+          "name": "Ápple",
           "guide": ""
         },
         {
           "id": "f_0000000000000002",
           "present": true,
-          "name": "Alpha",
+          "name": "alpha",
           "guide": ""
         },
         {
           "id": "f_0000000000000001",
           "present": true,
-          "name": "Alpha",
+          "name": "Zed",
           "guide": ""
         }
       ]
@@ -447,18 +447,12 @@
     "expect": [
       {
         "id": "f_0000000000000001",
-        "name": "Alpha",
+        "name": "Zed",
         "guide": "",
         "roadmaps": []
       },
       {
         "id": "f_0000000000000002",
-        "name": "Alpha",
-        "guide": "",
-        "roadmaps": []
-      },
-      {
-        "id": "f_0000000000000003",
         "name": "alpha",
         "guide": "",
         "roadmaps": []
@@ -466,6 +460,12 @@
       {
         "id": "f_0000000000000004",
         "name": "beta",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000003",
+        "name": "Ápple",
         "guide": "",
         "roadmaps": []
       }
@@ -1380,6 +1380,501 @@
         "title": "Ownership",
         "text": "Own it",
         "own": true
+      }
+    ]
+  },
+  {
+    "name": "folders whose names are one trimmed and with A to Z folded are twins, listed as the one born first, under its own name and guide, with the roadmaps filed in any of them",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 300,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000003",
+          "own": true,
+          "meta": {
+            "title": "Piano",
+            "guide": ""
+          },
+          "updatedAt": 200
+        },
+        {
+          "id": "t_0000000000000004",
+          "own": true,
+          "meta": {
+            "title": "Chess",
+            "guide": ""
+          },
+          "updatedAt": 400,
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": " WORK ",
+          "guide": "Ship weekly.",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "Play",
+          "guide": "",
+          "born": "3000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000003",
+        "name": "Play",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "",
+        "roadmaps": [
+          "t_0000000000000004",
+          "t_0000000000000002",
+          "t_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a twin born first holds the name whatever its id",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000002",
+        "name": "work",
+        "guide": "",
+        "roadmaps": [
+          "t_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "twins born at one stamp are read as the one with the lower id",
+    "input": {
+      "operation": "folders",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "work",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "Work",
+        "guide": "",
+        "roadmaps": []
+      }
+    ]
+  },
+  {
+    "name": "a name past A to Z is compared exactly: folders named in other capitals of it are not twins",
+    "input": {
+      "operation": "folders",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "École",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "école",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000001",
+        "name": "École",
+        "guide": "",
+        "roadmaps": []
+      },
+      {
+        "id": "f_0000000000000002",
+        "name": "école",
+        "guide": "",
+        "roadmaps": []
+      }
+    ]
+  },
+  {
+    "name": "a root filed in a younger twin is in the eldest",
+    "input": {
+      "operation": "folderOf",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "work",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        }
+      ],
+      "tree": "t_0000000000000001"
+    },
+    "expect": "f_0000000000000001"
+  },
+  {
+    "name": "a root filed in a younger twin reads the eldest's guide first, and never the twin's own",
+    "input": {
+      "operation": "guides",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000002"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "Ship it.",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "work",
+          "guide": "Rest.",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        }
+      ],
+      "tree": "t_0000000000000001"
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000001",
+        "title": "Work",
+        "text": "Ship it.",
+        "own": true
+      }
+    ]
+  },
+  {
+    "name": "three twins are one folder, the younger two in the order they were born",
+    "input": {
+      "operation": "twins",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "work",
+          "guide": "",
+          "born": "3000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "WORK",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000002",
+        "twins": [
+          "f_0000000000000003",
+          "f_0000000000000001"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "twins are grouped by the folder each reads as, in the order the folders are listed; a folder alone has none",
+    "input": {
+      "operation": "twins",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "work",
+          "guide": "",
+          "born": "3000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000004",
+          "present": true,
+          "name": "play",
+          "guide": "",
+          "born": "4000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000005",
+          "present": true,
+          "name": "Home",
+          "guide": "",
+          "born": "5000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000002",
+        "twins": [
+          "f_0000000000000004"
+        ]
+      },
+      {
+        "folder": "f_0000000000000001",
+        "twins": [
+          "f_0000000000000003"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a name is trimmed of the blanks JavaScript's trim takes, the ideographic and no-break spaces among them, and not of the next-line control it leaves",
+    "input": {
+      "operation": "twins",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "　work ",
+          "guide": "",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "Work",
+          "guide": "",
+          "born": "3000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "folder": "f_0000000000000001",
+        "twins": [
+          "f_0000000000000002"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "a person with no twins has none",
+    "input": {
+      "operation": "twins",
+      "trees": [],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": true,
+          "name": "Work",
+          "guide": ""
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "Play",
+          "guide": ""
+        }
+      ]
+    },
+    "expect": []
+  },
+  {
+    "name": "a deleted folder is no twin: of a dead eldest the next-born holds the name, and the roadmaps filed in the dead one are in none",
+    "input": {
+      "operation": "folders",
+      "trees": [
+        {
+          "id": "t_0000000000000001",
+          "own": true,
+          "meta": {
+            "title": "Rust",
+            "guide": ""
+          },
+          "updatedAt": 100,
+          "folder": "f_0000000000000001"
+        },
+        {
+          "id": "t_0000000000000002",
+          "own": true,
+          "meta": {
+            "title": "Go",
+            "guide": ""
+          },
+          "updatedAt": 200,
+          "folder": "f_0000000000000003"
+        }
+      ],
+      "folders": [
+        {
+          "id": "f_0000000000000001",
+          "present": false,
+          "name": "Work",
+          "guide": "",
+          "born": "1000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000002",
+          "present": true,
+          "name": "work",
+          "guide": "Ship it.",
+          "born": "2000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "id": "f_0000000000000003",
+          "present": true,
+          "name": "WORK",
+          "guide": "",
+          "born": "3000:0:r_aaaaaaaaaaaa"
+        }
+      ]
+    },
+    "expect": [
+      {
+        "id": "f_0000000000000002",
+        "name": "work",
+        "guide": "Ship it.",
+        "roadmaps": [
+          "t_0000000000000002"
+        ]
       }
     ]
   }

@@ -263,7 +263,7 @@ read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account) {
 std::vector<read::Folder> foldersOf(const AccountRows& account) {
   std::vector<read::Folder> folders;
   for (const sync::Row& row : account.folders)
-    folders.push_back(read::Folder{row.id.column(), alive(row), textOf(row, "name"), textOf(row, "guide")});
+    folders.push_back(read::Folder{row.id.column(), alive(row), row.lattice.born.value_or(Hlc{}), textOf(row, "name"), textOf(row, "guide")});
   return folders;
 }
 

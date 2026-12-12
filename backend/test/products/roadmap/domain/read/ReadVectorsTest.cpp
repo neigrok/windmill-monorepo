@@ -93,7 +93,7 @@ RoadmapAccount accountOf(const Json::Value& input) {
   for (const Json::Value& tree : input["trees"]) trees.push_back(treeOf(tree));
   std::vector<Folder> folders;
   for (const Json::Value& folder : input["folders"])
-    folders.push_back(Folder{folder["id"].asString(), flag(folder, "present", true), text(folder, "name"), text(folder, "guide")});
+    folders.push_back(Folder{folder["id"].asString(), flag(folder, "present", true), stampOf(folder["born"]), text(folder, "name"), text(folder, "guide")});
   return RoadmapAccount(std::move(trees), std::move(folders));
 }
 
@@ -242,6 +242,18 @@ Json::Value guidesJson(const std::vector<Guide>& guides) {
   return out;
 }
 
+Json::Value twinsJson(const std::vector<FolderTwins>& groups) {
+  Json::Value out(Json::arrayValue);
+  for (const FolderTwins& group : groups) {
+    Json::Value entry(Json::objectValue);
+    entry["folder"] = group.folder;
+    entry["twins"] = Json::Value(Json::arrayValue);
+    for (const std::string& twin : group.twins) entry["twins"].append(twin);
+    out.append(entry);
+  }
+  return out;
+}
+
 Json::Value foldersJson(const std::vector<FolderListing>& listings) {
   Json::Value out(Json::arrayValue);
   for (const FolderListing& listing : listings) {
@@ -374,6 +386,7 @@ Json::Value answer(const Json::Value& input) {
   if (operation == "guides") return guidesJson(accountOf(input).guides(input["tree"].asString()));
   if (operation == "folders") return foldersJson(accountOf(input).folders());
   if (operation == "folderOf") return optionalText(accountOf(input).folderOf(input["tree"].asString()));
+  if (operation == "twins") return twinsJson(accountOf(input).twins());
   if (operation == "pointers") return pointersJson(pointerDiagnostics(accountOf(input), input["tree"].asString()));
   const RoadmapTree tree = treeOf(input["tree"]);
   if (operation == "legend") return legendJson(LegendRead(tree));
@@ -405,7 +418,7 @@ const std::set<std::string> kDevices{"board.json",             "landing.json",  
                                      "conversation-actions.json",                        "apply-actions.json",
                                      "turn-records-actions.json",                        "proposal-review.json",
                                      "rules.json",             "values.json",            "carry-actions.json",
-                                     "folders-actions.json"};
+                                     "folders-actions.json",   "folders-undo.json"};
 
 }
 

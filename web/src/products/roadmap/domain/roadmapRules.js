@@ -148,7 +148,18 @@ export const RoadmapChecks = Object.freeze({
   wornHue: 'kind.hue.worn',
   opening: 'progress.opening',
   question: 'coachMessage.question',
+  takenName: 'folder.name.taken',
 });
+
+// ASCII case folding: A–Z read as a–z and every other character as itself, so every implementation folds alike with no
+// Unicode tables. MCP search folds so.
+/** @param {string} text */
+export function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
+
+// What a folder's name is compared by: trimmed as the kit trims, then folded. Two present folders whose names come to one
+// key collide: a device makes no second one, and those that land anyway are twins, read as the one born first.
+/** @param {string} name */
+export function folderNameKey(name) { return asciiLower(name.trim()); }
 
 /** @type {import('../../../platform/domain-kit/refusals.js').Refusals<RoadmapRefusal>} */
 export const RoadmapRefusals = Object.freeze({

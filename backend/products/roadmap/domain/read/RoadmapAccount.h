@@ -84,12 +84,18 @@ struct Guide {
   std::optional<std::string> folder;
 };
 
-// A present folder as the person's list shows it: the roots filed in it, in the list's order.
+// A present folder as the person's list shows it: the roots filed in it or in its twins, in the list's order.
 struct FolderListing {
   std::string id;
   std::string name;
   std::string guide;
   std::vector<std::string> roadmaps;
+};
+
+// A listed folder's younger twins, in the order they were born.
+struct FolderTwins {
+  std::string folder;
+  std::vector<std::string> twins;
 };
 
 // The shortest way back up from a roadmap to one that opens it: how many steps up, and the next roadmap down.
@@ -133,11 +139,14 @@ public:
   std::vector<Guide> guides(const std::string& id) const;
   // The person's own roots that stand, newest first by `updatedAt`, else `stampedAt`, one known by neither last, then id.
   std::vector<std::string> list() const;
-  // The folder a standing roadmap is in: its root's while that folder is present, none otherwise. A subtree is where its
-  // root is, so the folder its own record names is never read.
+  // The folder a standing roadmap is in: its root's while that folder is present, read as the eldest of its twins, none
+  // otherwise. A subtree is where its root is, so the folder its own record names is never read.
   std::optional<std::string> folderOf(const std::string& id) const;
-  // Each present folder by name in byte order, then id, with the roots of `list` filed in it.
+  // Each present folder that is no younger twin, by name in byte order, then id, under its own name and guide, with the
+  // roots of `list` filed in it or in its twins.
   std::vector<FolderListing> folders() const;
+  // The listed folders that have twins, in the order `folders` lists them.
+  std::vector<FolderTwins> twins() const;
 
 private:
   struct LatestMark {
@@ -153,6 +162,8 @@ private:
 
   std::map<std::string, RoadmapTree> trees_;
   std::map<std::string, Folder> folders_;
+  // Each present folder by its id, eldest twin first: the id of the eldest of its twins, itself where it has none.
+  std::vector<std::pair<std::string, std::string>> elders_;
   std::map<std::string, Location> locations_;
   std::map<std::string, std::vector<Opening>> openings_;
   std::map<std::string, std::vector<StaleBranch>> staleBranches_;

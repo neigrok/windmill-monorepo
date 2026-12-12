@@ -32,7 +32,7 @@ import { RoadmapStep } from '../../../../src/products/roadmap/domain/steps.js';
 import { RoadmapTree } from '../../../../src/products/roadmap/domain/records.js';
 import { FollowGraph } from '../../../../src/products/roadmap/domain/graph.js';
 import { RoadmapAccount } from '../../../../src/products/roadmap/domain/account.js';
-import { ChangeFolder, CreateFolder, DeleteFolder, FileRoadmap } from '../../../../src/products/roadmap/domain/folders.js';
+import { ChangeFolder, CreateFolder, DeleteFolder, FileRoadmap, SettleFolderTwins, UngroupFolder } from '../../../../src/products/roadmap/domain/folders.js';
 import { ActivityRead, BoardRead, EffectsRead, LegendRead, selectNodes, landingFacts } from '../../../../src/products/roadmap/domain/reads.js';
 import { diagnose, pointerDiagnostics } from '../../../../src/products/roadmap/domain/diagnostics.js';
 
@@ -78,6 +78,8 @@ function actOf(input) {
     case 'ChangeFolder': return new ChangeFolder(given.folder, Object.fromEntries(['name', 'guide'].filter((name) => name in given).map((name) => [name, given[name]])));
     case 'FileRoadmap': return new FileRoadmap(given.roadmap, given.folder);
     case 'DeleteFolder': return new DeleteFolder(given.folder);
+    case 'UngroupFolder': return new UngroupFolder(given.folder);
+    case 'SettleFolderTwins': return new SettleFolderTwins();
     case 'CreateStep': return new CreateStep(given.tree, given.step, given.prerequisites, given.id ?? null);
     case 'ChangeStep': return new ChangeStep(given.tree, given.step, given.changes);
     case 'MoveStep': return new MoveStep(given.tree, given.step, given.below, given.siblings);
@@ -237,7 +239,7 @@ export async function runScene(vector) {
     if (whole) return lookup(whole[1] ?? '');
     return value.replace(/\$([\w.]+)/g, (_, path) => String(lookup(path)));
   };
-  const minted = /^(t_[0-9a-f]{16}|[0-9a-z]{16})$/;
+  const minted = /^([tf]_[0-9a-f]{16}|[0-9a-z]{16})$/;
   /** @param {any} value @returns {any} */
   const named = (value) => {
     /** @type {Map<string, string>} */
@@ -395,6 +397,7 @@ export function runRead(input) {
     if (input.operation === 'openers') return account.openersOf(input.tree);
     if (input.operation === 'folders') return account.folders();
     if (input.operation === 'folderOf') return account.folderOf(input.tree);
+    if (input.operation === 'twins') return account.twins();
     return input.operation === 'guides' ? account.guides(input.tree) : pointerDiagnostics(account, input.tree);
   }
   const tree = new RoadmapTree(input.tree);

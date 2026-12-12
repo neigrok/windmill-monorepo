@@ -149,16 +149,24 @@ private:
   std::map<std::string, std::size_t> slots_;
 };
 
-// A `folder` record of the person's account: present while alive, its name and the guide every roadmap filed in it reads
-// first.
+// A `folder` record of the person's account: present while alive, its engine birth, its name and the guide every roadmap
+// filed in it reads first.
 struct Folder {
   std::string id;
   bool present = true;
+  Hlc born;
   std::string name;
   std::string guide;
+
+  // What the name is compared by: trimmed of the blanks JavaScript's trim takes, then ASCII-folded. Present folders whose
+  // names come to one key are twins, read as the one born first.
+  std::string nameKey() const;
 };
 
 // UTF-8 byte order of two ids, as the domain kit's compareText.
 inline bool byteLess(const std::string& a, const std::string& b) { return a < b; }
+
+// ASCII case folding: A-Z read as a-z and every other byte as itself, as MCP search folds.
+std::string asciiLower(std::string text);
 
 }
