@@ -159,8 +159,10 @@ the case names, since a browser closed sooner drops the events it still holds:
   take.
 - `blocked`: in a browser that blocks the microphone, the press is refused in the band and opens no session.
 - `allowance`: under an allowance of one `LIVE_SLICE`, the service ends the take once a minute of audio is heard; the
-  band says the allowance is used, the take's words stay on the page and on the server, and a second press is refused
-  with the same sentence and opens no session.
+  band says the allowance is used, the take's words stay on the page and on the server, and the browser's standing for
+  the account turns slow. A second press in a browser whose standing still says quick, as one whose allowance another
+  device used up, opens the microphone at the press; the check refuses it with the same sentence, the microphone
+  closes, and no session opens.
 - `recovered`: the tab killed while a turn's words arrive and opened again: the recovery waits for this load's pull of
   the journal, the page holds what the take saved while the service's answer is held at the origin, then that answer in
   its place, saved; no microphone opens, and a fresh browser pulls the recovered page.
@@ -177,10 +179,19 @@ the case names, since a browser closed sooner drops the events it still holds:
   leading when the first two close, presses and listens within seconds too.
 - `asking`: Stop while the browser asks for the microphone; the stream it hands over afterwards is stopped at once, and
   the press opens no session.
+- `press`: the room at rest; a first press opens slow, Connecting while its live door is held at the origin and Stop in
+  Talk's place, then Listening; quick presses after it open the microphone at the touch before any session: a hold
+  raised 54 px locks and runs on with Stop, at the desktop's width and at 390, and a hold let go ends its take.
+
+The suite's browser allows the microphone already (`--use-fake-ui-for-media-stream`, so the permission query answers
+`granted`), but `blocked`'s, so a press after a check that passed opens quick, as a returning browser's does: the second
+take of `take` and `tabs` opens quick. Granting the microphone with `grantPermissions` would deny every permission it does
+not name, the screen's wake lock among them.
 
 The run checks what the phone's does but the unified log: each case's money, its events exactly as it names them, the
 Sentry reports, and the scan of the backend's, the AI service's, the origin's, the provider's, the stack's, the web
 server's (`web.log`) and the suite's (`suite.log`) logs, the bodies posted to `/v1/events` and to Sentry, the suite's
 `shots/report.json` and `evidence.json`. A case need not open a session. A clean run sends no envelope: the page
 sends one only for a failure, so the cases show that no failure was reported, not that a report is delivered. The suite never writes the page's words: an
-assertion on them names what failed. Its screenshots are in `shots`.
+assertion on them names what failed. Its screenshots are in `shots`; `press` and `allowance` take theirs at 1440 and at
+390.

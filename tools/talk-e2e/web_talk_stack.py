@@ -16,7 +16,7 @@ import wave
 from talk_stack import ROOT, LocalStack, TalkStack, scan
 from local_stack import status
 
-CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking")
+CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking", "press")
 SPEECH_RATE = 48_000
 
 
@@ -64,7 +64,7 @@ def main():
     parser.add_argument("--ports", type=int, nargs=6, default=[8422, 8423, 8424, 8425, 8426, 8427],
                         help="backend, AI service public, AI service internal, provider, origin, control")
     parser.add_argument("--web-port", type=int, default=5303)
-    parser.add_argument("--accounts", type=int, default=12, help="accounts holding Windmill One, one a case or attempt")
+    parser.add_argument("--accounts", type=int, default=14, help="accounts holding Windmill One, one a case or attempt")
     parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
     if args.scratch.exists() and any(args.scratch.iterdir()):
