@@ -424,7 +424,9 @@ with no account id. A door moved to another account (the resolution ladder below
 longest owed first, the wait for each doubling from one minute to at most an hour. Apple's 200 and its
 `invalid_grant`, a token it holds no authorization for, settle it; any other answer, or none, keeps it owed. The
 retention sweep gives up a revoke owed 30 days and deletes its token, whether or not the keys to send it are set. A
-revoke never holds up the erasure or the removal that owes it.
+revoke never holds up the erasure or the removal that owes it. Since Apple revokes the whole authorization, a revoke
+that lands late, after the person removed the door or was erased and then signed in with Apple again, ends the new
+authorization too.
 
 An account whose Apple door holds no token — every account that signed in before the server kept them, and every one
 while either key is unset — revokes nothing at erasure, and Windmill stays authorized in that person's Apple Account
