@@ -70,7 +70,7 @@ the whole web product to iOS under the [rendering contract](ios-redesign.md). Ho
 | 06 · Kinds | [`1450:28724`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-28724) | The kinds of a roadmap: add, rename, describe, recolor, remove |
 | 07 · A step that opens a roadmap | [`1448:11955`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1448-11955) | The pill, the step page's Roadmap section, going in and back, attach, fork first, change and detach, the odd ends, subtrees |
 | 08 · Guide | [`1450:33621`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-33621) | Reading, adding and editing a guide, its limit, guides from above |
-| 09 · Sharing and links | [`1447:10486`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-10486) | Share, Export, a shared link's cover, Fork, links that cannot open, the public gallery |
+| 09 · Sharing and links | [`1447:10486`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-10486) | Share, Export, a shared link's cover, Fork, links that cannot open; the public gallery's 09.12a and 09.12b are marked ❌ and not built on the iPhone (Roadmap on iOS R-16) |
 | 10 · Offline, sync and the account | [`1450:35596`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-35596) | Offline, a step that landed in a changed roadmap, a step that came back, changes set aside, limits, the sign-in and sign-out questions, a load error |
 | 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | The composer, a turn, direct writes with Undo, the conversation sheet, History, proposals and their review, a photo, access states, the room before Coach opens |
 | 12 · Largest text, 320 pt and iOS 18 | [`1466:38026`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-38026) | The fallbacks, with one table of what differs on iOS 18 |
@@ -243,6 +243,11 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
   elsewhere*.
 - **A shared link opens in a full-screen cover** with its own close button, on the Graph, so another
   person's roadmap never enters the room's own stack. The cover shows no guide.
+- **The public gallery is the web's alone.** The room shows a person's own roadmaps and the links shared
+  with them; All Roadmaps lists the person's own and nothing more. App Review asks an app that shows what
+  people publish to offer report and block, which no surface has, so the owner kept the first release to
+  these ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-16, 2026-12-12). Share's *Public link* still
+  makes a roadmap public, and it can appear in the web's gallery.
 - **Reset, Detach and Fork ask nothing**; each has *Undo* or is undone by an ordinary act. Only a delete
   asks.
 - **The Graph** is for looking and choosing: a tap selects, the foot's bar opens the step. Structure is

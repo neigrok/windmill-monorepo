@@ -482,7 +482,7 @@ dark on a local server, so the echo sheet is driven by the in-process `journal-e
 ### The iOS Roadmap room against the backend
 
 Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e2e/drive_stack.py`:
-`RoadmapIntegrationFlowTests` (Share, Export, links and the public gallery), `RoadmapSyncIntegrationFlowTests` (a roadmap
+`RoadmapIntegrationFlowTests` (Share, Export and links), `RoadmapSyncIntegrationFlowTests` (a roadmap
 joined at sign-in, a browser and the phone editing at once, Set Aside, a held delete as the app leaves, a pasted plan,
 pasted steps and their Undo, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, direct write and Undo, a
 proposal applied away from the server, a signed-out conversation joined at sign-in). The stack is Roadmap Coach's
@@ -494,7 +494,7 @@ code, and a control listener. It runs a `windmill_server` built as *Backend suit
 symlink) and Chromium (`npx playwright install chromium` in `web/`).
 
 A case begins at the control with accounts of its own. The stack has 80, every one named in the backend's owner list
-when it starts, so each holds Windmill One; a full drive takes 15, the sharing suite's owner and reader and the 13 its
+when it starts, so each holds Windmill One; a full drive takes 17, the sharing suite's owner and reader and the 15 its
 cases begin with, and a case begun once they are spent fails saying so: start a fresh stack. A case signs in with the
 fixture code `482913`: once the backend has mailed the account a code, the stack adds a newer one as the backend's
 resend does, so the code the backend minted reaches no test and no log. Each launch names one of two scenarios,
@@ -560,9 +560,9 @@ scratch folder, each case's among them, is searched for each session it signed i
 credential the origin carried, and any found fails the run.
 
 The sharing suite's first case makes the owner's roadmap public in Share, copies its link, exports it and waits for
-*Backed up*; signed in as the reader, it makes a roadmap, forks the owner's row from *Planted in Public* and opens the copy
-once it has arrived by sync; its events are `roadmap_verb`, `roadmap_export`, `roadmap_gallery`, `fork_attempt` and
-`fork_claim` with mode browse. On the isolated backend above it reads `WM_ROADMAP_E2E_SERVER`, the session files
+*Backed up*; signed in as the reader, it makes a roadmap, pastes the owner's link into its step's *Attach a Roadmap*, forks
+it there and attaches the copy once it has arrived by sync; its events are `roadmap_verb`, `roadmap_export`,
+`roadmap_tree_attach`, `fork_attempt` and `fork_claim` with mode instant. On the isolated backend above it reads `WM_ROADMAP_E2E_SERVER`, the session files
 `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER` (minted like the gym's `signed` identity) and `WM_ROADMAP_E2E_ROADMAP`,
 a roadmap planted for the owner through MCP (`roadmap_create_tree`, then `roadmap_import_subgraph` with steps, links and
 `progress`).

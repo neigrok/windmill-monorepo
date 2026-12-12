@@ -40,16 +40,13 @@ import SyncStore
 // variation whose Up next steps open a roadmap that loops back, one with no steps and one that cannot be found (07.5a to
 // 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11, 07.11b); and the boards of a
 // subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations (14.1 to 14.13,
-// `plantManyPlaces`). The public
-// gallery's (`prepareGallery`): roadmap-gallery, the rows 09.12a draws on an account holding *Spanish B1*, and
-// roadmap-gallery-unreachable, a gallery that cannot be reached (09.12b). Section 10's
-// (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands
-// following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and
-// roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also
-// name where the Graph's measures go and past how many steps in view a pinch holds its picture (`graph(telemetry:)`),
-// where the Board's go (`boardFrames()`), how long a band stands (`wait()`), text the app copies itself before Paste
-// Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer
-// (`chosenFile()`).
+// `plantManyPlaces`). Section 10's (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1);
+// roadmap-sync-landed, one that lands following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a
+// step an edit brought back (10.4); and roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to
+// 10.5c). A launch can also name where the Graph's measures go and past how many steps in view a pinch holds its
+// picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`), how long a band stands (`wait()`), text the
+// app copies itself before Paste Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place
+// of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
   // The engine's views of every record of a type in a scope, visible or not, as the room's model takes them.
   static func records(_ runtime: AppRuntime) -> RoadmapModel.Records {
@@ -203,7 +200,7 @@ enum RoadmapFixture {
 
   // What a cover reads a shared roadmap through: the engine, which says whether Windmill can be reached, and the backend's
   // sharing requests with the account's token, each sent whenever the network is up. On
-  // a cover's, a nested roadmap's or the gallery's board the model server serves sync alone, so the board's own requests
+  // a cover's or a nested roadmap's board the model server serves sync alone, so the board's own requests
   // stand in for the backend's (`BoardSharing`), and roadmap-cover-offline and roadmap-cover-no-connection have no
   // connection, the latter following nothing, so the phone holds no copy.
   static func sources(_ runtime: AppRuntime, telemetry: any Telemetry) -> RoadmapCover.Sources {
@@ -214,7 +211,7 @@ enum RoadmapFixture {
       return runtime.tokens.token(for: account)
     }
     #if DEBUG && targetEnvironment(simulator)
-    if let board = runtime.settings.board, ["roadmap-cover", "roadmap-nested", "roadmap-gallery"].contains(where: { board.hasPrefix($0) }) {
+    if let board = runtime.settings.board, ["roadmap-cover", "roadmap-nested"].contains(where: { board.hasPrefix($0) }) {
       let offline = board == "roadmap-cover-offline" || board == "roadmap-cover-no-connection" || board == "roadmap-nested-offline"
       return RoadmapCover.Sources(follow: { board == "roadmap-cover-no-connection" ? .subscribed : try engine.subscribe($0) },
                                   letGo: { try engine.unsubscribe($0) }, online: { !offline && engine.status.reachable },
@@ -237,10 +234,6 @@ enum RoadmapFixture {
     }
     if board.hasPrefix("roadmap-nested") {
       await prepareNested(board, model: model)
-      return true
-    }
-    if board.hasPrefix("roadmap-gallery") {
-      await prepareGallery(board, model: model)
       return true
     }
     if board.hasPrefix("roadmap-sync") {
@@ -587,71 +580,6 @@ enum RoadmapFixture {
     }
   }
 
-  // The gallery's boards (09.12a, 09.12b): another account plants *Run a 10k* and *Room makeover* and makes them public;
-  // another phone of the person's account plants *Spanish B1*, and the phone signs in to that account. The board's gallery
-  // answers the rows 09.12a draws, five to a page, *Spanish B1* the person's own and those two the roadmaps the board
-  // holds; roadmap-gallery-unreachable answers none, as with no connection.
-  static func prepareGallery(_ board: String, model: AppModel) async {
-    do {
-      guard let server = model.runtime?.auth.fake, let sharing = model.roadmap?.links?.sources.requests as? BoardSharing else {
-        throw AppFailure(message: "no model server")
-      }
-      let clock = SteppingBoardClock()
-      let phone = { (email: String) async throws -> AppRuntime in
-        let identity = server.identity(email: email)
-        let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
-                                    directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
-                                    service: UUID().uuidString, syncTransport: server, wall: clock)
-        _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
-        return remote
-      }
-      var sendings: Int64 = 0
-      let sent = { (remote: AppRuntime) async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
-        clock.step(to: sendings * 1_000)
-        sendings += 1
-        try remote.engine.leave()
-        for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-          await remote.engine.flushOnLeave()
-        }
-      }
-      let owner = try await phone("roadmap-owner@example.com")
-      var shared: [String: String] = [:]
-      for (title, steps) in [("Run a 10k", 14), ("Room makeover", 11)] {
-        let planted = ImportedSteps(steps: (1...steps).map { ImportedStep(key: String($0), RoadmapStep.Changes(label: "\(title) · \($0)", color: "terracotta")) },
-                                    links: (1..<steps).map { (from: String($0), to: String($0 + 1)) })
-        guard case .committed(let made, _) = try owner.roadmapRunner.runAct(CreateRoadmap(title: title, steps: planted)),
-              case .committed = try owner.roadmapRunner.runAct(SetVisibility(tree: made.tree, visibility: "public")) else {
-          throw AppFailure(message: "\(title) was not shared.")
-        }
-        shared[title] = made.tree.description
-        try await sent(owner)
-      }
-      let mine = try await phone("roadmap-reader@example.com")
-      let spanish = try plant(others[0], opening: ID(RecordID(shared["Run a 10k"] ?? "")), by: mine.roadmapRunner)
-      try await sent(mine)
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
-      sharing.owner = owner
-      sharing.reader = mine
-      sharing.sent = sent
-      let fake = { (index: Int) in "t_00000000000a\(String(format: "%04x", index))" }
-      sharing.gallery = board == "roadmap-gallery-unreachable" ? nil : [
-        GalleryPage.Row(id: shared["Run a 10k"] ?? fake(1), title: "Run a 10k", steps: 14, mine: false),
-        GalleryPage.Row(id: fake(2), title: "Rust from zero", steps: 24, mine: false),
-        GalleryPage.Row(id: shared["Room makeover"] ?? fake(3), title: "Room makeover", steps: 11, mine: false),
-        GalleryPage.Row(id: spanish.tree.description, title: "Spanish B1", steps: 40, mine: true),
-        GalleryPage.Row(id: fake(5), title: "Learn watercolor", steps: 15, mine: false),
-        GalleryPage.Row(id: fake(6), title: "Personal finance reset", steps: 13, mine: false),
-        GalleryPage.Row(id: fake(7), title: "Ship v1", steps: 17, mine: false),
-        GalleryPage.Row(id: fake(8), title: "ML foundations", steps: 29, mine: false),
-      ]
-      try await model.signIn(server.identity(email: "roadmap-reader@example.com"))
-    } catch {
-      NSLog("Roadmap gallery fixture failed: %@", String(describing: error))
-      model.error = "The roadmap fixture could not be prepared."
-    }
-  }
-
   // Share's change not yet sent (09.1d to 09.1g): once the launched phone holds *Learn to sail*, the server answers none of
   // what it sends, so the switch's change stays on the phone; roadmap-share-unheard's takes what it sends and holds every
   // pull, so the phone never hears Windmill hold it. roadmap-share-pending-offline then loses its connection once the switch
@@ -894,15 +822,6 @@ enum RoadmapFixture {
     var owner: AppRuntime?
     var reader: AppRuntime?
     var sent: ((AppRuntime) async throws -> Void)?
-    // The gallery's rows the board answers, five to a page; none where the gallery cannot be reached.
-    var gallery: [GalleryPage.Row]?
-
-    func gallery(after cursor: String?) async throws(SharingFailure) -> GalleryPage {
-      guard let gallery else { throw .offline }
-      let start = cursor.flatMap { Int($0) } ?? 0
-      let end = min(start + 5, gallery.count)
-      return GalleryPage(rows: Array(gallery[start..<end]), next: end < gallery.count ? String(end) : nil)
-    }
 
     func progress(of tree: String) async throws(SharingFailure) -> OwnersProgress {
       guard let owner else { throw .failed }

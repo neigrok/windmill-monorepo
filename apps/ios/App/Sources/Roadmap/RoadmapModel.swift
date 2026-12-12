@@ -80,8 +80,8 @@ final class RoadmapModel {
   // A screen on the room's stack over the Board: All Roadmaps; a roadmap's Activity; a step's page with what opened it as
   // its event names it, a Board row, the web's card, a row of another step's page, the Graph's bar of the selected step,
   // a row of Activity, or the band's Show of a line told once; a step's note over its page; a step's History; the list a
-  // roadmap is attached to a step from; the roadmap a step opens, gone into through that step by a Board row's swipe, the
-  // step page's Roadmap row or its foot's button; or the public gallery, from All Roadmaps.
+  // roadmap is attached to a step from; or the roadmap a step opens, gone into through that step by a Board row's swipe,
+  // the step page's Roadmap row or its foot's button.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
@@ -94,12 +94,11 @@ final class RoadmapModel {
     case history(of: String)
     case attach(to: String)
     case roadmap(String, through: String, by: Door)
-    case gallery
 
     // The step whose page, note, History or attach list the screen is.
     var step: String? {
       switch self {
-      case .roadmaps, .activity, .roadmap, .gallery: nil
+      case .roadmaps, .activity, .roadmap: nil
       case .step(let step, _), .note(let step), .history(let step), .attach(let step): step
       }
     }
@@ -114,7 +113,7 @@ final class RoadmapModel {
     // their step, and a roadmap gone into the step gone through, while it still leads into it.
     func stands(in open: OpenRoadmap) -> Bool {
       switch self {
-      case .roadmaps, .gallery: true
+      case .roadmaps: true
       case .activity(let roadmap): open.listed.id.utf8.elementsEqual(roadmap.utf8)
       case .step(let step, _), .note(let step), .history(let step), .attach(let step): open.step(step) != nil
       case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
@@ -273,9 +272,9 @@ final class RoadmapModel {
   }
 
   // Where a gesture on a roadmap is made, as its event names it: the title menu, All Roadmaps, the room that holds no
-  // roadmap, or the public gallery's Open Your Copy.
+  // roadmap, or a Coach proposal's Review.
   enum Place: String {
-    case menu, list, empty, gallery, card
+    case menu, list, empty, card
   }
 
   // The steps of the person's other roadmaps whose pointer opens a roadmap or one under it, as the domain reads them
@@ -327,8 +326,6 @@ final class RoadmapModel {
       case deletedRoadmap(String?)
       // The copy a fork made, opened once it arrived, by how many steps it planted.
       case forked(steps: Int)
-      // A gallery row's fork that forked nothing, with no connection or for another reason.
-      case unforked(offline: Bool)
       // A subtask checked, by its words.
       case checked(ID<Subtask>, label: String)
       // A subtask or a link of a step's workspace deleted, by its words or its title.
@@ -503,7 +500,6 @@ final class RoadmapModel {
       case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
       case .attach: telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "page"])
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
-      case .gallery: telemetry.event("roadmap_gallery", properties: ["step": "open"])
       case .step(let step, let door):
         guard case .open(let open) = phase, let row = open.step(step) else { return }
         telemetry.event("roadmap_board_step_open", properties: ["surface": "document", "column": row.card.column.rawValue, "door": door.rawValue])

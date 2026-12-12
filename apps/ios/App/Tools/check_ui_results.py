@@ -14,7 +14,7 @@ EXPECTED_SKIPS = {
         "requires the isolated removal fixture",
     ("JournalIntegrationFlowTests", "testAPageBacksUpWaitsWhileTheServerIsAwayAndBacksUpWhenItAnswers"):
         "requires the verify skill's isolated backend",
-    ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromTheGallery"):
+    ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromItsLink"):
         "requires the verify skill's isolated backend",
     ("RoadmapCoachIntegrationFlowTests", "testAConversationBegunInABrowserOpensAndATurnRunsAgainstTheStack"):
         "requires tools/coach-e2e/room_stack.py",
@@ -25,7 +25,6 @@ EXPECTED_SKIPS = {
     **{(suite, case): "requires tools/roadmap-e2e/drive_stack.py" for suite, case in (
         ("RoadmapIntegrationFlowTests", "testASharedLinkOpensOnACoverInTheAppSignedOut"),
         ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicOnThePhoneOpensInABrowserSignedOut"),
-        ("RoadmapIntegrationFlowTests", "testAGalleryTheServerFailsReportsUnderItsNameAndTryAgainReadsIt"),
         ("RoadmapCoachIntegrationFlowTests", "testCoachsDirectWriteAndItsUndoEachReachABrowser"),
         ("RoadmapCoachIntegrationFlowTests", "testAProposalAppliedAwayFromTheServerLandsOnceThePhoneIsBack"),
         ("RoadmapCoachIntegrationFlowTests", "testASignedOutConversationJoinsTheAccountAtSignIn"),

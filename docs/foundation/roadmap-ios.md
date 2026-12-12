@@ -8,7 +8,7 @@ them.
 
 **Status:** Specified and in build; §13 lists what is not built yet, and the Roadmap on iOS
 roadmap tree records each landing. The owner approved it on 2026-11-17; what it says of
-plans, Export, Share, the gallery and Activity follows the boards and has not been before
+plans, Export, Share and Activity follows the boards and has not been before
 the owner. The iPhone app carries roadmap, journal and gym. Roadmap's design for it is
 [Roadmap · iOS](../design/ios/roadmap.md), with its boards in the Roadmap Figma file, every one
 approved by the owner on 2026-11-21 and 2026-11-23, but 01.7, set aside (R-13). The boards the room ships are
@@ -17,15 +17,14 @@ iOS roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the n
 
 **Scope:** How the Roadmap room is built in the iPhone app: where its code lives, what it reads and
 writes, links that open it, the Graph, nested roadmaps and guides, starting a roadmap from a
-plan, pasted steps, Export and Share, the public gallery and Activity, Coach in the room, and
-how it is tested.
+plan, pasted steps, Export and Share, Activity, Coach in the room, and how it is tested.
 
 **Out of scope:** What a person sees, which the design holds. Roadmap's records and rules, which
 [Roadmap on the sync engine](roadmap-on-the-engine.md) holds. Coach's abilities, records and turn,
 which [Roadmap Coach](roadmap-coach.md) holds. What the design leaves out, which its section 13
 lists: ceremonies, presence, editing on the canvas, keyboard shortcuts and iPad, widgets and App
 Intents, the reminder switch, the all-roadmaps export, a reader's
-Activity and the web demo.
+Activity and the web demo. The public gallery of other people's roadmaps, which stays on the web (R-16).
 
 **Depends on:**
 
@@ -40,8 +39,8 @@ Activity and the web demo.
   own and holds no rule of its own. (R-1)
 - **P-2 The phone's copy is the roadmap.** Every read and every change of a person's own roadmap is
   local; the network never fails a save, and the room works with no connection. The server is
-  for synchronization and for sharing: a public link, a shared roadmap's cover, the gallery and
-  Fork, whether a person shares or Coach does it for them (R-10).
+  for synchronization and for sharing: a public link, a shared roadmap's cover and Fork, whether a
+  person shares or Coach does it for them (R-10).
 - **P-3 One domain, held by vectors.** `RoadmapDomain` reproduces every shared vector the web's
   domain does. A rule changes as a vector first.
 - **P-4 The Graph draws the web's picture.** The seats, the captions, the curves and the framing
@@ -82,13 +81,10 @@ Activity and the web demo.
   reopen with no connection. The cover shows the owner's progress, read from the backend, and
   offers no Complete, no workspace and no Coach (Roadmap Coach R-15). A reader who wants a roadmap of their own forks it.
 - **Fork** is the server's, so it needs a connection and an account, and the copy arrives by sync.
-- **The public gallery** is the backend's list of public roadmaps, read a page at a time and shown
-  in the order the backend ranks it. It needs a connection and no account, and nothing of it is
-  kept on the phone. A row opens its roadmap in a cover, as its link does (§4), and is the
-  person's own where the list says `mine`. A row offers the person's copy where the phone holds
-  one: a roadmap of theirs that stands and whose `meta.forkedFrom` is the row's roadmap, the first
-  in their list's order, or the copy a fork made from the row has just answered. Otherwise it
-  offers Fork.
+- **The public gallery is the web's alone** (R-16). The iPhone shows a person's own roadmaps and
+  the roadmaps whose links are shared with them, and no list of other people's public roadmaps; a
+  gallery address opens in the browser (§4). A roadmap the person makes public in Share (§7.4) can appear
+  in the web's gallery.
 - **Writing.** Every gesture is an action of `RoadmapDomain`, run through the kit's runner into the
   engine. The room writes no record another way.
 - **Deletes are held** nine seconds with Undo, by the engine's hold. Roadmap's actions run with
@@ -110,31 +106,32 @@ Activity and the web demo.
   into has its own Activity. A reader has History and no Activity.
 
 - **INV-1.** The room reads no roadmap from the backend and sends no change to it except through
-  the sync engine. The exceptions are exactly the three requests below, all of them sharing, named as the backend's
+  the sync engine. The exceptions are exactly the two requests below, both of them sharing, named as the backend's
   [HTTP surface](../../backend/SPEC.md#http-surface) names them. Each carries the account's token
   where the phone is signed in. A plan, pasted steps and Export read and write the
   phone's copy alone, Activity and History read it alone, and Share's switch is a change through
-  the engine (§7.1 to §7.4). Whether the three move into synchronization is decided when links and
+  the engine (§7.1 to §7.4). Whether the two move into synchronization is decided when links and
   readers are built (R-12).
 
 | Request | Serves | Needs | Without it |
 |---|---|---|---|
 | `GET /v1/trees/{id}/progress` | the owner's progress on a cover, and what each subtree there has come to | a connection | as the cover (§4) |
-| `GET /v1/gallery` | the public gallery | a connection | it says the gallery cannot be reached and offers to try again |
-| `POST /v1/trees/{id}/fork` | Fork: on a cover, on a gallery row, and before attaching a roadmap the person can only read (§6) | a connection and an account | with no connection it says so and forks nothing; signed out it opens sign-in, and the fork runs when that closes signed in |
+| `POST /v1/trees/{id}/fork` | Fork: on a cover, and before attaching a roadmap the person can only read (§6) | a connection and an account | with no connection it says so and forks nothing; signed out it opens sign-in, and the fork runs when that closes signed in |
 
 - **What the room does not show.** Activity and History show no row for a step unlocking
-  (R-7). The gallery answers no author, so a row shows its roadmap's title and step count alone
-  (R-8). Share has two states, public and private (R-9), and no roadmap holds `unlisted`.
+  (R-7). Share has two states, public and private (R-9), and no roadmap holds `unlisted`.
 
 ## §4 Links
 
 Both of a roadmap's addresses open the app (R-4). The app claims exactly these, and nothing else of
-the site: the sign-in link, the web's other `#/app` pages and its gym and journal rooms stay the
-browser's.
+the site: the sign-in link, the web's other `#/app` pages, its gym and journal rooms and its public
+gallery stay the browser's. iOS takes the first component an address matches, so the gallery opened
+from a share page, whose address keeps the page's path (`/t/<id>#/browse`), is excluded before the
+share address is claimed; the gallery's own address, `/#/browse`, matches no component (R-16).
 
 ```json
 {"applinks": {"details": [{"appIDs": ["<team>.works.windmill.app"], "components": [
+  {"/": "/t/*", "#": "/browse*", "exclude": true},
   {"/": "/t/*"},
   {"/": "/", "#": "/app/t_*"}
 ]}]}}
@@ -315,13 +312,14 @@ step page and the step form, and a sheet for its answers.
 - **The picture** runs the fixtures of §5.
 - **CI.** The iPhone's workflow runs when roadmap's contract, the address cases or the layout
   fixtures change. The room's UI tests join the lanes `apps/ios/App/Tools/ci_lanes.py` names: their smoke methods on a pull request and on main, every class nightly, where the cases that need the drive's stack skip.
-- **The room** has unit tests on its models, among them the gallery's pages, and the opt-in captures every room has, compared with the boards.
+- **The room** has unit tests on its models, and the opt-in captures every room has, compared with the boards.
 - **End to end**, on the simulator against a local stack: a roadmap made signed out and joined at
   sign-in; one edited in a browser and on the phone at once; one edited offline against a delete
   made elsewhere; a delete held while the app goes to the background; a shared link opened signed
   out; a plan pasted into New Roadmap and planted; steps pasted into
   a roadmap and taken back by Undo; a roadmap made public on the phone and opened by its link in
-  a browser signed out; the gallery read, a row forked and the copy opened; Activity showing a
+  a browser signed out; a roadmap made public and exported on the phone, then forked by another
+  account from its copied link in Attach a Roadmap, the copy attached to that account's step; Activity showing a
   change made in a browser once it has synced; Coach making a direct write and its Undo, applying a proposal
   offline, and a signed-out conversation joined at sign-in.
 - **On a device**, links from Messages and Safari open the app, the budget of §5 is measured, and
@@ -342,12 +340,11 @@ step page and the step form, and a sheet for its answers.
   by its door (blank, a copied plan, a file), with its step count as a bucket; a plan read back, by its source, and cleared; Paste Steps
   read back, added with the count as a bucket, cancelled and undone; Share opened, its switch
   turned on and off, the link shared and copied, and sign-in opened from it; a roadmap exported,
-  and whether the file was saved; the gallery opened and each page read, with what the read came
-  to (available, empty, failed), a retry, a row opened, a fork from a row and a copy opened; Activity
-  opened, with what its read came to (loaded, empty), and a row opened.
+  and whether the file was saved; Activity opened, with what its read came to (loaded, empty), and
+  a row opened.
 - Coach's events are [Roadmap Coach](roadmap-coach.md) §13's, emitted on the iPhone as on the web.
 - **Sentry**, under static names, at the room's boundaries: the owner's
-  progress, the gallery and a fork that failed for a reason other than no connection, and an
+  progress and a fork that failed for a reason other than no connection, and an
   answer of theirs the room cannot read; a shared roadmap that could not be subscribed for a
   reason other than access; a view the room depends on that failed to read; an action whose
   commit failed; a creation from a plan that failed where no limit refused it, and
@@ -385,8 +382,7 @@ makes it false.
   the roadmaps above it, and writes the guide from one draft; its *Share* raises the Share sheet's one switch over a
   root, which hands out the share address while the roadmap is public (§7.4), and its *Export*, and that of a roadmap
   gone into, hands the system's exporter the roadmap as the plan grammar writes the phone's copy (`PlanFile(_:in:)`,
-  §7.3); All Roadmaps pushes *Planted in Public*, the public gallery read a page at a time, whose rows open as their
-  links do and offer *Listed by you*, the person's copy or Fork (§3). The foot's + held offers Paste Steps (§7.2). The shell's sign-in question names the roadmaps
+  §7.3). The foot's + held offers Paste Steps (§7.2). The shell's sign-in question names the roadmaps
   made signed out and its sign-out question counts roadmap's unconfirmed changes; neither names Coach's conversations.
   An Undo that brings
   nothing back says so in the band. The bar's subtitle joins *Offline* to the progress while Windmill cannot be reached,
@@ -445,11 +441,12 @@ makes it false.
 | R-5 | Where a form commits | In the toolbar, as every other form. (2026-11-17) |
 | R-6 | Renaming and deleting a roadmap, and managing kinds, on the iPhone | All are in the first version: rename and delete a roadmap, and add, rename, recolour and remove a kind. Each is drawn as a proposal and approved first. (2026-11-17) |
 | R-7 | Unlocked rows in Activity and History | Not shown in the first version; the boards are redrawn without them. (2026-11-21) |
-| R-8 | The author on a gallery row | A row shows its roadmap's title and step count alone; no name of a person is made public. (2026-11-21) |
+| R-8 | The author on a gallery row | A row shows its roadmap's title and step count alone; no name of a person is made public. The iPhone carries no gallery (R-16). (2026-11-21) |
 | R-9 | A roadmap whose visibility is `unlisted` | Every such roadmap is moved to private, and Share has two states, public and private. (2026-11-21) |
 | R-10 | What the server is for | Synchronization and sharing, whether a person shares or Coach does it for them. Every read and change of a person's own roadmap, and every other ability of Coach, works on the device's copy. (2026-11-21) |
 | R-11 | Where Activity and History come from | The device's copy, by a read of the domain; no request to the backend. (2026-11-21) |
-| R-12 | Whether sharing's requests move into synchronization | Decided when links and readers are built; until then the gallery, Fork and the owner's progress on a cover stay requests. (2026-11-21) |
+| R-12 | Whether sharing's requests move into synchronization | Decided when links and readers are built; until then Fork and the owner's progress on a cover stay requests. (2026-11-21) |
 | R-13 | Quests on the iPhone | Not offered: New Roadmap starts a roadmap blank, from a copied plan or from a file. Quests return with a design of their own. (2026-11-23) |
 | R-14 | Which time Activity, History and the Board's Done order show | When the person did it: a step's birth and a mark's device time, the server's receipt only where the copy holds none, on the iPhone and on the web alike. (2026-11-23) |
 | R-15 | Whether steps pasted into a roadmap carry the plan's done marks | They do: a step the plan marks done (`- [x]`) arrives done, as when a new roadmap is planted from the same plan, so the read-back's count of steps already done is true, and Undo takes the paste back whole, marks included. On the web and the iPhone alike. (2026-11-24) |
+| R-16 | Other people's roadmaps on the iPhone | The first release keeps to a person's own roadmaps and the links shared with them; the public gallery of other people's roadmaps stays on the web. App Review guideline 1.2 asks an app that shows content people publish to offer a way to report it, to block a person who abuses it and to act on reports, which no surface has; the app record's 9+ age rating rests on this. (owner, 2026-12-12) |
