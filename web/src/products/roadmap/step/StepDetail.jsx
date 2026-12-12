@@ -759,12 +759,24 @@ function StepMenu({ items, phone, confirm, control }) {
 }
 
 // What the steps elsewhere that open a step's subtree will show once it goes: they are not removed, so the line is neutral.
+// It names the subtrees where a step it counts opens one under it, as the switcher's cost line does.
 function notFoundLine(cost) {
   const shown = formatCount(cost.steps);
-  if (cost.form === 'one') return t('roadmap.step.deleteOpenersOne', { count: cost.steps, shown, tree: cost.tree });
-  if (cost.form === 'two') return t('roadmap.step.deleteOpenersTwo', { count: cost.steps, shown, first: cost.first, second: cost.second });
-  if (cost.form === 'more') return t('roadmap.step.deleteOpenersMore', { count: cost.steps, shown, first: cost.first, second: cost.second, more: cost.more });
-  return t('roadmap.step.deleteOpenersUnnamed', { count: cost.steps, shown, trees: cost.trees });
+  const { first, second } = cost;
+  if (cost.form === 'one') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesOne', { count: cost.steps, shown, tree: cost.tree })
+      : t('roadmap.step.deleteOpenersOne', { count: cost.steps, shown, tree: cost.tree });
+  }
+  if (cost.form === 'two') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesTwo', { count: cost.steps, shown, first, second })
+      : t('roadmap.step.deleteOpenersTwo', { count: cost.steps, shown, first, second });
+  }
+  if (cost.form === 'more') {
+    return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesMore', { count: cost.steps, shown, first, second, more: cost.more })
+      : t('roadmap.step.deleteOpenersMore', { count: cost.steps, shown, first, second, more: cost.more });
+  }
+  return cost.subtrees ? t('roadmap.step.deleteOpenersSubtreesUnnamed', { count: cost.steps, shown, trees: cost.trees })
+    : t('roadmap.step.deleteOpenersUnnamed', { count: cost.steps, shown, trees: cost.trees });
 }
 
 // Delete's question: anchored to ⋯ from 744px, a bottom sheet over a scrim on a phone, where Cancel is the widest target
