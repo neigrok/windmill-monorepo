@@ -1,9 +1,7 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-12-12: the take's state beside the thumb with no state
-word, a tap, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22). Not built
-yet: the iPhone runs the design of 2026-12-05, which 03.11P–03.19P draw in
-[03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850).
+Status: approved by the owner on 2026-12-12, and the iPhone runs it: the take's state beside the thumb with no state
+word, a tap, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22).
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 

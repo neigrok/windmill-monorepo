@@ -19,7 +19,8 @@ room draws the rail's Talk and Stop, the Talk line and the band from the web's d
 `POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
-opening at the press (R-22); neither is built yet (§12). The build order lives in the Journal Talk
+opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone runs both; the web's
+screens do not yet (§12). The build order lives in the Journal Talk
 roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
 **Scope:** Talk as live speech to text: a person speaks and the words appear on today's page while
@@ -526,9 +527,10 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
   `iphone-talk-never-writes-over-an-unsynced-page`).
 
-- Neither the iPhone nor the web takes a hold or a lock (D-6, R-21) or opens quick (D-7, R-22). Both
-  are drawn in the Journal file's "Talk you can see" boards, approved by the owner on 2026-12-12
-  (roadmap node `talk-redesign-clear-start`).
+- The web takes no hold or lock (D-6, R-21) and opens no press quick (D-7, R-22): its journal domain
+  steps a quick open, and its driver and screens do not yet. The iPhone runs both, as the Journal
+  file's "Talk you can see" boards draw them, approved by the owner on 2026-12-12 (roadmap node
+  `talk-redesign-clear-start`).
 
 ## §13 Rulings
 

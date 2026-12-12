@@ -564,6 +564,8 @@ extension Contract {
     #expect(!rig.access.opensQuick(), "a first press opens slow")
     #expect(try await press(rig) == Outcome(answer: nil))
     #expect(rig.access.opensQuick())
+    let kept = try #require(rig.access.preferences.dictionary(forKey: TalkAccess.Standing.key))
+    #expect(Set(kept.keys) == ["account", "quick"], "the standing keeps an account and one flag, no amount, date or code")
     rig.microphone.permission = .refused
     #expect(!rig.access.opensQuick(), "the microphone no longer allowed")
     rig.microphone.permission = .granted

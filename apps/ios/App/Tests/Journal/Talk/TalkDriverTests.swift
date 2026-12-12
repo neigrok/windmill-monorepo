@@ -1499,7 +1499,7 @@ extension Contract {
     try await rig.fed { rig.driver.undo() }
     #expect(rig.driver.ended?.started == true && rig.driver.undone == true && rig.driver.refusal == .busy)
     #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1),
-                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before", open: "quick"),
+                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before"),
                                   .event("journal_talk_undone", ["outcome": "removed"])])
   }
 

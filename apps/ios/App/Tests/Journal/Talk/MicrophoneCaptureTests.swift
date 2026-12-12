@@ -320,6 +320,8 @@ nonisolated final class CaptureReports: Telemetry {
 
   // INV-1 and INV-4: Talk's capture, its check, the subscription read it makes, the driver of a take, the room's parts and
   // words, and the service a test or a board plays write nothing to storage and log nothing; a frame is handed on and gone.
+  // The one thing kept is D-7's standing, which the check keeps in the app's preferences and the driver's factory hands it:
+  // an account and whether its next press opens quick.
   @Test func talksCaptureWritesAndLogsNothing() throws {
     let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent().appending(path: "Sources")
@@ -327,14 +329,16 @@ nonisolated final class CaptureReports: Telemetry {
       .filter { $0.pathExtension == "swift" } + [sources.appending(path: "Subscription.swift")]
     let forbidden = ["print(", "debugPrint(", "dump(", "NSLog", "os_log", "Logger", "FileManager", "FileHandle", "write(to", "UserDefaults",
                      "AVAudioFile", "AVAudioRecorder", "URLCache", "Keychain", "SentrySDK"]
+    let standing = ["TalkAccess.swift", "TalkDriver.swift"]
     var found: [String] = []
     for file in files {
       let text = try String(contentsOf: file, encoding: .utf8)
       found += forbidden.filter(text.contains).map { "\(file.lastPathComponent): \($0)" }
     }
+    found.removeAll { entry in standing.contains { entry == "\($0): UserDefaults" } }
     #expect(Set(files.map(\.lastPathComponent)) == ["AudioFrame.swift", "MicrophoneCapture.swift", "SystemMicrophone.swift", "TalkAccess.swift",
-                                                     "TalkDriver.swift", "PlayedTalkService.swift", "TalkFixture.swift", "TalkViews.swift",
-                                                     "TalkWords.swift", "Subscription.swift"])
+                                                     "TalkDriver.swift", "PlayedTalkService.swift", "TalkFixture.swift", "TalkPress.swift",
+                                                     "TalkViews.swift", "TalkWords.swift", "Subscription.swift"])
     #expect(found == [])
   }
 }

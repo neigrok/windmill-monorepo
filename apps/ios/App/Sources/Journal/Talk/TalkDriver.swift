@@ -303,7 +303,7 @@ import WindmillPlatform
       seat = access.session().map { Agent.Seat(kind: .bound, key: $0.account) }
       refusal = nil
       guard feed(.listen) != nil else {
-        refuse(.busy, quick: true)
+        refuse(.busy)
         return Task {}
       }
       undone = nil
@@ -322,9 +322,9 @@ import WindmillPlatform
         if refused != .signedOut { feel(.refused) }
         return
       }
-      guard let session = access.session() else { return refuse(.signedOut, quick: false) }
+      guard let session = access.session() else { return refuse(.signedOut) }
       seat = Agent.Seat(kind: .bound, key: session.account)
-      guard feed(.press) != nil else { return refuse(.busy, quick: false) }
+      guard feed(.press) != nil else { return refuse(.busy) }
       undone = nil
       if running { room?.takeBegan() }
     }
@@ -579,10 +579,11 @@ import WindmillPlatform
     if refused == nil, running { room?.takeBegan() }
   }
 
-  // A press that opened no take, for a reason of the driver's own, told and felt as a refusal at the press.
-  private func refuse(_ refused: TalkRefusal, quick: Bool) {
+  // A press that opened no take, for a reason of the driver's own, told and felt as a refusal at the press: its microphone
+  // never opened.
+  private func refuse(_ refused: TalkRefusal) {
     refusal = refused
-    access.telemetry.refused(refused, phase: .before, code: nil, quick: quick)
+    access.telemetry.refused(refused, phase: .before, code: nil, quick: false)
     feel(.refused)
   }
 
