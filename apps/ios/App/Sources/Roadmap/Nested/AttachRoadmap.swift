@@ -6,15 +6,17 @@ import RoadmapDomain
 import SyncCore
 import SyncEngine
 
-// Attach a Roadmap (Roadmap · iOS 07.6 to 07.7b, 07.12a, 07.12b), pushed from a step's page, by its … menu, its Roadmap
-// row's Change Roadmap, or Choose Roadmap where its roadmap cannot be found, and from the step form's Roadmap row: the
-// person's own roadmaps, found by name in the bar's drawer, the one the step opens checked and the one it stands in
-// dimmed, since a step opens only another roadmap. A choice on the page is written at once and pops, with Undo in the
-// band, and one the room refuses says why under the list; in the form it sets the draft, which the form's save writes.
-// None, first where the step opens one, makes it ordinary again, and its footer says what stays. A copied link can be
-// pasted: to one of the person's roadmaps or a subtree of one it chooses that one, and to the roadmap the step stands in
-// it is refused in that row's words; to one they can only read, that roadmap stands above theirs, to be forked first,
-// which needs a connection and an account; to none they can read, it says so where it was pasted.
+// Attach a Roadmap (Roadmap · iOS 07.6 to 07.7b, 07.12a, 07.12b, 14.1 to 14.4), pushed from a step's page, by its … menu,
+// its Roadmap row's Change Roadmap, or Choose Roadmap where its roadmap cannot be found, and from the step form's Roadmap
+// row: the person's own roadmaps, each holding the roadmaps under it in a disclosure of its own, found by name at every
+// depth in the bar's drawer, the one the step opens checked, and every one a step here would close a loop with dimmed and
+// saying why, its disclosure still open to the roadmaps under it. A choice on the page is written at once and pops, with
+// Undo in the band, and one the room refuses says why under the list; in the form it sets the draft, which the form's save
+// writes. None, first where the step opens one, makes it ordinary again, and its footer says what stays. A copied link can
+// be pasted: to one of the person's roadmaps it chooses that one, and to one that would close a loop it chooses nothing,
+// discloses that roadmap's row and says why where it was pasted; to one they can only read, that roadmap stands above
+// theirs, to be forked first, which needs a connection and an account; to none they can read, it says so where it was
+// pasted.
 struct AttachRoadmap: View {
   let roadmap: RoadmapModel
   let step: String
@@ -26,13 +28,20 @@ struct AttachRoadmap: View {
   @State private var pasted: PastedRoadmap?
   // Why the last choice or paste came to nothing, said under the list.
   @State private var refused: String?
+  // The roadmaps whose disclosure stands open while nothing is sought: at first those above the roadmap the step opens, so
+  // its check shows.
+  @State var opened: Set<[UInt8]> = []
+
+  init(roadmap: RoadmapModel, step: String, draft: StepDraft? = nil) {
+    (self.roadmap, self.step, self.draft) = (roadmap, step, draft)
+    _opened = State(initialValue: Set((current.map(choices.above) ?? []).map { Array($0.utf8) }))
+  }
 
   var body: some View {
-    let rows = roadmap.root.roadmaps
+    let ids = roadmap.root.roadmaps.map(\.id)
+    let choices = self.choices
     let sought = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-    let found = rows.filter { sought.isEmpty || ($0.title ?? "").lowercased().contains(sought) }
-    let living = roadmap.shown?.listed.id
-    let others = rows.contains { $0.id != living }
+    let others = choices.all.contains { !$0.id.utf8.elementsEqual(from.utf8) }
     return List {
       if let current, sought.isEmpty {
         Section {
@@ -64,7 +73,9 @@ struct AttachRoadmap: View {
         }.listRowBackground(RoadmapPalette.card)
       }
       Section {
-        ForEach(found, id: \.id) { listed in row(listed, living: listed.id == living) }
+        ForEach(choices.found(sought)) { choice in
+          ChoiceRow(choice: choice, current: current, opened: sought.isEmpty ? $opened : nil, choose: choose)
+        }
       } header: {
         StepSectionHeader(title: "Your Roadmaps")
       } footer: {
@@ -90,32 +101,21 @@ struct AttachRoadmap: View {
         if draft != nil { roadmap.telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "form"]) }
       }
       .onDisappear { pasted?.letGo() }
-      .onChange(of: rows.map(\.id)) { _, ids in pasted?.listed(ids) }
+      .onChange(of: ids) { _, ids in pasted?.listed(ids) }
   }
+
+  // The roadmap the step stands in, which every loop is read from.
+  var from: String { roadmap.shown?.listed.id ?? "" }
+
+  // The person's roadmaps as the phone's copy last read them, each marked where a step of this roadmap would close a loop
+  // with it.
+  var choices: Choices { Choices(roadmap.account.openable(from: from), from: from) }
 
   // The roadmap the step opens now, by the draft where the form holds one; a subtree the step owns is none of these.
   var current: String? {
     if let draft { return draft.roadmap }
     guard let opening = roadmap.shown?.step(step)?.opening, !opening.owned else { return nil }
     return opening.tree
-  }
-
-  // A row of the person's own: its name over its progress, checked where the step opens it. The roadmap the step stands in
-  // is dimmed and says so.
-  func row(_ listed: ListedRoadmap, living: Bool) -> some View {
-    Button { choose(listed.id) } label: {
-      HStack(spacing: 12) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(listed.name).foregroundStyle(living ? RoadmapPalette.inkFaint : RoadmapPalette.ink)
-          if let counts = listed.counts { Text(counts.progress).font(.footnote).foregroundStyle(living ? RoadmapPalette.inkFaint : RoadmapPalette.inkDim) }
-        }.frame(maxWidth: .infinity, alignment: .leading)
-        if living { Text("This roadmap").font(.footnote).foregroundStyle(RoadmapPalette.inkFaint) }
-        if listed.id == current { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(RoadmapPalette.accent).accessibilityHidden(true) }
-      }.contentShape(Rectangle())
-    }.buttonStyle(.plain).disabled(living)
-      .listRowInsets(EdgeInsets(top: 11, leading: RoomSpace.inset, bottom: 11, trailing: RoomSpace.inset))
-      .accessibilityElement(children: .combine).accessibilityAddTraits(listed.id == current ? .isSelected : [])
-      .accessibilityIdentifier("roadmap-attach-row")
   }
 
   // A roadmap chosen: the draft takes it, or the step opens it at once; either pops. The one it opens already pops alone,
@@ -146,23 +146,148 @@ struct AttachRoadmap: View {
     dismiss()
   }
 
-  // A link pasted: one to the person's own roadmap or a subtree of one chooses it, but the roadmap the step stands in,
-  // which the list dims, is refused; any other is read through the engine, and a link that names no roadmap is refused
-  // where it was pasted.
+  // A link pasted: one to a roadmap of the person's list, or one under it, chooses it, but one a step here would close a
+  // loop with chooses nothing: the list clears its words, discloses that roadmap's row under the roadmaps above it, and says
+  // why under the paste. Any other link is read through the engine, and one that names no roadmap is refused where it was
+  // pasted.
   func paste(_ url: URL?) {
     let tree = url.flatMap { ClaimedLink($0, on: roadmap.root.links?.sources.site).address?.tree }
     pasted?.letGo()
     (pasted, refused) = (nil, nil)
-    guard let tree, roadmap.root.ownRoot(of: tree) != nil else {
+    let choices = self.choices
+    guard let tree, let found = choices.all.first(where: { $0.id.utf8.elementsEqual(tree.utf8) }) else {
       pasted = PastedRoadmap(tree, room: roadmap.root)
       return
     }
     roadmap.telemetry.event("roadmap_tree_attach", properties: ["step": "paste", "outcome": "own"])
-    guard tree != roadmap.shown?.listed.id else {
-      refused = String(localized: "This roadmap")
-      return
+    guard let loop = found.loop else { return choose(tree) }
+    query = ""
+    opened.formUnion(choices.above(tree).map { Array($0.utf8) })
+    refused = loop.words
+  }
+}
+
+extension AttachRoadmap {
+  // The person's roadmaps a step may open as the list shows them (14.1 to 14.4), from the domain's read of them
+  // (`RoadmapAccount.openable`): each top-level roadmap in the list's order, each holding the roadmaps under it, and each a
+  // pointer from the roadmap the step stands in would close a loop with saying why.
+  struct Choices {
+    // Why a roadmap cannot be chosen, nearest first: it is the roadmap the step stands in, it holds that roadmap, or it
+    // opens it.
+    enum Loop {
+      case this, holds, opens
+
+      var words: String {
+        switch self {
+        case .this: String(localized: "This roadmap")
+        case .holds: String(localized: "Holds this roadmap", comment: "Attach a Roadmap: a roadmap the step's own roadmap stands under, which it cannot open")
+        case .opens: String(localized: "Opens this roadmap", comment: "Attach a Roadmap: a roadmap that leads to the step's own roadmap, which it cannot open")
+        }
+      }
     }
-    choose(tree)
+
+    // One roadmap of the list: its name over how far it is, why it cannot be chosen, and the roadmaps under it.
+    struct Choice: Identifiable {
+      let id: String
+      let name: String
+      let progress: String?
+      let loop: Loop?
+      let under: [Choice]
+    }
+
+    // The top-level roadmaps, and every roadmap the list holds in its order.
+    let roots: [Choice]
+    let all: [Choice]
+
+    init(_ rows: [OpenableRoadmap], from: String) {
+      let parents = Dictionary(rows.compactMap { row in row.parent.map { (Array(row.id.utf8), $0.tree) } }) { first, _ in first }
+      let holders = Set(sequence(first: from) { parents[Array($0.utf8)] }.dropFirst().map { Array($0.utf8) })
+      let children = Dictionary(grouping: rows.filter { $0.parent != nil }) { Array($0.parent!.tree.utf8) }
+      func choice(_ row: OpenableRoadmap) -> Choice {
+        let loop: Loop? = if !row.loops { nil } else if row.id.utf8.elementsEqual(from.utf8) { .this }
+          else if holders.contains(Array(row.id.utf8)) { .holds } else { .opens }
+        return Choice(id: row.id, name: ListedRoadmap.name(of: row.title), progress: row.counts?.progress, loop: loop,
+                      under: (children[Array(row.id.utf8)] ?? []).map(choice))
+      }
+      func every(_ choices: [Choice]) -> [Choice] { choices.flatMap { [$0] + every($0.under) } }
+      roots = rows.filter { $0.parent == nil }.map(choice)
+      all = every(roots)
+    }
+
+    // Find (14.3): the roadmaps whose name holds the words, at every depth, each under the roadmaps above it and none of the
+    // roadmaps under it that do not; a roadmap with no match in it or under it leaves. All of them where nothing is sought.
+    func found(_ words: String) -> [Choice] {
+      guard !words.isEmpty else { return roots }
+      func kept(_ choice: Choice) -> Choice? {
+        let under = choice.under.compactMap(kept)
+        guard !under.isEmpty || choice.name.lowercased().contains(words) else { return nil }
+        return Choice(id: choice.id, name: choice.name, progress: choice.progress, loop: choice.loop, under: under)
+      }
+      return roots.compactMap(kept)
+    }
+
+    // The roadmaps a roadmap of the list stands under, its top-level one first.
+    func above(_ id: String) -> [String] {
+      func way(_ choices: [Choice]) -> [String]? {
+        for choice in choices {
+          if choice.id.utf8.elementsEqual(id.utf8) { return [] }
+          if let below = way(choice.under) { return [choice.id] + below }
+        }
+        return nil
+      }
+      return way(roots) ?? []
+    }
+  }
+
+  // A roadmap's row (14.1, 14.2, 14.4): its name chooses it, and where roadmaps stand under it, the system's disclosure
+  // holds them, indented under it, its chevron at the row's end. A roadmap that would close a loop is dimmed and says why,
+  // its name choosing nothing, while its chevron still discloses the roadmaps under it. `opened` is none while words are
+  // sought, and every row that holds a match stands disclosed.
+  struct ChoiceRow: View {
+    let choice: Choices.Choice
+    let current: String?
+    let opened: Binding<Set<[UInt8]>>?
+    let choose: (String) -> Void
+
+    var body: some View {
+      if choice.under.isEmpty {
+        label
+      } else {
+        DisclosureGroup(isExpanded: expanded) {
+          ForEach(choice.under) { ChoiceRow(choice: $0, current: current, opened: opened, choose: choose) }
+        } label: {
+          label
+        }.listRowInsets(insets)
+      }
+    }
+
+    // A row's margins, a roadmap holding others as one holding none.
+    var insets: EdgeInsets { EdgeInsets(top: 11, leading: RoomSpace.inset, bottom: 11, trailing: RoomSpace.inset) }
+
+    var expanded: Binding<Bool> {
+      guard let opened else { return .constant(true) }
+      let id = Array(choice.id.utf8)
+      return Binding(get: { opened.wrappedValue.contains(id) }, set: { open in
+        if open { opened.wrappedValue.insert(id) } else { opened.wrappedValue.remove(id) }
+      })
+    }
+
+    var label: some View {
+      let dimmed = choice.loop != nil
+      let checked = current.map { $0.utf8.elementsEqual(choice.id.utf8) } ?? false
+      return Button { choose(choice.id) } label: {
+        HStack(spacing: 12) {
+          VStack(alignment: .leading, spacing: 2) {
+            Text(choice.name).foregroundStyle(dimmed ? RoadmapPalette.inkFaint : RoadmapPalette.ink)
+            if let progress = choice.progress { Text(progress).font(.footnote).foregroundStyle(dimmed ? RoadmapPalette.inkFaint : RoadmapPalette.inkDim) }
+          }.frame(maxWidth: .infinity, alignment: .leading)
+          if let loop = choice.loop { Text(loop.words).font(.footnote).foregroundStyle(RoadmapPalette.inkFaint) }
+          if checked { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(RoadmapPalette.accent).accessibilityHidden(true) }
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).disabled(dimmed).listRowInsets(insets)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(checked ? .isSelected : [])
+        .accessibilityIdentifier("roadmap-attach-row")
+    }
   }
 }
 

@@ -8,7 +8,8 @@ import SyncCore
 // each with Undo. Going into a roadmap and back is the room stack's (`RoomStack.swift`).
 extension RoadmapModel {
   // The roadmap a step opens as the room shows it: which roadmap, whether the step owns it as its subtree, the one of the
-  // web's faces (`Opening.face`) the domain's read of it comes to, its name and how many of its steps are done.
+  // web's faces (`Opening.face`) the domain's read of it comes to, its name, where a subtree a pointer opens lives, and how
+  // many of its steps are done.
   struct Opened: Equatable {
     // A roadmap on its way, done, with no step, leading back to the roadmap it is opened from, one that cannot be found
     // (deleted, never on this phone, or not the person's), or one this phone has not read yet.
@@ -21,18 +22,29 @@ extension RoadmapModel {
     let face: Face
     // A subtree is named by its step; a roadmap by its title, none where it is not read or cannot be found.
     let title: String?
+    // The name of the roadmap a subtree a pointer opens stands in, its home (14.5, 14.6); none for a root, or for the
+    // subtree a step owns, which stands in the roadmap the step does.
+    let home: String?
+    // Another of the person's roadmaps carries its name, so the pill names its home too (14.5, 14.8).
+    let namesake: Bool
     let done: Int
     let total: Int
 
     // What the domain reads the step's opening to come to. A roadmap counted, read or told, shows how far it is; a subtree
-    // nothing is known of yet is unread, and so is a roadmap the phone has yet to read; any other is missing.
-    init(_ read: OpeningRead, in account: RoadmapAccount, of step: RoadmapDomain.Step) {
+    // nothing is known of yet is unread, and so is a roadmap the phone has yet to read, or holds under a roadmap it has yet
+    // to read; one hidden, or one the phone holds no copy of, is missing. `shared` are the names two or more of the
+    // person's roadmaps carry.
+    init(_ read: OpeningRead, in account: RoadmapAccount, of step: RoadmapDomain.Step, shared: Set<String>) {
       tree = read.opening.tree
       owned = read.opening.kind == .subtree
-      title = owned ? step.label : account.location(of: read.opening.tree).title
+      let located = account.location(of: read.opening.tree)
+      title = owned ? step.label : located.title
+      home = owned ? nil : located.place.flatMap { $0.parent == nil ? nil : ListedRoadmap.name(of: $0.path.last?.title) }
+      namesake = !owned && shared.contains(located.title ?? "")
       (done, total) = (read.counts?.done ?? 0, read.counts?.total ?? 0)
+      let held = account.trees.contains { $0.id.utf8.elementsEqual(read.opening.tree.utf8) }
       face = if read.opening.status == .dangling { .missing }
-        else if read.counts == nil { owned || read.opening.status == .unread ? .unread : .missing }
+        else if read.counts == nil { owned || held ? .unread : .missing }
         else if read.complete { .complete }
         else if read.loop { .loop }
         else if total == 0 { .empty }
@@ -52,11 +64,17 @@ extension RoadmapModel {
       return owned ? RoadmapModel.Row.name(of: title ?? "") : title.map { ListedRoadmap.name(of: $0) } ?? ""
     }
 
-    // The Board row's pill (07.1, 07.5d): the roadmap's name and its count, or the one thing in its way.
+    // The Board row's pill (07.1, 07.5d, 14.5): the roadmap's name and its count, after its home where another of the
+    // person's roadmaps carries its name, or the one thing in its way.
     var pill: String? {
       switch face {
       case .open, .complete:
-        String(localized: "\(name) · \(done) of \(total)", locale: .app, comment: "A Board row's pill: the roadmap a step opens, and how many of its steps are done, of how many")
+        if namesake, let home {
+          String(localized: "\(home) › \(name) · \(done) of \(total)", locale: .app,
+                 comment: "A Board row's pill: the roadmap a subtree stands in, the subtree a step opens, and how many of its steps are done, of how many")
+        } else {
+          String(localized: "\(name) · \(done) of \(total)", locale: .app, comment: "A Board row's pill: the roadmap a step opens, and how many of its steps are done, of how many")
+        }
       case .empty: String(localized: "\(name) · No steps", comment: "A Board row's pill: the roadmap a step opens, which has no steps")
       case .loop: String(localized: "Loops back", comment: "The roadmap a step opens leads back to the roadmap the step stands in")
       case .missing: name
@@ -82,10 +100,17 @@ extension RoadmapModel {
       }
     }
 
-    // The step page's Roadmap row, under the roadmap's name (07.2, 07.5a to 07.5c, 07.11).
+    // The step page's Roadmap row, under the roadmap's name (07.2, 07.5a to 07.5c, 07.11), after the home of a subtree a
+    // pointer opens (14.6).
     var progress: String? {
       switch face {
-      case .open, .complete: Counts(done: done, total: total).progress
+      case .open, .complete:
+        if let home {
+          String(localized: "In \(home) · \(done) of \(total) done", locale: .app,
+                 comment: "The step page's Roadmap row: the roadmap the subtree the step opens stands in, and how many of its steps are done, of how many")
+        } else {
+          Counts(done: done, total: total).progress
+        }
       case .empty: owned ? String(localized: "No steps yet") : String(localized: "No steps", comment: "The roadmap a step opens has no steps")
       case .loop:
         String(localized: "\(done) of \(total) done · Loops back", locale: .app,
@@ -181,6 +206,11 @@ extension RoadmapModel {
     return roadmaps.contains { $0.id.utf8.elementsEqual(root.utf8) } ? root : nil
   }
 
+  // What a roadmap a step is pointed at is, as `roadmap_tree_attach` tells it (C-9): a top-level one, or a subtree.
+  func target(of roadmap: String) -> String {
+    account.location(of: roadmap).place?.parent == nil ? "root" : "subtree"
+  }
+
   // Attach a Roadmap or Change Roadmap (07.6, 07.6c, 07.8): the step opens the roadmap chosen, in the person's overlay, with
   // Undo for six seconds. A Done mark on the step is set aside, not lost. Answers what the write came to.
   @discardableResult
@@ -190,7 +220,8 @@ extension RoadmapModel {
     let written = write(PointStep.set(tree: open.id, step: ID(RecordID(row.id)), opens: ID(RecordID(roadmap))), as: "pointer")
     guard let receipt = written.committed?.receipt else { return written }
     let marked = open.tree.mark(on: row.id)?.isComplete == true
-    telemetry.event("roadmap_tree_attach", properties: ["step": changing ? "change" : "attach", "mark": marked ? "kept" : "none"])
+    telemetry.event("roadmap_tree_attach", properties: ["step": changing ? "change" : "attach", "mark": marked ? "kept" : "none",
+                                                        "target": target(of: roadmap)])
     show(Band(.attached, of: receipt, act: .step(changing ? "change" : "attach")))
     return written
   }

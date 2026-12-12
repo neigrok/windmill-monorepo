@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Testing
 import DomainKit
 import RoadmapDomain
@@ -190,7 +191,7 @@ import Synchronization
     model.path = [.step(learn.id, by: .card)]
     model.goIn(learn, by: .foot)
     let inside = try #require(model.inside)
-    #expect(model.path == [.step(learn.id, by: .card), .roadmap(sail.tree.description, by: .foot)])
+    #expect(model.path == [.step(learn.id, by: .card), .roadmap(sail.tree.description, through: learn.id, by: .foot)])
     #expect(inside.depth == 1 && inside.owns && inside.outside === model && inside.links == nil)
     #expect(inside.shown?.listed.title == "Learn to sail" && inside.shown?.board.overall.done == 3)
 
@@ -198,7 +199,7 @@ import Synchronization
     let wind = try row("Read the wind", in: inside).id
     inside.path = [.step(wind, by: .card)]
     #expect(model.stack == [RoadmapModel.Stacked(depth: 0, visit: .step(learn.id, by: .card)),
-                            RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, by: .foot)),
+                            RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, through: learn.id, by: .foot)),
                             RoadmapModel.Stacked(depth: 1, visit: .step(wind, by: .card))])
     #expect(model.room(at: 1) === inside && model.room(at: 2) == nil)
 
@@ -364,9 +365,9 @@ import Synchronization
     let learn = try row("Learn to sail", in: model).id, wind = try row("Read the wind", in: inside).id
     let order = try row("Order at a café", in: deepest).id
     let stack = [RoadmapModel.Stacked(depth: 0, visit: .step(learn, by: .card)),
-                 RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, through: learn, by: .foot)),
                  RoadmapModel.Stacked(depth: 1, visit: .step(wind, by: .card)),
-                 RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, by: .foot)),
+                 RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, through: wind, by: .foot)),
                  RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card)),
                  RoadmapModel.Stacked(depth: 2, visit: .note(of: order))]
     let stands = { (room: RoadmapModel) -> Bool in
@@ -551,8 +552,8 @@ import Synchronization
     model.undo()
     await settle(model, on: engine) { self.find("Learn to sail", in: $0)?.opening != nil }
     #expect(told(telemetry, ["roadmap_tree_attach", "roadmap_board_undo"]) == [
-      "roadmap_tree_attach mark=kept step=attach", "roadmap_board_undo act=attach outcome=ok",
-      "roadmap_tree_attach mark=none step=change", "roadmap_board_undo act=change outcome=ok",
+      "roadmap_tree_attach mark=kept step=attach target=root", "roadmap_board_undo act=attach outcome=ok",
+      "roadmap_tree_attach mark=none step=change target=root", "roadmap_board_undo act=change outcome=ok",
       "roadmap_tree_attach mark=none step=detach", "roadmap_board_undo act=detach outcome=ok",
     ])
   }
@@ -610,7 +611,7 @@ import Synchronization
     await settle(model, on: engine) { self.find("Sail at night", in: $0)?.opening == nil }
     model.undo()
     await settle(model, on: engine) { self.find("Sail at night", in: $0)?.opening != nil }
-    #expect(told(telemetry, ["roadmap_tree_attach"]) == ["roadmap_tree_attach door=form step=attach", "roadmap_tree_attach door=form step=detach"])
+    #expect(told(telemetry, ["roadmap_tree_attach"]) == ["roadmap_tree_attach door=form step=attach target=root", "roadmap_tree_attach door=form step=detach"])
   }
 
   // Roadmap · iOS 07.7: a pasted link whose roadmap the phone's copy cannot read, as a store damaged on the phone leaves
@@ -647,5 +648,262 @@ import Synchronization
     #expect(told(telemetry, ["roadmap_tree_attach", "client_error"]) == [
       "client_error failure_kind=storage operation=roadmap_read", "roadmap_tree_attach outcome=readable step=paste",
     ])
+  }
+
+  // Section 14's board (`RoadmapFixture.plantManyPlaces`) on this phone, each planting sent a minute after the one before,
+  // and the room opened on the roadmap it names.
+  func manyPlaces(on engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, board: String = "roadmap-nested-many",
+                  telemetry: any Telemetry = NoopTelemetry()) async throws -> RoadmapModel {
+    let opened = try await RoadmapFixture.plantManyPlaces(as: board, by: runner) {
+      engine.sync()
+      engine.advance(ms: 60_000)
+    }
+    memory.set(opened.description, forKey: RoadmapModel.lastOpen)
+    let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner,
+                             phone: memory, telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) })
+    model.roomOpened()
+    await settle(model, on: engine) { room in
+      room.shown?.id.description == opened.description && room.roadmaps.count == 4 && room.shown?.rows.values.contains { $0.opening?.face == .open } == true
+    }
+    return model
+  }
+
+  // A roadmap of the person's by its name.
+  func roadmap(_ title: String, in model: RoadmapModel) throws -> String {
+    try #require(model.account.openable(from: "").first { $0.title == title }?.id)
+  }
+
+  // Attach a Roadmap's choices as the list shows them, each indented under the roadmap that holds it.
+  func outline(_ choices: [AttachRoadmap.Choices.Choice], depth: Int = 0) -> [String] {
+    choices.flatMap { choice in
+      [String(repeating: "  ", count: depth) + [choice.name, choice.progress, choice.loop?.words].compactMap { $0 }.joined(separator: " · ")]
+        + outline(choice.under, depth: depth + 1)
+    }
+  }
+
+  // Roadmap · iOS 14.1 to 14.4: Attach a Roadmap lists every roadmap of the person's under the roadmap that holds it, finds
+  // a name at every depth under the roadmaps above it, opens on the roadmap the step opens, and dims each roadmap a step
+  // here would close a loop with, saying why: from a roadmap of the list, and from a subtree gone into.
+  @Test func attachARoadmapListsEveryRoadmapUnderItsParentsWithItsLoopsDimmed() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let model = try await manyPlaces(on: engine, runner, memory)
+    let (year, sail) = (try roadmap("My year", in: model), try roadmap("Learn to sail", in: model))
+    let rig = try roadmap("Rig the boat", in: model)
+    let charter = try row("Charter a boat", in: model)
+    let fromHolidays = AttachRoadmap(roadmap: model, step: charter.id).choices
+    #expect(outline(fromHolidays.found("")) == [
+      "My year · 2 of 6 done", "  Plan a coast trip · No steps yet", "  Learn to sail · 3 of 8 done", "    Rig the boat · 5 of 5 done",
+      "Holidays · 1 of 3 done · This roadmap", "Work · 1 of 5 done", "  Sail training budget · 1 of 3 done", "Reading list · 3 of 3 done",
+    ])
+    #expect(outline(fromHolidays.found("sail")) == [
+      "My year · 2 of 6 done", "  Learn to sail · 3 of 8 done", "Work · 1 of 5 done", "  Sail training budget · 1 of 3 done",
+    ])
+    #expect([fromHolidays.above(sail), fromHolidays.above(rig), fromHolidays.above(year)] == [[year], [year, sail], []])
+    // Change Roadmap stands with the roadmaps above the one the step opens disclosed, so its check shows; a step that opens
+    // none stands with every row closed.
+    #expect(AttachRoadmap(roadmap: model, step: charter.id).opened == [Array(year.utf8)])
+    #expect(AttachRoadmap(roadmap: model, step: try row("Book the ferry", in: model).id).opened == [])
+
+    model.path = [.step(charter.id, by: .card)]
+    model.goIn(charter, by: .foot)
+    let inside = try #require(model.inside)
+    await settle(model, on: engine) { $0.inside?.shown != nil }
+    let insideLearnToSail = AttachRoadmap(roadmap: inside, step: try row("Sail solo", in: inside).id)
+    #expect(insideLearnToSail.from == sail)
+    #expect(outline(insideLearnToSail.choices.found("")) == [
+      "My year · 2 of 6 done · Holds this roadmap", "  Plan a coast trip · No steps yet", "  Learn to sail · 3 of 8 done · This roadmap",
+      "    Rig the boat · 5 of 5 done", "Holidays · 1 of 3 done · Opens this roadmap", "Work · 1 of 5 done · Opens this roadmap",
+      "  Sail training budget · 1 of 3 done", "Reading list · 3 of 3 done",
+    ])
+  }
+
+  // Roadmap · iOS 14.5 to 14.7 and 14.10: a step that opens a subtree shows its name on the Board and its home on its page,
+  // and both on the Board once another roadmap carries its name; gone into, its room goes back to the step gone through,
+  // told as a roadmap gone into; every step of the subtree done, the step is done by it and the step after it opens; and a
+  // subtree attached is told as one.
+  @Test func aStepThatOpensASubtreeNamesItsHomeAndGoesBackToTheStepGoneThrough() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = try await manyPlaces(on: engine, runner, memory, telemetry: telemetry)
+    let (year, sail) = (try roadmap("My year", in: model), try roadmap("Learn to sail", in: model))
+    let charter = try row("Charter a boat", in: model)
+    let opening = try #require(charter.opening)
+    let open = try #require(model.shown)
+    let page = try #require(open.page(of: charter.id))
+    #expect([charter.card.column.rawValue, opening.face.rawValue, opening.pill ?? "-", opening.progress ?? "-", RoadmapStepPage.detail(of: page, in: open),
+             opening.rule(of: charter, in: open, detaches: model.owns), opening.primary] == [
+      "upNext", "open", "Learn to sail · 3 of 8", "In My year · 3 of 8 done", "Build · 5 to go in Learn to sail",
+      "Done when every step in Learn to sail is done.", "Open Roadmap",
+    ])
+
+    model.path = [.step(charter.id, by: .card)]
+    model.goIn(charter, by: .foot)
+    #expect(model.path == [.step(charter.id, by: .card), .roadmap(sail, through: charter.id, by: .foot)])
+    #expect(model.inside?.standing == sail)
+    model.path = [.step(charter.id, by: .card)]
+    #expect(model.inside == nil)
+
+    let inside = try #require(model.account.trees.first { $0.id == sail }?.nodes)
+    for label in ["Read the wind", "Tie a bowline", "Leave the dock", "Sail a triangle", "Sail solo"] {
+      let step = try #require(inside.first { $0.label == label }?.id)
+      guard case .committed = try runner.runAct(MarkStep.complete(tree: ID(RecordID(sail)), step: ID(RecordID(step)))) else {
+        Issue.record("\(label) was not marked done")
+        return
+      }
+    }
+    engine.sync()
+    await settle(model, on: engine) { self.find("Sail to the islands", in: $0)?.card.column == .upNext }
+    let done = try row("Charter a boat", in: model)
+    #expect([done.card.column.rawValue, done.opening?.face.rawValue, done.opening?.pill, done.opening?.progress]
+      == ["done", "complete", "Learn to sail · 8 of 8", "In My year · 8 of 8 done"])
+
+    #expect(model.attach(sail, to: try row("Sail to the islands", in: model)).committed != nil)
+    #expect(model.attach(year, to: try row("Book the ferry", in: model)).committed != nil)
+    guard case .committed = try runner.runAct(CreateRoadmap(title: "Learn to sail")) else {
+      Issue.record("a second Learn to sail was not made")
+      return
+    }
+    engine.sync()
+    await settle(model, on: engine) { self.find("Charter a boat", in: $0)?.opening?.pill == "My year › Learn to sail · 8 of 8" }
+    #expect(try row("Charter a boat", in: model).opening?.progress == "In My year · 8 of 8 done")
+    #expect(told(telemetry, ["roadmap_tree_open", "roadmap_tree_back", "roadmap_subtree_open", "roadmap_subtree_back", "roadmap_tree_attach"]) == [
+      "roadmap_tree_open door=foot view=board", "roadmap_tree_back ",
+      "roadmap_tree_attach mark=none step=attach target=subtree", "roadmap_tree_attach mark=kept step=attach target=root",
+    ])
+  }
+
+  // Roadmap · iOS 14.7 and §10: in a roadmap where one step owns a subtree and another's pointer opens it, going in is told
+  // by the step gone through, and a proposal's review brings the subtree up through the step that owns it.
+  @Test func aSubtreeOwnedAndOpenedInOneRoadmapIsGoneIntoByTheStepGoneThrough() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = try await manyPlaces(on: engine, runner, memory, board: "roadmap-nested-many-year", telemetry: telemetry)
+    let year = try #require(model.shown?.id)
+    let learn = try row("Learn to sail", in: model)
+    let sail = try #require(learn.opening?.tree)
+    guard case .committed = try runner.runAct(PointStep.set(tree: year, step: ID(RecordID(try row("Save for a boat", in: model).id)),
+                                                            opens: ID(RecordID(sail)))) else {
+      Issue.record("Save for a boat does not open Learn to sail")
+      return
+    }
+    engine.sync()
+    await settle(model, on: engine) { self.find("Save for a boat", in: $0)?.opening != nil }
+    let save = try row("Save for a boat", in: model)
+
+    model.path = [.step(save.id, by: .card)]
+    model.goIn(save, by: .foot)
+    model.path = []
+    model.path = [.step(learn.id, by: .card)]
+    model.goIn(learn, by: .foot)
+    model.path = []
+    model.bringUp(sail)
+    #expect(model.path == [.roadmap(sail, through: learn.id, by: .card)])
+    #expect(told(telemetry, ["roadmap_tree_open", "roadmap_tree_back", "roadmap_subtree_open", "roadmap_subtree_back"]) == [
+      "roadmap_tree_open door=foot view=board", "roadmap_tree_back ",
+      "roadmap_subtree_open door=foot role=owner view=board", "roadmap_subtree_back role=owner",
+      "roadmap_subtree_open door=card role=owner view=board",
+    ])
+  }
+
+  // Roadmap · iOS 14.11 and 14.12: deleting a roadmap counts every step elsewhere that opens it or a subtree under it, the
+  // roadmaps that hold them named in the list's order and a hidden one counted last by no name; deleting the step that
+  // owns a subtree says so every time, and which steps elsewhere will show Not found. Nothing is counted until the phone
+  // has read every roadmap of the person's.
+  @Test func aDeleteCountsTheStepsElsewhereThatOpenWhatGoes() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = try await manyPlaces(on: engine, runner, memory, board: "roadmap-nested-many-year", telemetry: telemetry)
+    let listed = try #require(model.shown?.listed)
+    let learn = try row("Learn to sail", in: model)
+    let sail = try #require(learn.opening?.tree)
+    model.askDelete(listed, from: .menu)
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.openers == RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true))
+    model.answer(delete: false)
+
+    model.askDelete(learn, by: .swipe)
+    #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.cost
+      == "Removes this step and its subtree · 1 branch resplices. 3 steps that open it, in Holidays and Work, will show Not found.")
+    model.answer(delete: false)
+
+    // A step of a subtree whose own step is deleted still opens Learn to sail, hidden: counted, never named.
+    let work = try roadmap("Work", in: model), training = try roadmap("Sail training budget", in: model)
+    let budget = try #require(model.account.trees.first { $0.id == training }?.parent?.step)
+    let course = try #require(model.account.trees.first { $0.id == training }?.nodes.first { $0.label == "Book the course" }?.id)
+    guard case .committed = try runner.runAct(PointStep.set(tree: ID(RecordID(training)), step: ID(RecordID(course)), opens: ID(RecordID(sail)))),
+          case .committed = try runner.runAct(DeleteStep(tree: ID(RecordID(work)), step: ID(RecordID(budget)))) else {
+      Issue.record("Sail training budget was not hidden with a step that opens Learn to sail")
+      return
+    }
+    engine.sync()
+    await settle(model, on: engine) { $0.openers(of: sail)?.steps == 4 }
+    #expect(model.openers(of: sail) == RoadmapModel.Openers(steps: 4, roadmaps: ["Holidays", "Work", nil], subtrees: false))
+    #expect(DeleteQuestion.cost(followers: 0, subtree: true, openers: model.openers(of: sail))
+      == "Removes this step and its subtree. 4 steps that open it, in Holidays, Work and 1 more roadmap, will show Not found.")
+
+    // A roadmap of the person's the phone has yet to read may hold a step that opens it: no count is stated.
+    model.account = RoadmapAccount(model.account.trees + [RoadmapTree(id: "t_00000000000000fe", read: .unread, own: true, meta: nil)])
+    #expect(model.openers(of: sail) == nil)
+    model.askDelete(listed, from: .menu)
+    model.answer(delete: true)
+    #expect(told(telemetry, ["roadmap_deletion"]).filter { $0.contains("held") } == ["roadmap_deletion door=menu openers=unknown step=held"])
+  }
+
+  // A delete question asked while the phone still reads a roadmap of the person's states no count, and states it once the
+  // reads land: the screen that shows it draws again with the steps elsewhere it takes, and Delete Roadmap tells them.
+  @Test func aDeleteAskedBeforeEveryRoadmapIsReadCountsOnceTheReadsLand() async throws {
+    final class Seen: Sendable {
+      let changed = Mutex(false)
+    }
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = try await manyPlaces(on: engine, runner, memory, board: "roadmap-nested-many-year", telemetry: telemetry)
+    let listed = try #require(model.shown?.listed)
+    let learn = try row("Learn to sail", in: model)
+    let stillReading = { model.account = RoadmapAccount(model.account.trees + [RoadmapTree(id: "t_00000000000000fe", read: .unread, own: true, meta: nil)]) }
+
+    stillReading()
+    model.askDelete(learn, by: .swipe)
+    #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.cost == "Removes this step and its subtree · 1 branch resplices")
+    model.observe()
+    #expect(DeleteQuestion(roadmap: model, step: learn.id, by: [.swipe]).asked?.cost
+      == "Removes this step and its subtree · 1 branch resplices. 3 steps that open it, in Holidays and Work, will show Not found.")
+    model.answer(delete: false)
+
+    stillReading()
+    model.askDelete(listed, from: .menu)
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked.map { "\($0.name) \(String(describing: $0.openers))" } == "My year nil")
+    let seen = Seen()
+    withObservationTracking { _ = DeleteRoadmapQuestion(roadmap: model, row: nil).asked } onChange: { seen.changed.withLock { $0 = true } }
+    model.observe()
+    #expect(seen.changed.withLock { $0 })
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.openers == RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true))
+    model.answer(delete: true)
+    #expect(told(telemetry, ["roadmap_deletion"]) == [
+      "roadmap_deletion door=menu step=ask", "roadmap_deletion step=confirm", "roadmap_deletion door=menu openers=some step=held",
+    ])
+  }
+
+  // A step that opens a subtree under a roadmap the phone has yet to read leads into it unread, as one that opens a roadmap
+  // the phone has yet to read does: Open Roadmap, never Not found.
+  @Test func aPointerAtASubtreeUnderARoadmapYetToBeReadReadsUnread() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let model = try await manyPlaces(on: engine, runner, memory)
+    let year = try roadmap("My year", in: model)
+    let listed = try #require(model.shown?.listed)
+    let account = RoadmapAccount(model.account.trees.map { held in
+      guard held.id == year else { return held }
+      return RoadmapTree(id: held.id, present: held.present, read: .unread, own: held.own, updatedAt: held.updatedAt, stampedAt: held.stampedAt,
+                         parent: held.parent, meta: held.meta, nodes: held.nodes, edges: held.edges, kinds: held.kinds, marks: held.marks,
+                         pointers: held.pointers)
+    })
+    let open = try #require(RoadmapModel.OpenRoadmap(listed, in: account))
+    let charter = try #require(open.rows.values.first { $0.step.label == "Charter a boat" }?.opening)
+    #expect([listed.name, charter.face.rawValue, charter.pill ?? "-", charter.primary, "\(charter.leads)"] == ["Holidays", "unread", "-", "Open Roadmap", "true"])
   }
 }

@@ -38,7 +38,9 @@ import SyncStore
 // on a phone never signed in (07.12b); roadmap-nested-done, the same with every step of *Learn to sail* done (07.4);
 // roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap yet (07.8 to 07.10); roadmap-nested-odd, the
 // variation whose Up next steps open a roadmap that loops back, one with no steps and one that cannot be found (07.5a to
-// 07.5d); and roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11, 07.11b). The public
+// 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11, 07.11b); and the boards of a
+// subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations (14.1 to 14.13,
+// `plantManyPlaces`). The public
 // gallery's (`prepareGallery`): roadmap-gallery, the rows 09.12a draws on an account holding *Spanish B1*, and
 // roadmap-gallery-unreachable, a gallery that cannot be reached (09.12b). Section 10's
 // (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands
@@ -555,6 +557,12 @@ enum RoadmapFixture {
       let mine: AppRuntime? = signedOut ? nil : try await phone("roadmap-fixture@example.com")
       let runner = mine?.roadmapRunner ?? local
       let send = { () async throws -> Void in if let mine { try await sent(mine) } }
+      if board.hasPrefix("roadmap-nested-many") {
+        model.preferences.set(try await plantManyPlaces(as: board, by: runner, sending: send).description, forKey: RoadmapModel.lastOpen)
+        server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+        sharing.reader = mine
+        return try await model.signIn(server.identity(email: "roadmap-fixture@example.com"))
+      }
       let sail = try plantLearnToSail(runner, done: [])
       try await send()
       let skipper = try plantSkipper(opening: sail, as: board, by: runner)
@@ -982,10 +990,19 @@ enum RoadmapFixture {
     guard case .saved = runner.save(&note, SaveStepNote.self) else { throw AppFailure(message: "Read the wind's note was not planted.") }
   }
 
-  // The boards' *Learn to sail*, as `packages/api-contract/roadmap/layout/learn-to-sail.json` links it, with the link
-  // *Read the wind* shares on its page and the steps it draws done completed in that order.
+  // The boards' *Learn to sail*, with the steps it draws done completed in that order.
   @discardableResult
   static func plantLearnToSail(_ runner: ActionRunner, titled title: String = "Learn to sail", done: [String] = ["choose", "parts", "rig"]) throws -> CreateRoadmap.Result {
+    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: title, steps: learnToSail())) else {
+      throw AppFailure(message: "\(title) was not planted.")
+    }
+    for step in done { try complete(step, of: created, by: runner) }
+    return created
+  }
+
+  // *Learn to sail*'s steps, as `packages/api-contract/roadmap/layout/learn-to-sail.json` links them, with the link *Read
+  // the wind* shares on its page: a roadmap of its own on most boards, a subtree on section 14's.
+  static func learnToSail() -> ImportedSteps {
     let steps: [(key: String, label: String, color: String, description: String, follows: [String])] = [
       ("choose", "Choose a sailing course", "terracotta", "Pick a beginner course near you.", []),
       ("parts", "Name the boat parts", "sky", "Hull, mast, boom, sheets and tiller.", ["choose"]),
@@ -997,16 +1014,11 @@ enum RoadmapFixture {
       ("solo", "Sail solo", "gold", "Plan and sail a short route on your own.", ["tri", "tie"]),
     ]
     let shared = ["read": [RoadmapDomain.Step.Link(url: "https://metoffice.gov.uk/weather/guides/coast-and-sea/beaufort-scale", label: "Beaufort wind scale")]]
-    let planted = ImportedSteps(
+    return ImportedSteps(
       steps: steps.map {
         ImportedStep(key: $0.key, RoadmapStep.Changes(label: $0.label, color: $0.color, description: $0.description, links: shared[$0.key]))
       },
       links: steps.flatMap { step in step.follows.map { (from: $0, to: step.key) } })
-    guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: title, steps: planted)) else {
-      throw AppFailure(message: "\(title) was not planted.")
-    }
-    for step in done { try complete(step, of: created, by: runner) }
-    return created
   }
 
   // The boards' *Coastal navigation handbook*: the 5,000 steps, their links and colours of the layout's shared fixture
@@ -1062,6 +1074,103 @@ enum RoadmapFixture {
       throw AppFailure(message: "Every harbour in Europe was not planted.")
     }
     return created
+  }
+
+  // Section 14's boards, a roadmap opened from many places, planted oldest first so All Roadmaps lists them as 14.1 draws
+  // them: *My year*, whose *Learn to sail* owns a subtree of *Learn to sail*'s steps, three done, in which *Rig the boat*
+  // owns a subtree of five steps, all done, and whose *Plan a coast trip* owns one with no steps; *Reading list*, every
+  // step done; *Work*, whose *Team sail day* and *Skipper the client trip* open *Learn to sail* and whose *Sail training
+  // budget* owns a subtree; and *Holidays*, whose *Charter a boat* opens *Learn to sail*. A step of *My year* is marked
+  // last, so it lists first, and the link to *Work* is copied. roadmap-nested-many-year opens on *My year* and
+  // roadmap-nested-many-work on *Work*; roadmap-nested-many opens on *Holidays*, and roadmap-nested-many-gone does once *My
+  // year*'s *Learn to sail* is deleted (14.13). Answers the roadmap it opens on.
+  static func plantManyPlaces(as board: String, by runner: ActionRunner, sending send: () async throws -> Void) async throws -> ID<RoadmapEntry> {
+    typealias Planted = (key: String, label: String, color: String, description: String, follows: [String])
+    typealias Held = (tree: ID<RoadmapEntry>, steps: [(key: String, id: ID<RoadmapStep>)])
+    let imported = { (steps: [Planted]) in
+      ImportedSteps(steps: steps.map { ImportedStep(key: $0.key, RoadmapStep.Changes(label: $0.label, color: $0.color, description: $0.description)) },
+                    links: steps.flatMap { step in step.follows.map { (from: $0, to: step.key) } })
+    }
+    let step = { (held: Held, key: String) throws -> ID<RoadmapStep> in
+      guard let id = held.steps.first(where: { $0.key == key })?.id else { throw AppFailure(message: "No step was planted as \(key).") }
+      return id
+    }
+    let mark = { (held: Held, keys: [String]) throws in
+      for key in keys {
+        guard case .committed = try runner.runAct(MarkStep.complete(tree: held.tree, step: step(held, key))) else {
+          throw AppFailure(message: "\(key) was not marked done.")
+        }
+      }
+    }
+    let roadmap = { (title: String, steps: [Planted], done: [String]) throws -> Held in
+      guard case .committed(let created, _) = try runner.runAct(CreateRoadmap(title: title, steps: imported(steps))) else {
+        throw AppFailure(message: "\(title) was not planted.")
+      }
+      try mark((created.tree, created.steps), done)
+      return (created.tree, created.steps)
+    }
+    let subtree = { (held: Held, key: String, steps: ImportedSteps?, done: [String]) throws -> Held in
+      guard case .committed(let made, _) = try runner.runAct(CreateSubtree(tree: held.tree, step: step(held, key))) else {
+        throw AppFailure(message: "The subtree of \(key) was not made.")
+      }
+      guard let steps else { return (made.subtree, []) }
+      guard case .committed(let inside, _) = try runner.runAct(ImportSteps(tree: made.subtree, imported: steps)) else {
+        throw AppFailure(message: "The subtree of \(key) was not planted.")
+      }
+      try mark((made.subtree, inside), done)
+      return (made.subtree, inside)
+    }
+    let point = { (held: Held, keys: [String], opens: ID<RoadmapEntry>) throws in
+      let pointers = try keys.map { AnyActAction<RoadmapRefusal>(PointStep.set(tree: held.tree, step: try step(held, $0), opens: opens)) }
+      guard case .committed = try runner.runComposed(pointers) else { throw AppFailure(message: "The steps that open Learn to sail were not pointed.") }
+    }
+
+    let year = try roadmap("My year", [
+      ("books", "Read 12 books", "olive", "", []), ("run", "Run a half marathon", "terracotta", "", []),
+      ("sail", "Learn to sail", "sky", "Sail a small boat on my own, start to finish.", []),
+      ("coast", "Plan a coast trip", "gold", "Three days along the coast, harbour to harbour.", ["sail"]),
+      ("spanish", "Learn Spanish", "olive", "", []), ("save", "Save for a boat", "terracotta", "", []),
+    ], ["run"])
+    let sail = try subtree(year, "sail", learnToSail(), ["choose", "parts"])
+    let rigging: [Planted] = [("mast", "Step the mast", "terracotta", "", []), ("sheets", "Run the sheets", "terracotta", "", ["mast"]),
+                              ("sails", "Bend on the sails", "terracotta", "", ["sheets"]), ("boom", "Rig the boom", "terracotta", "", ["sails"]),
+                              ("halyards", "Check the halyards", "terracotta", "", ["boom"])]
+    _ = try subtree(sail, "rig", imported(rigging), ["mast", "sheets", "sails", "boom", "halyards"])
+    _ = try subtree(year, "coast", nil, [])
+    try await send()
+    _ = try roadmap("Reading list", [("pilot", "Read a pilot guide", "olive", "", []), ("memoir", "Read a sailing memoir", "olive", "", ["pilot"]),
+                                     ("weather", "Read a weather primer", "olive", "", ["memoir"])], ["pilot", "memoir", "weather"])
+    try await send()
+    let work = try roadmap("Work", [
+      ("budget", "Draft the budget", "olive", "", []),
+      ("team", "Team sail day", "terracotta", "Take the team out for a day on the water.", []),
+      ("client", "Skipper the client trip", "terracotta", "Skipper the client’s crew from Brighton to Cowes.", ["team"]),
+      ("report", "Client trip report", "terracotta", "Two pages for the client: route, crew and lessons.", ["client"]),
+      ("training", "Sail training budget", "gold", "", []),
+    ], ["budget"])
+    try point(work, ["team", "client"], sail.tree)
+    let training: [Planted] = [("quotes", "Get three quotes", "olive", "", []), ("approve", "Get it approved", "olive", "", ["quotes"]),
+                               ("book", "Book the course", "olive", "", ["approve"])]
+    _ = try subtree(work, "training", imported(training), ["quotes"])
+    try await send()
+    let holidays = try roadmap("Holidays", [
+      ("ferry", "Book the ferry", "olive", "", []),
+      ("charter", "Charter a boat", "terracotta", "A week on a 32-footer out of Split.", []),
+      ("islands", "Sail to the islands", "terracotta", "Hop between three islands in a week.", ["charter"]),
+    ], ["ferry"])
+    try point(holidays, ["charter"], sail.tree)
+    try await send()
+    UIPasteboard.general.url = URL(string: "https://windmill.works/t/\(work.tree)")
+    try mark(year, ["books"])
+    if board == "roadmap-nested-many-gone" {
+      guard case .committed = try runner.runAct(DeleteStep(tree: year.tree, step: step(year, "sail"))) else { throw AppFailure(message: "Learn to sail was not deleted.") }
+    }
+    try await send()
+    switch board {
+    case "roadmap-nested-many-year": return year.tree
+    case "roadmap-nested-many-work": return work.tree
+    default: return holidays.tree
+    }
   }
 
   // The roadmaps under *Learn to sail*, by the names All Roadmaps draws: each one's steps in order, and how many of the

@@ -363,7 +363,8 @@ final class StepDraft: Identifiable {
       room.draft = nil
       if fields.roadmap != base.roadmap {
         let step = fields.roadmap == nil ? "detach" : base.roadmap == nil ? "attach" : "change"
-        room.telemetry.event("roadmap_tree_attach", properties: ["step": step, "door": "form"])
+        let target = fields.roadmap.map { ["target": room.target(of: $0)] } ?? [:]
+        room.telemetry.event("roadmap_tree_attach", properties: target.merging(["step": step, "door": "form"]) { _, told in told })
       }
       if isNew {
         room.folded.remove(lands)

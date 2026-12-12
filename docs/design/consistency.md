@@ -1118,6 +1118,27 @@ words centred beneath in balanced lines.
   band standing as a person goes in or comes back stands on over the screen reached with its Undo; none of these a board
   draws; and a reader's cover shows a step's subtree with no door, where §6 has a reader go into it as on the web: no
   board of section 09 draws it.
+- **Roadmap · iOS · what a roadmap opened from many places leaves for the boards.** Section 14 is built from 14.1 to 14.8
+  and 14.10 to 14.13, without 14.9's band naming steps completed elsewhere, which the owner left out. To draw or rule:
+  14.11 words what else goes as *…, in Holidays and Work, and its 2 Coach conversations*, and no domain reads a
+  roadmap's Coach conversations, so the question names the steps alone, as 01.10's does; 14.12's question keeps 03.8's
+  *· 1 branch resplices* where the step has followers, which 14.12 leaves out though its *Learn to sail* has one, and the
+  web's question says 14.12's two sentences on two lines without full stops, where 14.12 and the iPhone say one paragraph
+  with them; 14.6 and 14.12 draw *Open Roadmap* and *Open Subtree* at the page's foot beside Coach's circle, and the
+  page holds Coach's composer there instead, as every page of a step that is not completed by hand does where Coach
+  stands (section 11); a roadmap's delete question states no count until the phone has read every roadmap of the
+  person's, as the web's does, and states it once those reads land, and no board draws that question; steps counted in a
+  hidden roadmap are counted and never named, *… in another of your roadmaps* where one hidden roadmap holds them and
+  *… in 2 of your other roadmaps* where too few of the roadmaps holding them can be named, which no board draws;
+  a pasted link to a roadmap a step here would close a loop with chooses nothing and says why under the paste in its
+  row's words, and no board draws it; the list holds a roadmap's subtrees in the authored order of the steps that own
+  them, as the domain's `openable` reads it, which on the fixture lists *Plan a coast trip* before *Learn to sail*, where
+  14.2 draws it after; the fixture's *Rig the boat* holds five steps all done, so *Learn to sail* stands
+  3 of 8 as 14.2, 14.5 and 14.6 draw it, where 14.2 draws *Rig the boat* 2 of 5, and *Work* holds five steps, *Sail
+  training budget* among them, where 14.1 draws four, and *Reading list* three where 14.1 draws twelve; its steps wear
+  the fixture's kinds, where the boards draw Sky, and its *Charter a boat* and *Learn to sail* require no step, where
+  14.6 and 14.12 draw *Book flights* and *Plan the year*; and the list's rows stand as 07.6's, 60 pt high, where 14.1 to
+  14.4 draw them 45 pt.
 - **Roadmap · a kind filter whose last step goes.** When the last step wearing a hue the Board's kind filter shows is
   recoloured or deleted, the web drops that kind from the query (`BoardQuery.among` in `board/Board.js`, which
   `board/BoardView.jsx` narrows to the hues the filter offers), so the Board shows every remaining step; the iPhone keeps

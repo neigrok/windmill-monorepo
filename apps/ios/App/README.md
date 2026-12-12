@@ -210,8 +210,9 @@ roadmap starts from cannot be deleted; the steps outside them that follow one of
 step opened that stand Up next; where a paste lands (`under`); the steps a Done mark set aside while its step opens a
 roadmap holds Locked, which the step's Roadmap footer counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
 of a step would close a loop with (`loops`), which the step form dims. From the domain's read of
-every roadmap: what else a roadmap's delete takes (`openers(of:)`),
-the steps of the person's other roadmaps whose pointer opens it, which the server deletes with it. And of a name: it is
+every roadmap, once the phone has read each of the person's: the steps of their other roadmaps, standing or hidden, whose
+pointer opens a roadmap or one under it (`openers(of:)`, the domain's `openers(of:)`), which the server deletes with a
+roadmap and which show Not found once a step's subtree goes. And of a name: it is
 written without the blanks around it (`name(typed:)`, the web's `NewTreeBirth.plant` and `ReplicaSession.renameTree`), and a
 blank roadmap starts with one step, named as the roadmap, in the first kind's colour: the empty plan, named
 (`NewRoadmapDraft.planting`, the web's `NewTreeBirth.plant`). Of a roadmap's kinds (`RoadmapLegend`), from the
@@ -383,16 +384,18 @@ last row opens the step's *History*. At the accessibility sizes the status row's
 *Complete* takes the foot's width with the Coach circle under it (12.2). Left out until its screen is built: the menu's
 *Copy Link*.
 
-`Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6 and
-07.1 to 07.12b). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
+`Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6,
+07.1 to 07.12b and 14.1 to 14.13). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
 domain's `OpeningRead`): the roadmap, whether the step owns it as its subtree, the one of the web's faces it comes to
 (open, complete, empty, loop, missing, unread; a pointer at a roadmap the phone holds no copy of, or one that is not the
-person's, reads as missing), its name and count, and the words the Board's pill, the Graph's line, the page's Roadmap
+person's, reads as missing), its name and count, the roadmap a subtree a pointer opens stands in, which the page's
+Roadmap row names and the pill names too where another of the person's roadmaps carries its name, and the words the Board's pill, the Graph's line, the page's Roadmap
 row, its status row, its footer and its foot say of it. A step that opens a roadmap is complete as the roadmap is, so it
 takes no *Complete* or *Reset*, nor does one whose roadmap is gone, as the domain writes no mark on either (the domain's
 `EffectsRead.marks`); a Done mark made by hand is set aside while it opens one that is not complete, which
 its footer says with the steps that lock again (`OpenRoadmap.setAside(of:)`, the domain's `EffectsRead.setAside`). `RoomStack.swift` is the room's one stack: going in (`goIn(_:by:)`) pushes a `Visit.roadmap`
-on the room's path, and the room makes the roadmap a room of its own (`inside`, in the role `.inside`, one deeper than the
+through the step gone in by on the room's path, which Back returns to, told as a subtree gone into where that step owns
+it, and the room makes the roadmap a room of its own (`inside`, in the role `.inside`, one deeper than the
 room it was gone into from, `outside`), which reads the phone's copy as that room last read it and holds its own Board,
 Graph, step pages and sheets. A roadmap a room on the stack already shows is gone into no deeper (`goesIn(to:)`), so a
 loop is gone round once. The root's stack is every room's path in turn (`stack`, each visit a `Stacked` by its depth),
@@ -405,11 +408,13 @@ stack, raised by the room on top (`deepest`). `NestedScreens.swift` is the pill 
 (`OpenedPrimary`), and a roadmap gone into (`RoadmapInside`): Back, its name over its progress and a … menu of *Guide*,
 *Kinds* and *Activity* as the title menu's tiles, over *Export*; one the phone has yet to read waits with a spinner, or with no connection says *Needs a
 connection*. `AttachRoadmap.swift` is the list a roadmap is attached from, pushed from the page as `Visit.attach` and
-from the step form's Roadmap row: the person's roadmaps found by name, the one the step stands in dimmed, the one it opens
-checked under *None*; a choice on the page runs `PointStep` at once (`attach(_:to:)`, `detach(_:)`), each with *Undo* for
+from the step form's Roadmap row: the person's roadmaps as the domain's `openable(from:)` lists them, each holding the
+roadmaps under it in a disclosure (`AttachRoadmap.Choices`), found by name at every depth under the roadmaps above it,
+each a step here would close a loop with dimmed and saying why, its disclosure still open, the one it opens checked under
+*None* and shown, the roadmaps above it disclosed; a choice on the page runs `PointStep` at once (`attach(_:to:)`, `detach(_:)`), each with *Undo* for
 six seconds, a refused one saying why under the list, and in the form sets the draft, which its save writes. A pasted link
-to one of the person's roadmaps or a subtree of one chooses it (`ownRoot(of:)`), and one to the roadmap the step stands in
-is refused in its row's words; to someone else's, `PastedRoadmap` follows its tree scope through the engine while the list
+to one of the person's roadmaps, a subtree included, chooses it, and one a step here would close a loop with chooses
+nothing, discloses its row and says why under the paste in its row's words; to someone else's, `PastedRoadmap` follows its tree scope through the engine while the list
 stands and names it above theirs with *Fork Roadmap*, which needs a connection, its band says so otherwise, and a
 session, signed out *Sign In to Fork* raising the shell's sign-in; to none they can read, the list says so under the
 pasted row, while a copy on this phone that cannot be read waits for the engine's retry, as one still loading does. A reader's cover shows the section with no door and no menu, the subtree counted as the owner's progress
@@ -764,7 +769,11 @@ never signed in; `-board roadmap-nested-done` has every step of *Learn to sail* 
 roadmap-nested-unattached` is the same whose *Learn to sail* opens no roadmap yet; `-board roadmap-nested-odd` is the
 boards' variation whose *Learn to sail* opens a roadmap that leads back, *Night passage* one with no steps and *Log 100
 miles* one no phone holds; and `-board roadmap-nested-subtree` the variation whose *Night passage* owns a subtree of five
-steps, one done. On the cover's and the nested boards the board's own requests stand in for the backend's
+steps, one done. `-board roadmap-nested-many` plants section 14's roadmaps instead (`plantManyPlaces`): *My year*, whose
+*Learn to sail* owns a subtree of *Learn to sail*'s steps, *Reading list*, *Work*, two of whose steps open that subtree,
+and *Holidays*, one of whose steps does, listed as 14.1 draws them, with *Work*'s link on the pasteboard, and opens the
+room on *Holidays*; `-board roadmap-nested-many-year` and `roadmap-nested-many-work` open it on *My year* and *Work*, and
+`-board roadmap-nested-many-gone` on *Holidays* once *My year*'s *Learn to sail* is deleted. On the cover's and the nested boards the board's own requests stand in for the backend's
 (`RoadmapFixture.BoardSharing`): the owner's progress is read from the owner's phone, each subtree counted as the owner's
 account reads it, and a fork is made by another phone of the reader's account, so the copy arrives by sync;
 `-fork-held` leaves a fork unanswered. The gallery's boards (`RoadmapFixture.prepareGallery`): `-board roadmap-gallery`
@@ -1461,8 +1470,8 @@ A new string follows these rules:
   with two senses gets an explicit key for one of them, its English as the default value:
   `String(localized: "connected-tool.write", defaultValue: "Write", comment: …)` stands beside the verb `Write`.
 - A key that holds no word is not for translators, and the catalog tool marks it `"shouldTranslate" : false`: a
-  placeholder, digits or a mark alone, and joins by space, middle dot, dash, bullet, slash or ×. Joins by comma or colon
-  are translatable, since their punctuation varies by language.
+  placeholder, digits or a mark alone, and joins by space, middle dot, dash, bullet, slash or ×. Joins by comma, colon or
+  full stop are translatable, since their punctuation varies by language.
 - A counted thing of the gym, *3 sets* or *1 routine*, is `GymCount.of(_:_:)` in
   `Sources/Gym/Components/GymFormat.swift`, one plural message per noun. The sign-in question writes its counts out
   itself, with the same messages, so the catalog holds each once.

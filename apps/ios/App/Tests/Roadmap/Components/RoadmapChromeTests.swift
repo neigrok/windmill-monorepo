@@ -46,25 +46,79 @@ import SyncCore
     ])
   }
 
-  // Roadmap · iOS 01.10: what else a roadmap's delete takes, by how many steps open it and the roadmaps that hold them,
-  // the first two by name and one without a title by the room's words for it.
+  // Roadmap · iOS 01.10 and 14.11: what else a roadmap's delete takes, by how many steps open it or a roadmap under it
+  // and the roadmaps that hold them, the first two by name, one without a title by the room's words for it, too few
+  // named, a hidden one among them, by how many roadmaps hold them, and one hidden alone as another of the person's.
   @Test func aRoadmapsDeleteQuestionSaysWhatElseGoes() {
     let openers = [
-      RoadmapModel.Openers(steps: 1, roadmaps: ["Become a day skipper"]), RoadmapModel.Openers(steps: 3, roadmaps: [""]),
-      RoadmapModel.Openers(steps: 2, roadmaps: ["Become a day skipper", nil]),
-      RoadmapModel.Openers(steps: 3, roadmaps: ["Become a day skipper", "Ship v1", "Run a 10k"]),
-      RoadmapModel.Openers(steps: 5, roadmaps: ["Become a day skipper", "Ship v1", "Run a 10k", "Room makeover"]),
+      RoadmapModel.Openers(steps: 1, roadmaps: ["Become a day skipper"], subtrees: false),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Untitled roadmap"], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: ["Become a day skipper", "Untitled roadmap"], subtrees: false),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Become a day skipper", "Ship v1", "Run a 10k"], subtrees: false),
+      RoadmapModel.Openers(steps: 5, roadmaps: ["Become a day skipper", "Ship v1", "Run a 10k", "Room makeover"], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: ["Become a day skipper", nil], subtrees: false),
+      RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: true),
+      RoadmapModel.Openers(steps: 2, roadmaps: ["Holidays"], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true),
+      RoadmapModel.Openers(steps: 4, roadmaps: ["Holidays", "Work", nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil, nil], subtrees: true),
     ]
     #expect(openers.map(DeleteRoadmapQuestion.cost) == [
       "Also removes the step that opens it in Become a day skipper", "Also removes 3 steps that open it in Untitled roadmap",
       "Also removes 2 steps that open it, in Become a day skipper and Untitled roadmap",
       "Also removes 3 steps that open it, in Become a day skipper, Ship v1 and 1 more roadmap",
       "Also removes 5 steps that open it, in Become a day skipper, Ship v1 and 2 more roadmaps",
+      "Also removes 2 steps that open it in 2 of your other roadmaps",
+      "Also removes the step that opens one of its subtrees in Holidays",
+      "Also removes 2 steps that open it or its subtrees in Holidays",
+      "Also removes 3 steps that open it or its subtrees, in Holidays and Work",
+      "Also removes 4 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap",
+      "Also removes the step that opens one of its subtrees in another of your roadmaps",
+      "Also removes the step that opens it in another of your roadmaps", "Also removes 3 steps that open it in another of your roadmaps",
+      "Also removes 2 steps that open it or its subtrees in another of your roadmaps",
+      "Also removes 3 steps that open it or its subtrees in 2 of your other roadmaps",
     ])
   }
 
-  // Roadmap · iOS 03.8: the delete question's cost line, by how many steps follow the step.
+  // Roadmap · iOS 03.8 and 14.12: the delete question's cost line, by how many steps follow the step and whether it owns
+  // a subtree; and of a subtree that steps elsewhere open, the sentence after it that says they will show Not found.
   @Test func theDeleteQuestionSaysWhatTheDeleteCosts() {
-    #expect([0, 1, 2].map(DeleteQuestion.cost) == ["Removes this step", "Removes this step · 1 branch resplices", "Removes this step · 2 branches resplice"])
+    #expect([0, 1, 2].map { DeleteQuestion.cost(followers: $0, subtree: false, openers: nil) }
+      == ["Removes this step", "Removes this step · 1 branch resplices", "Removes this step · 2 branches resplice"])
+    let none = RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false)
+    #expect([(0, nil), (1, none)].map { DeleteQuestion.cost(followers: $0, subtree: true, openers: $1) }
+      == ["Removes this step and its subtree", "Removes this step and its subtree · 1 branch resplices"])
+    let openers = [
+      RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: false),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: false),
+      RoadmapModel.Openers(steps: 4, roadmaps: ["Holidays", "Work", "Reading list", "Garden"], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: [nil, nil], subtrees: false),
+      RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: true),
+      RoadmapModel.Openers(steps: 2, roadmaps: ["Holidays"], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work", nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 1, roadmaps: [nil], subtrees: false),
+      RoadmapModel.Openers(steps: 2, roadmaps: [nil], subtrees: true),
+      RoadmapModel.Openers(steps: 3, roadmaps: [nil], subtrees: false),
+    ]
+    #expect(openers.map { DeleteQuestion.cost(followers: 0, subtree: true, openers: $0) } == [
+      "Removes this step and its subtree. The step that opens it, in Holidays, will show Not found.",
+      "Removes this step and its subtree. 3 steps that open it, in Holidays and Work, will show Not found.",
+      "Removes this step and its subtree. 4 steps that open it, in Holidays, Work and 2 more roadmaps, will show Not found.",
+      "Removes this step and its subtree. 2 steps that open it, in 2 of your other roadmaps, will show Not found.",
+      "Removes this step and its subtree. The step that opens one of its subtrees, in Holidays, will show Not found.",
+      "Removes this step and its subtree. 2 steps that open it or its subtrees, in Holidays, will show Not found.",
+      "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays and Work, will show Not found.",
+      "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap, will show Not found.",
+      "Removes this step and its subtree. The step that opens one of its subtrees, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. The step that opens it, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. 2 steps that open it or its subtrees, in another of your roadmaps, will show Not found.",
+      "Removes this step and its subtree. 3 steps that open it, in another of your roadmaps, will show Not found.",
+    ])
   }
 }

@@ -114,8 +114,8 @@ import SyncTesting
     case nil: return "nothing"
     case .step(let row, let door, let followers): return "step \(row.step.label) by \(door.rawValue), \(followers) follows"
     case .steps(let rows, let followers): return "steps \(rows.map(\.step.label).joined(separator: ", ")), \(followers) follow"
-    case .roadmap(let roadmap, let place, let openers):
-      let also = openers.map { ", with \($0.steps) steps in \($0.roadmaps.map { $0 ?? "" }.joined(separator: " and "))" } ?? ""
+    case .roadmap(let roadmap, let place):
+      let also = model.openers(of: roadmap.id).map { $0.steps == 0 ? "" : ", with \($0.steps) steps in \($0.roadmaps.map { $0 ?? "a hidden roadmap" }.joined(separator: " and "))\($0.subtrees ? " or its subtrees" : "")" } ?? ", openers unknown"
       return "roadmap \(roadmap.title ?? "") from \(place.rawValue)\(also)"
     }
   }
@@ -910,7 +910,7 @@ import SyncTesting
     await shows(model, roadmaps: ["Learn to sail", "Harbour days"], on: engine)
     #expect(name(model.phase) == "open Learn to sail")
     let listed = try #require(model.roadmaps.last)
-    #expect(model.openers(of: sail.tree.description) == nil)
+    #expect(model.openers(of: sail.tree.description) == RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false))
     model.path = [.roadmaps]
 
     model.askDelete(listed, from: .list)
@@ -990,7 +990,7 @@ import SyncTesting
     #expect(board(model).first == "3 of 8" && memory.string(forKey: RoadmapModel.lastOpen) == sail.description)
 
     guard case .open(let again) = model.phase else { return }
-    model.delete(again.listed, from: .menu, taking: nil)
+    model.delete(again.listed, from: .menu)
     await shows(model, "open Learn Rust", on: engine)
     engine.advance(ms: Constants.holdMs)
     model.undo()
@@ -1002,7 +1002,7 @@ import SyncTesting
 
     guard case .open(let last) = model.phase else { return }
     model.path = [.roadmaps]
-    model.delete(last.listed, from: .list, taking: nil)
+    model.delete(last.listed, from: .list)
     await shows(model, "empty", on: engine)
     #expect(model.path.isEmpty && model.band?.says == .deletedRoadmap("Learn Rust"))
     model.undo()

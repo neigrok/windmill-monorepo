@@ -1,6 +1,7 @@
 # Roadmap — iOS
 
-Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, which is 🔨 In dev. The owner
+Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, and section 14, a roadmap opened
+from many places, which are 🔨 In dev. The owner
 approved every board on 2026-11-21, and the boards redrawn to what the room reads on 2026-11-23; 01.7, the quests, is
 set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
 row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
@@ -30,7 +31,11 @@ steps, *Fit*, a step that opens a roadmap's mark, and an empty roadmap, without 
 roadmap: its pill on the Board and *Open* in its swipe, its page's Roadmap or Subtree section with its rule and *Open
 Roadmap*, *Open Subtree* or *Choose Roadmap* at its foot, the roadmap gone into on the stack with its … menu, the odd ends,
 *Attach a Roadmap* with a pasted link and Fork first, *Change Roadmap* and *Detach Roadmap* with their *Undo*, and a Done
-mark set aside and back; a roadmap's
+mark set aside and back; section 14's roadmap opened from many places: *Attach a Roadmap* as an outline of every roadmap
+under the one that holds it, found at every depth, each a step there would close a loop with dimmed and saying why, a
+pasted link to one of those choosing nothing, a subtree's home on its pill where two roadmaps share its name and on its
+step's Roadmap row, the way back to the step gone through, and the delete questions counting the steps elsewhere that
+open what goes, without the band naming steps completed elsewhere (14.9); a roadmap's
 link: the person's own opening on its Board or its step, and anyone else's on a cover, on its Graph and its Board with the
 owner's progress, read-only step pages and History with *Copy Link*, Fork with its sign-in and its line with no
 connection, the copy arriving on its Board, and the links the phone cannot open; the Guide from the title menu, read
@@ -70,6 +75,7 @@ the whole web product to iOS under the [rendering contract](ios-redesign.md). Ho
 | 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | The composer, a turn, direct writes with Undo, the conversation sheet, History, proposals and their review, a photo, access states, the room before Coach opens |
 | 12 · Largest text, 320 pt and iOS 18 | [`1466:38026`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-38026) | The fallbacks, with one table of what differs on iOS 18 |
 | 13 · Left out, and where it lives | [`1467:38794`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-38794) | What the room does not do, and why |
+| 14 · A roadmap opened from many places | [`1893:39599`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1893-39599) | Attach a Roadmap as an outline with its loops, a subtree's pill and Roadmap row, the way back, completion elsewhere, the delete questions, Not found |
 | 🧩 Components · Roadmap iOS · kit | [`1430:6179`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1430-6179) | The room's parts, bound to its colour roles |
 
 Boards are drawn at iPhone 17 size (402 × 874 pt): Dark on each section's top row, Light twins below for
