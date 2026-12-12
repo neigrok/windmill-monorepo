@@ -9,7 +9,7 @@
 #include <map>
 #include <string>
 
-namespace wm::subscriptions {
+namespace wm {
 
 // A sweep of what the backend owes another service, brought to it until it takes it (domain/Owed.h): ten seconds after
 // start and then every minute, each pass attempting at most kPerPass deliveries. Each attempt is one line of the

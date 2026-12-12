@@ -13,6 +13,10 @@ namespace wm {
 // Why a call never got an answer, as a closed set: dns / network / tls / timeout / bad-reply.
 enum class VendorFault { none, dns, network, tls, timeout, badReply };
 
+// The bounded word a caller keeps for a call drogon got no answer to, its own answers and Issues share it: `timeout`,
+// `unreachable` (an unknown name and a refused connection alike), `tls`, `bad-reply` or `network`.
+std::string unansweredWord(drogon::ReqResult result);
+
 // A call that never landed is a fault, which outranks whatever status came with it; past that the
 // shared rule decides (LogFormat.h).
 Severity levelForVendorCall(int status, VendorFault fault);

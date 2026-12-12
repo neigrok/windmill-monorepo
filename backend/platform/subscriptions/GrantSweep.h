@@ -2,9 +2,9 @@
 
 #include "platform/ai_service/AiGrants.h"
 #include "platform/application/Heartbeat.h"
+#include "platform/application/OwedSweep.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/SweepMutex.h"
-#include "platform/subscriptions/OwedSweep.h"
 #include "platform/subscriptions/PeriodGrants.h"
 
 #include <atomic>

@@ -29,9 +29,15 @@ VendorFault faultFor(drogon::ReqResult result) {
     case drogon::ReqResult::Timeout: return VendorFault::timeout;
     case drogon::ReqResult::HandshakeError: return VendorFault::tls;
     case drogon::ReqResult::InvalidCertificate: return VendorFault::tls;
+    case drogon::ReqResult::EncryptionFailure: return VendorFault::tls;
     default: return VendorFault::network;
   }
 }
+}
+
+std::string unansweredWord(drogon::ReqResult result) {
+  const VendorFault fault = faultFor(result);
+  return fault == VendorFault::dns ? "unreachable" : faultWord(fault);
 }
 
 Severity levelForVendorCall(int status, VendorFault fault) {
