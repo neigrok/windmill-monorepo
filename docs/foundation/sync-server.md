@@ -49,22 +49,29 @@ registry, its rules, its commands and its projections.
   that pins the change, and the JS reference follows.
 - **S-2 The library names no product.** No crate in `packages/sync` mentions roadmap, gym or journal.
   The only product it ships is the probe, the corpus's test product, and only as a test crate.
-- **S-3 One write path.** Every row change, from a replica, a server door, a `beforePull` command or a
-  maintenance sweep, goes through admission (engine.md §6.1) in one transaction and publishes after
-  its commit. There is no second way to write a row.
+- **S-3 One write path.** Every row change goes through admission (engine.md §6.1) in one transaction
+  and publishes after its commit, whether it comes from a replica, a server door or a `beforePull`
+  command. Three operations write outside admission, and each is named, runs inside the service's own
+  process, and tells the live hub what it did:
+  - G5's purge of a dead scope (§9.3);
+  - `erase_account` (§9.4);
+  - `import`, which loads an empty store from another server (§9.6).
+
+  No other process writes a row while the service runs.
 - **S-4 Decisions are pure.** Every decision is a pure function of loaded state, the intent and a
   clock reading: shape, access, identity, guards, join, checks, serials, caps, apply, digest and
   paging. I/O happens only at the ports. Over the in-memory store the whole server is deterministic,
   which is what the corpus and the fuzzers run.
-- **S-5 Everything is bounded.** Every queue, buffer, body, page, frame, retry and wait has a stated
-  bound (§11), and crossing it answers a refusal or a `503`, never a slow death. Memory at peak is a
-  sum of those bounds.
+- **S-5 Everything is bounded.** Every queue, buffer, body, page, frame and wait has a stated bound
+  (§11), and crossing it answers a refusal or a `503`, never a slow death. Memory at peak is a sum of
+  those bounds.
 - **S-6 Wrong states do not compile.** Ids, scope keys, stamps, digests, cursors, canonical bytes and
   registry indices are newtypes, and a value that parses once is never re-parsed. Matches are
   exhaustive.
-- **S-7 Cost is pinned, not hoped for.** Each operation has a fixed number of database round trips that
-  does not grow with the number of rows it touches, and the tests assert that number exactly (§12.5).
-  The read path never re-encodes a stored row.
+- **S-7 Cost is pinned, not hoped for.** An operation's database round trips are a fixed function of
+  its shape: the scopes it locks, its discovery passes and the on-demand reads its rules make. They
+  never depend on how many rows it touches. The tests assert the exact count for each corpus scenario
+  (§12.5), and the read path never re-encodes a stored row.
 
 ## §3 Workspace
 
@@ -75,7 +82,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | Crate | Owns | May depend on |
 |---|---|---|
 | `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js`, `serde_json` (parsing only) |
-| `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the ports and the product binding | `sync_core`, `tokio` (sync and time only), `tracing` |
+| `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
 | `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
@@ -165,6 +172,11 @@ create table sync.meta (
   created_at timestamptz not null default now()
 );
 
+create table sync.accounts (
+  id   text collate "C" primary key,              -- the platform's account id
+  name text not null                              -- what a tree page's header shows (engine.md §6.7 step 6)
+);
+
 create table sync.scopes (
   id          bigint generated always as identity primary key,
   key         text collate "C" not null unique,
@@ -195,20 +207,19 @@ create table sync.rows (
   primary key (scope_id, type, id)
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
+create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 
-create table sync.accounts (
-  id   text collate "C" primary key,              -- the platform's account id
-  name text not null                              -- what a tree page's header shows (engine.md §6.7 step 6)
-);
-
-create table sync.text_revisions (...);  -- engine.md §6.11 bases, keyed (scope_id, type, id, field, rev)
+create table sync.text_revisions (...);  -- engine.md §6.11 bases with their archive metadata (§6.4),
+                                         -- keyed (scope_id, type, id, field, rev)
 create table sync.replicas (...);        -- engine.md §2.1
-create table sync.results (...);         -- (replica, n)
+create table sync.results (...);         -- (replica, n), with the fault count of §6.6
 create table sync.requests (...);        -- (account, request_id) and its parts
 ```
 
-`body` is set only for a dead row of a revivable type, which keeps its fields while its page form is
-thin. A row is loaded for a join as `coalesce(body, wire)`.
+- **`body`** is set only for a dead row of a revivable type, which keeps its fields while its page
+  form is thin. A row is loaded for a join as `coalesce(body, wire)`.
+- **`spent` rows** count as absent for `rc`: a keyed record that becomes alive again over its spent
+  row takes `rc := serverNow`, as a new row does.
 
 ### §5.2 Why one row table
 
@@ -243,23 +254,34 @@ migrations, which own its own schema. The two ledgers never share version number
 
 ### §6.1 Store
 
+The sketches here are illustrative: the code settles exact signatures, but not the boundaries. Every
+port method that does I/O returns `impl Future + Send`, never an `async fn` in a public trait.
+
 ```rust
 pub trait Store: Send + Sync + 'static {
     type Write<'a>: WriteTransaction where Self: 'a;
     type Read<'a>: ReadTransaction where Self: 'a;
 
-    async fn write(&self) -> Result<Self::Write<'_>, StoreFault>;
-    async fn read(&self) -> Result<Self::Read<'_>, StoreFault>;   // REPEATABLE READ, read only
+    fn write(&self) -> impl Future<Output = Result<Self::Write<'_>, StoreFault>> + Send;
+    fn read(&self) -> impl Future<Output = Result<Self::Read<'_>, StoreFault>> + Send;   // REPEATABLE READ
 }
 ```
 
 - **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas,
-  results, requests and meta. Each repository reads and locks only its own table, and every call takes
-  every key at once, as `= any($1)` or `unnest`. A `Batch` collects every write of an admission and
-  `commit(batch)` issues one statement per table it touches. Then it commits.
-- **Read transaction.** It exposes scope heads and `page(scope, after, budget)`, which streams stored
-  `wire` bytes in feed order until the byte budget. It also exposes typed range reads for products:
-  `rows(scope, type)` and `rows_by_ids(scope, type, ids)`, which return decoded `Record`s.
+  results, requests, accounts and meta. Each repository reads and locks only its own table, and every
+  call takes every key at once, as `= any($1)` or `unnest`.
+  - **Global ids.** `rows.holders(type, ids)` finds a global id in any scope through `rows_global`.
+  - **Batch.** A `Batch` collects every write of an admission, the product's projection writes
+    included (§6.4). `commit(batch)` issues one statement per table it touches, then commits.
+- **Read transaction.** It exposes the scope heads and the three reads engine.md §6.7 needs, each
+  streaming stored `wire` bytes in feed order until a byte budget:
+  - `boot_page(scope, as_of, after, budget)`: rows with `seq ≤ as_of` that are present or dead of a
+    derived type;
+  - `boot_total(scope, as_of)`: those rows counted;
+  - `live_page(scope, after, budget)`: every row, dead ones thin.
+
+  For products there are the typed range reads `rows(scope, type)` and `rows_by_ids(scope, type, ids)`,
+  which return decoded `Record`s.
 - **Static dispatch.** The engine is generic over `S: Store`. `sync_postgres` and `sync_memory` are its
   two implementations.
 
@@ -273,45 +295,58 @@ pub trait Store: Send + Sync + 'static {
 
 ### §6.3 Principal
 
-Doors resolve a credential into a `Principal`, which is an account with its session or anonymous,
-through the service's `Authenticator`. The library never parses a credential. A `Principal` carries
-its session id and its expiry, so the live hub can close what a revocation or an expiry ends (§8.4).
+Doors resolve the credentials engine.md §9.1 lists into a `Principal` through the service's
+`Credentials` port: an account with its session, or anonymous. The library applies §9.1's rules about
+which credentials a request sent and how many, then asks the port to resolve each token. It never
+learns how a token is stored. A `Principal` carries its session id, so the live hub can close what a
+revocation ends (§8.4).
 
 ### §6.4 The product binding
 
-A product plugs in through one `Binding`, composed of named traits rather than a trait hierarchy.
-The sketches here are illustrative: the code settles exact signatures, but not the boundaries.
+A product plugs in through one `Binding`, composed of named traits rather than a trait hierarchy:
 
 ```rust
 pub struct Binding<S: Store, P: Projection<S>> {
     pub registry: Registry,
     pub rules: Box<dyn Rules>,                      // engine.md §6.1 steps 8 and 10, Appendix A
     pub commands: Vec<Box<dyn Command>>,            // one per product command
+    pub elsewhere: Box<dyn Elsewhere>,              // ids the product holds outside every scope (§4.2)
     pub projection: P,                              // product tables in the admitting transaction
 }
 
 pub trait Rules: Send + Sync {
-    fn declare(&self, intent: &IntentView<'_>) -> Declared;                   // effect scopes
-    fn check(&self, joined: &mut Joined<'_>) -> Result<(), Refusal>;          // derive, refuse, append
+    fn declare<'a>(&'a self, intent: &'a IntentView<'_>, reader: &'a mut Locked<'_>)
+        -> BoxFuture<'a, Result<Declared, Refusal>>;
+    fn check<'a>(&'a self, joined: &'a mut Joined<'_>) -> BoxFuture<'a, Result<(), Refusal>>;
 }
 
 pub trait Command: Send + Sync {
     fn id(&self) -> CommandId;
-    fn declare(&self, args: &Json, view: &IntentView<'_>) -> Declared;
-    fn replay(&self, args: &Json, locked: &Locked<'_>) -> Option<Replay>;
-    fn run(&self, args: &Json, scope: &mut CommandScope<'_>) -> Result<CommandOutcome, Refusal>;
+    fn declare<'a>(&'a self, args: &'a Json, reader: &'a mut Locked<'_>) -> BoxFuture<'a, Result<Declared, Refusal>>;
+    fn replay<'a>(&'a self, args: &'a Json, reader: &'a mut Locked<'_>) -> BoxFuture<'a, Result<Option<Replay>, Refusal>>;
+    fn run<'a>(&'a self, args: &'a Json, scope: &'a mut CommandScope<'_>) -> BoxFuture<'a, Result<CommandOutcome, Refusal>>;
 }
 
 pub trait Projection<S: Store>: Send + Sync {
-    async fn write(&self, tx: &mut S::Write<'_>, committed: &Committed) -> Result<(), StoreFault>;
-    async fn scope_purged(&self, tx: &mut S::Write<'_>, scope: &ScopeKey) -> Result<(), StoreFault>;
-    async fn account_erased(&self, tx: &mut S::Write<'_>, account: &AccountId) -> Result<(), StoreFault>;
+    type Writes: Send;
+    fn project(&self, committed: &Committed) -> Self::Writes;                            // pure
+    fn write(&self, tx: &mut S::Write<'_>, writes: Self::Writes) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn scope_purged(&self, tx: &mut S::Write<'_>, scope: &ScopeKey) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn account_erased(&self, tx: &mut S::Write<'_>, account: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 ```
 
-- **Locked state.** `Joined`, `Locked` and `CommandScope` give a product the locked rows and staged
-  changes of the admission, decoded, and nothing else. A product reads more rows only through them,
-  which locks those rows on demand as engine.md §6.1 step 3.6 allows.
+- **Locked state only.** `Locked`, `Joined` and `CommandScope` give a product the rows and staged
+  changes of the scopes the admission has locked, decoded, and they are async because a rule or a
+  command reads rows on demand, as engine.md §6.4 lets it. A read is confined to scopes already locked:
+  - a product never adds a scope after the lock pass (§6.1 step 8, §6.3);
+  - a read outside the locked set is a technical contract failure (§6.6), never a new lock;
+  - a fresh global id that a command's arguments or `check` reveal is locked on demand (§6.1 step 3.6).
+- **Projections.** `project` is pure and turns the committed changes into the product's writes. Its
+  `write` adds them to the `Batch`, one statement per product table, so the statement budget counts
+  them.
+- **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
+  library prunes by it in the admitting transaction.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library
   (`commands/`). A registry that marks a command `engine: capture` or `engine: restore` gets them, so a
   product writes none of that code.
@@ -327,20 +362,20 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 |---|---|---|
 | 1–2 | `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps) | none |
 | 3.1 | owner gate, then origin scope mutex (§7.2) | in-process |
-| 3.2–3.5 | `access::refuse` | `BEGIN`; replica row or request lock; overlay tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass |
+| 3.2–3.5 | `access::refuse` | `BEGIN`; the replica row or the request lock; the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2) |
 | 3.6 | — | advisory locks on fresh global ids, ascending |
-| 4 | server-origin lookup (§9.1) | request row |
-| 5–6 | `identity::apply` | lock the touched rows, one statement |
+| 4 | server-origin lookup (§9.1) | the request row |
+| 5–6 | `identity::apply` | lock the touched rows; find global ids through `rows_global` |
 | 7 | `guards::hold` (replay first) | none |
-| 8 | `effects::declare`, then the command | lock declared target scopes, ascending; load target rows |
+| 8 | `effects::declare`, then the command | lock the declared targets' governing ids; lock the declared target scopes ascending, each overlay's tree `FOR KEY SHARE` first; load target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
-| 10 | `check::run` (product rules, then `parent-dead`) | rows the rules ask for, on demand |
+| 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
 | 12 | `caps::check` | none |
 | 13–14 | `apply::scopes` (seq, counters, rows, spent, `rc`/`ru`, digest) | none |
 | 15 | `lifecycle::deaths` | lock the dying scopes: tree, then overlays, ascending |
 | 16 | `result::store` | none (joins the batch) |
-| 17 | `Batch` commit, projection, publication | one statement per table, then `COMMIT` |
+| 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
 
 - **The working set.** One admission owns a `Working` value: the locked scope heads and the loaded
   rows. Stages read it and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
@@ -360,37 +395,64 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
    account, taken with `LOCK_TIMEOUT_MS`.
 2. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
    taken with `LOCK_TIMEOUT_MS`. Both stay held through commit and publication.
-3. **PostgreSQL locks:** the replica row or the request's advisory lock; the overlay's tree `FOR KEY
-   SHARE`; scope and argument-tree rows in one ascending-key pass; fresh global ids ascending; the rows;
-   declared targets ascending; lifecycle scopes, tree first.
+3. **PostgreSQL locks:**
+   - the replica row, or the request's advisory lock;
+   - the overlay's tree `FOR KEY SHARE`;
+   - step 3.5's pass;
+   - fresh global ids, ascending;
+   - the rows;
+   - step 8's governing ids, then its targets in ascending order, each overlay's tree first;
+   - lifecycle scopes, tree first.
+
+Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
+argument tree `FOR SHARE`. One SQL statement has one lock strength, so the pass is one call to
+`sync.lock_scopes(keys text[], modes text[])`. That PL/pgSQL function, shipped in the library's
+migrations, walks the keys in order and returns the heads. Step 8's target pass is the same function.
 
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
-two admissions that could have run side by side. Every PostgreSQL lock is taken in one statement per
-step, ordered by key, under `SET LOCAL lock_timeout`.
+two admissions that could have run side by side. A target scope is always the caller's own (§6.1 step
+8), so the owner gate also keeps the frames of every scope one admission touches in seq order.
 
-This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it
-fast, and the PostgreSQL locks make it correct. A second process, such as a maintenance tool, takes the
-same row locks and so cannot corrupt a scope.
+This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
+and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
+so every commit passes through the hub.
 
-### §7.3 Faults and retries
+### §7.3 Faults
 
-Engine.md §6.6 classifies every failure, and `StoreFault` carries that class from the adapter:
-- **Transient:** a deadlock, a serialization failure, a lock timeout or a lost connection before
-  commit. The action retries from the top, which means it loads, decides and writes again, up to the
-  spec's bound with jittered backoff inside `PUSH_WORK_MS`. Then it answers `503 unavailable` with
-  `retryAfterMs`.
-- **Poison:** an intent that faults `K_POISON` times is answered `internal`, as engine.md says.
-- **Technical:** any other fault rolls back and answers `internal`.
+Engine.md §6.6 classifies every failure, and `StoreFault` carries that class from the adapter. The
+library implements §6.6 as written, with no retry of its own:
+- **Transient.** A connection failure, pool exhaustion, a gate or `lock_timeout` timeout, a
+  serialization failure, a deadlock or shutdown.
+  - It rolls back, records nothing and stops the request.
+  - The push answers the results so far with `retry {n, retryAfterMs: 1000}`.
+  - Before the push takes its first intent, the bind included, it answers `503 unavailable` instead.
+- **Fault.** Any other failure, `statement_timeout` included.
+  - It rolls back, then in a new transaction locks the replica row, re-checks it, and counts
+    `faults + 1` on `sync_results`.
+  - At `K_POISON` it stores `refused internal` and moves `last_n`.
+  - Otherwise it stops the request with `retry {n, retryAfterMs: 0}`.
+- **A server-origin admit** that faults answers `refused internal`, final at its first fault, since its
+  caller holds no queue.
 
 A fault after `COMMIT` but before publication loses only frames. Clients recover them by pulling
 (engine.md §7.5), so publication is never retried.
 
 ### §7.4 Round trips
 
-An admission costs a fixed number of statements: one per lock step it needs, one to lock its rows, one
-per table in the batch, and `BEGIN` and `COMMIT`. That number does not depend on how many deltas,
-rows or scopes the intent touches. `sync_conformance` asserts the exact number for each operation from
-`budgets.json`, and a change that adds a statement changes that file in review (§12.5).
+An admission costs one statement per lock step it takes, one per discovery pass and on-demand read,
+one per table in its batch, and `BEGIN` and `COMMIT`. None of these grows with the number of deltas or
+rows. `sync_conformance` counts statements through the store for every corpus scenario and compares
+them with `budgets.json`, so a change that adds a round trip changes that file in review (§12.5).
+
+### §7.5 Runtime
+
+Engine.md §6 requires push, pull and server-origin admission to run off the HTTP and socket I/O loops.
+The service runs two tokio runtimes:
+- **The doors' runtime** accepts connections, reads bodies and writes answers.
+- **The engine's runtime** has its own worker threads and runs every admission and pull. Its work
+  arrives through a bounded queue, `ENGINE_QUEUE`, which a door that finds it full answers `503
+  unavailable`. A CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the
+  engine's blocking pool, so it never stalls another admission's I/O.
 
 ## §8 Doors (`sync_server::actions`, `sync_http`)
 
@@ -401,13 +463,17 @@ rows or scopes the intent touches. `sync_conformance` asserts the exact number f
   closed list of codes.
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
-- **Pull** (§6.7). It runs each requested scope in one `REPEATABLE READ` transaction: the access check,
-  any `beforePull` commands first and in their own admissions, the head, and the page.
-  - A page is assembled into one buffer from stored `wire` bytes.
-  - `PULL_PAGE_BYTES` is checked as each row is appended, against its known length.
-  - The page's `seq` and `digest` are the head's in the same snapshot.
-- **Hello** (§9.2). It answers from one read snapshot. It adds `composition`, the deployment's
-  composition name, so a replica pointed at the wrong rails stops before it pulls (R-9).
+- **Pull** (§6.7) runs each requested scope in three steps:
+  1. Check access in a read snapshot of its own, then release it.
+  2. Run the scope's `beforePull` commands, each in its own admission.
+  3. Open a fresh `REPEATABLE READ` snapshot and read the head and the page from it, so the page sees
+     what those commands wrote.
+
+  No read connection is held while an admission waits. A page is assembled into one buffer from stored
+  `wire` bytes, and `PULL_PAGE_BYTES` is checked as each row is appended, against its known length.
+  The page's `seq` and `digest` are the head's, from the same snapshot.
+- **Hello** (§9.2). It answers from one read snapshot. On a product's own rails it adds
+  `composition`, the composition's name (R-9).
 
 ### §8.2 The live hub (`sync_server::live`)
 
@@ -415,9 +481,13 @@ rows or scopes the intent touches. `sync_conformance` asserts the exact number f
   its principal, its subscriptions and a bounded outbound queue: `LIVE_QUEUE_FRAMES` frames or
   `LIVE_QUEUE_BYTES` bytes. The hub's maps are sharded by scope.
 - **Access.** Access is in memory, as engine.md §6.8 requires. Each scope's owner, `open` and state are
-  loaded at the first `sub`. Every commit that writes an `opens` field or kills a scope updates them,
-  before the commit's frames go out. When access changes, the hub sends `not-found` and drops the
-  subscription.
+  loaded at the first `sub`, and an overlay's access follows its tree's. A commit that writes an
+  `opens` field or kills a scope changes them in the same step that queues its frames, in §6.8's
+  order:
+  - the authoritative owner gets the final change, then `gone`;
+  - a former reader gets only `not-found`.
+- **Erasure.** `erase_account` sends every other reader of the account's trees `not-found`, then
+  closes the account's own sockets.
 
 ### §8.3 Publication
 
@@ -433,11 +503,10 @@ rows or scopes the intent touches. `sync_conformance` asserts the exact number f
 
 ### §8.4 Credentials ending
 
-- **Expiry.** A socket is closed when its principal's credential expires. The expiry is checked before
-  every frame and `sub` answer, and a timer closes an idle socket.
-- **Revocation.** `Engine::revoke(session)` closes every socket of that session before it returns. It
-  is the one revocation path engine.md §6.8 requires. A product service calls it from its internal door
-  (roadmap-service.md §8.5).
+- **Revocation.** `Engine::revoke(session)` closes every socket of that session before it returns. It is
+  the one revocation path engine.md §6.8 requires. The service calls it from its internal door when the
+  platform deletes a session for any reason: sign-out, revocation, account deletion or the expiry
+  sweep (roadmap-service.md §8.5).
 - **Keepalive.** `ping` is answered at once with `pong`. An idle socket stays open for at least
   `LIVE_PING_MS + LIVE_PONG_MS`.
 
@@ -454,21 +523,20 @@ rows or scopes the intent touches. `sync_conformance` asserts the exact number f
 ### §9.2 Epoch
 
 `sync.meta.epoch` is drawn from `Entropy` when the schema is created. `sync-epoch rotate --expect
-<epoch>` is the only way to change it (engine.md §7.5): a binary in `sync_postgres` that refuses unless
-the stored epoch equals `--expect`.
+<epoch>` is the only way to change it (engine.md §7.5). It is a binary in `sync_postgres` that runs
+while the service is stopped, and it refuses unless the stored epoch equals `--expect`.
 
 ### §9.3 Retention
 
 The C++ server never ran G3, G4 or G5 (engine.md §6.10). The library runs them from its first release,
-as `actions::sweep`:
+as `actions::sweep`, a task inside the service process:
 - **G3:** delete replicas unseen for `REPLICA_GC`, with their results.
 - **G4:** delete requests older than `REQUEST_RETENTION`.
 - **G5:** a scope dead for `SCOPE_HORIZON` loses its rows, its digest becomes 0, and its scope row
-  stays. Before deleting, it calls the product's `Projection::scope_purged` hook in the same
-  transaction, so the product drops what it keyed by that scope.
+  stays. In the same transaction it calls the product's `Projection::scope_purged`.
+- **G6:** text revisions follow each field's policy (§6.4), pruned in the admitting transaction.
 
-Each sweep is a batch of at most `SWEEP_BATCH` keys in one transaction, run by a scheduled task
-holding a session advisory lock. Sweeps never contend with admission beyond the rows they delete.
+Each sweep is a batch of at most `SWEEP_BATCH` keys in one transaction, under a session advisory lock.
 
 ### §9.4 Accounts
 
@@ -491,6 +559,16 @@ operations keep that copy:
 `sync-digest audit` recomputes every scope's digest from its rows in a read snapshot and reports each
 scope whose stored digest differs. It is a tool, never a repair path. Engine.md has no repair, and a
 mismatch is a defect to find.
+
+### §9.6 Import
+
+`sync_postgres::import` loads a store that holds no scope from another server's rows. It is the only
+bulk write, and a service runs it once, before it serves.
+- **Input:** scope heads, rows in their page form, spent ids, text revisions and accounts.
+- **Checks:** for every scope, the digest summed from its rows MUST equal its head's digest, and every
+  row's seq MUST lie at or under its head's.
+- **Writes:** everything in one transaction, under a fresh epoch.
+- **Refuses:** a store that holds any scope, before it writes anything.
 
 ## §10 Observability
 
@@ -515,7 +593,8 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 
 | Bound | Value | Effect when reached |
 |---|---|---|
-| `ADMISSION_SLOTS` | the store's pool size | an admission waits at most `LOCK_TIMEOUT_MS` for a slot, then answers `503 unavailable` |
+| `ENGINE_QUEUE` | 256 admissions or pulls waiting | the door answers `503 unavailable` |
+| Engine runtime workers | the store's pool size | — |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
 | `LIVE_SOCKETS` | 4 096 per process | the upgrade answers `503` |
 | `SWEEP_BATCH` | 500 keys | the sweep continues in the next transaction |
@@ -527,9 +606,18 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 
 `sync_conformance` discovers every file of the golden corpus and runs every server-role and all-role
 file (corpus README, "Role"). It fails on a file it finds no runner for, on a runner whose file has
-vanished, and on any skipped vector. Server state is seeded and dumped through `sync_memory`'s codec,
-which is exactly the corpus's state JSON. Each file is also run against `sync_postgres` on a scratch
-database, so both stores pass the same vectors.
+vanished, and on any skipped vector.
+
+Each file runs against both stores:
+- **`sync_memory`**, whose codec is exactly the corpus's server state JSON;
+- **`sync_postgres`** on a scratch database.
+
+The state's parts are split across the engine:
+- `clock` seeds the engine's `Hlc` and is read back from it;
+- `product` is the probe binding's own tables;
+- revisions carry their metadata.
+
+So a PostgreSQL run seeds and compares exactly what a memory run does.
 
 ### §12.2 The JS reference as oracle
 
@@ -589,10 +677,13 @@ survives the suite is either a test to write or dead code to delete.
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.
 - **R-8 Retention from day one.** G3, G4 and G5 run as sweeps.
-- **R-9 Hello names its composition.** This is additive to engine.md §9.2. A replica compares it with
-  its own composition and stops on a mismatch. The C++ server answers `windmill` until it composes
-  nothing.
+- **R-9 Hello names its composition on product rails.** It is defined in engine.md for product rails,
+  whose compositions are new and carry it from their first version. A replica of such a composition
+  requires it and stops on a mismatch, before it pulls. The C++ composition and its clients are
+  unchanged.
 - **R-10 One clock per process.** The engine owns it, and nothing else stamps.
 - **R-11 Slow readers are closed.** A full socket queue closes the socket. It is never an unbounded
   buffer.
 - **R-12 Strict registries.** An ambiguous registry fails to load.
+- **R-13 Credentials stay the platform's.** A service accepts exactly engine.md §9.1's credentials and
+  resolves them through its `Credentials` port. Product rails mint no credential of their own.
