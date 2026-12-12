@@ -2930,11 +2930,12 @@ Reconciling the subscription set unsubscribes each scope that left it, and resol
 entries of every scope outside it. It runs at the start of every puller run (§7.5); a push result
 resolves no entry of a scope outside the set. The engine exposes `firstPullComplete(scope)`:
 `CursorRec.booted` for a scope the replica pulls, and true for a scope it does not pull (an `anon`
-replica pulls no product scope). On the web it also exposes `pulledSinceStart(scope)`: true once a pull
-asked after this engine started, the tab's own or one its leader posted as `pulled`, has brought the
-scope to its head under the binding now active. It begins empty at every start, a restore's included,
-so it proves a copy current since the page loaded, which `firstPullComplete` and a clean checkpoint,
-both read from stored cursors, do not.
+replica pulls no product scope). It also exposes `pulledSinceStart(scope)`: true once a pull asked
+after this engine started has brought the scope to its head under the binding now active, on the web
+the tab's own pull or one its leader posted as `pulled`, and on iOS a pull of the replica now active,
+which a change of seat forgets. It begins empty at every start, a restore's included, so it proves a
+copy current since the app or the page started, which `firstPullComplete` and a clean checkpoint,
+both read from stored cursors, do not. Observers hear of a scope the first time it gets there.
 
 ### §7.10 Replica lifecycle
 

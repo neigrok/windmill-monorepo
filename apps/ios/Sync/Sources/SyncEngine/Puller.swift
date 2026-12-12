@@ -108,6 +108,28 @@ struct StuckPulls {
   }
 }
 
+// §7.9 the scopes a pull brought to their head since this process started, and the replica it pulled them for: a scope
+// counts only in that replica, and a change of seat forgets them all (`clear`), so a cursor stored before never counts.
+struct PulledWhole {
+  var replica: String?
+  var scopes: Set<ScopeRef> = []
+
+  // A pull of `replica` brought `scope` to its head: whether for the first time since the process started or the seat
+  // last changed.
+  mutating func reached(_ scope: ScopeRef, in replica: String) -> Bool {
+    if self.replica != replica { self = PulledWhole(replica: replica) }
+    return scopes.insert(scope).inserted
+  }
+
+  func holds(_ scope: ScopeRef, in replica: String) -> Bool {
+    self.replica == replica && scopes.contains(scope)
+  }
+
+  mutating func clear() {
+    self = PulledWhole()
+  }
+}
+
 // The scopes the puller is asked to pull next, which any thread adds to: every subscribed scope, or some. Beside them, the
 // tree and overlay scopes that wait for their governing record's create (§7.9), or that a round is reading and may find
 // waiting: while any is marked, an outbox change wakes the puller, which pulls each once it waits no more. A round marks
@@ -401,6 +423,10 @@ package actor Puller {
         reports.append(PageReport(scope: page.scope, outcome: outcome))
         doubt(page, outcome)
         if result.unsettled, try !settle(page.scope, in: replica) { return .again }
+        // The views hear of a scope newly at its head, which no row of the store holds; a page that stops short does not count.
+        if outcome == .applied, !result.next.contains(page.scope), core.pulledWhole.withLock({ $0.reached(page.scope, in: replica) }) {
+          core.publish(\.pulledWhole)
+        }
       }
     }
     switch answer {

@@ -144,6 +144,58 @@ struct PullerTests {
     #expect(rig.engine.sender.wake.kicks == kicks + 1)
   }
 
+  // MARK: Pulled since start (§7.9)
+
+  // A process over a booted cursor has pulled nothing yet: the scope counts once a pull of its own reaches the head, even
+  // one that brings nothing new, and the views hear of it in one change more than such a pull makes, once a process.
+  @Test func aScopeCountsAsPulledSinceStartOnceAPullOfThisProcessReachesItsHeadAndIsToldOnce() async throws {
+    let (rig, card) = try Self.booted()
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    #expect(rig.engine.pulledSinceStart(Rig.scope))
+    let relaunched = try rig.relaunch()
+    #expect(!relaunched.pulledSinceStart(Rig.scope))
+    var moved: [UInt64] = []
+    for _ in 0..<2 {
+      rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+      relaunched.foreground()
+      let before = relaunched.lastChange
+      #expect(await relaunched.puller.step() == Self.applied(Rig.scope))
+      moved.append(relaunched.lastChange - before)
+    }
+    #expect(relaunched.pulledSinceStart(Rig.scope))
+    #expect(moved.count == 2 && moved[0] == moved[1] + 1)
+  }
+
+  // A page that stops short of the head does not count; a change of replica, a re-identify or a sign-out, forgets the
+  // scope until a pull of the new replica reaches its head, and a replica kept and signed in again has pulled nothing yet.
+  @Test func aPageShortOfTheHeadDoesNotCountAndAChangeOfReplicaForgetsTheScope() async throws {
+    let rig = try Rig(account: "A")
+    let cards = [try Rig.cardRow("card0001", "One", seq: 1), try Rig.cardRow("card0002", "Two", seq: 2)]
+    let midway = Cursor(epoch: "ep-1", mode: .boot, seq: 1, key: cards[0].key, asOf: 2).text
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([cards[0]], seq: 2, cursor: midway, more: true, digestOf: cards)]))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([cards[1]], seq: 2, digestOf: cards)]))
+    var pulled: [Bool] = []
+    for _ in 0..<2 {
+      #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+      pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    }
+    rig.random.queue(symbol: 1, of: 16, count: 32)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 2, cursor: Self.live(2))], epoch: "ep-2"))
+    rig.engine.foreground()
+    #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .stale)]))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(cards, seq: 2, epoch: "ep-2")], epoch: "ep-2"))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    let kept = try rig.meta().replica
+    try await rig.engine.signOut().finish(.keep)
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    _ = try await rig.signIn("A", holds: ["probe": true])
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    #expect(try rig.meta().replica == kept)
+    #expect(pulled == [false, true, false, true, false, false])
+  }
+
   // MARK: Chunks (§7.5 step 2) and the writer (§2.5)
 
   // Five cards the server holds at seqs 1 to 5.

@@ -337,6 +337,14 @@ public final class SyncEngine: Replica {
   // The sequence of the last change committed to the store; a read begun after taking it sees that change.
   public var lastChange: UInt64 { core.publisher.lastChange }
 
+  // §7.9 whether a pull since this engine started brought `scope` to its head, in the replica active now: a copy stored
+  // before it may hold what another device has changed since, which `firstPullComplete` cannot tell. False while the store
+  // cannot be read.
+  public func pulledSinceStart(_ scope: ScopeRef) -> Bool {
+    guard let replica = try? activeReplica() else { return false }
+    return core.pulledWhole.withLock { $0.holds(scope, in: replica) }
+  }
+
   // Every event from now on, one stream per subscriber: terminal outcomes, telemetry and changes of the active replica.
   public func events() -> AsyncStream<EngineEvent> {
     core.publisher.events()
@@ -446,9 +454,9 @@ public final class SyncEngine: Replica {
 enum PushFailure: Sendable { case answered, unanswered }
 
 // What every part of the engine shares: the store, the session tokens, this instance's actor (D-2), the clocks, ids and
-// randomness, connectivity, the app's foreground, the scopes opened by hand and those wanted pulled, the product
-// bindings, every loop's wake-up, and the pipe to the views. Every write runs as this instance and is published in
-// commit order.
+// randomness, connectivity, the app's foreground, the scopes opened by hand, those wanted pulled and those pulled whole
+// since the start, the product bindings, every loop's wake-up, and the pipe to the views. Every write runs as this
+// instance and is published in commit order.
 final class EngineCore: Sendable {
   // The actor until the start transaction mints the instance's own; nothing is stamped with it.
   static let provisionalActor = try! Stamp.Actor("r_provisional")
@@ -482,6 +490,7 @@ final class EngineCore: Sendable {
   let doubts = Mutex(Doubts())
   let pullFaults = Mutex(PullFaults())
   let stuckPulls = Mutex(StuckPulls())
+  let pulledWhole = Mutex(PulledWhole())
   let failedPushScopes = Mutex<[[UInt8]: [ScopeRef: PushFailure]]>([:])
   let writers = WriterLine()
   let writerObserver: WriterObserver?
@@ -588,6 +597,7 @@ final class EngineCore: Sendable {
       doubts.withLock { $0.clear() }
       pullFaults.withLock { $0.clear() }
       stuckPulls.withLock { $0.clear() }
+      pulledWhole.withLock { $0.clear() }
       pullWants.all()
     }
     if change.replicas || change.seat || change.outbox && pullWants.isWaiting || touchesGoverningRecords(change) {
@@ -857,8 +867,8 @@ final class EngineCore: Sendable {
     wakes.prober.kick()
   }
 
-  // What the store does not hold changed: the status (connectivity, an upgrade required), or the first pulls (the
-  // scopes opened by hand).
+  // What the store does not hold changed: the status (connectivity, an upgrade required), the first pulls (the scopes
+  // opened by hand), or the scopes pulled whole since the engine started.
   func publish(_ changed: WritableKeyPath<StoreChange, Bool>) {
     var change = StoreChange()
     change[keyPath: changed] = true
