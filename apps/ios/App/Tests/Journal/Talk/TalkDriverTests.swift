@@ -155,8 +155,9 @@ final class PlayedZone: Zone {
 
 // The room around Talk as a test plays it: how often it was asked to hand its page over and whether it did, told that a
 // take began, asked to save its typing before a recovery's answer and whether that save committed, and to read the page a
-// recovery wrote; each time the screen was kept awake or let sleep; and the shell's session, signed in for as many reads of it as `signedInFor` allows,
-// and refused by the server while `paused`.
+// recovery wrote; each time the screen was kept awake or let sleep; the shell's session, signed in for as many reads of
+// it as `signedInFor` allows, and refused by the server while `paused`; and the journal's scope pulled whole since launch
+// while `pulled`, as the engine tells it.
 @MainActor final class PlayedRoom: TalkRoom {
   var handOvers = 0
   var handsOver = true
@@ -168,6 +169,7 @@ final class PlayedZone: Zone {
   var signedInFor = Int.max
   var paused = false
   var sessionReads = 0
+  var pulled = true
 
   var session: TalkAccess.Session? {
     sessionReads += 1
@@ -295,6 +297,12 @@ extension Contract {
       return socket
     }
 
+    // The journal's scope pulled whole: the engine synced, and the driver told so as the app's engine tells it.
+    func pull() {
+      engine.sync()
+      room.pulled = true
+    }
+
     // Today's page and the mark as the store holds them, and the page of the rig's day as drawn, one that holds no text
     // too.
     func stored() throws -> HeldPage { try inspect.read(Journal.scope) { try HeldPage($0) } }
@@ -328,8 +336,8 @@ extension Contract {
     let client = ServiceAiClient(transport: service, clock: time, diagnostics: talk, credentials: { _ in AiCredentials(session: "played-session") })
     let microphone = TestMicrophone(), foreground = PlayedForeground(), subscription = PlayedSubscription()
     let lent = PlayedBackgroundTime(), room = PlayedRoom()
-    let access = TalkAccess(session: { room.session }, subscription: subscription, client: client, microphone: microphone, telemetry: talk,
-                            standings: TalkStandingPreferences(preferences))
+    let access = TalkAccess(session: { room.session }, pulled: { room.pulled }, subscription: subscription, client: client,
+                            microphone: microphone, telemetry: talk, standings: TalkStandingPreferences(preferences), clock: time)
     var minted = callIds[...]
     let driver = try TalkDriver(
       runner: runner, access: access,
@@ -586,7 +594,7 @@ extension Contract {
   }
 
   @Test func aBridgeThatDoesNotHoldEndsTheTakeWithItsWordsAndLeavesTheMarkForItsRecovery() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
@@ -602,8 +610,7 @@ extension Contract {
     Self.same(try rig.stored().mark?.json, rig.mark(before: 9, page: "Up early.\n\nWalked to the river.",
                                                     sessions: [("AAAAAAAAAAAAAAAAAAAAAA", 20, pressed), ("BBBBBBBBBBBBBBBBBBBBBB", 0, pressed + 1_000)]),
               "the mark left for the recovery")
-    #expect(rig.telemetry.all == [Self.started(),
-                                  Self.ended("bridge", turns: 1, commits: 1, bridges: ["closed"], seconds: "11-30"), Self.waiting("scope")])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("bridge", turns: 1, commits: 1, bridges: ["closed"], seconds: "11-30")])
     Self.leavesWhole(rig)
   }
 
@@ -638,7 +645,7 @@ extension Contract {
   }
 
   @Test func aNewSessionRefusedForAnotherRequestIsOpenedAgainUnderItsCallId() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let socket = try await rig.listening()
     try await rig.fed { socket.hangUp() }
     let lost = rig.now
@@ -654,7 +661,8 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:1")
-    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", commits: 1, bridges: ["closed"]), Self.waiting("scope")])
+    #expect(try rig.stored().mark != nil)
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", commits: 1, bridges: ["closed"])])
   }
 
   @Test func framesHeldPastABridgesWaitDropTheOldestAndTheGapIsReported() async throws {
@@ -728,7 +736,7 @@ extension Contract {
   }
 
   @Test func aConnectionTheDriverClosesTellsNothingOfItsClose() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     let socket = try await rig.listening()
     try await rig.fed { rig.driver.end() }
@@ -744,7 +752,7 @@ extension Contract {
   // What each message of an open session comes to; a bridge it begins is told by what began it.
   @Test(arguments: ["text", "turn", "completed", "cut", "failed", "provider_failed", "wire", "closed", "offline", "transport", "ping"])
   func aMessageOfAnOpenSessionIsTheInputItNames(_ message: String) async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     await rig.driver.press()?.value
     let socket = rig.service.open("AAAAAAAAAAAAAAAAAAAAAA")
@@ -781,7 +789,8 @@ extension Contract {
       #expect(rig.telemetry.all == [Self.started(), Self.ended("service", code: code)])
     case "wire":
       #expect(Self.told(rig.driver.ended?.end) == "defect code:none heard:false turns:0 commits:0 bridges:0")
-      #expect(rig.telemetry.all == [Self.started(), Self.live("wire"), Self.ended("defect"), Self.waiting("scope")])
+      #expect(try rig.stored().mark != nil)
+      #expect(rig.telemetry.all == [Self.started(), Self.live("wire"), Self.ended("defect")])
     default:
       #expect(rig.driver.phase == .bridging)
       try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
@@ -789,10 +798,10 @@ extension Contract {
       try await rig.moveOn(10_000)
       #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:0 bridges:1")
       let reported: [TelemetryLog.Entry] = message == "transport" ? [Self.live("transport")] : []
-      // A session lost with its result still to come leaves the mark, which waits for the scope; one whose last message
-      // gave its words leaves none.
-      let waiting = message == "provider_failed" ? [] : [Self.waiting("scope")]
-      #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", bridges: [message])] + waiting)
+      // A session lost with its result still to come leaves the mark for its recovery; one whose last message gave its
+      // words leaves none.
+      #expect((try rig.stored().mark != nil) == (message != "provider_failed"))
+      #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", bridges: [message])])
     }
     Self.leavesWhole(rig)
   }
@@ -1186,6 +1195,73 @@ extension Contract {
     #expect(preferences.persistentDomain(forName: suite).map(NSDictionary.init(dictionary:)) == NSDictionary(dictionary: ["journalTalkStanding": standing]))
   }
 
+  // MARK: - Waiting for the journal's pull (§5.1 step 1)
+
+  // A slow press waits until the journal's scope is pulled whole since the app started, as connecting, with nothing read
+  // or written; none within OPEN_WAIT is Offline, and opens nothing.
+  @Test func aSlowPressWaitsForThePullAndIsOfflineAtOpenWait() async throws {
+    let rig = try rig()
+    rig.room.pulled = false
+    let pressed = rig.now
+    let press = rig.driver.press()
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
+    #expect(rig.driver.checking && rig.driver.phase == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
+
+    try await rig.move(to: pressed + Take.openWait - 1)
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + Take.openWait } }
+    #expect(rig.driver.checking && rig.subscription.reads == 0)
+
+    try await rig.move(to: pressed + Take.openWait)
+    await press?.value
+    #expect(rig.driver.refusal == .offline && rig.driver.phase == nil && !rig.driver.checking && rig.fed == 0)
+    #expect(try rig.stored().mark == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty)
+    #expect(rig.telemetry.all == [Self.refused("offline", phase: "before")])
+  }
+
+  // A quick open listens at the touch while its check waits for the pull, keeping what it hears unsent and writing
+  // nothing; the pull landed, the check reads, the take reads the page only then, writes its mark and opens its door, and
+  // at `started` what it kept goes first.
+  @Test func aQuickOpenListensWhileItsCheckWaitsForThePull() async throws {
+    let rig = try quickRig()
+    rig.room.pulled = false
+    let pressed = rig.now
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
+    #expect(rig.driver.microphoneOpen && rig.driver.checking && rig.driver.unsent.count == 3)
+    #expect(try rig.stored().mark == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty)
+
+    rig.room.pulled = true
+    try await rig.moveOn(TalkAccess.pullLook)
+    await press?.value
+    try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+    #expect(!rig.driver.checking && rig.subscription.reads == 1 && rig.room.takesBegun == 1)
+    #expect(try rig.stored().mark != nil)
+
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    #expect(Self.firstSamples(socket) == [1, 2, 3] && rig.driver.unsent.isEmpty && rig.driver.phase == .listening)
+    Self.leavesWhole(rig)
+  }
+
+  // A quick open whose check still waits for the pull when BRIDGE_WAIT runs out ends refused before its take, no door
+  // having opened, and drops what it kept: offline, as a press no pull reached in time is (§5.1 step 1).
+  @Test func aQuickOpenWhoseCheckStillWaitsForThePullAtItsWaitIsOffline() async throws {
+    let rig = try quickRig()
+    rig.room.pulled = false
+    let pressed = rig.now
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
+
+    try await rig.move(to: pressed + Take.bridgeWait)
+    await press?.value
+
+    #expect(rig.driver.phase == .ended && rig.driver.refusal == .offline && !rig.driver.checking && rig.microphone.closed == 1)
+    #expect(try rig.stored().mark == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.room.takesBegun == 0)
+    #expect(rig.telemetry.all == [Self.ended("refused", open: "quick"), Self.refused("offline", phase: "before", open: "quick")])
+    Self.leavesWhole(rig)
+  }
+
   // MARK: - A save that does not commit
 
   // The other hand's words survive and the refusal is told; the store's word on the Undo's write leaves the ended take
@@ -1245,7 +1321,7 @@ extension Contract {
   // The same on an ending take's last save: the ended take shows the page as stored, and its Undo, offered of that page,
   // writes.
   @Test func anEndingTakesLastSaveAndTheReadAfterItBothFailing() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
@@ -1317,7 +1393,7 @@ extension Contract {
   }
 
   @Test func aBridgeLeftInTheBackgroundDropsWhatItKeptAndSendsNothing() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
@@ -1339,7 +1415,7 @@ extension Contract {
   }
 
   @Test func theLeaseEndsWithTheEndWaitWhenNoLastWordsCome() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     _ = try await rig.listening()
     try await rig.fed { rig.driver.background() }
@@ -1355,7 +1431,7 @@ extension Contract {
   // A zone that moves on during a listening take brings its day's end nearer: the time change steps it by the new
   // offset, the last minute is counted to the new end, and the take ends `dayEnd` there with its words saved on its day.
   @Test func aZoneThatMovesOnBringsTheDaysEndNearer() async throws {
-    let rig = try rig(at: 1_790_898_600_000)
+    let rig = try rig(at: 1_790_898_600_000, recoversEndedTakes: false)
     await rig.driver.press()?.value
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
     try await rig.say(socket, try Contract.text(1, "Late walk"))
@@ -1418,7 +1494,7 @@ extension Contract {
   // day, which the journal's own day check takes; one past the margin writes no page and clears the mark.
   @Test(arguments: [(Int64(4_000), true), (5_000, false)])
   func aWakeLateAtTheEndWaitsLastInstant(_ late: Int64, _ saves: Bool) async throws {
-    let rig = try rig(at: 1_790_899_135_000)
+    let rig = try rig(at: 1_790_899_135_000, recoversEndedTakes: false)
     await rig.driver.press()?.value
     let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
     try await rig.say(socket, try Contract.text(1, "Late walk"))
@@ -1574,7 +1650,7 @@ extension Contract {
   // a lost connection are each heard; the take's first failed read is reported, and its end counts them all.
   @Test(arguments: ["end", "background", "lost"])
   func aReadThatFailsMidTakeStepsOverThePageLastHeld(_ input: String) async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let socket = try await rig.listening()
     rig.replica.failing.withLock { $0 = 2 }
     switch input {
@@ -1589,8 +1665,8 @@ extension Contract {
       try await rig.fed { rig.driver.end() }
       try await rig.moveOn(10_000)
       #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:1 bridges:1")
-      #expect(rig.telemetry.all == [Self.started(), read, Self.ended("person", commits: 1, bridges: ["closed"], readsFailed: 2),
-                                    Self.waiting("scope")])
+      #expect(try rig.stored().mark != nil)
+      #expect(rig.telemetry.all == [Self.started(), read, Self.ended("person", commits: 1, bridges: ["closed"], readsFailed: 2)])
       return
     }
     #expect(rig.driver.phase == .ending && Self.received(socket).count == 31 && Self.received(socket).last == #"{"type":"end"}"#)
@@ -1737,7 +1813,7 @@ extension Contract {
   // §5.5 step 4: a bridge's new door that opened and was lost before its first message bridges again under the same wait.
   @Test(arguments: ["offline", "transport", "closed"])
   func aBridgesDoorThatOpensAndIsLostBeforeItsFirstMessageBridgesAgain(_ loss: String) async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let socket = try await rig.listening()
     try await rig.fed { socket.hangUp() }
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "BBBBBBBBBBBBBBBBBBBBBB") == 1 }
@@ -1756,9 +1832,9 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:2")
+    #expect(try rig.stored().mark != nil)
     let reported: [TelemetryLog.Entry] = loss == "transport" ? [Self.live("transport")] : []
-    #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", commits: 1, bridges: ["closed", loss]),
-                                                                                       Self.waiting("scope")])
+    #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", commits: 1, bridges: ["closed", loss])])
   }
 
   // A take runs on its own clock, the store's at its press run on by the monotonic one: a store clock stepped back five
@@ -1975,7 +2051,7 @@ extension Contract {
   // A step's sends go before its orders: one late wake past TAKE_MAX and END_WAIT sends `end` and closes the door in one
   // step, and the door hears `end` before it is closed.
   @Test func aLateWakeThatEndsAndClosesInOneStepSendsTheEndBeforeTheDoorCloses() async throws {
-    let rig = try rig()
+    let rig = try rig(recoversEndedTakes: false)
     let pressed = rig.now
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
@@ -1995,7 +2071,8 @@ extension Contract {
                         sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: start)])
     let rig = try rig(at: start, page: PageDocument(body: page, source: "spoken"), mark: mark,
                       callIds: ["BBBBBBBBBBBBBBBBBBBBBB", "CCCCCCCCCCCCCCCCCCCCCC", "DDDDDDDDDDDDDDDDDDDDDD"])
-    if whole { rig.engine.sync() }
+    rig.room.pulled = false
+    if whole { rig.pull() }
     return rig
   }
 
@@ -2023,7 +2100,7 @@ extension Contract {
     let rig = try marked(whole: false)
     try await rig.fed { rig.driver.recover() }
     #expect(rig.driver.phase == nil && rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && rig.telemetry.all == [Self.waiting("scope")])
-    rig.engine.sync()
+    rig.pull()
     try await rig.fed { rig.driver.recover() }
     #expect(rig.driver.phase == .recovering && rig.driver.timer?.at == 1_790_856_600_000)
     try await Self.answer(rig, "Walked to the river.")
@@ -2049,7 +2126,7 @@ extension Contract {
     #expect(rig.telemetry.all == (paused ? [Self.waiting("session")] : []), "a paused session tells why the mark waits; signed out, nothing")
     #expect(rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 && rig.service.paths.isEmpty)
     let unmarked = try self.rig()
-    unmarked.engine.sync()
+    unmarked.pull()
     let before = unmarked.room.sessionReads
     unmarked.driver.recover()
     #expect(unmarked.room.sessionReads == before && unmarked.driver.phase == nil)
@@ -2085,7 +2162,7 @@ extension Contract {
   // the recovery, its read let go, and removes the passage.
   @Test func anUndoDuringATakesOwnRecoveryEndsItAndRemovesThePassage() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
@@ -2215,7 +2292,7 @@ extension Contract {
   // and ends, and only that end is told.
   @Test func anUndoTheStoreDidNotTakeTellsTheEndTheRecoveryCameTo() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
@@ -2233,7 +2310,7 @@ extension Contract {
   // says the mark stands.
   @Test func aTakeWhoseLastSaveWasNotTakenIsRecoveredAtOnce() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
@@ -2247,7 +2324,7 @@ extension Contract {
   @Test func aMarkThatWaitsTellsWhyOnce() async throws {
     let rig = try marked(whole: false)
     for _ in 0..<100 { rig.driver.recover() }
-    rig.engine.sync()
+    rig.pull()
     rig.room.paused = true
     for _ in 0..<100 { rig.driver.recover() }
     #expect(rig.telemetry.all == [Self.waiting("scope"), Self.waiting("session")])
@@ -2324,7 +2401,7 @@ extension Contract {
   // though the take it recovers had reported one of its own.
   @Test func aRecoverysFailedReadIsReportedThoughItsTakesWas() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     rig.replica.failing.withLock { $0 = 1 }
     try await rig.say(socket, try Contract.text(1, "Walked to"))
@@ -2342,7 +2419,7 @@ extension Contract {
   // as one that answered.
   @Test func aGoneResultThatAnswersOnTheSecondReadIsNoDefect() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.text(1, "Walked to"))
     try await rig.fed { rig.driver.end() }
@@ -2401,7 +2478,7 @@ extension Contract {
   // the take's passage, over the words its write put in place too.
   @Test func aTakesOwnRecoveryLightsItsPassageOverTheRewrittenWords() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.text(1, "Walked to"))
     try await rig.fed { rig.driver.end() }
@@ -2418,7 +2495,7 @@ extension Contract {
   // the part kept; one of a session not seen to start reports nothing, as its mark may come before its door opened.
   @Test func aStartedSessionsResultGoneIsReportedOnce() async throws {
     let rig = try rig()
-    rig.engine.sync()
+    rig.pull()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.text(1, "Walked to"))
     try await rig.fed { rig.driver.end() }
@@ -2473,7 +2550,7 @@ extension Contract {
                       page: page.isNull ? nil : PageDocument(body: try page.member("body").asString(), source: try page.member("source").asString()),
                       mark: mark.isNull ? nil : try TalkMark(json: mark), callIds: try given.member("callIds").asArray().map { try $0.asString() },
                       recoversEndedTakes: false)
-    rig.engine.sync()
+    rig.pull()
     let standings = rig.driver.access.standings
     // A quick press whose check is held.
     var checking: Task<Void, Never>?

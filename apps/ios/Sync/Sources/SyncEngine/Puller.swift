@@ -108,6 +108,34 @@ struct StuckPulls {
   }
 }
 
+// §7.9 the scopes a pull brought to their head since this process started, the seat last changed or the engine was last
+// told the app is in the foreground, each of which begins a generation (`clear`). A pull counts only in the generation it
+// was asked in: one asked before a beginning and landing after it may miss what another device wrote meanwhile.
+struct PulledWhole {
+  // What a page at its scope's head comes to: the scope's first time in this generation, one more, or none, the page
+  // having been asked in a generation before.
+  enum Reached {
+    case first, again, stale
+  }
+
+  private(set) var generation = 0
+  private var scopes: Set<ScopeRef> = []
+
+  mutating func reached(_ scope: ScopeRef, askedIn generation: Int) -> Reached {
+    guard generation == self.generation else { return .stale }
+    return scopes.insert(scope).inserted ? .first : .again
+  }
+
+  func holds(_ scope: ScopeRef) -> Bool {
+    scopes.contains(scope)
+  }
+
+  mutating func clear() {
+    generation += 1
+    scopes = []
+  }
+}
+
 // The scopes the puller is asked to pull next, which any thread adds to: every subscribed scope, or some. Beside them, the
 // tree and overlay scopes that wait for their governing record's create (§7.9), or that a round is reading and may find
 // waiting: while any is marked, an outbox change wakes the puller, which pulls each once it waits no more. A round marks
@@ -294,6 +322,7 @@ package actor Puller {
     guard core.connectivity.isOnline else { return .idle }
     var taken: [ScopeRef] = []
     var requestStart: Int64?
+    let generation = core.pulledWhole.withLock(\.generation)
     do {
       guard let meta = try core.seat() else { return .idle }
       var token: SessionToken?
@@ -329,7 +358,8 @@ package actor Puller {
       let send = core.clock.wall.reading()
       requestStart = send.mono
       let exchange = await core.answered(operation: "sync_pull") { [transport, token] in await transport.pull(request, token: token) }
-      let next = try record(exchange.reply, to: request, for: meta, under: token, timing: Timing(send: send, recv: core.clock.wall.reading()))
+      let next = try record(exchange.reply, to: request, for: meta, askedIn: generation, under: token,
+                            timing: Timing(send: send, recv: core.clock.wall.reading()))
       core.outcome("sync_pull_outcome", reply: exchange.reply, since: send.mono, failureKind: exchange.failureKind)
       return next
     } catch {
@@ -340,8 +370,9 @@ package actor Puller {
   }
 
   // §7.5 steps 1–2: the answer's transactions in order, each page's settling slices after its last chunk; a 401 pauses (§9.1).
-  func record(_ reply: Reply<PullResponse>, to request: PullRequest, for meta: ReplicaMeta, under token: SessionToken?,
-              timing: Timing) throws -> PullerStep {
+  // A scope it brings to its head counts as pulled whole (§7.9) in the generation the request was asked in alone.
+  func record(_ reply: Reply<PullResponse>, to request: PullRequest, for meta: ReplicaMeta, askedIn generation: Int,
+              under token: SessionToken?, timing: Timing) throws -> PullerStep {
     let scopes = request.scopes.map(\.scope)
     defer { endRepulls(scopes) }
     guard case .answered(let answer) = reply else {
@@ -401,6 +432,17 @@ package actor Puller {
         reports.append(PageReport(scope: page.scope, outcome: outcome))
         doubt(page, outcome)
         if result.unsettled, try !settle(page.scope, in: replica) { return .again }
+        // The views hear of a scope newly at its head, which no row of the store holds; a page that stops short, ends its
+        // scope or lands outside the set does not count, nor one whose digest check reset its cursor. A page asked before a
+        // beginning of the generation is pulled again, since that beginning's want of every scope may have gone to this
+        // very round.
+        if outcome == .applied, !result.next.contains(page.scope) {
+          switch core.pulledWhole.withLock({ $0.reached(page.scope, askedIn: generation) }) {
+          case .first: core.publish(\.pulledWhole)
+          case .again: break
+          case .stale: wants.add([page.scope])
+          }
+        }
       }
     }
     switch answer {

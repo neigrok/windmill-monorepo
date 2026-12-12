@@ -5,6 +5,7 @@ import AVFAudio
 import DomainKit
 import JournalDomain
 import SyncCore
+import SyncEngine
 import SyncSchema
 #endif
 
@@ -173,8 +174,10 @@ enum TalkFixture {
     let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: telemetry,
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
                                  connection: { online })
-    let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: BoardSubscription(windmillOne: script.windmillOne),
-                            client: client, microphone: microphone, telemetry: telemetry, standings: model.talkStandings)
+    let engine = runtime.engine
+    let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
+                            subscription: BoardSubscription(windmillOne: script.windmillOne), client: client, microphone: microphone,
+                            telemetry: telemetry, standings: model.talkStandings, clock: clock)
     let runner = script.beforeMidnight.map { seconds in
       ActionRunner(replica: runtime.engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
     } ?? runtime.runner

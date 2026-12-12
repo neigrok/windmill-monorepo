@@ -228,8 +228,11 @@ final class AppRuntime {
     let phoneWall: any WallClock = if !boardClock { SystemClock() } else if settings.playsCoach { RunningBoardClock() } else { BoardClock() }
     #if DEBUG
     if settings.modelServer {
-      // A Coach fixture's account outlives the app, so a launch again (`-restore-board`) is signed in still.
+      // A Coach fixture's account outlives the app, so a launch again (`-restore-board`) is signed in still; and a Talk
+      // board's server, as a real one does, so a launch again pulls the journal it left before a take's mark is recovered
+      // (journal-talk.md §5.6).
       let persistsModel = settings.scenario == "gym-e2e-conflict" || ProcessInfo.processInfo.arguments.contains("-coach-fixture")
+        || settings.board?.hasPrefix("journal-talk-") == true
       let snapshotURL = persistsModel ? storageDirectory.appending(path: "model-server.json") : nil
       let model = JournalModelTransport(wall: phoneWall, snapshotURL: snapshotURL)
       if snapshotURL != nil, settings.restoreBoard { try model.restore() }

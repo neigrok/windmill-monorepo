@@ -1,7 +1,7 @@
 import Foundation
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncReplica
 import SyncSchema
 import SyncStore
@@ -142,6 +142,155 @@ struct PullerTests {
     _ = await rig.engine.puller.step()
     #expect(try rig.meta().serverEpoch == "ep-2")
     #expect(rig.engine.sender.wake.kicks == kicks + 1)
+  }
+
+  // MARK: Pulled since start (§7.9)
+
+  // A process over a booted cursor has pulled nothing yet: the scope counts once a pull of its own reaches the head, even
+  // one that brings nothing new, and the views are told of it in one change, once a generation.
+  @Test func aScopeCountsAsPulledSinceStartOnceAPullOfThisProcessReachesItsHeadAndIsToldOnce() async throws {
+    let (rig, card) = try Self.booted()
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    #expect(rig.engine.pulledSinceStart(Rig.scope))
+
+    let relaunched = try rig.relaunch()
+    let told = Mutex(0)
+    relaunched.core.publisher.tap(changes: { change in
+      if change.pulledWhole { told.withLock { $0 += 1 } }
+    })
+    #expect(!relaunched.pulledSinceStart(Rig.scope))
+
+    for _ in 0..<2 {
+      rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+      relaunched.puller.wants.add([Rig.scope])
+      #expect(await relaunched.puller.step() == Self.applied(Rig.scope))
+    }
+    #expect(relaunched.pulledSinceStart(Rig.scope))
+    #expect(told.withLock { $0 } == 1)
+  }
+
+  // A page that ends its scope, gone or not found, or lands outside the set counts for none of them, though it leaves
+  // nothing to pull; a page applied in chunks counts once its last lands.
+  @Test func aPageThatEndsItsScopeOrLandsOutsideTheSetDoesNotCount() async throws {
+    let rig = try Rig(account: "A", slicing: .fixed(.init(chunkRows: 2)))
+    let other = ScopeRef.tree("b_00000002")
+    try rig.engine.subscribe(Self.tree)
+    try rig.engine.subscribe(other)
+    let cards = try Self.cards()
+    rig.transport.willAnswerPull(200, Rig.pulled([
+      Rig.rows(cards, seq: 5), Rig.page(Self.tree, "gone"), Rig.rows(in: Self.overlay, seq: 0), Rig.page(other, "not-found"),
+      Rig.rows(in: .overlay("b_00000002"), seq: 0),
+    ]))
+
+    let reports = await rig.engine.puller.step()
+
+    #expect(reports == .pulled([
+      PageReport(scope: Rig.scope, outcome: .applied), PageReport(scope: Self.tree, outcome: .gone),
+      PageReport(scope: Self.overlay, outcome: .outside), PageReport(scope: other, outcome: .notFound),
+      PageReport(scope: .overlay("b_00000002"), outcome: .outside),
+    ]))
+    let scopes = [Rig.scope, Self.tree, Self.overlay, other, .overlay("b_00000002")]
+    #expect(scopes.map(rig.engine.pulledSinceStart) == [true, false, false, false, false])
+  }
+
+  // A return to the foreground forgets the scope, even for an engine that never left, as one launched into the background
+  // never did; then a pull asked before a return, which lands after it, does not count and is pulled again.
+  @Test(.timeLimit(.minutes(1))) func aReturnForgetsTheScopeAndAPullAskedBeforeItDoesNotCount() async throws {
+    let (rig, card) = try Self.booted()
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    var pulled = [rig.engine.pulledSinceStart(Rig.scope)]
+    rig.engine.foreground()
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+
+    let gate = Gate()
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]), after: gate)
+    let puller = rig.engine.puller
+    let stepping = Task { await puller.step() }
+    await gate.arrival()
+    try rig.engine.leave()
+    rig.engine.foreground()
+    gate.open()
+    #expect(await stepping.value == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+
+    #expect(pulled == [true, false, false, true])
+  }
+
+  // A return that lands while a round is built, after the round took the generation and before it took the wants, leaves
+  // that round the return's want of every scope: its page, asked in the generation before, counts for nothing and is
+  // pulled again at once, not at the fallback.
+  @Test func aPageAskedBeforeAReturnTheRoundTookTheWantOfIsPulledAgain() async throws {
+    let returning = Mutex<SyncEngine?>(nil)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      guard point == .read, let engine = returning.withLock({ engine in defer { engine = nil }; return engine }) else { return }
+      engine.foreground()
+    })
+    let card = try Rig.cardRow("card0001", "One", seq: 1)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([card], seq: 1)]))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+    returning.withLock { $0 = rig.engine }
+
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    let landedStale = rig.engine.pulledSinceStart(Rig.scope)
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+
+    #expect(!landedStale && rig.engine.pulledSinceStart(Rig.scope))
+  }
+
+  // A boot asked before a sign-out that keeps the replica, which lands once the account has signed in again, does not
+  // count: the seat changed while it was in flight.
+  @Test(.timeLimit(.minutes(1))) func aPullAskedBeforeASignOutDoesNotCountOnceSignedInAgain() async throws {
+    let rig = try Rig(account: "A")
+    let kept = try rig.meta().replica
+    let card = try Rig.cardRow("card0001", "One", seq: 1)
+    let gate = Gate()
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([card], seq: 1)]), after: gate)
+    let puller = rig.engine.puller
+    let stepping = Task { await puller.step() }
+    await gate.arrival()
+
+    try await rig.engine.signOut().finish(.keep)
+    _ = try await rig.signIn("A", holds: ["probe": true])
+    gate.open()
+    let landed = await stepping.value
+
+    #expect(try rig.meta().replica == kept)
+    #expect(landed == Self.applied(Rig.scope))
+    #expect(!rig.engine.pulledSinceStart(Rig.scope))
+  }
+
+  // A page that stops short of the head does not count; a change of replica, a re-identify or a sign-out, forgets the
+  // scope until a pull of the new replica reaches its head, and a replica kept and signed in again has pulled nothing yet.
+  @Test func aPageShortOfTheHeadDoesNotCountAndAChangeOfReplicaForgetsTheScope() async throws {
+    let rig = try Rig(account: "A")
+    let cards = [try Rig.cardRow("card0001", "One", seq: 1), try Rig.cardRow("card0002", "Two", seq: 2)]
+    let midway = Cursor(epoch: "ep-1", mode: .boot, seq: 1, key: cards[0].key, asOf: 2).text
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([cards[0]], seq: 2, cursor: midway, more: true, digestOf: cards)]))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([cards[1]], seq: 2, digestOf: cards)]))
+    var pulled: [Bool] = []
+    for _ in 0..<2 {
+      #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+      pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    }
+    rig.random.queue(symbol: 1, of: 16, count: 32)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 2, cursor: Self.live(2))], epoch: "ep-2"))
+    rig.engine.foreground()
+    #expect(await rig.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .stale)]))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(cards, seq: 2, epoch: "ep-2")], epoch: "ep-2"))
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    let kept = try rig.meta().replica
+    try await rig.engine.signOut().finish(.keep)
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    _ = try await rig.signIn("A", holds: ["probe": true])
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
+    #expect(try rig.meta().replica == kept)
+    #expect(pulled == [false, true, false, true, false, false])
   }
 
   // MARK: Chunks (§7.5 step 2) and the writer (§2.5)

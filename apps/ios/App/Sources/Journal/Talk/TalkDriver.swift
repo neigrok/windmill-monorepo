@@ -24,14 +24,15 @@ import WindmillPlatform
   func readPageTalkWrote()
 }
 
-// A take of Talk, run (journal-talk.md §5). A press saves the room's typing and runs the check of §4: a slow open before its
-// take, a quick one (D-7) while its take's microphone keeps what it hears. From then on each input goes to the journal
-// domain's `Talk` with the page as the store holds it, and the step it gives is carried out
-// whole before the next input is read: its saves in order until one does not commit, then its frames, then its orders,
-// then the store's word on a save that did not commit. A take is timed on the store's clock read at its press, run on by
-// a monotonic clock and moved on to the store's wherever that is later; each step reads the day by the offset of the
-// store's zone at its instant. A screen draws what it publishes, and plays what it is felt as. Nothing it holds or tells
-// carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
+// A take of Talk, run (journal-talk.md §5). A press saves the room's typing and runs the check of §4, which first waits for
+// the journal's scope pulled whole since the app started: a slow open before its take, a quick one (D-7) while its take's
+// microphone keeps what it hears, offline where its wait for `started` runs out first. From then on each input goes to
+// the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out whole before the
+// next input is read: its saves in order until one does not commit, then its frames, then its orders, then the store's
+// word on a save that did not commit. A take is timed on the store's clock read at its press, run on by a monotonic clock
+// and moved on to the store's wherever that is later; each step reads the day by the offset of the store's zone at its
+// instant. A screen draws what it publishes, and plays what it is felt as. Nothing it holds or tells carries a word, a
+// level, audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
   // How the last take ended, as a screen tells it: the logic's end, and whether its first session said `started`, so that
   // what it heard reached the service.
@@ -128,15 +129,17 @@ import WindmillPlatform
   }
 
   // What has been told of the take in memory: that its first session said `started`, that it ended, whether the capture
-  // ever opened the microphone, the row §4's check refused a quick open with, which the check told itself, what began each
-  // bridge, the sessions fed `started`, those whose result was once answered gone during the take and those whose result
-  // stood unknown or gone and was reported, how many reads of the store failed, the capture's stop and the allowance the
-  // message with its code gave.
+  // ever opened the microphone, the row §4's check refused a quick open with, which the check told itself, and whether a
+  // quick open's wait for `started` ran out while its check still waited for the journal's pull; what began each bridge,
+  // the sessions fed `started`, those whose result was once answered gone during the take and those whose result stood
+  // unknown or gone and was reported, how many reads of the store failed, the capture's stop and the allowance the message
+  // with its code gave.
   struct Told {
     var began = false
     var ended = false
     var microphoneOpened = false
     var checked: TalkRefusal?
+    var outwaitedPull = false
     var bridges: [String] = []
     var started: Set<String> = []
     var goneOnce: Set<String> = []
@@ -457,10 +460,10 @@ import WindmillPlatform
     case .result, .clock: timed || reading
     default: timed
     }
-    // A recovery is begun only over the journal's scope pulled whole in this replica, its checkpoint clean as a claim's
-    // reconciliation waits for, and a mark standing, and then under a session the server takes; a mark left standing by
-    // the scope or the session is told once a process a reason, before any recovery has begun, and only signed in. The
-    // session is asked for once a mark stands, so a word with no mark to recover reads nothing of the account.
+    // A recovery is begun only over the journal's scope pulled whole since the app started, the seat changed or the app
+    // came back, and a mark standing, and then under a session the server takes; a mark left standing by the scope or the
+    // session is told once a process a reason, before any recovery has begun, and only signed in. The session is asked for
+    // once a mark stands, so a word with no mark to recover reads nothing of the account.
     let begins = if case .recover = input { true } else { false }
     // A press's failed reads are its own, the first of them reported, whether or not the press before it was stepped.
     switch input {
@@ -606,17 +609,17 @@ import WindmillPlatform
   private func feel(_ feel: TalkFeel) { felt = Felt(feel: feel, number: (felt?.number ?? 0) + 1) }
 
   // The store's moment and the page and the mark as it holds them now, kept as the page last held, and a running take's
-  // clock moved on to that moment where it is later. A read that fails is counted for the take's end, and the first
-  // since a take's press or a recovery's start is reported where it threw outside the store's own reports; one that would
-  // begin a recovery is the room's to report, its own read made just before.
+  // clock moved on to that moment where it is later; where asked, whether the journal's scope is pulled whole since the
+  // app started. A read that fails is counted for the take's end, and the first since a take's press or a recovery's start
+  // is reported where it threw outside the store's own reports; one that would begin a recovery is the room's to report,
+  // its own read made just before.
   private func stored(askingWhole asked: Bool = false) -> (at: Int64, held: HeldPage, whole: Bool)? {
+    let whole = asked && access.pulled()
     do {
-      let read = try runner.read(Journal.scope) { read in
-        (at: read.moment.now.ms, held: try HeldPage(read), whole: try asked && read.checkpoint().cleanSeq != nil)
-      }
+      let read = try runner.read(Journal.scope) { read in (at: read.moment.now.ms, held: try HeldPage(read)) }
       held = read.held
       if running { timing?.reach(read.at, at: clock.nowMs) }
-      return read
+      return (read.at, read.held, whole)
     } catch {
       guard !asked else { return nil }
       told.unread += 1
@@ -776,6 +779,8 @@ import WindmillPlatform
   // check that it no longer waits for; and its start and its end told and felt once each.
   private func publish(_ step: TakeStep?) {
     let take = talk.take
+    // Read before a quick open's check is let go below, which ends its wait.
+    if let end = take?.end, !told.ended, end.cause == .refused, access.waitsForPull { told.outwaitedPull = true }
     phase = step?.phase
     page = step?.page
     let open = running && take?.microphoneOpen == true
@@ -811,9 +816,11 @@ import WindmillPlatform
       return
     }
     // The row of the end's code; a take the door refused is told as a refusal, a defect where no row names its code; a
-    // quick open the check refused, by the check's row.
+    // quick open the check refused, by the check's row, and one whose wait for `started` ran out while its check still
+    // waited for the journal's pull as offline (§5.1 step 1).
     let row = end.code.flatMap { TalkRefusal(endCode: $0, allowance: told.allowance) }
-    let why = told.checked ?? (end.cause == .refused ? row ?? (end.code == nil ? .busy : .defect) : row)
+    let unanswered: TalkRefusal = told.outwaitedPull ? .offline : .busy
+    let why = told.checked ?? (end.cause == .refused ? row ?? (end.code == nil ? unanswered : .defect) : row)
     ended = Ended(end: end, started: take.hasStarted)
     endedWhy = why
     stop = end.cause == .microphone || end.cause == .capture ? told.stop : nil
@@ -978,18 +985,19 @@ extension TalkDriver {
   // Talk as the app composes it in `room`: the check and the live door on the runtime's origin, or on `transport` where a
   // played service is given, or on the fixture's played one where the app runs on the model server; the system's
   // microphone, or the fixture's played one where the launch asks for it, in the foreground; the runtime's background
-  // time; the app's one hold on the screen's sleep; the system's monotonic clock; callIds of 128 random bits; and the
-  // system's word that its zone or its clock changed. The runtime's runner dates saves by the system's zone as it is now.
+  // time; the app's one hold on the screen's sleep; the system's monotonic clock, which the check waits on too; callIds of
+  // 128 random bits; and the system's word that its zone or its clock changed. The runtime's runner dates saves by the
+  // system's zone as it is now.
   static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings, room: any TalkRoom,
                    transport: (any AiTransport)? = nil) throws -> TalkDriver {
-    let microphone = TalkFixture.microphone() ?? SystemMicrophone()
+    let microphone = TalkFixture.microphone() ?? SystemMicrophone(), clock = AiSystemClock()
     let access = try TalkAccess.make(runtime: runtime, telemetry: telemetry, standings: standings, microphone: microphone,
-                                     transport: transport ?? TalkFixture.transport(for: runtime))
+                                     transport: transport ?? TalkFixture.transport(for: runtime), clock: clock)
     let driver = try TalkDriver(
       runner: runtime.runner, access: access,
       capture: MicrophoneCapture(microphone: microphone, foreground: ApplicationForeground(), telemetry: access.telemetry),
       room: room, backgroundTime: runtime.background, keepAwake: { ScreenAwake.app.keep($0, for: .talk) },
-      clock: AiSystemClock(),
+      clock: clock,
       mint: {
         Data((0..<16).map { _ in UInt8.random(in: .min ... .max) }).base64EncodedString()
           .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

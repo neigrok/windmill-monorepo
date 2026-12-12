@@ -101,7 +101,7 @@ extension Contract {
   static let read = ["POST /v1/ai/passes", "GET /v1/allowance"]
 
   func rig(_ subscription: PlayedSubscriptionRoute.Reply, _ allowance: PlayedAiDoor.Answer, pass: PlayedAiDoor.Answer? = nil,
-           permission: MicrophonePermission = .granted, signedIn: Bool = true, deadline: TimeInterval = 10,
+           permission: MicrophonePermission = .granted, signedIn: Bool = true, pulled: Bool = true, deadline: TimeInterval = 10,
            wait: Duration = .seconds(10), server origin: String? = nil) async throws -> Rig {
     let host = UUID().uuidString.lowercased() + ".invalid"
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), network = SwitchedConnectivity()
@@ -122,14 +122,16 @@ extension Contract {
     let telemetry = TelemetryLog(), talk = TalkTelemetry(telemetry)
     let door = PlayedAiDoor(allowance: allowance)
     if let pass { door.passes = [pass] }
-    let client = ServiceAiClient(transport: door, clock: AiSystemClock(), diagnostics: talk,
+    let clock = AiSystemClock()
+    let client = ServiceAiClient(transport: door, clock: clock, diagnostics: talk,
                                  credentials: { seat in AiCredentials(session: tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     let microphone = TestMicrophone()
     microphone.permission = permission
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
-    let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: reader, client: client, microphone: microphone,
-                            telemetry: talk, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), wait: wait)
+    let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { pulled }, subscription: reader, client: client,
+                            microphone: microphone, telemetry: talk, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!),
+                            clock: clock, wait: wait)
     return Rig(access: access, runtime: runtime, server: server, network: network, door: door, microphone: microphone,
                telemetry: telemetry, host: host)
   }
@@ -224,6 +226,36 @@ extension Contract {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false)
     try await goOffline(rig)
     #expect(try await press(rig) == Outcome(answer: .signedOut, reads: 0, ai: [], telemetry: [refused("signedOut")]))
+  }
+
+  // §5.1 step 1: a press waits for the journal's scope pulled whole since the app started, reading nothing meanwhile, and
+  // the connection lost while it waits is Offline at its next look, well before OPEN_WAIT (15 s).
+  @Test func aPressWaitingForTheJournalsPullIsOfflineOnceTheConnectionGoes() async throws {
+    let rig = try await rig(try active(), try Contract.allowance("one_subscription"), pulled: false)
+    let began = ContinuousClock.now
+    let pressed = Task { try await press(rig) }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(rig.access.running != nil && PlayedSubscriptionRoute.requests(on: rig.host).isEmpty && rig.door.requests.isEmpty)
+
+    try await goOffline(rig)
+
+    #expect(try await pressed.value == Outcome(answer: .offline, reads: 0, ai: [], telemetry: [refused("offline")]))
+    #expect(ContinuousClock.now - began < .seconds(5))
+  }
+
+  // A session the server refuses while the press waits for the pull is signed out at the wait's next look, as §4's first
+  // row holds, not offline at OPEN_WAIT.
+  @Test func aPressWaitingForTheJournalsPullIsSignedOutOnceItsSessionIsRefused() async throws {
+    let rig = try await rig(try active(), try Contract.allowance("one_subscription"), pulled: false)
+    let began = ContinuousClock.now
+    let pressed = Task { try await press(rig) }
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(rig.access.running != nil && PlayedSubscriptionRoute.requests(on: rig.host).isEmpty && rig.door.requests.isEmpty)
+
+    try await pause(rig)
+
+    #expect(try await pressed.value == Outcome(answer: .signedOut, reads: 0, ai: [], telemetry: [refused("signedOut")]))
+    #expect(ContinuousClock.now - began < .seconds(5))
   }
 
   // R14: a check under an account other than the last one's, none included, first tells the client its seat changed, so
