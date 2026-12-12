@@ -1,7 +1,9 @@
 # Windmill · Roadmap, Journal and Gym
 
 The product app uses `works.windmill.app`, the previous TestFlight bundle identifier. iOS 18 is the
-minimum. Generate the project with `python3 Tools/generate_project.py`, then open `Windmill.xcodeproj`.
+minimum. Generate the project with `python3 Tools/generate_project.py`, then open `Windmill.xcodeproj`. Generate it
+again after a file is added or removed, before any build or test run: the project is not tracked, and one generated
+before a file existed builds and tests without that file, every test still passing.
 
 The default build connects to `https://windmill.works` and saves on the phone without an account.
 Configure `WM_SERVER_BASE_URL` with a local server origin, such as `http://127.0.0.1:8089`, or launch
