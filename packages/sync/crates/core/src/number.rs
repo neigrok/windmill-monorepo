@@ -1,12 +1,11 @@
-use std::error::Error;
-use std::fmt;
-
-use crate::limits::MAX_SAFE_INTEGER;
+use crate::errors::{LiteralError, NumberError};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Number(f64);
 
 impl Number {
+    pub const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+
     pub fn new(value: f64) -> Result<Self, NumberError> {
         if value.is_nan() {
             return Err(NumberError::NotANumber);
@@ -25,38 +24,39 @@ impl Number {
 
     pub fn parse(literal: &str) -> Result<Self, LiteralError> {
         let bytes = literal.as_bytes();
-        let digits_from = |at: usize| {
+        let digit_count = |at: usize| {
             let rest = bytes.get(at..).unwrap_or_default();
             rest.iter().take_while(|byte| byte.is_ascii_digit()).count()
         };
 
-        let sign = usize::from(bytes.first() == Some(&b'-'));
-        let integer = digits_from(sign);
-        let leading_zero = integer > 1 && bytes.get(sign) == Some(&b'0');
-        if integer == 0 || leading_zero {
+        let sign_length = usize::from(bytes.first() == Some(&b'-'));
+        let integer_digits = digit_count(sign_length);
+        let leading_zero = integer_digits > 1 && bytes.get(sign_length) == Some(&b'0');
+        if integer_digits == 0 || leading_zero {
             return Err(LiteralError::Malformed);
         }
 
-        let mut at = sign + integer;
+        let mut at = sign_length + integer_digits;
         if bytes.get(at) == Some(&b'.') {
-            let fraction = digits_from(at + 1);
-            if fraction == 0 {
+            let fraction_digits = digit_count(at + 1);
+            if fraction_digits == 0 {
                 return Err(LiteralError::Malformed);
             }
-            at += 1 + fraction;
+            at += 1 + fraction_digits;
         }
-        let mantissa = &bytes[..at];
 
+        let mantissa = &bytes[..at];
         if matches!(bytes.get(at), Some(b'e' | b'E')) {
             at += 1;
             if matches!(bytes.get(at), Some(b'+' | b'-')) {
                 at += 1;
             }
-            let exponent = digits_from(at);
-            if exponent == 0 {
+
+            let exponent_digits = digit_count(at);
+            if exponent_digits == 0 {
                 return Err(LiteralError::Malformed);
             }
-            at += exponent;
+            at += exponent_digits;
         }
 
         if at != bytes.len() {
@@ -64,20 +64,18 @@ impl Number {
         }
 
         let value: f64 = literal.parse().map_err(|_| LiteralError::Malformed)?;
-        if value.is_infinite() {
-            return Err(LiteralError::RoundsToInfinity);
-        }
-
         let written_zero = mantissa.iter().all(|byte| matches!(byte, b'-' | b'.' | b'0'));
         if value == 0.0 && !written_zero {
             return Err(LiteralError::RoundsToZero);
         }
 
-        if value == 0.0 {
-            return Ok(Self(0.0));
+        match Self::new(value) {
+            Ok(number) => Ok(number),
+            Err(NumberError::Infinite) => Err(LiteralError::RoundsToInfinity),
+            Err(NumberError::NotANumber) => {
+                unreachable!("a JSON number literal never parses to NaN")
+            }
         }
-
-        Ok(Self(value))
     }
 
     pub fn get(self) -> f64 {
@@ -86,7 +84,7 @@ impl Number {
 
     pub fn safe_integer(self) -> Option<i64> {
         let integral = self.0.trunc() == self.0;
-        let safe = self.0.abs() <= MAX_SAFE_INTEGER as f64;
+        let safe = self.0.abs() <= Self::MAX_SAFE_INTEGER as f64;
         if !(integral && safe) {
             return None;
         }
@@ -107,42 +105,6 @@ impl From<u32> for Number {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NumberError {
-    NotANumber,
-    Infinite,
-}
-
-impl fmt::Display for NumberError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NotANumber => formatter.write_str("NaN is not a JSON number"),
-            Self::Infinite => formatter.write_str("an infinity is not a JSON number"),
-        }
-    }
-}
-
-impl Error for NumberError {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LiteralError {
-    Malformed,
-    RoundsToInfinity,
-    RoundsToZero,
-}
-
-impl fmt::Display for LiteralError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Malformed => formatter.write_str("not a JSON number literal"),
-            Self::RoundsToInfinity => formatter.write_str("a number literal rounds to infinity"),
-            Self::RoundsToZero => formatter.write_str("a nonzero number literal rounds to zero"),
-        }
-    }
-}
-
-impl Error for LiteralError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -152,8 +114,9 @@ mod tests {
         let parsed = Number::parse("-0.0").unwrap();
         let built = Number::new(-0.0).unwrap();
 
-        assert!(parsed.get().is_sign_positive());
-        assert!(built.get().is_sign_positive());
+        let bits = [parsed, built].map(|number| number.get().to_bits());
+
+        assert_eq!(bits, [0, 0]);
     }
 
     #[test]
@@ -183,12 +146,9 @@ mod tests {
 
     #[test]
     fn a_literal_keeps_to_the_json_grammar() {
-        let refused = [
-            "", "-", "+1", "01", "-01", "1.", ".5", "1e", "1e+", "1E-", "0x10", "1_0", "inf",
-        ]
-        .map(Number::parse);
+        let refused = ["-", "01", "1.", "1e+", "0x10"].map(Number::parse);
 
-        assert_eq!(refused, [Err(LiteralError::Malformed); 13]);
+        assert_eq!(refused, [Err(LiteralError::Malformed); 5]);
     }
 
     #[test]

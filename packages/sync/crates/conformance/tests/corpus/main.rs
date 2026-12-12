@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
-use sync_conformance::corpus::{Corpus, CorpusError, GOLDEN_CORPUS};
+use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
+use sync_conformance::errors::CorpusError;
 use sync_conformance::ledger::LEDGER;
 
 #[test]

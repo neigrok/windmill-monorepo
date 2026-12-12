@@ -100,7 +100,7 @@ product service's domain crate depends on none of these: only its binding crate 
 packages/sync/
   crates/
     core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs registry.rs composition.rs
-                     register.rs join.rs text.rs digest.rs row.rs cursor.rs limits.rs
+                     register.rs join.rs text.rs digest.rs row.rs cursor.rs limits.rs errors.rs
     server/src/      engine.rs principal.rs refusal.rs
                      ports/       store.rs clock.rs product.rs publisher.rs
                      admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs

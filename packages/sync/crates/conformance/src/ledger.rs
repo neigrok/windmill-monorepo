@@ -1,46 +1,28 @@
 use std::collections::BTreeSet;
 
 use sync_core::jcs::Canonical;
-use sync_core::json::Json;
 
-use crate::corpus::{Corpus, CorpusError, CorpusFile};
-use crate::families;
+use crate::corpus::{Corpus, CorpusFile};
+use crate::errors::CorpusError;
+use crate::names::{CorpusPath, VectorName};
 use crate::roles::{Role, RoleTable};
+use crate::runner::{Run, Runner};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standing {
-    // A runner of this crate answers every vector of the file.
     Claimed(Runner),
-    // The build node that claims the file when it lands.
     Pending(Node),
-    // A client-role file, which no server runs.
     Client,
-    // A product's server rules: that product's own server runs them, never the library.
     Product,
 }
 
 impl Standing {
     pub fn fits(self, role: Role) -> bool {
-        match (self, role) {
-            (Self::Client, Role::Client) => true,
-            (Self::Client, Role::All | Role::Server) => false,
-            (Self::Claimed(_) | Self::Pending(_) | Self::Product, Role::All | Role::Server) => true,
-            (Self::Claimed(_) | Self::Pending(_) | Self::Product, Role::Client) => false,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Runner {
-    Constants,
-    Jcs,
-}
-
-impl Runner {
-    pub fn run(self, file: &CorpusFile) -> Result<Run<'_>, CorpusError> {
         match self {
-            Self::Constants => Ok(Run::new(families::constants::answers())),
-            Self::Jcs => Ok(Run::new(families::jcs::answers(file)?)),
+            Self::Client => role == Role::Client,
+            Self::Claimed(_) | Self::Pending(_) | Self::Product => {
+                Role::server_side().contains(&role)
+            }
         }
     }
 }
@@ -171,53 +153,61 @@ impl Ledger {
 
     pub fn audit(&self, corpus: &Corpus) -> Result<Vec<Finding>, CorpusError> {
         let files = corpus.files()?;
-        let roles = RoleTable::parse(&corpus.readme()?)?;
+        let readme = corpus.readme()?;
+
+        let roles = RoleTable::new(&readme)?;
         let mut findings = self.reconcile(&files, &roles);
 
         for &(path, standing) in self.entries {
-            let runner = match standing {
-                Standing::Claimed(runner) => runner,
-                Standing::Pending(_) | Standing::Client | Standing::Product => continue,
-            };
-            if !files.iter().any(|file| file == path) {
+            let Standing::Claimed(runner) = standing else {
                 continue;
-            }
+            };
 
-            let file = corpus.read(path)?;
+            let Some(corpus_path) = files.iter().find(|file| file.as_str() == path) else {
+                continue;
+            };
+
+            let file = corpus.read(corpus_path)?;
             let run = runner.run(&file)?;
-            findings.extend(run.findings(&file)?);
+            let run_findings = Self::judge(&run, &file)?;
+            findings.extend(run_findings);
         }
 
         Ok(findings)
     }
 
-    pub fn reconcile(&self, files: &[String], roles: &RoleTable) -> Vec<Finding> {
-        let on_disk: BTreeSet<&str> = files.iter().map(String::as_str).collect();
+    pub fn reconcile(&self, files: &[CorpusPath], roles: &RoleTable) -> Vec<Finding> {
+        let on_disk: BTreeSet<&str> = files.iter().map(CorpusPath::as_str).collect();
         let mut listed = BTreeSet::new();
         let mut findings = Vec::new();
 
         for &(path, standing) in self.entries {
             if !listed.insert(path) {
-                findings.push(Finding::Repeated { path: path.into() });
+                findings.push(Finding::Repeated {
+                    path: CorpusPath::new(path),
+                });
                 continue;
             }
 
             if !on_disk.contains(path) {
-                findings.push(Finding::Vanished { path: path.into() });
+                findings.push(Finding::Vanished {
+                    path: CorpusPath::new(path),
+                });
                 continue;
             }
 
             let file_roles = roles.roles(path);
             let [role] = file_roles.as_slice() else {
                 findings.push(Finding::UnclearRole {
-                    path: path.into(),
+                    path: CorpusPath::new(path),
                     roles: file_roles,
                 });
                 continue;
             };
+
             if !standing.fits(*role) {
                 findings.push(Finding::OutOfRole {
-                    path: path.into(),
+                    path: CorpusPath::new(path),
                     role: *role,
                     standing,
                 });
@@ -225,62 +215,54 @@ impl Ledger {
         }
 
         let unlisted = on_disk.difference(&listed).map(|path| Finding::Unlisted {
-            path: (*path).into(),
+            path: CorpusPath::new(path),
         });
         findings.extend(unlisted);
 
         findings
     }
-}
 
-pub struct Run<'a> {
-    answers: Vec<(&'a str, Json)>,
-}
-
-impl<'a> Run<'a> {
-    pub fn new(answers: Vec<(&'a str, Json)>) -> Self {
-        Self { answers }
-    }
-
-    pub fn findings(&self, file: &CorpusFile) -> Result<Vec<Finding>, CorpusError> {
+    pub fn judge(run: &Run, file: &CorpusFile) -> Result<Vec<Finding>, CorpusError> {
         let expectations = file.expectations()?;
-        let mut answered = BTreeSet::new();
+        let mut answered_vectors = BTreeSet::new();
         let mut findings = Vec::new();
 
-        for &(vector, ref answer) in &self.answers {
-            if !answered.insert(vector) {
+        for (vector, answer) in run.answers() {
+            if !answered_vectors.insert(vector) {
                 findings.push(Finding::AnsweredTwice {
-                    path: file.path().into(),
-                    vector: vector.into(),
+                    path: file.path().clone(),
+                    vector: vector.clone(),
                 });
                 continue;
             }
 
             let Some(expectation) = expectations.get(vector) else {
                 findings.push(Finding::NotInFile {
-                    path: file.path().into(),
-                    vector: vector.into(),
+                    path: file.path().clone(),
+                    vector: vector.clone(),
                 });
                 continue;
             };
 
             let expected = Canonical::new(expectation);
-            let given = Canonical::new(answer);
-            if expected != given {
+            let answered = Canonical::new(answer);
+            if expected != answered {
                 findings.push(Finding::Mismatch {
-                    path: file.path().into(),
-                    vector: vector.into(),
-                    expected: String::from_utf8_lossy(expected.as_bytes()).into(),
-                    answered: String::from_utf8_lossy(given.as_bytes()).into(),
+                    path: file.path().clone(),
+                    vector: vector.clone(),
+                    expected: expected.as_str().into(),
+                    answered: answered.as_str().into(),
                 });
             }
         }
 
-        let unanswered = expectations.keys().filter(|vector| !answered.contains(*vector));
-        let unanswered = unanswered.map(|vector| Finding::Unanswered {
-            path: file.path().into(),
-            vector: (*vector).into(),
-        });
+        let unanswered = expectations
+            .keys()
+            .filter(|vector| !answered_vectors.contains(vector))
+            .map(|vector| Finding::Unanswered {
+                path: file.path().clone(),
+                vector: vector.clone(),
+            });
         findings.extend(unanswered);
 
         Ok(findings)
@@ -290,38 +272,38 @@ impl<'a> Run<'a> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Finding {
     Unlisted {
-        path: String,
+        path: CorpusPath,
     },
     Vanished {
-        path: String,
+        path: CorpusPath,
     },
     Repeated {
-        path: String,
+        path: CorpusPath,
     },
     UnclearRole {
-        path: String,
+        path: CorpusPath,
         roles: Vec<Role>,
     },
     OutOfRole {
-        path: String,
+        path: CorpusPath,
         role: Role,
         standing: Standing,
     },
     Unanswered {
-        path: String,
-        vector: String,
+        path: CorpusPath,
+        vector: VectorName,
     },
     AnsweredTwice {
-        path: String,
-        vector: String,
+        path: CorpusPath,
+        vector: VectorName,
     },
     NotInFile {
-        path: String,
-        vector: String,
+        path: CorpusPath,
+        vector: VectorName,
     },
     Mismatch {
-        path: String,
-        vector: String,
+        path: CorpusPath,
+        vector: VectorName,
         expected: String,
         answered: String,
     },
@@ -329,40 +311,43 @@ pub enum Finding {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::json::Json;
+
     use super::*;
+    use crate::corpus::Document;
 
     #[test]
     fn reconciling_finds_each_file_without_one_standing_that_fits_its_role() {
-        let roles = RoleTable::parse(
+        let roles = RoleTable::new(
             "\
 | Role | Files |
 |---|---|
-| all | `jcs/`, `join/` |
-| server | `push/serve.json` |
-| client | `undo/` |
+| all | `shared/` |
+| server | `served/one.json` |
+| client | `devices/` |
 ",
         )
         .unwrap();
 
         let ledger = Ledger::new(&[
-            ("jcs/values.json", Standing::Claimed(Runner::Jcs)),
-            ("join/lww.json", Standing::Pending(Node::JoinDigest)),
-            ("join/lww.json", Standing::Client),
-            ("stamp/order.json", Standing::Pending(Node::StampsRegistry)),
-            ("undo/journal.json", Standing::Pending(Node::Admission)),
-            ("push/serve.json", Standing::Client),
-            ("hold/release.json", Standing::Client),
+            ("shared/one.json", Standing::Claimed(Runner::Jcs)),
+            ("shared/two.json", Standing::Pending(Node::JoinDigest)),
+            ("shared/two.json", Standing::Client),
+            ("shared/gone.json", Standing::Pending(Node::StampsRegistry)),
+            ("devices/one.json", Standing::Pending(Node::Admission)),
+            ("served/one.json", Standing::Client),
+            ("loose/one.json", Standing::Client),
         ]);
 
         let files = [
-            "hold/release.json",
-            "jcs/values.json",
-            "join/lww.json",
-            "push/serve.json",
-            "text/new.json",
-            "undo/journal.json",
+            "devices/one.json",
+            "loose/one.json",
+            "served/one.json",
+            "shared/new.json",
+            "shared/one.json",
+            "shared/two.json",
         ]
-        .map(String::from);
+        .map(CorpusPath::new);
 
         let findings = ledger.reconcile(&files, &roles);
 
@@ -370,27 +355,27 @@ mod tests {
             findings,
             [
                 Finding::Repeated {
-                    path: "join/lww.json".into(),
+                    path: CorpusPath::new("shared/two.json"),
                 },
                 Finding::Vanished {
-                    path: "stamp/order.json".into(),
+                    path: CorpusPath::new("shared/gone.json"),
                 },
                 Finding::OutOfRole {
-                    path: "undo/journal.json".into(),
+                    path: CorpusPath::new("devices/one.json"),
                     role: Role::Client,
                     standing: Standing::Pending(Node::Admission),
                 },
                 Finding::OutOfRole {
-                    path: "push/serve.json".into(),
+                    path: CorpusPath::new("served/one.json"),
                     role: Role::Server,
                     standing: Standing::Client,
                 },
                 Finding::UnclearRole {
-                    path: "hold/release.json".into(),
+                    path: CorpusPath::new("loose/one.json"),
                     roles: vec![],
                 },
                 Finding::Unlisted {
-                    path: "text/new.json".into(),
+                    path: CorpusPath::new("shared/new.json"),
                 },
             ]
         );
@@ -398,7 +383,9 @@ mod tests {
 
     #[test]
     fn a_run_is_found_out_when_it_skips_repeats_invents_or_misses_a_vector() {
-        let document = Json::parse(
+        let path = CorpusPath::new("family/file.json");
+        let document = Document::new(
+            &path,
             br#"[
                 {"name": "first", "input": {}, "expect": {"ok": true}},
                 {"name": "second", "input": {}, "expect": {"ok": true}},
@@ -406,39 +393,39 @@ mod tests {
             ]"#,
         )
         .unwrap();
-        let file = CorpusFile::new("family/file.json", document);
+        let file = CorpusFile::new(path.clone(), document);
 
         let passed = Json::parse(br#"{"ok": true}"#).unwrap();
         let failed = Json::parse(br#"{"ok": false}"#).unwrap();
 
         let run = Run::new(vec![
-            ("first", passed.clone()),
-            ("third", failed),
-            ("fourth", passed.clone()),
-            ("first", passed),
+            (VectorName::new("first"), passed.clone()),
+            (VectorName::new("third"), failed),
+            (VectorName::new("fourth"), passed.clone()),
+            (VectorName::new("first"), passed),
         ]);
-        let findings = run.findings(&file).unwrap();
+        let findings = Ledger::judge(&run, &file).unwrap();
 
         assert_eq!(
             findings,
             [
                 Finding::Mismatch {
-                    path: "family/file.json".into(),
-                    vector: "third".into(),
+                    path: path.clone(),
+                    vector: VectorName::new("third"),
                     expected: r#"{"ok":true}"#.into(),
                     answered: r#"{"ok":false}"#.into(),
                 },
                 Finding::NotInFile {
-                    path: "family/file.json".into(),
-                    vector: "fourth".into(),
+                    path: path.clone(),
+                    vector: VectorName::new("fourth"),
                 },
                 Finding::AnsweredTwice {
-                    path: "family/file.json".into(),
-                    vector: "first".into(),
+                    path: path.clone(),
+                    vector: VectorName::new("first"),
                 },
                 Finding::Unanswered {
-                    path: "family/file.json".into(),
-                    vector: "second".into(),
+                    path,
+                    vector: VectorName::new("second"),
                 },
             ]
         );

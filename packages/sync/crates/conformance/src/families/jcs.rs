@@ -4,15 +4,18 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 
-use crate::corpus::{CorpusError, CorpusFile};
+use crate::corpus::CorpusFile;
+use crate::errors::CorpusError;
+use crate::names::VectorName;
 
-pub fn answers(file: &CorpusFile) -> Result<Vec<(&str, Json)>, CorpusError> {
+pub fn answers(file: &CorpusFile) -> Result<Vec<(VectorName, Json)>, CorpusError> {
+    let vectors = file.vectors()?;
     let mut answers = Vec::new();
 
-    for vector in file.vectors()? {
+    for vector in vectors {
         let malformed = |reason| CorpusError::MalformedInput {
-            path: file.path().into(),
-            vector: vector.name().into(),
+            path: file.path().clone(),
+            vector: vector.name().clone(),
             reason,
         };
 
@@ -24,30 +27,25 @@ pub fn answers(file: &CorpusFile) -> Result<Vec<(&str, Json)>, CorpusError> {
                     .filter(|hex| hex.len() == 16)
                     .and_then(|hex| u64::from_str_radix(hex, 16).ok())
                     .ok_or_else(|| malformed("bits are not 16 hex digits"))?;
-                let number = Number::new(f64::from_bits(bits));
-                number.ok().map(|number| Canonical::new(&Json::Number(number)))
+                let double = f64::from_bits(bits);
+                Number::new(double).ok().map(|number| Canonical::new(&Json::Number(number)))
             }
             (None, Some(json)) => {
                 let text = json.as_str().ok_or_else(|| malformed("json is not a string"))?;
-                let value = Json::parse(text.as_bytes());
-                value.ok().map(|value| Canonical::new(&value))
+                Json::parse(text.as_bytes()).ok().map(|value| Canonical::new(&value))
             }
-            (Some(_), Some(_)) | (None, None) => {
-                return Err(malformed(
-                    "the input holds neither or both of bits and json",
-                ));
-            }
+            (Some(_), Some(_)) => return Err(malformed("the input holds both bits and json")),
+            (None, None) => return Err(malformed("the input holds neither bits nor json")),
         };
 
         let member = match encoded {
-            Some(canonical) => {
-                let text = String::from_utf8_lossy(canonical.as_bytes());
-                ("jcs".into(), Json::String(text.into()))
-            }
+            Some(canonical) => ("jcs".into(), Json::String(canonical.as_str().into())),
             None => ("error".into(), Json::Bool(true)),
         };
-        let answer = Object::new(BTreeMap::from([member]));
-        answers.push((vector.name(), Json::Object(answer)));
+
+        let members = BTreeMap::from([member]);
+        let answer = Json::Object(Object::new(members));
+        answers.push((vector.name().clone(), answer));
     }
 
     Ok(answers)

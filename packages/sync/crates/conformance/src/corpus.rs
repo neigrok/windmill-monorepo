@@ -1,11 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::error::Error;
-use std::fmt;
 use std::fs;
 use std::io;
 use std::path::PathBuf;
 
-use sync_core::json::{Json, JsonError};
+use sync_core::json::{Json, Object};
+
+use crate::errors::CorpusError;
+use crate::names::{CorpusPath, VectorName};
 
 pub const GOLDEN_CORPUS: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -21,7 +22,7 @@ impl Corpus {
         Self { root }
     }
 
-    pub fn files(&self) -> Result<Vec<String>, CorpusError> {
+    pub fn files(&self) -> Result<Vec<CorpusPath>, CorpusError> {
         let mut files = Vec::new();
         let mut directories = vec![String::new()];
 
@@ -34,26 +35,35 @@ impl Corpus {
 
             for entry in fs::read_dir(&location).map_err(unreadable)? {
                 let entry = entry.map_err(unreadable)?;
-                let Ok(name) = entry.file_name().into_string() else {
-                    return Err(CorpusError::NotUtf8Name { directory });
-                };
+                let name =
+                    entry.file_name().into_string().map_err(|name| CorpusError::NotUtf8Name {
+                        directory: location.clone(),
+                        name,
+                    })?;
+
                 // A hidden file, such as a .DS_Store, is no corpus file.
                 if name.starts_with('.') {
                     continue;
                 }
 
                 let path = format!("{directory}{name}");
-                if entry.file_type().map_err(unreadable)?.is_dir() {
+                let file_type = entry.file_type().map_err(unreadable)?;
+                if file_type.is_dir() {
                     directories.push(format!("{path}/"));
                     continue;
                 }
-                if path != "README.md" {
-                    files.push(path);
+
+                // The README is the corpus's contract, read through readme().
+                if path == "README.md" {
+                    continue;
                 }
+
+                files.push(CorpusPath::new(&path));
             }
         }
 
         files.sort();
+
         Ok(files)
     }
 
@@ -66,100 +76,130 @@ impl Corpus {
         })
     }
 
-    pub fn read(&self, path: &str) -> Result<CorpusFile, CorpusError> {
-        let location = self.root.join(path);
+    pub fn read(&self, path: &CorpusPath) -> Result<CorpusFile, CorpusError> {
+        let location = self.root.join(path.as_str());
         let bytes = fs::read(&location).map_err(|error| CorpusError::Unreadable {
             path: location,
             kind: error.kind(),
         })?;
 
-        if !path.ends_with(".jsonl") {
-            let document = Json::parse(&bytes).map_err(|error| CorpusError::NotJson {
-                path: path.into(),
-                error,
-            })?;
-            return Ok(CorpusFile::new(path, document));
-        }
+        let document = Document::new(path, &bytes)?;
 
-        let mut lines = Vec::new();
-        for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
-            if line.is_empty() {
-                continue;
-            }
-            let value = Json::parse(line).map_err(|error| CorpusError::NotJson {
-                path: format!("{path}:{}", index + 1),
-                error,
-            })?;
-            lines.push(value);
-        }
-
-        Ok(CorpusFile::new(path, Json::Array(lines.into())))
+        Ok(CorpusFile::new(path.clone(), document))
     }
 }
 
 pub struct CorpusFile {
-    path: String,
-    document: Json,
+    path: CorpusPath,
+    document: Document,
 }
 
 impl CorpusFile {
-    pub fn new(path: &str, document: Json) -> Self {
-        Self {
-            path: path.into(),
-            document,
-        }
+    pub fn new(path: CorpusPath, document: Document) -> Self {
+        Self { path, document }
     }
 
-    pub fn path(&self) -> &str {
+    pub fn path(&self) -> &CorpusPath {
         &self.path
     }
 
-    pub fn vectors(&self) -> Result<Vec<Vector<'_>>, CorpusError> {
-        let Some(items) = self.document.as_array() else {
-            return Err(CorpusError::MalformedFile {
+    pub fn vectors(&self) -> Result<&[Vector], CorpusError> {
+        match &self.document {
+            Document::Vectors(vectors) => Ok(vectors),
+            Document::Constants(_) => Err(CorpusError::MalformedFile {
                 path: self.path.clone(),
-                reason: "is not an array of vectors",
-            });
-        };
-
-        let mut names = BTreeSet::new();
-        let mut vectors = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let malformed = |field| CorpusError::MalformedVector {
+                reason: "holds constants, not vectors",
+            }),
+            Document::Script(_) => Err(CorpusError::MalformedFile {
                 path: self.path.clone(),
-                index,
-                field,
-            };
-            let name = item.get("name").and_then(Json::as_str).ok_or_else(|| malformed("name"))?;
-            let input = item.get("input").ok_or_else(|| malformed("input"))?;
-            let expect = item.get("expect").ok_or_else(|| malformed("expect"))?;
-
-            if !names.insert(name) {
-                return Err(CorpusError::RepeatedVector {
-                    path: self.path.clone(),
-                    name: name.into(),
-                });
-            }
-            vectors.push(Vector {
-                name,
-                input,
-                expect,
-            });
+                reason: "is a script of lines, not vectors",
+            }),
         }
-
-        Ok(vectors)
     }
 
-    pub fn expectations(&self) -> Result<BTreeMap<&str, &Json>, CorpusError> {
+    pub fn expectations(&self) -> Result<BTreeMap<VectorName, &Json>, CorpusError> {
         match &self.document {
-            Json::Object(constants) => Ok(constants.iter().collect()),
-            Json::Array(_) => {
-                let vectors = self.vectors()?;
-                Ok(vectors.iter().map(|vector| (vector.name(), vector.expect())).collect())
+            Document::Vectors(vectors) => {
+                Ok(vectors.iter().map(|vector| (vector.name().clone(), vector.expect())).collect())
+            }
+            Document::Constants(constants) => Ok(constants
+                .members()
+                .iter()
+                .map(|(name, value)| (VectorName::new(name), value))
+                .collect()),
+            Document::Script(_) => Err(CorpusError::MalformedFile {
+                path: self.path.clone(),
+                reason: "is a script of lines, not vectors",
+            }),
+        }
+    }
+}
+
+pub enum Document {
+    Vectors(Vec<Vector>),
+    Constants(Object),
+    Script(Box<[Json]>),
+}
+
+impl Document {
+    pub fn new(path: &CorpusPath, bytes: &[u8]) -> Result<Self, CorpusError> {
+        if path.as_str().ends_with(".jsonl") {
+            let mut lines = Vec::new();
+            for (index, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
+                if line.is_empty() {
+                    continue;
+                }
+
+                let value = Json::parse(line).map_err(|error| CorpusError::NotJsonLine {
+                    path: path.clone(),
+                    line: index + 1,
+                    error,
+                })?;
+                lines.push(value);
+            }
+
+            return Ok(Self::Script(lines.into()));
+        }
+
+        let value = Json::parse(bytes).map_err(|error| CorpusError::NotJson {
+            path: path.clone(),
+            error,
+        })?;
+
+        match value {
+            Json::Object(constants) => Ok(Self::Constants(constants)),
+            Json::Array(items) => {
+                let mut names = BTreeSet::new();
+                let mut vectors = Vec::new();
+
+                for (index, item) in items.iter().enumerate() {
+                    let malformed = |field| CorpusError::MalformedVector {
+                        path: path.clone(),
+                        index,
+                        field,
+                    };
+
+                    let name =
+                        item.get("name").and_then(Json::as_str).ok_or_else(|| malformed("name"))?;
+                    let input = item.get("input").ok_or_else(|| malformed("input"))?;
+                    let expect = item.get("expect").ok_or_else(|| malformed("expect"))?;
+
+                    if !names.insert(name) {
+                        return Err(CorpusError::RepeatedVector {
+                            path: path.clone(),
+                            name: VectorName::new(name),
+                        });
+                    }
+
+                    let vector = Vector::new(VectorName::new(name), input.clone(), expect.clone());
+                    vectors.push(vector);
+                }
+
+                Ok(Self::Vectors(vectors))
             }
             Json::Null | Json::Bool(_) | Json::Number(_) | Json::String(_) => {
                 Err(CorpusError::MalformedFile {
-                    path: self.path.clone(),
+                    path: path.clone(),
                     reason: "is neither an array of vectors nor an object of constants",
                 })
             }
@@ -167,101 +207,33 @@ impl CorpusFile {
     }
 }
 
-pub struct Vector<'a> {
-    name: &'a str,
-    input: &'a Json,
-    expect: &'a Json,
+pub struct Vector {
+    name: VectorName,
+    input: Json,
+    expect: Json,
 }
 
-impl<'a> Vector<'a> {
-    pub fn name(&self) -> &'a str {
-        self.name
-    }
-
-    pub fn input(&self) -> &'a Json {
-        self.input
-    }
-
-    pub fn expect(&self) -> &'a Json {
-        self.expect
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum CorpusError {
-    Unreadable {
-        path: PathBuf,
-        kind: io::ErrorKind,
-    },
-    NotUtf8Name {
-        directory: String,
-    },
-    NotJson {
-        path: String,
-        error: JsonError,
-    },
-    MalformedFile {
-        path: String,
-        reason: &'static str,
-    },
-    MalformedRoleRow {
-        line: usize,
-        row: String,
-    },
-    MalformedVector {
-        path: String,
-        index: usize,
-        field: &'static str,
-    },
-    RepeatedVector {
-        path: String,
-        name: String,
-    },
-    MalformedInput {
-        path: String,
-        vector: String,
-        reason: &'static str,
-    },
-}
-
-impl fmt::Display for CorpusError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreadable { path, kind } => {
-                write!(formatter, "cannot read {}: {kind}", path.display())
-            }
-            Self::NotUtf8Name { directory } => {
-                write!(
-                    formatter,
-                    "a name in the corpus directory {directory:?} is not UTF-8"
-                )
-            }
-            Self::NotJson { path, error } => write!(formatter, "{path} is not JSON: {error}"),
-            Self::MalformedFile { path, reason } => write!(formatter, "{path} {reason}"),
-            Self::MalformedRoleRow { line, row } => {
-                write!(
-                    formatter,
-                    "README.md line {line} is no row of the role table: {row}"
-                )
-            }
-            Self::MalformedVector { path, index, field } => {
-                write!(formatter, "{path}: vector {index} lacks its {field}")
-            }
-            Self::RepeatedVector { path, name } => {
-                write!(formatter, "{path}: the vector name {name:?} repeats")
-            }
-            Self::MalformedInput {
-                path,
-                vector,
-                reason,
-            } => {
-                write!(formatter, "{path}: vector {vector:?}: {reason}")
-            }
+impl Vector {
+    pub fn new(name: VectorName, input: Json, expect: Json) -> Self {
+        Self {
+            name,
+            input,
+            expect,
         }
     }
-}
 
-impl Error for CorpusError {}
+    pub fn name(&self) -> &VectorName {
+        &self.name
+    }
+
+    pub fn input(&self) -> &Json {
+        &self.input
+    }
+
+    pub fn expect(&self) -> &Json {
+        &self.expect
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -269,23 +241,45 @@ mod tests {
 
     #[test]
     fn a_vector_file_names_each_vector_once() {
-        let document = Json::parse(
+        let path = CorpusPath::new("family/file.json");
+
+        let document = Document::new(
+            &path,
             br#"[
                 {"name": "first", "input": {}, "expect": {}},
                 {"name": "first", "input": {}, "expect": {}}
             ]"#,
-        )
-        .unwrap();
-        let file = CorpusFile::new("family/file.json", document);
-
-        let expectations = file.expectations();
+        );
 
         assert_eq!(
-            expectations,
-            Err(CorpusError::RepeatedVector {
-                path: "family/file.json".into(),
-                name: "first".into(),
+            document.err(),
+            Some(CorpusError::RepeatedVector {
+                path,
+                name: VectorName::new("first"),
             })
         );
+    }
+
+    #[test]
+    fn a_jsonl_file_is_a_script_and_offers_no_vectors() {
+        let path = CorpusPath::new("family/file.jsonl");
+        let document = Document::new(
+            &path,
+            br#"{"name": "first", "input": {}, "expect": {}}
+{"name": "second", "input": {}, "expect": {}}
+"#,
+        )
+        .unwrap();
+        let file = CorpusFile::new(path.clone(), document);
+
+        let vectors = file.vectors().err();
+        let expectations = file.expectations().err();
+
+        let refusal = CorpusError::MalformedFile {
+            path,
+            reason: "is a script of lines, not vectors",
+        };
+        assert_eq!(vectors, Some(refusal.clone()));
+        assert_eq!(expectations, Some(refusal));
     }
 }

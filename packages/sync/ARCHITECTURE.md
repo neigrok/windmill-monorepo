@@ -13,15 +13,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
     number literal that is not a finite double, a nonzero literal that rounds to zero, a key repeated
     in one object, and nesting deeper than `JSON_MAX_DEPTH`. It also refuses a lone surrogate. The
     parser is iterative, with an explicit stack of at most `JSON_MAX_DEPTH` open containers, so depth
-    is policy and stack use is constant. An object keeps its keys sorted by UTF-16 code units, so
-    encoding never sorts.
+    is policy and stack use is constant. An object keeps its keys sorted by UTF-16 code units
+    (`Object::compare_keys`), so encoding never sorts.
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
-  - `jcs`: `Canonical`, the RFC 8785 bytes of a value, written into one caller-owned buffer. Their
-    derived order is bytewise, the order records take by their ids.
+  - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned buffer.
+    `Canonical::compare_record_ids` is the bytewise order records take by their ids.
   - `limits`: every constant `constants.json` holds, with durations as `std::time::Duration`, sizes as
-    `ByteCount` and counts as `usize`, and the library's own bounds.
+    `ByteCount` and counts as `usize`, and the library's own bounds. A duration drops the corpus
+    name's `_MS` or `_DAYS`, since its type carries the unit.
+  - `errors`: every error the crate answers, `NumberError`, `LiteralError`, `JsonError` and
+    `CanonicalError`, each worded from the byte offset or value that caused it.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
   - claimed by a runner of this crate;
@@ -30,6 +33,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - product, for a product's server rules, which that product's own server runs, never the library
     (S-2).
 
+  `corpus` reads each file once into a `Document` (vectors, constants, or a `.jsonl` script),
+  `names` holds `CorpusPath` and `VectorName`, `roles` reads the README's role table, `runner` holds
+  the runners and the answers of a run, `ledger` holds the standings and judges the runs, `families`
+  holds one runner per claimed family, and `errors` holds `CorpusError`.
   The corpus README's role table is input: client holds exactly the client-role files, and the other
   standings hold only all-role and server-role files. A runner only answers; the ledger compares each
   answer with the file's `expect` by JCS. The test fails on a corpus file with no standing, a standing
@@ -41,7 +48,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`; stamps, ids, the registry, joins, text, digest, rows and cursors to come |
+| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`; stamps, ids, the registry, joins, text, digest, rows and cursors to come |
 | `sync_server` | to come |
 | `sync_postgres` | to come |
 | `sync_http` | to come |
