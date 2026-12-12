@@ -161,6 +161,31 @@ TEST(apple_revoke_sweep_settles_what_apple_took_or_never_knew_and_a_short_outage
   CHECK_EQ(lines.reports().requestIds, (std::vector<std::string>{lines.requestIds().at(3)}));
 }
 
+TEST(apple_revoke_sweep_reports_an_unsealable_revoke_once_and_keeps_it_owed_while_an_outage_reports_hourly) {
+  RevokeLines lines;
+  FakeClock clock;
+  FakeOwed owed;
+  FakeApple apple;
+  owed.rows.emplace(1, owedSince(1, clock.at() - 10 * kMinute));
+  owed.rows.emplace(2, owedSince(2, clock.at() - 10 * kMinute));
+  apple.answers = {{false, "unsealable"}, {false, "503"}, {false, "unsealable"}, {false, "503"}};
+  AppleRevokeSweep sweep{owed, apple, clock};
+
+  sweep.pass();
+  clock.now += 2 * 60 * kMinute;
+  sweep.pass();
+
+  CHECK_EQ(apple.asked, (std::vector<std::string>{"box-1", "box-2", "box-1", "box-2"}));
+  REQUIRE_EQ(owed.rows.size(), std::size_t{2});
+  CHECK_EQ(owed.rows.at(1).owed.attempts, 2);
+  CHECK_EQ(owed.rows.at(1).refreshToken, (SealedSecret{"630dcd2966c43366", "box-1"}));
+  CHECK_EQ(lines.taken(), (std::vector<std::string>{"owed/warn code=unsealable", "owed/warn code=503",
+                                                    "owed/warn code=unsealable", "owed/warn code=503"}));
+  CHECK_EQ(lines.reports().issues, (std::vector<std::string>{"auth.apple.revoke owed attempt=1 code=unsealable",
+                                                             "auth.apple.revoke owed attempt=1 code=503",
+                                                             "auth.apple.revoke owed attempt=2 code=503"}));
+}
+
 TEST(apple_revoke_sweep_a_store_that_cannot_keep_an_attempt_fails_its_line_and_ends_the_pass) {
   RevokeLines lines;
   FakeClock clock;
