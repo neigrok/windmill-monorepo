@@ -1544,8 +1544,9 @@ identifier, a path, a URL or a file; when it is handed to a call or a label that
 telemetry event or property, a log line (`print`, `NSLog`, `os_log`, a `logger`'s calls), a key, a font's name, a date
 format or template, a URL's query item, a keychain attribute — or set to such a property; and when it is a dictionary
 key, a subscript, a side of a comparison, a `switch` pattern or an enum's one-word raw value. A raw value with spaces
-between its words is copy. It also fails on a `String(localized:)` whose shape matches a key that counts an `Int`, even
-when a `%@` twin of that shape exists, without `locale: .app`. Its allowlist names each remaining literal by its text and
+between its words is copy. Copy that is one lowercase word reads as a name too, so it reaches the catalog only through
+review. It also fails on a `String(localized:)` whose shape matches a key that counts an `Int`, even when a `%@` twin of
+that shape exists, without `locale: .app`. Its allowlist names each remaining literal by its text and
 why, the check prints every allowed literal with its reason, and an entry that no longer matches fails the check. Both
 targets run it before they build, except the build `string_catalogs.py` makes, so a new string can reach its catalog;
 `python3 -m unittest discover -s Tools/tests -v` includes its cases and runs it over the shipped sources.
@@ -1796,5 +1797,4 @@ signed GET requests and retain bounded status artifacts. Pagination stays on the
 A failed read reports only its static route and allowlisted Apple error code/parameter; response text,
 resource IDs and user fields are excluded. A failed read leaves access unverified.
 If the status step fails after upload, do not rerun the release workflow: the upload already exists.
-Record the verified version, build, source SHA, run URL,
-upload result and any processing or symbol limitations in `WORK_LOG.md`.
+The run's log and its `testflight-status-RUN_NUMBER` artifact, kept for 30 days, are the release's record.
