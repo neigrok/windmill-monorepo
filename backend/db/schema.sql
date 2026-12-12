@@ -650,7 +650,7 @@ create index if not exists sync_requests_started_at on sync_requests (started_at
 -- Every table carries the envelope PgTableType reads: scope_key, id, seq, rc and ru (epoch ms); born for a minted or
 -- derived type; life where dead rows are kept; life_stamp for a type with life; <field>_stamp beside every lattice
 -- field; <field>_rev and <field>_merged beside the one text field. A `deadRows: spent` type's row exists only while the
--- record is alive (sync_spent keeps its death). A tree's and Coach's ids are global, so their id is the key; every other
+-- record is alive (sync_spent keeps its death). A tree's, a folder's and Coach's ids are global, so their id is the key; every other
 -- type's id is its scope's. An id is a string id itself, or an edge's [from, to] as its JCS. Ids hold no foreign key to
 -- other records: a reference names an engine record (§6.1 step 10). Every row goes with its scope, so erasing an
 -- account's scopes erases its roadmap rows.
@@ -668,6 +668,24 @@ create table if not exists roadmap_trees (
   parent_stamp text
 );
 create index if not exists roadmap_trees_feed on roadmap_trees (scope_key, seq);
+alter table roadmap_trees add column if not exists folder text;
+alter table roadmap_trees add column if not exists folder_stamp text;
+
+create table if not exists roadmap_folders (
+  scope_key   text not null references sync_scopes(key) on delete cascade,
+  id          text primary key,
+  seq         bigint not null,
+  rc          bigint not null,
+  ru          bigint not null,
+  born        text not null,
+  life        text not null check (life in ('alive', 'dead')),
+  life_stamp  text not null,
+  name        text,
+  name_stamp  text,
+  guide       text,
+  guide_stamp text
+);
+create index if not exists roadmap_folders_feed on roadmap_folders (scope_key, seq);
 
 create table if not exists roadmap_metas (
   scope_key             text not null references sync_scopes(key) on delete cascade,

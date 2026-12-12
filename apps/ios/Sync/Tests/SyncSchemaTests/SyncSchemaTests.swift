@@ -15,7 +15,7 @@ struct SyncSchemaTests {
     let types: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("types").asArray() }
     let commands: [JSON] = try registries.flatMap { (registry: JSON.Object) throws -> [JSON] in try registry.member("commands").asArray() }
     let expected: JSON = [
-      "registry": "windmill", "version": 16, "minVersion": 16, "products": .object(JSON.Object(uniqueKeysWithValues: products)),
+      "registry": "windmill", "version": 17, "minVersion": 16, "products": .object(JSON.Object(uniqueKeysWithValues: products)),
       "types": .array(types), "commands": .array(commands),
     ]
     #expect(SyncSchema.registry.json == expected)
@@ -26,15 +26,15 @@ struct SyncSchemaTests {
   }
 
   @Test func theVersionIsTheRegistrys() {
-    #expect([SyncSchema.version, SyncSchema.registry.version, SyncSchema.registry.minVersion] == [16, 16, 16])
+    #expect([SyncSchema.version, SyncSchema.registry.version, SyncSchema.registry.minVersion] == [17, 17, 16])
   }
 
   @Test func everyTypeAndCommandHasItsName() {
     let types = [
       Gym.Types.routine, Gym.Types.routineCreation, Gym.Types.exercise, Gym.Types.exerciseName, Gym.Types.session, Gym.Types.set, Gym.Types.note,
       Gym.Types.weighin, Gym.Types.prefs, Gym.Types.proposal, Gym.Types.workoutProposal, Gym.Types.thread, Gym.Types.message, Journal.Types.page, Journal.Types.journalState,
-      Roadmap.Types.tree, Roadmap.Types.meta, Roadmap.Types.node, Roadmap.Types.edge, Roadmap.Types.kind, Roadmap.Types.progress, Roadmap.Types.pointer,
-      Roadmap.Types.subtask, Roadmap.Types.stepLink, Roadmap.Types.stepNote, Roadmap.Types.coachThread, Roadmap.Types.coachMessage,
+      Roadmap.Types.tree, Roadmap.Types.folder, Roadmap.Types.meta, Roadmap.Types.node, Roadmap.Types.edge, Roadmap.Types.kind, Roadmap.Types.progress,
+      Roadmap.Types.pointer, Roadmap.Types.subtask, Roadmap.Types.stepLink, Roadmap.Types.stepNote, Roadmap.Types.coachThread, Roadmap.Types.coachMessage,
       Roadmap.Types.coachProposal, Roadmap.Types.coachWriteFate,
     ]
     let commands = [
@@ -73,7 +73,9 @@ struct SyncSchemaTests {
       "state": .string(Roadmap.Defaults.CoachMessage.state), "truncated": .bool(Roadmap.Defaults.CoachMessage.truncated),
     ]
     let roadmap: [String: [String: JSON]] = [
-      Roadmap.Types.tree: ["parent": Roadmap.Defaults.Tree.parent], Roadmap.Types.meta: meta, Roadmap.Types.node: node,
+      Roadmap.Types.tree: ["folder": Roadmap.Defaults.Tree.folder.map(JSON.string) ?? .null, "parent": Roadmap.Defaults.Tree.parent],
+      Roadmap.Types.folder: ["guide": .string(Roadmap.Defaults.Folder.guide), "name": .string(Roadmap.Defaults.Folder.name)],
+      Roadmap.Types.meta: meta, Roadmap.Types.node: node,
       Roadmap.Types.kind: [
         "description": .string(Roadmap.Defaults.Kind.description), "hue": .string(Roadmap.Defaults.Kind.hue), "label": .string(Roadmap.Defaults.Kind.label),
       ],

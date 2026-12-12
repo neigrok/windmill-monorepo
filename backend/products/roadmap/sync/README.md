@@ -8,7 +8,7 @@ Postgres. `roadmap/client.json` belongs to the client role.
 
 - `RoadmapRules` reads nothing: where a roadmap sits among its owner's `tree` records (`Roadmaps`), the reach each
   subtree of a branch takes, and the genesis kinds a subtree is born with.
-- `RoadmapProduct` binds all fourteen types under one rules object and the five product commands
+- `RoadmapProduct` binds all fifteen types under one rules object and the five product commands
   (`roadmap.createSubtree`, `roadmap.recolourKind`, `roadmap.undoCreateRoadmap`, `roadmap.undoCreateSubtree`,
   `roadmap.redoCreateSubtree`); the engine binds the capture and restore commands. Discovery declares every scope a
   consequence reaches before anything runs, and the consequences are A.1's: a step's or kind's revival when a change
@@ -34,7 +34,7 @@ Postgres. `roadmap/client.json` belongs to the client role.
   whose seq did not continue above its old head, keeps its deed and the intent lands; the lost deed is reported as
   `roadmap.activity.record` `seq-taken`.
 
-`platform/infra/SyncProducts` composes roadmap beside gym and journal at schema 16 / minimum 16, and `windmill_server`
+`platform/infra/SyncProducts` composes roadmap beside gym and journal at schema 17 / minimum 16, and `windmill_server`
 serves roadmap's scopes.
 
 Every admission logs its one `sync.admit` line and each command its `sync.command.<name>` line, with product

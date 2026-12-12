@@ -15,7 +15,7 @@ import SyncTesting
   // The composition is windmill's three registries at 16 / minimum 16, and the engine carries all three.
   @Test func theEngineCarriesEveryProductOfTheComposition() {
     #expect(SyncSchema.registry.products.map(\.name) == ["gym", "journal", "roadmap"])
-    #expect(SyncSchema.version == 16 && SyncSchema.registry.minVersion == 16)
+    #expect(SyncSchema.version == 17 && SyncSchema.registry.minVersion == 16)
     #expect(AppSettings(arguments: ["app"]).engineConfig.products(of: SyncSchema.registry) == ["gym", "journal", "roadmap"])
   }
 

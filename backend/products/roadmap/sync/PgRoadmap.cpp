@@ -21,7 +21,8 @@ namespace {
 // head (§6.11 step 4).
 TableMap tableOf(const std::string& type) {
   static const std::map<std::string, TableMap> tables{
-      {"tree", {"roadmap_trees", {{"parent", SqlType::jsonb}}}},
+      {"tree", {"roadmap_trees", {{"parent", SqlType::jsonb}, {"folder", SqlType::text}}}},
+      {"folder", {"roadmap_folders", {{"name", SqlType::text}, {"guide", SqlType::text}}}},
       {"meta",
        {"roadmap_metas",
         {{"title", SqlType::text},

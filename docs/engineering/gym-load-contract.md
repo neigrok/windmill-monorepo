@@ -1,6 +1,6 @@
 # Gym loads and unavailable metrics
 
-The composed source registry is 16/minimum 16. A gym load is a finite Double on its normalized cent
+The composed source registry is 17/minimum 16. A gym load is a finite Double on its normalized cent
 grid. A load a write enters lies within −2000…2000 kg: every domain's load bound rule (`set.loadBound`,
 `routine.loadBound`) and gym's binding (engine A.2, Load bound) refuse one past it, while the registry and the
 `weightKg` specs state no bound, so a load stored past the bound decodes, reads and totals as it stands. Exact zero is valid, while an absent routine target still means last time. Reps, set counts, bodyweight and configured movement steps retain their own bounds.

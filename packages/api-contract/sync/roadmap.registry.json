@@ -1,7 +1,7 @@
 {
   "$schema": "./registry.schema.json",
   "registry": "roadmap",
-  "version": 16,
+  "version": 17,
   "minVersion": 16,
   "products": {
     "roadmap": {
@@ -75,7 +75,24 @@
             { "path": ["step"], "type": "node", "scope": { "kind": "treeFrom", "path": ["tree"] } }
           ],
           "default": null
-        }
+        },
+        "folder": { "kind": "lww", "writer": "client", "ref": "folder", "domain": { "type": "string", "nullable": true }, "default": null }
+      }
+    },
+    {
+      "type": "folder",
+      "scope": "product:roadmap",
+      "identity": "minted",
+      "idSpace": "global",
+      "idPattern": "^f_[0-9a-f]{16}$",
+      "mint": { "prefix": "f_", "alphabet": "0123456789abcdef", "length": 16 },
+      "life": true,
+      "revivable": false,
+      "deadRows": "keep",
+      "origins": ["replica", "server"],
+      "fields": {
+        "name": { "kind": "lww", "writer": "client", "unit": "chars", "max": 200, "domain": { "type": "string" }, "default": "" },
+        "guide": { "kind": "lww", "writer": "client", "unit": "chars", "max": 5000, "domain": { "type": "string" }, "default": "" }
       }
     },
     {
@@ -527,7 +544,7 @@
     { "name": "roadmap.captureOverlay", "scope": "overlay", "origins": ["replica"], "serverInternal": false, "engine": "capture", "scopedEffects": true, "args": {} },
     {
       "name": "roadmap.restore", "scope": "product:roadmap", "origins": ["replica"], "serverInternal": false, "engine": "restore", "scopedEffects": true, "args": {},
-      "predicts": ["coachThread", "coachMessage", "coachProposal", "coachWriteFate"]
+      "predicts": ["folder", "coachThread", "coachMessage", "coachProposal", "coachWriteFate"]
     },
     {
       "name": "roadmap.restoreTree", "scope": "tree", "origins": ["replica"], "serverInternal": false, "engine": "restore", "scopedEffects": true, "args": {},
