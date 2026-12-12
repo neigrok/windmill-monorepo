@@ -105,7 +105,8 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
   @Test func ticketCreateCodeAttachMeAndDeleteUsePinnedWireAndBearerAndSendEachAppleCodeOnce() async throws {
     let success = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"body-session","created":true}"#
     let linked = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"linked-session","appleAttached":true}"#
-    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, ""), (200, success)])
+    let returning = #"{"user":{"id":"account","email":"sam@example.com","name":"Sam"},"session":"returning-session"}"#
+    let auth = auth(replies: [(200, #"{"appleTicket":"memory-secret","expiresAt":1790000000000}"#), (200, success), (200, linked), (200, #"{"attached":true}"#), (200, #"{"signInMethods":[{"kind":"email","email":"sam@example.com"},{"kind":"apple","email":"relay@privaterelay.appleid.com","relay":true}]}"#), (204, ""), (200, returning)])
     guard case .ticket(let ticket) = try await auth.apple(identityToken: "identity-secret", nonce: "nonce-secret", authorizationCode: "code-secret", name: "Sam") else { Issue.record("Expected ticket"); return }
     #expect(ticket.secret == "memory-secret" && ticket.expiresAt == Date(timeIntervalSince1970: 1790000000))
     #expect(try await auth.createApple(ticket: ticket).account == "account")
