@@ -18,8 +18,8 @@ corpus for its role.
 Run from this directory. `.github/workflows/contract.yml` runs the last three on every change here.
 
 ```sh
-node reference/generate.mjs           # regenerate corpus/
-node reference/generate.mjs --check   # exit 1 when corpus/ differs from what the reference generates
+node reference/generate.mjs           # regenerate corpus/ and roadmap's rails corpus, ../roadmap/sync/corpus/
+node reference/generate.mjs --check   # exit 1 when either differs from what the reference generates
 node --test reference/test/           # unit, property, replay-fuzz and regeneration tests
 FUZZ_N=500 FUZZ_SEED=1 FUZZ_STEPS=300 node --test reference/test/fuzz/
 ```

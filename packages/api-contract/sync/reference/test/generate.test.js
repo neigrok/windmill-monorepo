@@ -9,9 +9,10 @@ test('regenerating the corpus reproduces every committed file byte for byte', ()
   assert.deepEqual(generate(), first);
 });
 
-// Contract CI runs on a change under sync/; a file beyond it that the reference imports or reads must be among its paths
-// too, under both triggers, or a change to that file regenerates nothing and tests nothing.
-test('Contract CI runs on a change to every file beyond sync/ that the reference reads', () => {
+// Contract CI runs on a change under sync/; a file or directory beyond it that the reference imports, reads or writes must
+// be among its paths too, by name or under a `/**` path, under both triggers, or a change there regenerates nothing and
+// tests nothing.
+test('Contract CI runs on a change to every file beyond sync/ that the reference reads or writes', () => {
   const sync = new URL('../../', import.meta.url);
   const repository = new URL('../../../', sync);
   const beyond = new Set();
@@ -23,7 +24,10 @@ test('Contract CI runs on a change to every file beyond sync/ that the reference
       if (!read.href.startsWith(sync.href)) beyond.add(read.href.slice(repository.href.length));
     }
   }
-  assert.deepEqual([...beyond].sort(), ['packages/api-contract/genesis.js', 'packages/api-contract/gym/domain/coach-message.schema.json']);
+  assert.deepEqual([...beyond].sort(), ['packages/api-contract/genesis.js', 'packages/api-contract/gym/domain/coach-message.schema.json',
+    'packages/api-contract/roadmap/sync/', 'packages/api-contract/roadmap/sync/corpus/']);
   const workflow = readFileSync(new URL('.github/workflows/contract.yml', repository), 'utf8');
-  for (const path of beyond) assert.equal(workflow.split(`- '${path}'`).length - 1, 2, `${path} under push and pull_request`);
+  const paths = [...workflow.matchAll(/^ +- '([^'!][^']*)'$/gm)].map(([, path]) => path);
+  const covers = (path, read) => path === read || (path.endsWith('/**') && read.startsWith(path.slice(0, -'**'.length)));
+  for (const read of beyond) assert.equal(paths.filter((path) => covers(path, read)).length, 2, `${read} under push and pull_request`);
 });
