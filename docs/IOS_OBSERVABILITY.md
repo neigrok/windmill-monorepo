@@ -747,8 +747,7 @@ baseline journey passes with 84 events and the same hang category at the same bo
 scan is clear and original/copied debug-library hashes and UUIDs match (`baseline-native/evidence.json`).
 Sampled stacks identify framework UI work, not a changed flow function. This establishes a pre-existing
 simulator responsiveness issue, not harmlessness or severity/rate equivalence. The scoped comparison
-is `/tmp/ios-gym-ui-verify/gym-hang-audit.md`; the load-wheel Release/device profiling follow-up is in
-[App/WORK_LOG.md](../apps/ios/App/WORK_LOG.md).
+is `/tmp/ios-gym-ui-verify/gym-hang-audit.md`.
 
 The Roadmap room's run builds the app with `IOS_SENTRY_DSN=http://ios@127.0.0.1:8091/42`, `WM_DEBUG_TELEMETRY=YES` and
 `WM_TELEMETRY_ENVIRONMENT=test` through `Tools/generate_project.py` and `WM_SERVER_BASE_URL=http://127.0.0.1:8089` on the
