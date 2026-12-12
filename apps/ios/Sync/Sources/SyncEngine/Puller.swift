@@ -108,17 +108,22 @@ struct StuckPulls {
   }
 }
 
-// §7.9 the scopes a pull brought to their head since this process started, the seat last changed or the app last came
-// back to the foreground, each of which begins a generation (`clear`). A pull counts only in the generation it was asked
-// in: one asked before a beginning and landing after it may miss what another device wrote meanwhile.
+// §7.9 the scopes a pull brought to their head since this process started, the seat last changed or the engine was last
+// told the app is in the foreground, each of which begins a generation (`clear`). A pull counts only in the generation it
+// was asked in: one asked before a beginning and landing after it may miss what another device wrote meanwhile.
 struct PulledWhole {
+  // What a page at its scope's head comes to: the scope's first time in this generation, one more, or none, the page
+  // having been asked in a generation before.
+  enum Reached {
+    case first, again, stale
+  }
+
   private(set) var generation = 0
   private var scopes: Set<ScopeRef> = []
 
-  // A pull asked in `generation` brought `scope` to its head: whether it counts, for the first time in this generation.
-  mutating func reached(_ scope: ScopeRef, askedIn generation: Int) -> Bool {
-    guard generation == self.generation else { return false }
-    return scopes.insert(scope).inserted
+  mutating func reached(_ scope: ScopeRef, askedIn generation: Int) -> Reached {
+    guard generation == self.generation else { return .stale }
+    return scopes.insert(scope).inserted ? .first : .again
   }
 
   func holds(_ scope: ScopeRef) -> Bool {
@@ -428,10 +433,15 @@ package actor Puller {
         doubt(page, outcome)
         if result.unsettled, try !settle(page.scope, in: replica) { return .again }
         // The views hear of a scope newly at its head, which no row of the store holds; a page that stops short, ends its
-        // scope or lands outside the set does not count, nor one whose digest check reset its cursor.
-        if outcome == .applied, !result.next.contains(page.scope),
-           core.pulledWhole.withLock({ $0.reached(page.scope, askedIn: generation) }) {
-          core.publish(\.pulledWhole)
+        // scope or lands outside the set does not count, nor one whose digest check reset its cursor. A page asked before a
+        // beginning of the generation is pulled again, since that beginning's want of every scope may have gone to this
+        // very round.
+        if outcome == .applied, !result.next.contains(page.scope) {
+          switch core.pulledWhole.withLock({ $0.reached(page.scope, askedIn: generation) }) {
+          case .first: core.publish(\.pulledWhole)
+          case .again: break
+          case .stale: wants.add([page.scope])
+          }
         }
       }
     }

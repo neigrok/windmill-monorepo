@@ -147,7 +147,7 @@ struct PullerTests {
   // MARK: Pulled since start (§7.9)
 
   // A process over a booted cursor has pulled nothing yet: the scope counts once a pull of its own reaches the head, even
-  // one that brings nothing new, and the views are told of it in one change, once a process.
+  // one that brings nothing new, and the views are told of it in one change, once a generation.
   @Test func aScopeCountsAsPulledSinceStartOnceAPullOfThisProcessReachesItsHeadAndIsToldOnce() async throws {
     let (rig, card) = try Self.booted()
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
@@ -162,7 +162,7 @@ struct PullerTests {
 
     for _ in 0..<2 {
       rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
-      relaunched.foreground()
+      relaunched.puller.wants.add([Rig.scope])
       #expect(await relaunched.puller.step() == Self.applied(Rig.scope))
     }
     #expect(relaunched.pulledSinceStart(Rig.scope))
@@ -193,22 +193,22 @@ struct PullerTests {
     #expect(scopes.map(rig.engine.pulledSinceStart) == [true, false, false, false, false])
   }
 
-  // A return to the foreground forgets the scope until a pull asked after it reaches the head: one asked before it, which
-  // lands after, does not count, as another device may have written while the app was away.
-  @Test(.timeLimit(.minutes(1))) func aResumeForgetsTheScopeAndAPullAskedBeforeItDoesNotCount() async throws {
+  // A return to the foreground forgets the scope, even for an engine that never left, as one launched into the background
+  // never did; then a pull asked before a return, which lands after it, does not count and is pulled again.
+  @Test(.timeLimit(.minutes(1))) func aReturnForgetsTheScopeAndAPullAskedBeforeItDoesNotCount() async throws {
     let (rig, card) = try Self.booted()
     #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
     var pulled = [rig.engine.pulledSinceStart(Rig.scope)]
+    rig.engine.foreground()
+    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
 
     let gate = Gate()
     rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]), after: gate)
-    rig.engine.foreground()
     let puller = rig.engine.puller
     let stepping = Task { await puller.step() }
     await gate.arrival()
     try rig.engine.leave()
     rig.engine.foreground()
-    pulled.append(rig.engine.pulledSinceStart(Rig.scope))
     gate.open()
     #expect(await stepping.value == Self.applied(Rig.scope))
     pulled.append(rig.engine.pulledSinceStart(Rig.scope))
@@ -218,6 +218,27 @@ struct PullerTests {
     pulled.append(rig.engine.pulledSinceStart(Rig.scope))
 
     #expect(pulled == [true, false, false, true])
+  }
+
+  // A return that lands while a round is built, after the round took the generation and before it took the wants, leaves
+  // that round the return's want of every scope: its page, asked in the generation before, counts for nothing and is
+  // pulled again at once, not at the fallback.
+  @Test func aPageAskedBeforeAReturnTheRoundTookTheWantOfIsPulledAgain() async throws {
+    let returning = Mutex<SyncEngine?>(nil)
+    let rig = try Rig(account: "A", crashPoints: CrashPoints { point in
+      guard point == .read, let engine = returning.withLock({ engine in defer { engine = nil }; return engine }) else { return }
+      engine.foreground()
+    })
+    let card = try Rig.cardRow("card0001", "One", seq: 1)
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows([card], seq: 1)]))
+    rig.transport.willAnswerPull(200, Rig.pulled([Rig.rows(seq: 1, cursor: Self.live(1), digestOf: [card])]))
+    returning.withLock { $0 = rig.engine }
+
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+    let landedStale = rig.engine.pulledSinceStart(Rig.scope)
+    #expect(await rig.engine.puller.step() == Self.applied(Rig.scope))
+
+    #expect(!landedStale && rig.engine.pulledSinceStart(Rig.scope))
   }
 
   // A boot asked before a sign-out that keeps the replica, which lands once the account has signed in again, does not

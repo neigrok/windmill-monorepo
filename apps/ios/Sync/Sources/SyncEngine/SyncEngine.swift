@@ -337,9 +337,9 @@ public final class SyncEngine: Replica {
   // The sequence of the last change committed to the store; a read begun after taking it sees that change.
   public var lastChange: UInt64 { core.publisher.lastChange }
 
-  // §7.9 whether a pull asked since this engine started, the seat last changed and the app last came back to the
-  // foreground brought `scope` to its head: a copy stored before may hold what another device has changed since, which
-  // `firstPullComplete` cannot tell. Answered from memory, so it never fails.
+  // §7.9 whether a pull asked since this engine started, the seat last changed and `foreground()` was last called brought
+  // `scope` to its head: a copy stored before may hold what another device has changed since, which `firstPullComplete`
+  // cannot tell. Answered from memory, so it never fails.
   public func pulledSinceStart(_ scope: ScopeRef) -> Bool {
     core.pulledWhole.withLock { $0.holds(scope) }
   }
@@ -409,14 +409,15 @@ public final class SyncEngine: Replica {
   }
 
   // Back in the foreground: the sender goes again, every subscribed scope is pulled, and the live socket reopens. What
-  // was pulled before the app left counts no more (§7.9): another device may have written while it was away.
+  // was pulled before counts no more (§7.9), another device having maybe written while the app was away, at every call:
+  // the flag cannot tell, as a process launched into the background holds it from birth and a call made while away sets it.
   public func foreground() {
     core.lifecycleGeneration.withLock { generation in
       guard !core.isForeground else { return }
       generation += 1
       core.foreground.store(true, ordering: .relaxed)
-      core.pulledWhole.withLock { $0.clear() }
     }
+    core.pulledWhole.withLock { $0.clear() }
     core.pullWants.all()
     core.wakes.kickAll()
   }
