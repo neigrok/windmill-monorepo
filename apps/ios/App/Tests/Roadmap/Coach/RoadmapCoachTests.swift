@@ -1058,14 +1058,22 @@ import WindmillPlatform
     #expect(phone.coach.conversation?.messages.first?.pictures == [picture] && phone.coach.kept(picture) == nil && phone.coach.image(picture) == nil)
   }
 
-  // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone.
+  // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone,
+  // once its copy has caught up with its log: before, a message naming it may not have arrived yet, and it stays.
   @Test func coachStartingSweepsThePhotosNoMessageNames() async throws {
     let phone = try await phone()
+    let kept = { try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } != nil }
     _ = try phone.runner.runAct(StrayPicture(id: "stray0000000001"))
-    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } != nil)
+    #expect(try kept())
+
     phone.coach.start()
     phone.coach.stopSweeping()
-    #expect(try phone.runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey("stray0000000001")) } == nil)
+    #expect(try kept(), "a copy behind its log forgets no photo")
+
+    phone.engine.sync()
+    phone.coach.start()
+    phone.coach.stopSweeping()
+    #expect(try !kept())
   }
 
   // MARK: - The New step form (Roadmap · iOS 05.9 to 05.15)
