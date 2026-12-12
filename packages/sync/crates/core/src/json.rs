@@ -1,0 +1,535 @@
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+
+use crate::errors::JsonError;
+use crate::limits::JSON_MAX_DEPTH;
+use crate::number::Number;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Number(Number),
+    String(Box<str>),
+    Array(Box<[Json]>),
+    Object(Object),
+}
+
+impl Json {
+    pub fn parse(bytes: &[u8]) -> Result<Self, JsonError> {
+        let text = std::str::from_utf8(bytes).map_err(|error| JsonError::NotUtf8 {
+            at: error.valid_up_to(),
+        })?;
+
+        Reader::new(text).document()
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(text) => Some(text),
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::Array(_) | Self::Object(_) => None,
+        }
+    }
+
+    pub fn as_number(&self) -> Option<Number> {
+        match self {
+            Self::Number(number) => Some(*number),
+            Self::Null | Self::Bool(_) | Self::String(_) | Self::Array(_) | Self::Object(_) => None,
+        }
+    }
+
+    pub fn as_array(&self) -> Option<&[Json]> {
+        match self {
+            Self::Array(items) => Some(items),
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) | Self::Object(_) => {
+                None
+            }
+        }
+    }
+
+    pub fn as_object(&self) -> Option<&Object> {
+        match self {
+            Self::Object(object) => Some(object),
+            Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) | Self::Array(_) => None,
+        }
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Json> {
+        self.as_object()?.get(key)
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Object(Box<[(Box<str>, Json)]>);
+
+impl Object {
+    pub fn new(members: BTreeMap<Box<str>, Json>) -> Self {
+        let mut members: Vec<(Box<str>, Json)> = members.into_iter().collect();
+        members.sort_by(|(a, _), (b, _)| Self::compare_keys(a, b));
+
+        Self(members.into_boxed_slice())
+    }
+
+    pub fn compare_keys(a: &str, b: &str) -> Ordering {
+        a.encode_utf16().cmp(b.encode_utf16())
+    }
+
+    pub fn members(&self) -> &[(Box<str>, Json)] {
+        &self.0
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Json> {
+        let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, key)).ok()?;
+        self.0.get(found).map(|(_, value)| value)
+    }
+}
+
+struct Reader<'a> {
+    text: &'a str,
+    at: usize,
+    open: Vec<Open>,
+}
+
+enum Open {
+    Array(Vec<Json>),
+    Object {
+        members: BTreeMap<Box<str>, Json>,
+        key: Box<str>,
+    },
+}
+
+impl<'a> Reader<'a> {
+    fn new(text: &'a str) -> Self {
+        Self {
+            text,
+            at: 0,
+            open: Vec::new(),
+        }
+    }
+
+    fn document(mut self) -> Result<Json, JsonError> {
+        let value = self.value()?;
+
+        self.skip_whitespace();
+        if self.at < self.text.len() {
+            return Err(JsonError::TrailingText { at: self.at });
+        }
+
+        Ok(value)
+    }
+
+    fn value(&mut self) -> Result<Json, JsonError> {
+        loop {
+            let Some(value) = self.read_or_open()? else {
+                continue;
+            };
+
+            let Some(outermost) = self.close_containers(value)? else {
+                continue;
+            };
+
+            return Ok(outermost);
+        }
+    }
+
+    fn read_or_open(&mut self) -> Result<Option<Json>, JsonError> {
+        self.skip_whitespace();
+        let at = self.at;
+        let rest = self.text.as_bytes().get(at..).unwrap_or_default();
+
+        match rest.first() {
+            Some(b'{' | b'[') if self.open.len() == JSON_MAX_DEPTH => {
+                Err(JsonError::TooDeep { at })
+            }
+            Some(b'{') => {
+                self.at += 1;
+                self.skip_whitespace();
+                if self.peek() == Some(b'}') {
+                    self.at += 1;
+                    return Ok(Some(Json::Object(Object::default())));
+                }
+
+                let members = BTreeMap::new();
+                let key = self.key(&members)?;
+                self.open.push(Open::Object { members, key });
+                Ok(None)
+            }
+            Some(b'[') => {
+                self.at += 1;
+                self.skip_whitespace();
+                if self.peek() == Some(b']') {
+                    self.at += 1;
+                    return Ok(Some(Json::Array(Box::default())));
+                }
+
+                self.open.push(Open::Array(Vec::new()));
+                Ok(None)
+            }
+            Some(b'"') => {
+                let text = self.string()?;
+                Ok(Some(Json::String(text)))
+            }
+            Some(b't') if rest.starts_with(b"true") => {
+                self.at += 4;
+                Ok(Some(Json::Bool(true)))
+            }
+            Some(b'f') if rest.starts_with(b"false") => {
+                self.at += 5;
+                Ok(Some(Json::Bool(false)))
+            }
+            Some(b'n') if rest.starts_with(b"null") => {
+                self.at += 4;
+                Ok(Some(Json::Null))
+            }
+            Some(b'-' | b'0'..=b'9') => {
+                let number = self.number()?;
+                Ok(Some(Json::Number(number)))
+            }
+            Some(_) | None => Err(JsonError::Expected {
+                at,
+                what: "a value",
+            }),
+        }
+    }
+
+    fn close_containers(&mut self, mut value: Json) -> Result<Option<Json>, JsonError> {
+        while let Some(innermost) = self.open.pop() {
+            self.skip_whitespace();
+            match innermost {
+                Open::Array(mut items) => {
+                    items.push(value);
+                    match self.peek() {
+                        Some(b',') => {
+                            self.at += 1;
+                            self.open.push(Open::Array(items));
+                            return Ok(None);
+                        }
+                        Some(b']') => {
+                            self.at += 1;
+                            value = Json::Array(items.into_boxed_slice());
+                        }
+                        Some(_) | None => {
+                            return Err(JsonError::Expected {
+                                at: self.at,
+                                what: "',' or ']'",
+                            });
+                        }
+                    }
+                }
+                Open::Object { mut members, key } => {
+                    members.insert(key, value);
+                    match self.peek() {
+                        Some(b',') => {
+                            self.at += 1;
+                            let key = self.key(&members)?;
+                            self.open.push(Open::Object { members, key });
+                            return Ok(None);
+                        }
+                        Some(b'}') => {
+                            self.at += 1;
+                            value = Json::Object(Object::new(members));
+                        }
+                        Some(_) | None => {
+                            return Err(JsonError::Expected {
+                                at: self.at,
+                                what: "',' or '}'",
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        Ok(Some(value))
+    }
+
+    fn key(&mut self, members: &BTreeMap<Box<str>, Json>) -> Result<Box<str>, JsonError> {
+        self.skip_whitespace();
+        let at = self.at;
+        if self.peek() != Some(b'"') {
+            return Err(JsonError::Expected { at, what: "a key" });
+        }
+
+        let key = self.string()?;
+        if members.contains_key(&key) {
+            return Err(JsonError::RepeatedKey { at, key });
+        }
+
+        self.skip_whitespace();
+        if self.peek() != Some(b':') {
+            return Err(JsonError::Expected {
+                at: self.at,
+                what: "':'",
+            });
+        }
+        self.at += 1;
+
+        Ok(key)
+    }
+
+    fn string(&mut self) -> Result<Box<str>, JsonError> {
+        let opened = self.at;
+        self.at += 1;
+        let mut decoded = String::new();
+
+        loop {
+            let run_start = self.at;
+            let rest = self.text.as_bytes().get(run_start..).unwrap_or_default();
+            let plain_length = rest
+                .iter()
+                .take_while(|&&byte| byte != b'"' && byte != b'\\' && byte >= 0x20)
+                .count();
+            self.at += plain_length;
+            decoded.push_str(&self.text[run_start..self.at]);
+
+            match self.peek() {
+                Some(b'"') => {
+                    self.at += 1;
+                    return Ok(decoded.into_boxed_str());
+                }
+                Some(b'\\') => {
+                    let escaped = self.escape(opened)?;
+                    decoded.push(escaped);
+                }
+                Some(_) => return Err(JsonError::UnescapedControl { at: self.at }),
+                None => return Err(JsonError::UnterminatedString { at: opened }),
+            }
+        }
+    }
+
+    fn escape(&mut self, opened: usize) -> Result<char, JsonError> {
+        let at = self.at;
+        let Some(escape) = self.text.as_bytes().get(at + 1).copied() else {
+            return Err(JsonError::UnterminatedString { at: opened });
+        };
+        self.at += 2;
+
+        match escape {
+            b'"' => Ok('"'),
+            b'\\' => Ok('\\'),
+            b'/' => Ok('/'),
+            b'b' => Ok('\u{8}'),
+            b'f' => Ok('\u{c}'),
+            b'n' => Ok('\n'),
+            b'r' => Ok('\r'),
+            b't' => Ok('\t'),
+            b'u' => {
+                let first = self.hex_unit(at)?;
+                let mut units = vec![first];
+
+                let high_surrogate = (0xD800..=0xDBFF).contains(&first);
+                let rest = self.text.get(self.at..).unwrap_or_default();
+                if high_surrogate && rest.starts_with("\\u") {
+                    let second_at = self.at;
+                    self.at += 2;
+                    let second = self.hex_unit(second_at)?;
+                    units.push(second);
+                }
+
+                char::decode_utf16(units)
+                    .next()
+                    .and_then(Result::ok)
+                    .ok_or(JsonError::LoneSurrogate { at })
+            }
+            _ => Err(JsonError::UnknownEscape { at, escape }),
+        }
+    }
+
+    fn hex_unit(&mut self, escape_at: usize) -> Result<u16, JsonError> {
+        let unit = self
+            .text
+            .get(self.at..self.at + 4)
+            .filter(|digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            .and_then(|digits| u16::from_str_radix(digits, 16).ok())
+            .ok_or(JsonError::ShortUnicodeEscape { at: escape_at })?;
+        self.at += 4;
+
+        Ok(unit)
+    }
+
+    fn number(&mut self) -> Result<Number, JsonError> {
+        let at = self.at;
+        let rest = self.text.as_bytes().get(at..).unwrap_or_default();
+        let literal_length = rest
+            .iter()
+            .take_while(|byte| matches!(byte, b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'))
+            .count();
+        let literal = &self.text[at..at + literal_length];
+
+        let number = Number::parse(literal).map_err(|error| JsonError::Number { at, error })?;
+        self.at += literal_length;
+
+        Ok(number)
+    }
+
+    fn skip_whitespace(&mut self) {
+        while matches!(self.peek(), Some(b' ' | b'\t' | b'\n' | b'\r')) {
+            self.at += 1;
+        }
+    }
+
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::errors::LiteralError;
+
+    #[test]
+    fn keys_order_by_utf16_code_units_not_by_utf8_bytes() {
+        let private_use = "\u{e000}";
+        let emoji = "\u{1f600}";
+
+        let utf16 = Object::compare_keys(emoji, private_use);
+        let utf8 = emoji.as_bytes().cmp(private_use.as_bytes());
+
+        assert_eq!(utf16, Ordering::Less);
+        assert_eq!(utf8, Ordering::Greater);
+    }
+
+    #[test]
+    fn an_object_keeps_its_keys_in_utf16_order_and_finds_each() {
+        let parsed = Json::parse(br#"{"\ue000":1,"b":2,"\ud83d\ude00":3,"a":4}"#).unwrap();
+        let object = parsed.as_object().unwrap();
+
+        let keys: Vec<&str> = object.members().iter().map(|(key, _)| &**key).collect();
+        let found = ["a", "\u{e000}", "\u{1f600}", "c"]
+            .map(|key| object.get(key).and_then(Json::as_number).map(Number::get));
+
+        assert_eq!(keys, ["a", "b", "\u{1f600}", "\u{e000}"]);
+        assert_eq!(found, [Some(4.0), Some(1.0), Some(3.0), None]);
+    }
+
+    #[test]
+    fn a_repeated_key_is_refused_at_any_depth_and_in_any_spelling() {
+        let refused = [
+            r#"{"a":1,"a":2}"#,
+            r#"{"b":1,"a":2,"b":3}"#,
+            r#"[{"\u0061":1,"a":2}]"#,
+        ]
+        .map(|text| Json::parse(text.as_bytes()));
+
+        assert_eq!(
+            refused,
+            [
+                Err(JsonError::RepeatedKey {
+                    at: 7,
+                    key: "a".into()
+                }),
+                Err(JsonError::RepeatedKey {
+                    at: 13,
+                    key: "b".into()
+                }),
+                Err(JsonError::RepeatedKey {
+                    at: 13,
+                    key: "a".into()
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_structure_names_what_was_expected_and_where() {
+        let refused = ["[1,]", r#"{"a":1,}"#, "[1 2]", r#"{"a" 1}"#, "1 2"]
+            .map(|text| Json::parse(text.as_bytes()));
+
+        assert_eq!(
+            refused,
+            [
+                Err(JsonError::Expected {
+                    at: 3,
+                    what: "a value"
+                }),
+                Err(JsonError::Expected {
+                    at: 7,
+                    what: "a key"
+                }),
+                Err(JsonError::Expected {
+                    at: 3,
+                    what: "',' or ']'"
+                }),
+                Err(JsonError::Expected { at: 5, what: "':'" }),
+                Err(JsonError::TrailingText { at: 2 }),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_broken_string_names_the_byte_where_it_breaks() {
+        let refused = [
+            "\"a\tb\"",
+            r#""\x""#,
+            r#""\u12""#,
+            r#""\ud800\u0041""#,
+            r#""\ud800\u12""#,
+            r#""abc"#,
+        ]
+        .map(|text| Json::parse(text.as_bytes()));
+        let not_utf8 = Json::parse(b"[\"\xff\"]");
+
+        assert_eq!(
+            refused,
+            [
+                Err(JsonError::UnescapedControl { at: 2 }),
+                Err(JsonError::UnknownEscape {
+                    at: 1,
+                    escape: b'x'
+                }),
+                Err(JsonError::ShortUnicodeEscape { at: 1 }),
+                Err(JsonError::LoneSurrogate { at: 1 }),
+                Err(JsonError::ShortUnicodeEscape { at: 7 }),
+                Err(JsonError::UnterminatedString { at: 0 }),
+            ]
+        );
+        assert_eq!(not_utf8, Err(JsonError::NotUtf8 { at: 2 }));
+    }
+
+    #[test]
+    fn a_refused_number_names_where_its_literal_starts() {
+        let refused =
+            ["-Infinity", "01", "1e400", "[1e-400]"].map(|text| Json::parse(text.as_bytes()));
+
+        assert_eq!(
+            refused,
+            [
+                Err(JsonError::Number {
+                    at: 0,
+                    error: LiteralError::Malformed
+                }),
+                Err(JsonError::Number {
+                    at: 0,
+                    error: LiteralError::Malformed
+                }),
+                Err(JsonError::Number {
+                    at: 0,
+                    error: LiteralError::RoundsToInfinity
+                }),
+                Err(JsonError::Number {
+                    at: 1,
+                    error: LiteralError::RoundsToZero
+                }),
+            ]
+        );
+    }
+
+    #[test]
+    fn objects_nest_a_thousand_deep_and_no_deeper() {
+        let deepest = format!("{}{{}}{}", r#"{"a":"#.repeat(999), "}".repeat(999));
+        let deeper = format!("{}{{}}{}", r#"{"a":"#.repeat(1_000), "}".repeat(1_000));
+
+        let mut nested = Json::Object(Object::default());
+        for _ in 0..999 {
+            let members = BTreeMap::from([("a".into(), nested)]);
+            nested = Json::Object(Object::new(members));
+        }
+
+        let parsed = Json::parse(deepest.as_bytes());
+        let refused = Json::parse(deeper.as_bytes());
+
+        assert_eq!(parsed, Ok(nested));
+        assert_eq!(refused, Err(JsonError::TooDeep { at: 5_000 }));
+    }
+}

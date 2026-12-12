@@ -1,0 +1,70 @@
+name: Sync CI
+
+# The Rust sync server library (packages/sync): the crates' dependency rule, formatting, Clippy with
+# warnings denied and the tests, which run every vector of the golden corpus
+# (packages/api-contract/sync/corpus) the library claims and give every other corpus file a standing
+# that fits its role in the corpus README.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'packages/sync/**'
+      - 'packages/api-contract/sync/**'
+      - '.github/workflows/sync.yml'
+      - '!packages/sync/**/*.md'
+      - '!packages/api-contract/sync/**/*.md'
+      # Input, not prose: its role table gives each corpus file the role the ledger's standing must fit.
+      - 'packages/api-contract/sync/corpus/README.md'
+  pull_request:
+    paths:
+      - 'packages/sync/**'
+      - 'packages/api-contract/sync/**'
+      - '.github/workflows/sync.yml'
+      - '!packages/sync/**/*.md'
+      - '!packages/api-contract/sync/**/*.md'
+      # Input, not prose: its role table gives each corpus file the role the ledger's standing must fit.
+      - 'packages/api-contract/sync/corpus/README.md'
+  workflow_dispatch:
+  workflow_call:
+
+# A called workflow reads the caller's github context, so the group names the workflow that runs it: a
+# caller's run and a run of its own on the same push never share a group, and neither cancels the other.
+concurrency:
+  group: ${{ github.workflow }}-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: packages/sync
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: packages/sync
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked

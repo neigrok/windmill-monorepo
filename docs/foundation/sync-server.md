@@ -5,9 +5,10 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** Designed, not built. The C++ server in `backend/platform` serves every product today. The
-build order lives in the Rust tree (`t_b367a955fc55bdce`). Its step `implement-sync-server` opens the
-build tree, and each node there lands as one pull request.
+**Status:** Being built in `packages/sync`, whose [ARCHITECTURE.md](../../packages/sync/ARCHITECTURE.md)
+says what exists. The C++ server in `backend/platform` serves every product today. The build order
+lives in the Rust tree (`t_b367a955fc55bdce`). Its step `implement-sync-server` opens the build tree,
+and each node there lands as one pull request.
 
 **Scope:** This document covers the server half of the sync engine as a Rust library in `packages/sync`:
 - its crates and their dependency rule;
@@ -48,7 +49,9 @@ registry, its rules, its commands and its projections.
   code and engine.md disagree, engine.md changes first, in the same pull request, with a corpus vector
   that pins the change, and the JS reference follows.
 - **S-2 The library names no product.** No crate in `packages/sync` mentions roadmap, gym or journal.
-  The only product it ships is the probe, the corpus's test product, and only as a test crate.
+  The only product it ships is the probe, the corpus's test product, and only as a test crate. The
+  conformance ledger (§12.1) names corpus files by path, `gym/admit.json` among them: that is data
+  naming data, not product logic.
 - **S-3 One write path.** Every row change goes through admission (engine.md §6.1) in one transaction
   and publishes after its commit, whether it comes from a replica, a server door or a `beforePull`
   command. Three operations write outside admission, and each is named, runs inside the service's own
@@ -81,7 +84,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 
 | Crate | Owns | May depend on |
 |---|---|---|
-| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js`, `serde_json` (parsing only) |
+| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
 | `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
@@ -97,7 +100,7 @@ product service's domain crate depends on none of these: only its binding crate 
 packages/sync/
   crates/
     core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs registry.rs composition.rs
-                     register.rs join.rs text.rs digest.rs row.rs cursor.rs limits.rs
+                     register.rs join.rs text.rs digest.rs row.rs cursor.rs limits.rs errors.rs
     server/src/      engine.rs principal.rs refusal.rs
                      ports/       store.rs clock.rs product.rs publisher.rs
                      admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs
@@ -120,15 +123,16 @@ packages/sync/
 
 - `Json` is the library's own value type: null, bool, `Number`, string, array, object. A `Number` holds
   an `f64` that is finite and not negative zero. Integers on the wire are safe integers (engine.md
-  §9.1), checked when parsed.
-- `Canonical` is a byte string that the JCS encoder (RFC 8785) produced. The encoder is its only
+  §9.1). The parser keeps any finite literal, and the typed decoder that reads an integer field checks
+  `Number::safe_integer()`.
+- `Canonical` is the text that the JCS encoder (RFC 8785) produced. The encoder is its only
   constructor besides the checked `Canonical::parse`, which rejects any input that does not re-encode
   to itself. Object keys sort by UTF-16 code units, as RFC 8785 requires. Records sort by the UTF-8 bytes
   of their ids' JCS, as the corpus requires. These are two different orders, and each has its own named
   function and its own test.
 - Numbers serialize the ECMAScript way (`ryu-js`), so a stored row, its hash and every implementation
   agree on every byte.
-- The encoder writes into one caller-owned `Vec<u8>` and builds no intermediate strings.
+- The encoder writes into one caller-owned `String` and builds no intermediate strings.
 
 ### §4.2 Stamps, ids and the registry
 
@@ -593,6 +597,7 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 
 | Bound | Value | Effect when reached |
 |---|---|---|
+| `JSON_MAX_DEPTH` | 1 000 levels of arrays and objects | the body is malformed (engine.md §9.1); the parser holds at most this many open containers |
 | `ENGINE_QUEUE` | 256 admissions or pulls waiting | the door answers `503 unavailable` |
 | Engine runtime workers | the store's pool size | — |
 | `LIVE_QUEUE_FRAMES` / `LIVE_QUEUE_BYTES` | 256 / 4 MiB per socket | the socket is closed |
@@ -604,11 +609,22 @@ resources. Each is a constant in `sync_core::limits`, and a test pins it.
 
 ### §12.1 The corpus
 
-`sync_conformance` discovers every file of the golden corpus and runs every server-role and all-role
-file (corpus README, "Role"). It fails on a file it finds no runner for, on a runner whose file has
-vanished, and on any skipped vector.
+`sync_conformance` discovers every file of the golden corpus and keeps a ledger that gives each file
+one standing:
+- **claimed**: a runner of the crate answers every vector of the file;
+- **pending**: the ledger names the build node that claims the file when it lands;
+- **client**: a client-role file, which no server runs;
+- **product**: a product's server rules, run by that product's own server (C++ for the shared
+  composition, the product's service on its rails), never by the library.
 
-Each file runs against both stores:
+The standings follow the role table of the corpus README: client holds exactly the client-role files,
+and claimed, pending and product hold only all-role and server-role files. The test fails on a file
+with no standing, a standing whose file has vanished, a file the role table gives no single role, a
+standing outside its file's role, and a claimed file's vector that is unanswered, answered twice or
+answered other than its `expect`. Once the build is done, every all-role and server-role file that is
+not a product's is claimed.
+
+Each claimed file runs against both stores:
 - **`sync_memory`**, whose codec is exactly the corpus's server state JSON;
 - **`sync_postgres`** on a scratch database.
 
