@@ -6,10 +6,12 @@
 // way back is that history alone, so a direct link has none; a subtree's is where it sits, so even a link to it leads up
 // to its owning step. An entry outlives a sign-out, so it holds ids alone: a pointer's way back is shown only to whoever
 // holds the tree it leads to, under the title the holder's list in the replica keeps. A subtree's is named by the tree read itself.
+// A roadmap with no name is still a way back, named as untitled.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { readNavigation, requestNavigation, updateNavigationState } from '../../../shell/navigation.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
+import { t } from '../i18n/index.js';
 
 // The room's `open(id, door)` for every surface that shows the way into a tree; null where no tree can be gone into.
 export const TreeDoor = createContext(null);
@@ -119,9 +121,16 @@ export function useTreeVisit({ room, arrival, holder, heldCard, visitor = false,
     return true;
   }, [room, band, holder, role, route, place]);
 
-  // A subtree's way back leads up to its owning step: back through the history where the person came down that step,
-  // else to its parent with that step open.
-  const up = roams ? place?.up ?? null : null;
+  // The way back is the way the person came, as the step gone through decides: one that does not own this tree, a
+  // pointer's or the guide's door, leads back through the history to the holder's roadmap it stands in. A subtree reached
+  // any other way leads up to its owning step: back through the history where the person came down that step, else to its
+  // parent with that step open.
+  const came = useMemo(() => {
+    if (!holder || !arrival.from || arrival.downFromParent) return null;
+    const row = heldCard(arrival.from);
+    return row ? { id: row.id, title: row.title.trim() || t('roadmap.common.untitled') } : null;
+  }, [holder, heldCard, arrival.from, arrival.downFromParent]);
+  const up = roams && !came ? place?.up ?? null : null;
   const back = useCallback(() => requestNavigation({ key: 'tree:back', run: (tx) => {
     if (up && !(arrival.downFromParent && arrival.from === up.treeId)) {
       const view = room.viewRef.current;
@@ -132,12 +141,7 @@ export function useTreeVisit({ room, arrival, holder, heldCard, visitor = false,
     return tx.traverse(-1);
   } }), [up, arrival, route]);
 
-  const from = useMemo(() => {
-    if (up) return { id: up.treeId, title: up.title };
-    if (!holder || !arrival.from || arrival.downFromParent) return null;
-    const row = heldCard(arrival.from);
-    return row?.title ? { id: row.id, title: row.title } : null;
-  }, [holder, heldCard, arrival.from, arrival.downFromParent, up]);
+  const from = up ? { id: up.treeId, title: up.title.trim() || t('roadmap.common.untitled') } : came;
   if (!roams) return { from: null, through: null, view: null, door: null, open: null, back };
   if (!ours) return { from, through: null, view: null, door: null, open, back };
   return { from, through: arrival.through, view: arrival.view, door: arrival.door, open, back };

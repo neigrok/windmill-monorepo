@@ -733,12 +733,12 @@ const marked = (...ids) => ({ completed: new Set(ids), completedAt: {} });
 test('attaching a tree is one gesture with one toast: Tree attached, six seconds, in the room’s seat, and Undo reverts its receipt', () => {
   const { acts, c, calls, receipt } = fixture({ tree: myYear(), progress: marked('plan', 'sail'), band: 'desktop', place: 'account' });
 
-  assert.deepEqual(acts.setTree('sail', 't_sail'), { ok: true });
+  assert.deepEqual(acts.setTree('sail', 't_sail', 'root'), { ok: true });
 
   assert.deepEqual(calls, [
     ['quiet'],
     ['dispatch', { kind: 'SetNodeTree', id: 'sail', opens: 't_sail' }],
-    ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'kept' }],
+    ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'kept', target: 'root' }],
   ]);
   const { action, ...toast } = c.toast;
   assert.deepEqual(toast, { message: 'Tree attached', act: 'attach', reveal: null, holdMs: 6000 });
@@ -747,15 +747,15 @@ test('attaching a tree is one gesture with one toast: Tree attached, six seconds
   assert.deepEqual(calls.slice(3), [['quiet'], ['revert', receipt], ['event', 'roadmap_tree_attach', { step: 'undo', band: 'desktop', view: 'board', place: 'account' }]]);
 });
 
-test('a step that opens a tree already changes it, and a step with no mark says so in the event', () => {
+test('a step that opens a tree already changes it, to a subtree as to a tree, and a step with no mark says so in the event', () => {
   const { acts, c, calls } = fixture({ tree: myYear({ opens: 't_sail' }), progress: marked('plan'), band: 'phone', place: 'device' });
 
-  assert.deepEqual(acts.setTree('sail', 't_coast'), { ok: true });
+  assert.deepEqual(acts.setTree('sail', 't_coast', 'subtree'), { ok: true });
 
   assert.deepEqual(calls, [
     ['quiet'],
     ['dispatch', { kind: 'SetNodeTree', id: 'sail', opens: 't_coast' }],
-    ['event', 'roadmap_tree_attach', { step: 'change', band: 'phone', view: 'board', place: 'device', mark: 'none' }],
+    ['event', 'roadmap_tree_attach', { step: 'change', band: 'phone', view: 'board', place: 'device', mark: 'none', target: 'subtree' }],
   ]);
   assert.equal(c.toast.message, 'Tree attached');
 });
@@ -781,15 +781,15 @@ test('detaching says the mark is back only where the step held one', () => {
 test('the step’s page over the Graph attaches through the same act, named as the Graph', () => {
   const { acts, calls } = fixture({ tree: myYear(), progress: marked('plan'), active: false, graphActive: true, band: 'desktop', place: 'account' });
 
-  assert.deepEqual(acts.setTree('sail', 't_sail'), { ok: true });
-  assert.deepEqual(calls.at(-1), ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'graph', place: 'account', mark: 'none' }]);
+  assert.deepEqual(acts.setTree('sail', 't_sail', 'root'), { ok: true });
+  assert.deepEqual(calls.at(-1), ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'graph', place: 'account', mark: 'none', target: 'root' }]);
 });
 
 test('a write the session will not take, one that throws and a missing session say the tree could not be changed, with no Undo, and are counted', () => {
   const refused = fixture({ tree: myYear(), progress: marked('plan', 'sail'), band: 'desktop', place: 'account', session: holdingSession({ dispatch: () => null }) });
-  assert.deepEqual(refused.acts.setTree('sail', 't_sail'), { ok: false });
+  assert.deepEqual(refused.acts.setTree('sail', 't_sail', 'subtree'), { ok: false });
   assert.deepEqual(refused.c.toast, { message: 'Couldn’t change the tree. Try again.', act: 'notice' });
-  assert.deepEqual(refused.calls, [['quiet'], ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'kept', outcome: 'refused' }]]);
+  assert.deepEqual(refused.calls, [['quiet'], ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'kept', target: 'subtree', outcome: 'refused' }]]);
 
   const thrown = fixture({ tree: myYear({ opens: 't_sail' }), progress: marked('plan'), band: 'desktop', place: 'account', session: holdingSession({ dispatch: () => { throw new Error('lattice'); } }) });
   assert.deepEqual(thrown.acts.setTree('sail', ''), { ok: false });
@@ -798,7 +798,7 @@ test('a write the session will not take, one that throws and a missing session s
 
   const sessionless = fixture({ tree: myYear(), progress: marked('plan'), band: 'desktop', place: 'account', session: null });
   assert.deepEqual(sessionless.acts.setTree('sail', 't_sail'), { ok: false });
-  assert.deepEqual(sessionless.calls, [['quiet'], ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'none', outcome: 'refused' }]]);
+  assert.deepEqual(sessionless.calls, [['quiet'], ['event', 'roadmap_tree_attach', { step: 'attach', band: 'desktop', view: 'board', place: 'account', mark: 'none', target: 'root', outcome: 'refused' }]]);
 });
 
 test('a step that already opens the tree chosen, as when a peer set it while the picker stood open, writes, says and counts nothing', () => {
