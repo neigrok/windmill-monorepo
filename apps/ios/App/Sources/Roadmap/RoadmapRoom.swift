@@ -4,8 +4,8 @@ import RoadmapDomain
 
 // The Roadmap room (Roadmap · iOS S.1, S.2, 01.3, 01.5, 01.5b, 01.5c, 02.10, 02.16, 04.5, 04.7, 07.3, 10.5b, 11.1): one stack,
 // the open roadmap under its name with the switch row, its Board or its Graph, and at the foot the one band over Coach's
-// composer and New step, whose long press also offers Paste Steps. All Roadmaps, the public gallery, Activity, a step's
-// page, its note and its History, the list a roadmap is attached from, and each roadmap gone into with its own screens are
+// composer and New step, whose long press also offers Paste Steps. All Roadmaps, Activity, a step's page, its note and
+// its History, the list a roadmap is attached from, and each roadmap gone into with its own screens are
 // pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, the step form, Kinds, the Guide and the system's exporter are its sheets,
 // and a reader's cover of a roadmap someone else shared stands over it full screen. What the band says is announced and felt once, whichever screen stands over it, and
 // the room offers the band a change of theirs that met one made elsewhere only while it stands before them, on screen
@@ -147,7 +147,6 @@ struct RoadmapScreen: View {
     case .history(let step): StepHistory(roadmap: roadmap, step: step)
     case .attach(let step): AttachRoadmap(roadmap: roadmap, step: step)
     case .roadmap: RoadmapInside(roadmap: roadmap, app: app)
-    case .gallery: PublicGalleryScreen(roadmap: roadmap, app: app)
     }
   }
 }

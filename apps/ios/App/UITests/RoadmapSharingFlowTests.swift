@@ -3,8 +3,7 @@ import XCTest
 // The Roadmap room's flows that go past the person's own roadmap, on the simulator's boards: the Guide, read with the
 // guide above and saved with Undo, added after a draft is discarded, and held past its limit (Roadmap · iOS 08.1 to 08.5);
 // a roadmap made signed out joining the account at sign-in (10.7); a shared roadmap's link on its cover with Fork (09.4 to
-// 09.10a); Share, Export and the public gallery (09.1a to 09.3, 09.12a). They stand apart from RoadmapFlowTests so CI's
-// shards share the room's flows.
+// 09.10a); Share and Export (09.1a to 09.3). They stand apart from RoadmapFlowTests so CI's shards share the room's flows.
 @MainActor final class RoadmapSharingFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -308,29 +307,6 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Roadmap planted · 8 steps · 3 already done"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["3 of 8 done"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.roadmapStep("Read the wind").exists)
-  }
-
-  // 01.4, 09.12a, through the model server with the board's gallery: Planted in Public, under All Roadmaps, reads the
-  // gallery in pages, the person's own roadmap listed by them; a row's Fork copies its roadmap and offers the copy, which
-  // opens on its Board once it has arrived by sync.
-  func testTheGalleryIsReadARowIsForkedAndTheCopyOpens() {
-    let app = launch("roadmap-gallery")
-    XCTAssertTrue(app.staticTexts["2 of 7 done"].waitForExistence(timeout: 60))
-    titleMenu("Spanish B1", item: "All Roadmaps…", in: app)
-    XCTAssertTrue(app.buttons["roadmap-gallery-open"].waitForExistence(timeout: 10))
-    app.buttons["roadmap-gallery-open"].tap()
-    let makeover = app.cells.containing(.staticText, identifier: "Room makeover").firstMatch
-    XCTAssertTrue(makeover.waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["ML foundations"].waitForExistence(timeout: 30), "the second page is read as the list's last row shows")
-    XCTAssertTrue(app.cells.containing(.staticText, identifier: "Spanish B1").firstMatch.staticTexts["Listed by you"].exists)
-    XCTAssertTrue(makeover.staticTexts["11 steps"].exists)
-
-    makeover.buttons["roadmap-gallery-fork"].tap()
-    let copy = makeover.buttons["roadmap-gallery-copy"]
-    XCTAssertTrue(copy.waitForExistence(timeout: 60))
-    copy.tap()
-    XCTAssertTrue(app.staticTexts["0 of 11 done"].waitForExistence(timeout: 60))
-    XCTAssertTrue(app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Room makeover")).firstMatch.exists)
   }
 
   // 09.10a: with a connection, a link to a roadmap the phone may not read says so on its cover, and closes to the room.

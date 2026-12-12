@@ -577,9 +577,9 @@ final class AppModel {
 
   func keep(routines: Bool = false) { keepRoutines = routines; choose("keep", screen: selectedRoom.rawValue); journal.done(); keepSheetPresented = true; sheet = .keep }
 
-  // What a room opens the sign-in for: Fork on a shared roadmap's cover or a gallery row (Roadmap · iOS 09.9a), Sign In on
-  // a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a), or Talk
-  // pressed signed out (Journal · iOS 03T.02).
+  // What a room opens the sign-in for: Fork on a shared roadmap's cover or in the attach list (Roadmap · iOS 09.9a, 07.12b),
+  // Sign In on a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a),
+  // or Talk pressed signed out (Journal · iOS 03T.02).
   enum RoomSignIn {
     case fork, link, share, talk
   }

@@ -42,8 +42,6 @@ import SyncTesting
       asked.append("fork \(tree) \(request)")
       return try copy.get()
     }
-
-    func gallery(after cursor: String?) async throws(SharingFailure) -> GalleryPage { throw .offline }
   }
 
   // `following`: the engine follows each scope a cover follows, as the app's does, which nothing pulls until it syncs.
@@ -356,6 +354,22 @@ import SyncTesting
     #expect(cover.signingIn == nil && cover.forking.state == .idle)
     #expect(sharing.asked == ["fork t_00000000000000aa \(cover.forking.request)"])
     #expect(told(telemetry, ["fork_attempt"]) == ["fork_attempt mode=instant", "fork_attempt mode=instant outcome=unauthenticated"])
+  }
+
+  // A fork whose request finds no connection, though the phone thought it had one, stands offline, which the cover says
+  // as it says a fork tapped with none, and tells outcome offline once.
+  @Test func aForkWhoseRequestFindsNoConnectionStandsOffline() async throws {
+    let (engine, _, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let (phone, sharing, telemetry) = (Phone(), Sharing(), TelemetryRecorder())
+    let owner = room(engine, memory, phone: phone, sharing: sharing, telemetry: telemetry)
+    let cover = try cover("/t/t_00000000000000aa", over: owner)
+    sharing.copy = .failure(.offline)
+    cover.fork()
+    await settle(engine, []) { cover.forking.state != .running }
+    #expect(cover.forking.state == .offline && cover.signingIn == nil)
+    #expect(sharing.asked == ["fork t_00000000000000aa \(cover.forking.request)"])
+    #expect(told(telemetry, ["fork_attempt"]) == ["fork_attempt mode=instant", "fork_attempt mode=instant outcome=offline"])
   }
 
   @Test func forkSignedOutRunsOnceAFreshSignInFindsTheRoadmapSomeoneElsesAndItsCopyOpensOnItsBoard() async throws {

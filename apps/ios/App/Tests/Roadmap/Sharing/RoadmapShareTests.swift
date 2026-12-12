@@ -24,7 +24,6 @@ import SyncTesting
   final class Sharing: RoadmapSharing {
     func progress(of tree: String) async throws(SharingFailure) -> OwnersProgress { throw .failed }
     func fork(_ tree: String, request: String, from mode: RoadmapFork.Mode) async throws(SharingFailure) -> String { throw .failed }
-    func gallery(after cursor: String?) async throws(SharingFailure) -> GalleryPage { throw .failed }
   }
 
   func phone() -> (engine: SteppedEngine, runner: ActionRunner, memory: UserDefaults, suite: String) {
