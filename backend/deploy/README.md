@@ -173,10 +173,11 @@ a lost file means a new key and its secrets set again.
 | --- | --- | --- | --- |
 | App Store Connect API key | App Store Connect → Users and Access → Integrations → App Store Connect API | secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8_BASE64` (the file, base64) | `ios-release.yml` (signing and the TestFlight upload) and `ios-beta-status.yml` |
 | In-App Purchase key | App Store Connect → Users and Access → Integrations → In-App Purchase | variables `SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID`, `SUBSCRIPTIONS_APP_STORE_API_KEY_ID`; secret `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` (the PEM) | the subscription service, through `deploy.yml` ([below](#windmill-one-the-entitlement-copy)) |
-| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | nothing yet: `deploy.yml` passes neither to the server. They are for the authorization-code exchange and the token revoke at account deletion ([AUTH.md](../AUTH.md); dogfood node `revoke-apple-tokens-on-deletion`) |
+| Sign in with Apple key | developer.apple.com → Certificates, Identifiers & Profiles → Keys, with Sign in with Apple on and the app `works.windmill.app` as its primary App ID | secrets `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` (the PEM) | the server, through `deploy.yml`, with `APPLE_TEAM_ID` and the secret `APPLE_TOKEN_SEAL_KEY` (32 random bytes as unpadded base64url, sealing the refresh tokens kept). The server redeems an authorization code for Apple's refresh token and revokes it when its door goes ([AUTH.md](../AUTH.md), "Apple's tokens"). Keep the seal stable: a new one leaves every revoke still owed unsealable |
 
 Beside them, without a key:
-- the secret `APPLE_TEAM_ID`, which the web build writes into the association file and `ios-release.yml` signs with;
+- the secret `APPLE_TEAM_ID`, which the web build writes into the association file, `ios-release.yml` signs with and
+  the server names as the Sign in with Apple key's team;
 - the variables `APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, the server's native identity-token exchange, which needs
   no key;
 - `IOS_APPLE_SIGN_IN_ENABLED`, which builds the iPhone app with Sign in with Apple.

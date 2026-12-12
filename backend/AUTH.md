@@ -613,16 +613,18 @@ flag, plus outbound HTTPS to Apple's key endpoint; it does not need a team key o
 Compose defaults the native enable flag to `0` and the bundle identifier to empty.
 [deploy.yml](../.github/workflows/deploy.yml) passes both from the repository variables
 `APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, which mount the native identity-token door wherever
-both are set. It passes no team id, key id, private key or seal key, so the authorization-code door stays dark
-and no Apple token is kept in production.
+both are set. It passes the team id, key id, private key and seal key from the repository secrets `APPLE_TEAM_ID`,
+`APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` and `APPLE_TOKEN_SEAL_KEY`, the key written on one line, which the server reads
+as it reads the PEM. With all four set, the authorization-code door is mounted and Apple's tokens are kept sealed
+and revoked ([Apple's tokens](#apples-tokens)). The render refuses the key's three set in part, or a seal that is
+not 32 bytes as unpadded base64url, before anything reaches the host.
 
 Native identity-token activation requires the Apple Developer app identifier for the app's actual
 bundle id, the team's signing configuration and `com.apple.developer.applesignin` entitlement.
-Set `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED` to `1`. Authorization-code
-activation additionally requires the Apple team id, key id and `.p8` private key, bound into
-deployment's environment renderer. Its transport must preserve PEM newlines; the current renderer
-writes single-line values. Setting GitHub secrets alone is insufficient because deploy.yml replaces
-the server environment.
+Set `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED` to `1`. The phone sends the authorization
+code beside the identity token from the build that carries it; an older build's sign-in keeps no Apple token, and
+its door is deleted with nothing owed to Apple. Keep `APPLE_TOKEN_SEAL_KEY` stable: a new seal leaves every token
+kept and every revoke still owed unsealable.
 
 Verify first authorization, an existing account and a relay-email account from a signed app.
 Unsigned simulator launches and unit tests cannot verify Apple's flow. Identity resolution and

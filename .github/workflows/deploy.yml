@@ -152,6 +152,13 @@ jobs:
           JOURNAL_NUDGE_ALLOWLIST: ${{ secrets.JOURNAL_NUDGE_ALLOWLIST }}
           APPLE_NATIVE_ENABLED: ${{ vars.APPLE_NATIVE_ENABLED || '0' }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
+          # The Sign in with Apple key and the seal over the refresh tokens it lets the server keep (backend/AUTH.md,
+          # "Apple's tokens"). All four set: Apple's tokens are kept sealed and revoked when their door goes. Any unset:
+          # none are kept. Malformed, or the key's three set in part: the render refuses, as the server would.
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          APPLE_PRIVATE_KEY: ${{ secrets.APPLE_PRIVATE_KEY }}
+          APPLE_TOKEN_SEAL_KEY: ${{ secrets.APPLE_TOKEN_SEAL_KEY }}
           WINDMILL_MCP_ALLOWED_ORIGINS: ${{ vars.WINDMILL_MCP_ALLOWED_ORIGINS }}
           IMAGE_TAG: ${{ inputs.image_tag || github.event.workflow_run.head_sha }}
           # The oldest image this branch's compose, .env and schema start (backend/deploy/README.md, "Rollback floor").
@@ -291,6 +298,25 @@ jobs:
                   refuse()
           PYAI
 
+          python3 - <<'PYAPPLE'
+          import base64
+          import os
+          import re
+          def refuse(why):
+              raise SystemExit("Refusing to render — " + why)
+          key = [os.environ.get(name, "") for name in ("APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY")]
+          if any(key) and not all(key):
+              refuse("APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are set together or not at all.")
+          seal = os.environ.get("APPLE_TOKEN_SEAL_KEY", "")
+          if seal:
+              canonical = re.fullmatch(r"[A-Za-z0-9_-]{43}", seal) is not None
+              if canonical:
+                  raw = base64.urlsafe_b64decode(seal + "=")
+                  canonical = len(raw) == 32 and base64.urlsafe_b64encode(raw).decode().rstrip("=") == seal
+              if not canonical:
+                  refuse("APPLE_TOKEN_SEAL_KEY must be 32 random bytes as unpadded base64url, 43 characters.")
+          PYAPPLE
+
           if [ "$AI_INSTALLATIONS_ENABLED" = true ] || [ "$AI_INSTALLATIONS_ENABLED" = 1 ]; then
             if [ "${#AI_INSTALLATION_IP_HMAC_KEY}" -lt 32 ]; then
               echo "Refusing to render — anonymous AI requires the installation network secret."
@@ -329,7 +355,7 @@ jobs:
                        REMINDERS_ENABLED REMINDERS_ALLOWLIST REMINDERS_ADMIN_TOKEN \
                        JOURNAL_NUDGE_ENABLED JOURNAL_NUDGE_ALLOWLIST JOURNAL_NUDGE_ADMIN_TOKEN \
                        JOURNAL_ECHO_ADMIN_TOKEN \
-                       APPLE_NATIVE_ENABLED APPLE_CLIENT_ID \
+                       APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
                        WINDMILL_OWNER_EMAILS WINDMILL_SANDBOX_EMAILS SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \
@@ -338,6 +364,7 @@ jobs:
             done
             # A PEM spans lines, which one .env line cannot hold; the service reads it with its line breaks removed.
             printf 'SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY=%s\n' "$(printf '%s' "${SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY:-}" | tr -d '\r\n')"
+            printf 'APPLE_PRIVATE_KEY=%s\n' "$(printf '%s' "${APPLE_PRIVATE_KEY:-}" | tr -d '\r\n')"
           } >> rendered.env
 
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
