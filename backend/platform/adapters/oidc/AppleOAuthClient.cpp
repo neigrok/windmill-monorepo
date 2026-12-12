@@ -33,8 +33,9 @@ namespace wm {
 namespace {
 constexpr const char* kIssuer = "https://appleid.apple.com";
 constexpr long kSecretLifetimeSeconds = 3600;  // Apple allows six months; an hour is all we need
-// A person signing in waits on Apple's keys and token endpoints, and the app gives up after 8 s without a reply: each
-// call has 3 s, so a native sign-in's two stay inside 6 s. A revoke runs on the sweep's thread, where no one waits.
+// Both Apple doors answer an app's sign-in, which gives up after 8 s without a reply: each call to Apple has 3 s, so the
+// native door's two, its keys and then its code, stay inside 6 s. A revoke runs on the sweep's thread, where no one
+// waits.
 constexpr double kSignInCallSeconds = 3.0;
 constexpr double kRevokeCallSeconds = 10.0;
 
@@ -328,11 +329,11 @@ void AppleOAuthClient::exchangeCode(const std::string& code, std::function<void(
 }
 
 AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
-  if (!keepsTokens()) return {false, "unconfigured"};
+  if (!keepsTokens()) return {AppleRevokeOutcome::owed, "unconfigured"};
   const std::optional<std::string> token = seal_->open(refreshToken);
-  if (!token) return {false, "unsealable"};
+  if (!token) return {AppleRevokeOutcome::unsealable, "unsealable"};
   const std::string secret = clientSecret();
-  if (secret.empty()) return {false, "unsigned"};
+  if (secret.empty()) return {AppleRevokeOutcome::owed, "unsigned"};
   const std::string form = "client_id=" + urlEncode(clientId_) + "&client_secret=" + urlEncode(secret) +
                            "&token=" + urlEncode(*token) + "&token_type_hint=refresh_token";
 
@@ -341,9 +342,10 @@ AppleRevokeAnswer AppleOAuthClient::revoke(const SealedSecret& refreshToken) {
   const auto [result, response] = client->sendRequest(formPost("/auth/revoke", form), kRevokeCallSeconds);
   call.succeeded(result, response);
   if (result == drogon::ReqResult::Ok && response && response->getStatusCode() == drogon::k200OK)
-    return {true, "revoked"};
+    return {AppleRevokeOutcome::settled, "revoked"};
   const std::string refusal = refusalWord(result, response);
-  return {refusal == "invalid_grant", refusal};
+  if (refusal == "invalid_grant") return {AppleRevokeOutcome::settled, refusal};
+  return {AppleRevokeOutcome::owed, refusal};
 }
 
 AppleIdentityTokenVerifier::AppleIdentityTokenVerifier(bool enabled, std::string clientId, std::string origin)

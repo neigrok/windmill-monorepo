@@ -9,13 +9,17 @@
 
 namespace wm {
 
+// What a revoke's answer leaves of it: `settled` once Apple holds no authorization for the token; `unsealable` for a
+// token no seal key of this process opens, which every attempt answers alike until its key is back; `owed` otherwise.
+enum class AppleRevokeOutcome { settled, owed, unsealable };
+
 // What Apple's revoke endpoint answered for one refresh token, `answer` a bounded word: `revoked` for its 200, which
 // Apple also answers for a token already invalid; Apple's own `error` for a 400 (`invalid_grant`, `invalid_client`, …);
 // the status for any other answer; `timeout`, `unreachable`, `tls`, `network` or `bad-reply` for none; `unsealable`
 // for a token the seal cannot open, and `unconfigured` or `unsigned` for a client that cannot sign the call, none of
 // which reaches Apple. Only `revoked` and `invalid_grant`, a token Apple holds no authorization for, settle it.
 struct AppleRevokeAnswer {
-  bool settled = false;
+  AppleRevokeOutcome outcome = AppleRevokeOutcome::owed;
   std::string answer;
 };
 

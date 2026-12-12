@@ -253,7 +253,7 @@ TEST(apple_revoke_sends_the_opened_refresh_token_and_reads_each_answer_as_a_boun
   std::vector<std::string> answers;
   for (int asked = 0; asked < 7; ++asked) {
     const AppleRevokeAnswer answer = client->revoke(sealed);
-    answers.push_back(answer.answer + (answer.settled ? " settled" : " owed"));
+    answers.push_back(answer.answer + (answer.outcome == AppleRevokeOutcome::settled ? " settled" : " owed"));
   }
 
   CHECK_EQ(answers, (std::vector<std::string>{"revoked settled", "invalid_grant settled", "invalid_client owed",
@@ -279,8 +279,8 @@ TEST(apple_revoke_an_apple_nobody_answers_is_unreachable_and_a_token_another_key
   const AppleRevokeAnswer down = client->revoke(sealed);
   const AppleRevokeAnswer unsealable = client->revoke(foreign);
 
-  CHECK(!down.settled);
+  CHECK(down.outcome == AppleRevokeOutcome::owed);
   CHECK_EQ(down.answer, std::string("unreachable"));
-  CHECK(!unsealable.settled);
+  CHECK(unsealable.outcome == AppleRevokeOutcome::unsealable);
   CHECK_EQ(unsealable.answer, std::string("unsealable"));
 }

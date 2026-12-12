@@ -27,16 +27,22 @@ void AppleRevokeSweep::pass() {
 
 bool AppleRevokeSweep::deliver(const OwedAppleRevoke& revoke, Attempt& attempt) {
   const AppleRevokeAnswer answer = apple_.revoke(revoke.refreshToken);
-  if (answer.settled) {
-    owed_.settle(revoke.id);
-    attempt.line.wrote();
-    attempt.line.code(answer.answer);
-    attempt.line.finish("ok");
-    return true;
+  OwedPace pace = pace_;
+  switch (answer.outcome) {
+    case AppleRevokeOutcome::settled:
+      owed_.settle(revoke.id);
+      attempt.line.wrote();
+      attempt.line.code(answer.answer);
+      attempt.line.finish("ok");
+      return true;
+    case AppleRevokeOutcome::unsealable:
+      // Every attempt answers alike until the token's key is back: reported once, not every hour.
+      pace = pace_.reportedOnce();
+      break;
+    case AppleRevokeOutcome::owed:
+      break;
   }
 
-  // A token no seal key of this process opens answers alike until its key is back: reported once, not every hour.
-  const OwedPace pace = answer.answer == "unsealable" ? pace_.reportedOnce() : pace_;
   const std::int64_t now = nowMs();
   const OwedAppleRevoke after{revoke.id, revoke.refreshToken, revoke.owed.afterAttempt(now, pace)};
   owed_.keep(after);

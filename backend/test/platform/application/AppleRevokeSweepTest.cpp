@@ -143,7 +143,10 @@ TEST(apple_revoke_sweep_settles_what_apple_took_or_never_knew_and_a_short_outage
   owed.rows.emplace(1, owedSince(1, clock.at()));
   owed.rows.emplace(2, owedSince(2, clock.at()));
   owed.rows.emplace(3, owedSince(3, clock.at()));
-  apple.answers = {{true, "revoked"}, {true, "invalid_grant"}, {false, "unreachable"}, {false, "503"}};
+  apple.answers = {{AppleRevokeOutcome::settled, "revoked"},
+                   {AppleRevokeOutcome::settled, "invalid_grant"},
+                   {AppleRevokeOutcome::owed, "unreachable"},
+                   {AppleRevokeOutcome::owed, "503"}};
   AppleRevokeSweep sweep{owed, apple, clock};
 
   sweep.pass();
@@ -168,7 +171,10 @@ TEST(apple_revoke_sweep_reports_an_unsealable_revoke_once_and_keeps_it_owed_whil
   FakeApple apple;
   owed.rows.emplace(1, owedSince(1, clock.at() - 10 * kMinute));
   owed.rows.emplace(2, owedSince(2, clock.at() - 10 * kMinute));
-  apple.answers = {{false, "unsealable"}, {false, "503"}, {false, "unsealable"}, {false, "503"}};
+  apple.answers = {{AppleRevokeOutcome::unsealable, "unsealable"},
+                   {AppleRevokeOutcome::owed, "503"},
+                   {AppleRevokeOutcome::unsealable, "unsealable"},
+                   {AppleRevokeOutcome::owed, "503"}};
   AppleRevokeSweep sweep{owed, apple, clock};
 
   sweep.pass();
@@ -194,7 +200,7 @@ TEST(apple_revoke_sweep_a_store_that_cannot_keep_an_attempt_fails_its_line_and_e
   owed.rows.emplace(1, owedSince(1, clock.at()));
   owed.rows.emplace(2, owedSince(2, clock.at()));
   owed.keepFails = true;
-  apple.answers = {{false, "timeout"}, {false, "timeout"}};
+  apple.answers = {{AppleRevokeOutcome::owed, "timeout"}, {AppleRevokeOutcome::owed, "timeout"}};
   AppleRevokeSweep sweep{owed, apple, clock};
 
   sweep.pass();
