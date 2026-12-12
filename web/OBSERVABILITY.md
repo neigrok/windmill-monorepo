@@ -220,22 +220,32 @@ model did not load in it). A model that came up and then could not index the pag
 would not keep the weights it served (`public/sw.js` posts `model-not-kept` to the pages it controls). No page body,
 scales, date, claim identifier, search text or account is reported.
 
-Journal Talk tells each step of a take through the intake. `journal_talk_started` is sent once a take is listening, the AI
-service's live door having started. `journal_talk_ended` is sent once a take ends, with `cause` (`person`, `limit`,
-`dayEnd`, `background`, `microphone`, `capture`, `pageFull`, `refused`, `service`, `bridge`, `defect`, or `seat` for a
-take a change of seat ended), `seconds` (its length as a bucket: `0-10`, `11-30`, `31-60`, `61-120`, `121-300`,
-`301-600`), `turns`, `commits` and `bridges` as counts, `reads_failed` (reads of the page that failed during it),
+Journal Talk tells each step of a take through the intake. A press opens `quick`, its microphone open from the touch while
+the check runs (the browser allows the microphone already, this browser's last check found Talk funded for the account, and
+it is online), or `slow`, after the check; each event of a take names which as `open`. `journal_talk_started` is sent once
+the take's first session of the AI service's live door has started, with `open` and `wait`, the time from the touch to
+`started`, the check included (`0-0.5`, `0.5-1`, `1-2`, `2-5`, `5-10` or `10+` seconds). `journal_talk_ended` is sent once
+a take ends, with `pressed` (`tap`, `hold` or `lock`: a click, a key or a screen reader's click is a tap, a pointer still
+down at half a second a hold, one raised to the lock a lock, and a hold the browser's question on the microphone took goes
+on as a tap), `open`, `cause` (`person`, `limit`, `dayEnd`, `background`, `microphone`, `capture`, `pageFull`, `refused`,
+`service`, `bridge`, `defect`, or `seat` for a take a change of seat ended), `seconds` (its length as a bucket: `0-10`,
+`11-30`, `31-60`, `61-120`, `121-300`, `301-600`, absent where the browser never opened the microphone), `turns`,
+`commits` and `bridges` as counts, `reads_failed` (reads of the page that failed during it),
 `bridge_<n>` (what dropped each connection Talk bridged: `offline`, `transport`, `closed`, `backlog` or
 `provider_failed`), `microphone` (`taken` or `gone`, for a microphone that ended it) and `code`, the AI service's code
 that ended it, bounded to the codes Talk knows and `other`; a live door whose upgrade was refused twice, whose status no
 browser can read, ends as `refused` with the code `upgrade_refused`. `journal_talk_refused` is sent each time the band
 says why Talk will not run, with `reason` (`signedOut`, `offline`, `updateRequired`, `noWindmillOne`, `notFunded`,
 `allowanceUsed`, `microphone`, `noMicrophone`, `microphoneInUse`, `needsPress`, `unsupported`, `anotherRequest`, `busy`,
-`off`, `defect`), `phase` (`before` the take or `during` it) and, where a code made it hold, that bounded `code`; a press
-that waited for the journal's copy past `OPEN_WAIT`, or without a connection, is `offline` before. A press the person
-lets go with Stop or Escape before a take opens sends `journal_talk_cancelled` with `step`: `waiting` (for the journal's
-copy), `checking` (the check of the account) or `asking` (the browser's question on the microphone); one the tab hidden,
-the room left or a change of seat lets go tells nothing, as on the iPhone. `journal_talk_undone` carries `outcome`:
+`off`, `defect`), `phase` (`before` the take, while no live door had opened, a quick open whose `BRIDGE_WAIT` ran out
+during its check among them, or `during` it), `open` and, where a code made it hold, that bounded `code`; a press that
+waited for the journal's copy past `OPEN_WAIT`, or without a connection, is `offline` before. A quick open the check or the
+browser refuses tells its `journal_talk_refused` and then its take's `journal_talk_ended`. A live door that ends a take
+with `funding_required` or `subject_exhausted` turns this browser's standing for the account slow, as a check that found
+the same would. A slow press the person lets go with Stop, Escape or the lift of a hold before its take opens sends
+`journal_talk_cancelled` with `step`: `waiting` (for the journal's copy), `checking` (the check of the account) or `asking`
+(the browser's question on the microphone); one the tab hidden, the room left or a change of seat lets go tells nothing,
+as on the iPhone. A quick press is its take's: Stop or the lift ends the take, which `journal_talk_ended` tells. `journal_talk_undone` carries `outcome`:
 `removed` (Undo took the take's words off the page), `not_saved`, `page_changed`, or `busy` (another tab's take held
 today's page, so the Undo wrote nothing). The band's Reload and Start send `journal_talk_band` with `step` (`reload` or
 `start`) and `door: band`, as the iPhone tells its band's Update and Open Settings; a band dismissed tells nothing.

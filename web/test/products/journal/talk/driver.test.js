@@ -2,11 +2,12 @@
 // screen's wake, on a clock the test moves. The journal domain's own Talk decides; these hold what the driver carries out around it.
 
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { ReplicaChanged } from '../../../../src/platform/sync/engine.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { HeldPage } from '../../../../src/products/journal/domain/talkWriting.js';
-import { TalkRefusal, TalkTelemetry } from '../../../../src/products/journal/talk/access.js';
+import { TalkAccess, TalkRefusal, TalkTelemetry } from '../../../../src/products/journal/talk/access.js';
 import { MicrophoneCapture } from '../../../../src/products/journal/talk/capture.js';
 import { TabLock, TalkDriver } from '../../../../src/products/journal/talk/driver.js';
 
@@ -108,7 +109,24 @@ class PlayedCapture {
   stop(stop) { this.listener?.({ kind: 'stopped', stop }); }
 }
 
-function talking({ body = 'Up early.', refusal = null } = {}) {
+// §4's check as played: the row it answers, or one a test answers when it likes; whether a press opens quick by this browser's
+// standing; and the standings it kept.
+class PlayedAccess {
+  constructor(refusal = null, { quick = false } = {}) {
+    this.refusal = refusal;
+    this.quick = quick;
+    this.checks = 0;
+    this.kept = [];
+    this.standing = { keep: (account, opensQuick) => this.kept.push([account, opensQuick]) };
+  }
+  opensQuick() { return this.quick; }
+  check() {
+    this.checks += 1;
+    return typeof this.refusal === 'function' ? this.refusal() : Promise.resolve(this.refusal);
+  }
+}
+
+function talking({ body = 'Up early.', refusal = null, quick = false } = {}) {
   const clock = new PlayedClock();
   const store = new PageStore(clock, body);
   const client = new PlayedClient();
@@ -121,7 +139,7 @@ function talking({ body = 'Up early.', refusal = null } = {}) {
   const awake = { kept: [], keep(kept) { this.kept.push(kept); } };
   let minted = 0;
   const driver = new TalkDriver({ store, client, telemetry, capture, tabs, awake, clock,
-    access: { async check() { return refusal; } }, mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
+    access: new PlayedAccess(refusal, { quick }), mint: () => `call-${++minted}-aaaaaaaaaaaaaaa`, offsetSeconds: () => 0 });
   const room = { settles: 0, began: 0, saved: true, async settle() { this.settles += 1; return this.saved; }, takeBegan() { this.began += 1; } };
   driver.attach(room);
   return { clock, store, client, capture, events, failures, tabs, awake, driver, room };
@@ -137,14 +155,17 @@ test('a take writes what is said on today’s page as it settles, Stop ends it, 
   assert.deepEqual(client.doors.map((door) => door.use), ['journal.talk/1/talk']);
   assert.equal(driver.getSnapshot().phase, 'connecting');
 
+  await clock.advance(700);
   const connection = client.start();
   await settled();
-  assert.equal(driver.getSnapshot().phase, 'listening');
+  const listening = driver.getSnapshot();
+  assert.deepEqual([listening.phase, listening.microphoneOpen, listening.listeningSince - Date.UTC(2026, 11, 6, 12), listening.trace],
+    ['listening', true, 700, []]);
   capture.frames(1_000_000, 10);
   capture.frames(0, 7);
   await settled();
   assert.deepEqual(connection.sent, [...Array(17).fill(4_800), 'commit']);
-  assert.equal(driver.getSnapshot().level, 0);
+  assert.deepEqual(driver.getSnapshot().trace, [...Array(10).fill(1_000_000), ...Array(7).fill(0)]);
 
   connection.say({ type: 'text', turn: 1, delta: 'Walked to the river' });
   await settled();
@@ -162,7 +183,8 @@ test('a take writes what is said on today’s page as it settles, Stop ends it, 
   connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
   await settled();
   const ended = driver.getSnapshot();
-  assert.deepEqual([ended.phase, ended.ended.end.cause, ended.ended.opened, ended.offersUndo, ended.band], ['ended', 'person', true, true, { day: '2026-12-06' }]);
+  assert.deepEqual([ended.phase, ended.ended.end.cause, ended.ended.started, ended.offersUndo, ended.band, ended.microphoneOpen, ended.trace],
+    ['ended', 'person', true, true, { day: '2026-12-06' }, false, []]);
   assert.deepEqual([awake.kept, tabs.released, capture.listener, store.mark], [[true, false], 1, null, null]);
 
   await driver.undo();
@@ -170,7 +192,9 @@ test('a take writes what is said on today’s page as it settles, Stop ends it, 
   assert.equal(store.text, 'Up early.');
   assert.deepEqual([driver.getSnapshot().undone, driver.getSnapshot().band], [true, null]);
   assert.deepEqual(events.map(([name]) => name), ['journal_talk_started', 'journal_talk_ended', 'journal_talk_undone']);
-  assert.deepEqual(named(events, 'journal_talk_ended'), [{ cause: 'person', bridges: '0', reads_failed: '0', turns: '1', commits: '1', seconds: '0-10' }]);
+  assert.deepEqual(named(events, 'journal_talk_started'), [{ open: 'slow', wait: '0.5-1' }]);
+  assert.deepEqual(named(events, 'journal_talk_ended'), [{ pressed: 'tap', open: 'slow', cause: 'person', bridges: '0', reads_failed: '0', turns: '1',
+    commits: '1', seconds: '0-10' }]);
   assert.deepEqual(named(events, 'journal_talk_undone'), [{ outcome: 'removed' }]);
 });
 
@@ -209,7 +233,7 @@ test('the browser’s answer on the microphone is the band’s row, told before 
     driver.press();
     await settled();
     assert.equal(driver.getSnapshot().refusal.reason, answer);
-    assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: answer, phase: 'before' }]);
+    assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: answer, phase: 'before', open: 'slow' }]);
     assert.deepEqual([client.doors.length, tabs.held, capture.released > 0], [0, 0, true]);
   }
 });
@@ -306,7 +330,7 @@ test('a recovery holds the day’s lock while it reads, and a tab whose day anot
   const client = new PlayedClient();
   const tabs = { held: 0, released: 0, free: false, async hold() { this.held += 1; return this.free; }, release() { this.released += 1; } };
   const other = new TalkDriver({ store: first.store, client, telemetry: new TalkTelemetry({ event() {}, report() {} }),
-    capture: new PlayedCapture(), tabs, awake: { keep() {} }, clock: first.clock, access: { async check() { return null; } },
+    capture: new PlayedCapture(), tabs, awake: { keep() {} }, clock: first.clock, access: new PlayedAccess(),
     mint: () => 'call-9-aaaaaaaaaaaaaaa', offsetSeconds: () => 0 });
 
   await other.recover();
@@ -331,7 +355,7 @@ test('a door the service refuses as it opens ends the take as that row, told dur
   await settled();
   const snapshot = driver.getSnapshot();
   assert.deepEqual([snapshot.ended.end.cause, snapshot.refusal.reason, snapshot.refusal.returnsAt], ['refused', 'allowanceUsed', 1_801_440_000_000]);
-  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'allowanceUsed', phase: 'during', code: 'subject_exhausted' }]);
+  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'allowanceUsed', phase: 'during', code: 'subject_exhausted', open: 'slow' }]);
 });
 
 test('an Undo after the page changed elsewhere removes nothing and the offer goes', async () => {
@@ -453,18 +477,16 @@ test('the day’s lock is another tab’s while it holds it, and this tab’s ow
 test('a press waits as connecting for the journal’s copy pulled since the page loaded, and reads the page’s head only after', async () => {
   const { store, client, capture, events, driver } = talking();
   store.whole = false;
-  let checks = 0;
-  driver.access = { async check() { checks += 1; return null; } };
   driver.press();
   await settled();
   const waiting = driver.getSnapshot();
-  assert.deepEqual([waiting.waiting, waiting.checking, waiting.phase, checks, capture.acquired, client.doors.length], [true, true, null, 0, 0, 0]);
+  assert.deepEqual([waiting.waiting, waiting.checking, waiting.phase, driver.access.checks, capture.acquired, client.doors.length], [true, true, null, 0, 0, 0]);
 
   store.page = new PageDocument({ body: 'Morning written on the other device.' });
   store.whole = true;
   driver.published();
   await settled();
-  assert.deepEqual([driver.getSnapshot().waiting, checks, capture.acquired, client.doors.length], [false, 1, 1, 1]);
+  assert.deepEqual([driver.getSnapshot().waiting, driver.access.checks, capture.acquired, client.doors.length], [false, 1, 1, 1]);
   const connection = client.start();
   await settled();
   capture.frames(1_000_000, 10);
@@ -484,7 +506,7 @@ test('a press waits for the copy no longer than OPEN_WAIT, and not at all withou
   assert.equal(late.driver.getSnapshot().waiting, true);
   await late.clock.advance(1);
   assert.deepEqual([late.driver.getSnapshot().refusal.reason, late.driver.getSnapshot().waiting, late.capture.acquired], ['offline', false, 0]);
-  assert.deepEqual(named(late.events, 'journal_talk_refused'), [{ reason: 'offline', phase: 'before' }]);
+  assert.deepEqual(named(late.events, 'journal_talk_refused'), [{ reason: 'offline', phase: 'before', open: 'slow' }]);
 
   const offline = talking();
   offline.store.whole = false;
@@ -526,7 +548,7 @@ test('signed in with no account bound yet, a press waits for it; only the shell�
   out.driver.shellSays('signedOut');
   await settled();
   assert.deepEqual([out.driver.getSnapshot().refusal.reason, out.driver.getSnapshot().waiting], ['signedOut', false]);
-  assert.deepEqual(named(out.events, 'journal_talk_refused'), [{ reason: 'signedOut', phase: 'before' }]);
+  assert.deepEqual(named(out.events, 'journal_talk_refused'), [{ reason: 'signedOut', phase: 'before', open: 'slow' }]);
 });
 
 test('a press while the take’s own recovery reads keeps the microphone it asked for', async () => {
@@ -592,7 +614,7 @@ test('an Undo while another tab’s take holds today’s page is busy and writes
     const events = [];
     let minted = 0;
     const driver = new TalkDriver({ store, client, capture, clock, telemetry: new TalkTelemetry({ event: (event, properties) => events.push([event, properties]), report() {} }),
-      tabs: new TabLock({ locks, Channel: null, timers }), awake: { keep() {} }, access: { async check() { return null; } },
+      tabs: new TabLock({ locks, Channel: null, timers }), awake: { keep() {} }, access: new PlayedAccess(),
       mint: () => `${name}-call-${++minted}-aaaaaaaaaaaa`, offsetSeconds: () => 0, recoversEndedTakes: false });
     driver.attach({ async settle() { return true; }, takeBegan() {} });
     return { client, capture, events, driver };
@@ -739,6 +761,236 @@ test('a live door whose upgrade is refused twice ends the take as busy, told wit
   await settled();
   const snapshot = driver.getSnapshot();
   assert.deepEqual([snapshot.ended.end.cause, snapshot.refusal.reason], ['refused', 'busy']);
-  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'busy', phase: 'during', code: 'upgrade_refused' }]);
+  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'busy', phase: 'during', code: 'upgrade_refused', open: 'slow' }]);
   assert.equal(named(events, 'journal_talk_ended')[0].code, 'upgrade_refused');
+});
+
+// A check that answers when the test says, as a slow network's would.
+function answeredLater(access) {
+  const answers = [];
+  access.refusal = () => new Promise((answer) => answers.push(answer));
+  return (refusal = null) => answers.shift()(refusal);
+}
+
+test('a quick open listens from the touch, keeps what it hears until the check has passed and the door has started, and sends it in order', async () => {
+  const { clock, store, client, capture, events, driver, room } = talking({ quick: true });
+  const answer = answeredLater(driver.access);
+  driver.press();
+  await settled();
+  const touched = driver.getSnapshot();
+  assert.deepEqual([capture.acquired, driver.access.checks, client.doors.length, room.settles, store.mark],
+    [1, 1, 0, 1, null]);
+  assert.deepEqual([touched.phase, touched.microphoneOpen, touched.checking, touched.listeningSince - Date.UTC(2026, 11, 6, 12)],
+    ['connecting', true, true, 0]);
+  capture.frames(1_000_000, 10);
+  capture.frames(0, 7);
+  await settled();
+  assert.deepEqual(driver.getSnapshot().trace, [...Array(10).fill(1_000_000), ...Array(7).fill(0)]);
+
+  await clock.advance(400);
+  answer();
+  await settled();
+  assert.deepEqual([client.doors.length, store.mark?.sessions.length, room.began, driver.getSnapshot().checking], [1, 1, 1, false]);
+  await clock.advance(800);
+  const connection = client.start();
+  await settled();
+  assert.deepEqual(connection.sent, [...Array(17).fill(4_800), 'commit']);
+  connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  driver.end();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  assert.equal(store.text, 'Up early.\n\nWalked to the river.');
+  assert.deepEqual(named(events, 'journal_talk_started'), [{ open: 'quick', wait: '1-2' }]);
+  assert.deepEqual(named(events, 'journal_talk_ended'), [{ pressed: 'tap', open: 'quick', cause: 'person', bridges: '0', reads_failed: '0',
+    turns: '1', commits: '1', seconds: '0-10' }]);
+});
+
+test('a quick open the check refuses drops what it heard, lets the microphone go and says the row; the check tells its own refusal', async () => {
+  const { client, capture, store, events, driver } = talking({ quick: true, refusal: new TalkRefusal('noWindmillOne') });
+  driver.press();
+  capture.frames(1_000_000, 10);
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.refusal.reason, snapshot.band, snapshot.checking, snapshot.microphoneOpen, snapshot.ended.started],
+    ['noWindmillOne', { day: '2026-12-06' }, false, false, false]);
+  assert.deepEqual([client.doors.length, capture.open, capture.listener, store.mark, store.text], [0, false, null, null, 'Up early.']);
+  assert.deepEqual(named(events, 'journal_talk_refused'), []);
+  assert.deepEqual(named(events, 'journal_talk_ended').map(({ pressed, open, cause }) => [pressed, open, cause]), [['tap', 'quick', 'refused']]);
+});
+
+test('a hold lifted while its quick take waits for the check ends it silently, and the late answer opens nothing', async () => {
+  const { client, capture, store, events, driver } = talking({ quick: true });
+  const answer = answeredLater(driver.access);
+  driver.press();
+  driver.pressed('hold');
+  await settled();
+  capture.frames(0, 5);
+  driver.end();
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.phase, snapshot.checking, snapshot.band, snapshot.refusal, snapshot.ended.end.cause, snapshot.ended.started],
+    ['ended', false, { day: '2026-12-06' }, null, 'person', false]);
+  answer();
+  await settled();
+  assert.deepEqual([client.doors.length, capture.open, capture.listener, store.mark], [0, false, null, null]);
+  assert.deepEqual(named(events, 'journal_talk_ended'), [{ pressed: 'hold', open: 'quick', cause: 'person', bridges: '0', reads_failed: '0',
+    turns: '0', commits: '0', seconds: '0-10' }]);
+  assert.deepEqual(named(events, 'journal_talk_cancelled'), []);
+});
+
+test('a quick open whose door has not started by BRIDGE_WAIT, its check still running, is refused before the take', async () => {
+  const { clock, client, capture, events, driver } = talking({ quick: true });
+  const answer = answeredLater(driver.access);
+  driver.press();
+  await settled();
+  capture.frames(0, 40);
+  await clock.advance(10_000);
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.phase, snapshot.refusal?.reason, snapshot.checking, capture.open, capture.listener], ['ended', 'busy', false, false, null]);
+  answer();
+  await settled();
+  assert.equal(client.doors.length, 0);
+  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'busy', phase: 'before', open: 'quick' }]);
+});
+
+test('a quick open whose microphone does not open ends with the browser’s row, reads no check and tells no length', async () => {
+  const { client, capture, events, driver } = talking({ quick: true });
+  capture.answer = 'microphoneInUse';
+  driver.press();
+  await settled();
+  const snapshot = driver.getSnapshot();
+  assert.deepEqual([snapshot.phase, snapshot.refusal?.reason, snapshot.checking, driver.access.checks, client.doors.length],
+    ['ended', 'microphoneInUse', false, 0, 0]);
+  assert.deepEqual(named(events, 'journal_talk_refused'), [{ reason: 'microphoneInUse', phase: 'before', open: 'quick' }]);
+  assert.deepEqual(named(events, 'journal_talk_ended').map((properties) => 'seconds' in properties), [false]);
+});
+
+test('a door that finds Talk unfunded or the allowance used keeps this browser’s standing for the account slow', async () => {
+  for (const code of ['funding_required', 'subject_exhausted', 'busy']) {
+    const { client, driver } = talking();
+    driver.press();
+    await settled();
+    client.doors[0].answer({ kind: 'failed', end: { stop: 'failed', code, text: '', allowance: null } });
+    await settled();
+    assert.deepEqual(driver.access.kept, code === 'busy' ? [] : [['account-a', false]], code);
+  }
+});
+
+test('a slow press let go during its check tells the step and shows no band, and a slow take let go before its microphone says nothing', async () => {
+  const checking = talking();
+  answeredLater(checking.driver.access);
+  checking.driver.press();
+  await settled();
+  checking.driver.end();
+  await settled();
+  const cancelled = checking.driver.getSnapshot();
+  assert.deepEqual([cancelled.checking, cancelled.band, cancelled.refusal], [false, null, null]);
+  assert.deepEqual(checking.events, [['journal_talk_cancelled', { step: 'checking' }]]);
+
+  const opening = talking();
+  opening.driver.press();
+  opening.driver.pressed('hold');
+  await settled();
+  opening.driver.end();
+  await settled();
+  const ended = opening.driver.getSnapshot();
+  assert.deepEqual([ended.phase, ended.ended.end.cause, ended.ended.started, ended.offersUndo], ['ended', 'person', false, false]);
+  assert.deepEqual(named(opening.events, 'journal_talk_ended'), [{ pressed: 'hold', open: 'slow', cause: 'person', bridges: '0',
+    reads_failed: '0', turns: '0', commits: '0' }]);
+});
+
+test('a step of the take before lets a later press’s check run on: only the press that began a take ends with it', async () => {
+  const { client, capture, driver } = talking();
+  driver.press();
+  await settled();
+  const connection = client.start();
+  await settled();
+  capture.frames(1_000_000, 10);
+  capture.frames(0, 7);
+  connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  driver.end();
+  connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+  await settled();
+  assert.equal(driver.getSnapshot().offersUndo, true);
+
+  const answer = answeredLater(driver.access);
+  driver.press();
+  await settled();
+  driver.timeChanged();
+  await settled();
+  assert.equal(driver.getSnapshot().checking, true);
+  answer();
+  await settled();
+  assert.deepEqual([client.doors.length, driver.getSnapshot().phase], [2, 'connecting']);
+});
+
+test('a recovery’s write while a quick take waits for its check is the recovery’s, counted when it is told', async () => {
+  const { store, client, capture, events, driver } = talking();
+  driver.press();
+  await settled();
+  const first = client.start();
+  await settled();
+  capture.frames(1_000_000, 10);
+  capture.frames(0, 7);
+  first.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+  await settled();
+  driver.end();
+  await settled();
+  first.say({ type: 'lost', loss: 'closed' });
+  await settled();
+  assert.deepEqual([driver.recovering, client.reads.length], [true, 1]);
+
+  driver.access.quick = true;
+  const answer = answeredLater(driver.access);
+  driver.press();
+  await settled();
+  assert.deepEqual([driver.getSnapshot().phase, driver.getSnapshot().checking], ['connecting', true]);
+  client.reads[0].answer({ kind: 'answered', end: { stop: 'completed', code: null, text: 'Walked to the river. Then home.', allowance: null } });
+  await settled();
+  assert.equal(store.text, 'Up early.\n\nWalked to the river. Then home.');
+  assert.deepEqual(named(events, 'journal_talk_recovered'), [{ cause: 'recovered', sessions: '1', answered: '1', gone: '0', written: '1' }]);
+  answer();
+  await settled();
+  assert.deepEqual([client.doors.length, driver.getSnapshot().phase], [2, 'connecting']);
+});
+
+test('the only thing Talk keeps in the browser’s storage is its standing, and only standing.js touches storage', async (t) => {
+  const written = [];
+  const kept = new Map();
+  const storage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { written.push(key); kept.set(key, value); },
+    removeItem: (key) => { written.push(key); kept.delete(key); }, clear: () => { written.push('*'); kept.clear(); } };
+  for (const name of ['localStorage', 'sessionStorage']) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value: storage });
+    t.after(() => (previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]));
+  }
+  const { store, client, capture, driver } = talking();
+  const allowance = { capabilities: { transcription: true }, code: 'ok', budgetResetsAt: null };
+  client.allowance = async () => allowance;
+  driver.access = new TalkAccess({ session: () => store.session(), client, telemetry: driver.telemetry,
+    subscription: async () => ({ answer: { windmillOne: true } }), permission: { state: 'granted', read: async () => 'granted' },
+    connected: () => true });
+  for (const quick of [false, true]) {
+    assert.equal(driver.access.opensQuick(), quick);
+    driver.press();
+    await settled();
+    const connection = client.start();
+    await settled();
+    capture.frames(1_000_000, 10);
+    connection.say({ type: 'turn', turn: 1, text: 'Walked to the river.' });
+    await settled();
+    driver.end();
+    connection.say({ type: 'end', end: { stop: 'completed', code: null, text: 'Walked to the river.', allowance: null } });
+    await settled();
+  }
+  assert.deepEqual([...new Set(written)], ['journalTalkStanding']);
+
+  const folder = new URL('../../../../src/products/journal/talk/', import.meta.url);
+  const touching = [];
+  for (const file of await readdir(folder)) {
+    if (/\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/.test(await readFile(new URL(file, folder), 'utf8'))) touching.push(file);
+  }
+  assert.deepEqual(touching, ['standing.js']);
 });

@@ -1,7 +1,7 @@
-// The browser's microphone for Talk (journal-talk.md §5.2): opened once the account's checks have passed, captured through an audio
-// worklet with the browser's own processing off, and handed on as frames of 2,400 samples of 16-bit little-endian PCM, mono, 24 kHz,
-// each with its energy. Audio is held in memory only, a frame at a time (INV-1). The audio context is made at the press, which is the
-// gesture a browser lets it start in; one that will not start asks for one more press.
+// The browser's microphone for Talk (journal-talk.md §5.2, §7): opened at the press on a quick open and once the account's checks have
+// passed on a slow one, captured through an audio worklet with the browser's own processing off, and handed on as frames of 2,400
+// samples of 16-bit little-endian PCM, mono, 24 kHz, each with its energy. Audio is held in memory only, a frame at a time (INV-1). The
+// audio context is made at the press, which is the gesture a browser lets it start in; one that will not start asks for one more press.
 
 import { PauseRule } from '../domain/take.js';
 
@@ -9,8 +9,9 @@ const WORKLET = new URL('./pcmFrames.worklet.js', import.meta.url).href;
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
 export class MicrophoneCapture {
-  constructor({ media = () => globalThis.navigator?.mediaDevices, AudioContext = globalThis.AudioContext, report = () => {} } = {}) {
-    Object.assign(this, { media, AudioContext, report });
+  constructor({ media = () => globalThis.navigator?.mediaDevices, AudioContext = globalThis.AudioContext, report = () => {},
+    activation = () => globalThis.navigator?.userActivation?.isActive === true } = {}) {
+    Object.assign(this, { media, AudioContext, report, activation });
     this.context = null;
     this.stream = null;
     this.node = null;
@@ -25,11 +26,25 @@ export class MicrophoneCapture {
       && typeof this.media()?.getUserMedia === 'function';
   }
 
-  // At the press: the context, made in the person's gesture so the browser lets it run, at 24 kHz where the browser makes one.
+  // Whether the microphone is open and framed for Talk.
+  get open() { return this.stream !== null && this.node !== null; }
+
+  // At a pointer's touch, after `prepare()`: whether the browser lets audio start while the pointer is still down. A touch on a page
+  // the person has not yet pressed or typed on gives no activation until it lifts (HTML's activation-triggering events), so the
+  // context waits suspended; a mouse's press, and a touch once the page has had one, let it run at once.
+  get startsWhileDown() {
+    return this.context?.state === 'running' || this.activation();
+  }
+
+  // At the press: the context, made in the person's gesture so the browser lets it run, at 24 kHz where the browser makes one, and
+  // asked to run while the gesture lasts.
   prepare() {
-    if (this.context !== null || !this.supported) return;
-    try { this.context = new this.AudioContext({ sampleRate: 24_000, latencyHint: 'interactive' }); }
-    catch { this.context = new this.AudioContext({ latencyHint: 'interactive' }); }
+    if (!this.supported) return;
+    if (this.context === null) {
+      try { this.context = new this.AudioContext({ sampleRate: 24_000, latencyHint: 'interactive' }); }
+      catch { this.context = new this.AudioContext({ latencyHint: 'interactive' }); }
+    }
+    if (this.context.state === 'suspended') this.context.resume().catch(() => {});
   }
 
   // Once every check on the account has passed: the microphone, asked of the browser, and the worklet that frames it, ready and not yet
@@ -59,6 +74,7 @@ export class MicrophoneCapture {
     }
     for (const track of this.stream?.getTracks() ?? []) track.stop();
     this.stream = stream;
+    this.watchTracks();
     if (this.context === null) return 'unsupported';
     try {
       await this.context.audioWorklet.addModule(WORKLET);
@@ -101,9 +117,15 @@ export class MicrophoneCapture {
   }
 
   // The frames from now, and the capture's stop: the microphone taken by something else (`taken`), its device gone (`gone`) or the
-  // capture failed (`failed`). A stop Talk asks for is none.
+  // capture failed (`failed`). A stop Talk asks for is none. A quick open listens before its microphone has opened, and hears from
+  // the first frame the microphone gives.
   listen(listener) {
     this.listener = listener;
+    this.watchTracks();
+  }
+
+  watchTracks() {
+    if (this.listener === null) return;
     for (const track of this.stream?.getAudioTracks() ?? []) {
       track.onmute = () => this.stopped('taken');
       track.onended = () => this.stopped('gone');
