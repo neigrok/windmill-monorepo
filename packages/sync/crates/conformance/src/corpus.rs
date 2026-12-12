@@ -103,6 +103,15 @@ impl CorpusFile {
         &self.path
     }
 
+    // A vector of this file whose input the family cannot read, and why.
+    pub fn malformed(&self, vector: &Vector, reason: &'static str) -> CorpusError {
+        CorpusError::MalformedInput {
+            path: self.path.clone(),
+            vector: vector.name().clone(),
+            reason,
+        }
+    }
+
     pub fn vectors(&self) -> Result<&[Vector], CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => Ok(vectors),

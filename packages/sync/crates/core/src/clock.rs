@@ -1,0 +1,119 @@
+use crate::errors::StampError;
+use crate::stamp::{Actor, Stamp};
+
+// §10.3's hybrid logical clock: the last stamp it issued or observed, under its own actor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hlc {
+    last: Stamp,
+}
+
+impl Hlc {
+    pub fn new(ms: u64, counter: u32, actor: Actor) -> Result<Self, StampError> {
+        let last = Stamp::new(ms, counter, actor)?;
+
+        Ok(Self { last })
+    }
+
+    pub fn ms(&self) -> u64 {
+        self.last.ms()
+    }
+
+    pub fn counter(&self) -> u32 {
+        self.last.counter()
+    }
+
+    pub fn actor(&self) -> &Actor {
+        self.last.actor()
+    }
+
+    // The next stamp: the physical time if it is ahead, else one counter on, else the next ms.
+    pub fn tick(&mut self, phys_now: u64) -> Result<Stamp, StampError> {
+        let ms = self.last.ms();
+        let counter = self.last.counter();
+        let actor = *self.last.actor();
+
+        if phys_now > ms {
+            let next = Stamp::new(phys_now, 0, actor)
+                .map_err(|_| StampError::PhysicalTimeBeyondSafe { phys_now })?;
+            self.last = next;
+            return Ok(next);
+        }
+
+        let next = match counter.checked_add(1) {
+            Some(next_counter) => Stamp::new(ms, next_counter, actor),
+            None => Stamp::new(ms + 1, 0, actor),
+        };
+        let next = next.map_err(|_| StampError::ClockExhausted { ms, counter })?;
+        self.last = next;
+        Ok(next)
+    }
+
+    pub fn observe(&mut self, stamp: &Stamp) {
+        let observed = stamp.with_actor(*self.last.actor());
+        self.last = self.last.max(observed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
+
+    use super::*;
+
+    #[test]
+    fn every_tick_stamps_above_every_earlier_tick_and_observed_stamp() {
+        let mut runner = TestRunner::deterministic();
+        let operations = vec((any::<bool>(), 0..5_000_u64, any::<u32>()), 1..40);
+
+        let outcome = runner.run(&operations, |operations| {
+            let mut clock = Hlc::new(1_000, 0, Actor::new("r_aaaaaaaaaaaa").unwrap()).unwrap();
+            let observer = Actor::new("srv").unwrap();
+            let mut highest = Stamp::UNSET;
+
+            for (ticks, ms, counter) in operations {
+                if ticks {
+                    let stamp = clock.tick(ms).unwrap();
+                    prop_assert!(stamp > highest, "{stamp} follows {highest}");
+                    highest = stamp;
+                    continue;
+                }
+
+                let seen = Stamp::new(ms, counter, observer).unwrap();
+                clock.observe(&seen);
+                highest = highest.max(seen);
+            }
+            Ok(())
+        });
+
+        outcome.unwrap();
+    }
+
+    #[test]
+    fn a_clock_refuses_a_tick_past_two_to_the_fifty_three_naming_the_clock_or_the_time() {
+        let actor = Actor::new("srv").unwrap();
+        let mut exhausted = Hlc::new(9_007_199_254_740_991, u32::MAX, actor).unwrap();
+        let mut fresh = Hlc::new(0, 0, actor).unwrap();
+
+        let refusals = [exhausted.tick(0), fresh.tick(9_007_199_254_740_992)];
+
+        assert_eq!(
+            refusals,
+            [
+                Err(StampError::ClockExhausted {
+                    ms: 9_007_199_254_740_991,
+                    counter: u32::MAX,
+                }),
+                Err(StampError::PhysicalTimeBeyondSafe {
+                    phys_now: 9_007_199_254_740_992,
+                }),
+            ]
+        );
+        assert_eq!(
+            exhausted,
+            Hlc::new(9_007_199_254_740_991, u32::MAX, actor).unwrap()
+        );
+        assert_eq!(fresh, Hlc::new(0, 0, actor).unwrap());
+    }
+}

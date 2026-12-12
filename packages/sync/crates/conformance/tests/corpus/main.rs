@@ -1,3 +1,5 @@
+mod compositions;
+
 use std::path::PathBuf;
 
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};

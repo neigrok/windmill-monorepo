@@ -1,0 +1,250 @@
+use crate::declarations::commands::{ArgumentDecl, ArgumentKind};
+use crate::declarations::fields::{FieldDecl, FieldKind};
+use crate::declarations::identity::{IdRule, Identity};
+use crate::declarations::leaves::{Found, Leaf, LeafBase, LeafScope};
+use crate::declarations::registry::Registry;
+use crate::errors::{ValueError, ValueFault};
+use crate::id::{CommandId, TypeId};
+use crate::json::Json;
+use crate::number::Number;
+
+// A time: milliseconds since the epoch, a safe integer from zero on.
+pub fn check_epoch_ms(value: &Json) -> Result<(), ValueError> {
+    let ms = value.as_number().and_then(|number| number.safe_integer());
+    if !ms.is_some_and(|ms| (0..=Number::MAX_SAFE_INTEGER).contains(&ms)) {
+        return Err(ValueError::new(ValueFault::NotEpochMs(value.clone())));
+    }
+
+    Ok(())
+}
+
+// §6.1 step 2: values against the registry's declarations, each refusal naming where it sits and why.
+impl Registry {
+    // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.
+    pub fn check_id(&self, type_id: TypeId, id: &Json) -> Result<(), ValueError> {
+        let mut unchecked: Vec<(TypeId, &Json, Vec<&str>)> = vec![(type_id, id, Vec::new())];
+        while let Some((type_id, id, at)) = unchecked.pop() {
+            match self.type_decl(type_id).identity() {
+                Identity::Singleton { id: singleton, .. } => {
+                    if id.as_str() != Some(singleton) {
+                        let fault = ValueFault::NotTheSingleton(singleton.clone());
+                        return Err(ValueError::new(fault).within_path(&at));
+                    }
+                }
+                Identity::Minted { pattern, .. } => {
+                    pattern
+                        .check_id(id)
+                        .map_err(|fault| ValueError::new(fault).within_path(&at))?;
+                }
+                Identity::Derived { ids, .. }
+                | Identity::Keyed {
+                    key: IdRule::Scalar(ids),
+                    ..
+                } => {
+                    ids.check(id).map_err(|fault| ValueError::new(fault).within_path(&at))?;
+                }
+                Identity::Keyed {
+                    key: IdRule::Ref(target),
+                    ..
+                } => unchecked.push((*target, id, at)),
+                Identity::Keyed {
+                    key: IdRule::Tuple(parts),
+                    ..
+                } => {
+                    let Some(ids) = id.as_array().filter(|ids| ids.len() == parts.len()) else {
+                        let fault = ValueFault::TupleParts(parts.len());
+                        return Err(ValueError::new(fault).within_path(&at));
+                    };
+                    for (part, part_id) in parts.iter().zip(ids).rev() {
+                        let mut part_at = at.clone();
+                        part_at.push(part.name());
+                        unchecked.push((part.target(), part_id, part_at));
+                    }
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    // A reference to a record of `target`: its id, or null where the reference may be empty.
+    pub fn check_reference(
+        &self,
+        target: TypeId,
+        nullable: bool,
+        value: &Json,
+    ) -> Result<(), ValueError> {
+        match value {
+            Json::Null if nullable => Ok(()),
+            Json::Null => Err(ValueError::new(ValueFault::Null)),
+            Json::Bool(_)
+            | Json::Number(_)
+            | Json::String(_)
+            | Json::Array(_)
+            | Json::Object(_) => self.check_id(target, value),
+        }
+    }
+
+    // A field's value by its kind, and for a value kind by its ref, domain, bounds and typed leaves.
+    pub fn check_field_value(&self, field: &FieldDecl, value: &Json) -> Result<(), ValueError> {
+        match field.kind() {
+            FieldKind::Ranked(ranks) => {
+                let ranked = value.as_str().is_some_and(|text| ranks.contains_key(text));
+                if !ranked {
+                    return Err(ValueError::new(ValueFault::NotRanked(value.clone())));
+                }
+                Ok(())
+            }
+            FieldKind::Time => check_epoch_ms(value),
+            FieldKind::Serial(_) => {
+                let serial = value.as_number().and_then(|number| number.safe_integer());
+                if !serial.is_some_and(|serial| serial >= 1) {
+                    return Err(ValueError::new(ValueFault::NotASerial(value.clone())));
+                }
+                Ok(())
+            }
+            FieldKind::Text => {
+                if value.as_str().is_none() {
+                    return Err(ValueError::new(ValueFault::NotAString(value.kind())));
+                }
+                Ok(())
+            }
+            FieldKind::Lww | FieldKind::Fww | FieldKind::Const => {
+                if let Some(target) = field.target() {
+                    let nullable = field.domain().is_some_and(|domain| domain.nullable());
+                    self.check_reference(target, nullable, value)?;
+                }
+                if let Some(domain) = field.domain() {
+                    domain.check(value)?;
+                }
+                if let Some(bounds) = field.bounds().filter(|_| !matches!(value, Json::Null)) {
+                    bounds.check(value)?;
+                }
+
+                let leaves = self.type_decl(field.owner()).leaves();
+                self.check_leaves(leaves, LeafBase::Field(field.id()), value)
+            }
+        }
+    }
+
+    pub fn check_argument(&self, argument: &ArgumentDecl, value: &Json) -> Result<(), ValueError> {
+        match argument.kind() {
+            ArgumentKind::Time | ArgumentKind::Instant => check_epoch_ms(value),
+            ArgumentKind::Ref(target) => self.check_id(target, value),
+            ArgumentKind::Json => argument.domain().map_or(Ok(()), |domain| domain.check(value)),
+        }
+    }
+
+    // A command's arguments: only declared ones, every required one, each of its kind, and its typed leaves.
+    pub fn check_arguments(
+        &self,
+        command_id: CommandId,
+        arguments: &Json,
+    ) -> Result<(), ValueError> {
+        let command = self.command(command_id);
+        let Json::Object(given) = arguments else {
+            return Err(ValueError::new(ValueFault::NotAnObject(arguments.kind())));
+        };
+
+        if let Some((unknown, _)) =
+            given.members().iter().find(|(name, _)| command.argument(name).is_none())
+        {
+            return Err(ValueError::new(ValueFault::UnknownArgument(
+                unknown.clone(),
+            )));
+        }
+        let absent = command
+            .arguments()
+            .iter()
+            .find(|argument| !argument.optional() && given.get(argument.name()).is_none());
+        if let Some(absent) = absent {
+            return Err(ValueError::new(ValueFault::MissingArgument(
+                absent.name().into(),
+            )));
+        }
+        for argument in command.arguments() {
+            let Some(value) = given.get(argument.name()) else {
+                continue;
+            };
+            self.check_argument(argument, value).map_err(|error| error.within(argument.name()))?;
+        }
+
+        self.check_leaves(command.leaves(), LeafBase::Arguments, arguments)
+    }
+
+    // E-8: each annotated leaf of `base` holds a string id of its type, null only where nullable; a treeFrom names its tree.
+    pub fn check_leaves(
+        &self,
+        leaves: &[Leaf],
+        base: LeafBase,
+        root: &Json,
+    ) -> Result<(), ValueError> {
+        for leaf in leaves.iter().filter(|leaf| leaf.is_annotated() && leaf.base() == base) {
+            let found = leaf.find(root).id(leaf.nullable());
+            let Some(id) = found.map_err(|fault| ValueError::new(fault).within(leaf.name()))?
+            else {
+                continue;
+            };
+            if !matches!(id, Json::String(_)) {
+                let fault = ValueFault::NotAStringId(id.kind());
+                return Err(ValueError::new(fault).within(leaf.name()));
+            }
+            self.check_id(leaf.target(), id).map_err(|error| error.within(leaf.name()))?;
+
+            let LeafScope::TreeFrom(path) = leaf.scope() else {
+                continue;
+            };
+            let source =
+                leaves.iter().find(|other| other.base() == base && other.path() == &**path);
+            let names_tree =
+                source.is_some_and(|source| matches!(source.find(root), Found::Value(_)));
+            if !names_tree {
+                let fault = ValueFault::NamesNoTree(path.join(".").into());
+                return Err(ValueError::new(fault).within(leaf.name()));
+            }
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_typed_leaf_holds_a_string_id_even_where_its_key_leads_to_a_tuple() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "cell", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
+                     "life": false, "origins": ["replica"], "fields": {}},
+                    {"type": "pair", "scope": "product:p", "identity": "keyed",
+                     "key": {"tuple": [{"name": "left", "ref": "cell"}, {"name": "right", "ref": "cell"}]},
+                     "life": false, "origins": ["replica"], "fields": {}},
+                    {"type": "wrap", "scope": "product:p", "identity": "keyed", "key": {"ref": "pair"},
+                     "life": false, "origins": ["replica"], "fields": {}},
+                    {"type": "holder", "scope": "product:p", "identity": "keyed", "idPattern": "^h$",
+                     "life": false, "origins": ["replica"],
+                     "fields": {"data": {"kind": "lww", "writer": "client", "domain": {"type": "json"},
+                                         "refPaths": [{"path": ["p"], "type": "wrap", "scope": {"kind": "origin"}}]}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let holder = registry.type_id("holder").unwrap();
+        let wrap = registry.type_id("wrap").unwrap();
+        let data = registry.field(holder, "data").unwrap();
+
+        let tuple = Json::parse(br#"["c1", "c2"]"#).unwrap();
+        let held = Json::parse(br#"{"p": ["c1", "c2"]}"#).unwrap();
+
+        assert_eq!(registry.check_id(wrap, &tuple), Ok(()));
+        assert_eq!(
+            registry.check_field_value(data, &held),
+            Err(ValueError::new(ValueFault::NotAStringId("an array")).within("p"))
+        );
+    }
+}

@@ -1,7 +1,11 @@
 use std::error::Error;
 use std::fmt;
+use std::io;
+use std::path::PathBuf;
 
-use crate::limits::JSON_MAX_DEPTH;
+use crate::jcs::Canonical;
+use crate::json::Json;
+use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberError {
@@ -117,3 +121,1205 @@ impl fmt::Display for CanonicalError {
 }
 
 impl Error for CanonicalError {}
+
+// A value an error found, printed whole as JCS up to MAX_BYTES, and past that by its kind.
+pub struct FoundText<'a> {
+    value: &'a Json,
+}
+
+impl<'a> FoundText<'a> {
+    pub const MAX_BYTES: usize = 40;
+
+    pub fn new(value: &'a Json) -> Self {
+        Self { value }
+    }
+}
+
+impl fmt::Display for FoundText<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = Canonical::new(self.value);
+        if text.as_str().len() > Self::MAX_BYTES {
+            return write!(formatter, "{}", self.value.kind());
+        }
+
+        write!(formatter, "{}", text.as_str())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DecimalError {
+    NotPlainDecimal,
+    BeyondU64,
+}
+
+impl fmt::Display for DecimalError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotPlainDecimal => write!(
+                formatter,
+                "not plain decimal: digits only, without sign or leading zero"
+            ),
+            Self::BeyondU64 => write!(formatter, "plain decimal beyond 2^64 - 1"),
+        }
+    }
+}
+
+impl Error for DecimalError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StampError {
+    Colons(Box<str>),
+    MsNotDecimal(Box<str>),
+    MsBeyondSafe { ms: Box<str> },
+    CounterNotDecimal(Box<str>),
+    CounterBeyond { counter: Box<str> },
+    Actor { text: Box<str>, max_bytes: usize },
+    PhysicalTimeBeyondSafe { phys_now: u64 },
+    ClockExhausted { ms: u64, counter: u32 },
+}
+
+impl fmt::Display for StampError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Colons(text) => {
+                write!(
+                    formatter,
+                    "the stamp {text:?} lacks the two colons of ms:counter:actor"
+                )
+            }
+            Self::MsNotDecimal(text) => {
+                write!(
+                    formatter,
+                    "the stamp {text:?} has an ms that is not plain decimal"
+                )
+            }
+            Self::MsBeyondSafe { ms } => {
+                write!(formatter, "a stamp's ms of {ms} is past 2^53 - 1")
+            }
+            Self::CounterNotDecimal(text) => write!(
+                formatter,
+                "the stamp {text:?} has a counter that is not plain decimal"
+            ),
+            Self::CounterBeyond { counter } => {
+                write!(formatter, "a stamp's counter of {counter} is past 2^32 - 1")
+            }
+            Self::Actor { text, max_bytes } => write!(
+                formatter,
+                "{text:?} holds no actor of 1 to {max_bytes} printable ASCII bytes"
+            ),
+            Self::PhysicalTimeBeyondSafe { phys_now } => {
+                write!(
+                    formatter,
+                    "the physical time {phys_now} ms is past 2^53 - 1"
+                )
+            }
+            Self::ClockExhausted { ms, counter } => {
+                write!(
+                    formatter,
+                    "the clock at {ms}:{counter} has no stamp left at or below 2^53 - 1 ms"
+                )
+            }
+        }
+    }
+}
+
+impl Error for StampError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdError {
+    NotAnId(Box<str>),
+    Account(Box<str>),
+    Replica(Box<str>),
+    Request(Box<str>),
+    ProductName(Box<str>),
+    Tree(Box<str>),
+    ScopeRef(Box<str>),
+    Anonymous(Box<str>),
+    Device(Box<str>),
+    DeriveBound,
+    DeriveStem { label: Box<str>, room: usize },
+    DeriveSuffix { suffix: Box<str>, max_chars: usize },
+    SeedTooLong { seed: Box<str>, seed_max: usize },
+    Ordinal { ordinal: u64, ordinal_max: u64 },
+    NotSeeded(Box<str>),
+    SeedRule { seed_max: usize, ordinal_max: u64 },
+    MintNul(&'static str),
+    MintAlphabet(usize),
+    MintLength,
+    SeedOffPattern { seed: Box<str>, pattern: Box<str> },
+    SeededOffPattern { id: Box<str>, pattern: Box<str> },
+}
+
+impl fmt::Display for IdError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotAnId(value) => {
+                write!(
+                    formatter,
+                    "{value} is neither a string nor a nonempty array of ids"
+                )
+            }
+            Self::Account(text) => write!(
+                formatter,
+                "{text:?} is no account id: 1 to {} bytes with no control character, quote or backslash",
+                ACCOUNT_ID_BYTES.get()
+            ),
+            Self::Replica(text) => {
+                write!(
+                    formatter,
+                    "{text:?} is no replica id: rp_ and 32 lowercase hex digits"
+                )
+            }
+            Self::Request(text) => {
+                write!(
+                    formatter,
+                    "{text:?} is no requestId: a nonempty string without # or NUL"
+                )
+            }
+            Self::ProductName(text) => {
+                write!(
+                    formatter,
+                    "{text:?} is no product name: a lowercase letter, then lowercase letters and digits"
+                )
+            }
+            Self::Tree(text) => {
+                write!(
+                    formatter,
+                    "{text:?} is no tree id: a nonempty id without a slash"
+                )
+            }
+            Self::ScopeRef(text) => write!(
+                formatter,
+                "{text:?} is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"
+            ),
+            Self::Anonymous(scope) => {
+                write!(
+                    formatter,
+                    "{scope} names an account, and no account is served"
+                )
+            }
+            Self::Device(scope) => {
+                write!(
+                    formatter,
+                    "{scope} is a device scope, which has no server key"
+                )
+            }
+            Self::DeriveBound => formatter.write_str("a derived id's bound is positive"),
+            Self::DeriveStem { label, room } => {
+                write!(
+                    formatter,
+                    "the label {label:?} leaves no nonempty stem within {room} characters"
+                )
+            }
+            Self::DeriveSuffix { suffix, max_chars } => {
+                write!(
+                    formatter,
+                    "a derived id of at most {max_chars} characters has no room for its suffix {suffix}"
+                )
+            }
+            Self::SeedTooLong { seed, seed_max } => {
+                write!(
+                    formatter,
+                    "the seed {seed:?} is longer than {seed_max} characters"
+                )
+            }
+            Self::Ordinal {
+                ordinal,
+                ordinal_max,
+            } => write!(
+                formatter,
+                "the ordinal {ordinal} is outside 1..={ordinal_max}"
+            ),
+            Self::NotSeeded(type_name) => {
+                write!(formatter, "the type {type_name} declares no seeded ids")
+            }
+            Self::SeedRule {
+                seed_max,
+                ordinal_max,
+            } => write!(
+                formatter,
+                "a seed rule bounds seeds at 1 char or more and ordinals at 1 to 2^53 - 1, not {seed_max} and {ordinal_max}"
+            ),
+            Self::MintNul(part) => write!(formatter, "the mint's {part} holds a NUL"),
+            Self::MintAlphabet(alphabet_length) => write!(
+                formatter,
+                "a mint alphabet of {alphabet_length} Unicode scalar(s) is fewer than 2"
+            ),
+            Self::MintLength => write!(formatter, "a mint draws at least one character"),
+            Self::SeedOffPattern { seed, pattern } => {
+                write!(formatter, "the seed {seed:?} is no id matching {pattern}")
+            }
+            Self::SeededOffPattern { id, pattern } => {
+                write!(formatter, "the seeded id {id:?} does not match {pattern}")
+            }
+        }
+    }
+}
+
+impl Error for IdError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternError {
+    pattern: Box<str>,
+    fault: PatternFault,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternFault {
+    NotPrintable,
+    Anchors,
+    Escape(usize),
+    NegatedClass(usize),
+    ClassEscape(usize),
+    ClassOperator(char, usize),
+    UnclosedClass(usize),
+    EmptyClass(usize),
+    DoubledDash(usize),
+    ReversedRange { at: usize, low: char, high: char },
+    ChainedRange(usize),
+    Group(usize),
+    TooDeep { at: usize, max_depth: usize },
+    Unopened(usize),
+    Unclosed(usize),
+    Alternation(usize),
+    NothingToRepeat(usize),
+    MalformedCount(usize),
+    CountBeyond { at: usize, max_repeat: usize },
+    ReversedCount { at: usize, min: usize, max: usize },
+    Literal(char, usize),
+    TooLarge { steps: usize, max_steps: usize },
+}
+
+impl PatternError {
+    pub fn new(pattern: &str, fault: PatternFault) -> Self {
+        Self {
+            pattern: pattern.into(),
+            fault,
+        }
+    }
+
+    pub fn pattern(&self) -> &str {
+        &self.pattern
+    }
+
+    pub fn fault(&self) -> PatternFault {
+        self.fault
+    }
+}
+
+impl fmt::Display for PatternError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let pattern = &self.pattern;
+        match self.fault {
+            PatternFault::NotPrintable => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} holds a character outside printable ASCII"
+                )
+            }
+            PatternFault::Anchors => write!(
+                formatter,
+                "the pattern {pattern:?} is not anchored by ^ and $"
+            ),
+            PatternFault::Escape(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} escapes no syntax character at {at}"
+                )
+            }
+            PatternFault::NegatedClass(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} opens at {at} a class that starts with ^ or :"
+                )
+            }
+            PatternFault::ClassEscape(at) => write!(
+                formatter,
+                "the pattern {pattern:?} escapes at {at} inside a class neither a syntax character nor a dash"
+            ),
+            PatternFault::ClassOperator(operator, at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} uses {operator:?} at {at} inside a class"
+                )
+            }
+            PatternFault::UnclosedClass(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} never closes the class it opens at {at}"
+                )
+            }
+            PatternFault::EmptyClass(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} opens an empty class at {at}"
+                )
+            }
+            PatternFault::DoubledDash(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} doubles a dash in the class at {at}"
+                )
+            }
+            PatternFault::ReversedRange { at, low, high } => write!(
+                formatter,
+                "the pattern {pattern:?} ranges from {low:?} down to {high:?} in the class at {at}"
+            ),
+            PatternFault::ChainedRange(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} chains two ranges in the class at {at}"
+                )
+            }
+            PatternFault::Group(at) => write!(
+                formatter,
+                "the pattern {pattern:?} opens at {at} a group other than (...) or (?:...)"
+            ),
+            PatternFault::TooDeep { at, max_depth } => write!(
+                formatter,
+                "the pattern {pattern:?} nests its group at {at} deeper than {max_depth}"
+            ),
+            PatternFault::Unopened(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} closes at {at} a group never opened"
+                )
+            }
+            PatternFault::Unclosed(groups) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} leaves {groups} group(s) open"
+                )
+            }
+            PatternFault::Alternation(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} alternates at {at} outside a group"
+                )
+            }
+            PatternFault::NothingToRepeat(at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} has at {at} a quantifier with nothing to repeat"
+                )
+            }
+            PatternFault::MalformedCount(at) => write!(
+                formatter,
+                "the pattern {pattern:?} opens at {at} a count other than {{n}}, {{n,}} or {{n,m}}"
+            ),
+            PatternFault::CountBeyond { at, max_repeat } => write!(
+                formatter,
+                "the pattern {pattern:?} counts at {at} beyond {max_repeat}"
+            ),
+            PatternFault::ReversedCount { at, min, max } => write!(
+                formatter,
+                "the pattern {pattern:?} counts at {at} from {min} down to {max}"
+            ),
+            PatternFault::Literal(character, at) => {
+                write!(
+                    formatter,
+                    "the pattern {pattern:?} uses {character:?} unescaped at {at}"
+                )
+            }
+            PatternFault::TooLarge { steps, max_steps } => write!(
+                formatter,
+                "the pattern {pattern:?} compiles to {steps} steps, beyond {max_steps}"
+            ),
+        }
+    }
+}
+
+impl Error for PatternError {}
+
+// A registry refused at load: the declaration it names and the rule that declaration breaks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegistryError {
+    place: Box<str>,
+    violation: Box<Violation>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Violation {
+    Expected {
+        expected: &'static str,
+        found: Json,
+    },
+    MissingMember(Box<str>),
+    UnknownMember(Box<str>),
+    NotAName {
+        name: Box<str>,
+        grammar: &'static str,
+    },
+    NotOneOf(Box<str>, &'static str),
+    NotACount {
+        value: Json,
+        least: u64,
+        most: u64,
+    },
+    NotAPathStep(Json),
+    TooFew {
+        length: usize,
+        least: usize,
+    },
+    TooMany {
+        what: &'static str,
+        length: usize,
+        most: usize,
+    },
+    Repeated(Box<str>),
+    DeclaredTwice(Box<str>),
+    UnknownProduct(Box<str>),
+    UnknownType(Box<str>),
+    UnknownCommand(Box<str>),
+    UnknownField(Box<str>),
+    MinAboveVersion {
+        min_version: u64,
+        version: u64,
+    },
+    Pattern(PatternError),
+    Id(IdError),
+    Scope(Box<str>),
+    DomainType(Box<str>),
+    DeclaredAndRetired(Box<str>),
+    BoundWithoutUnit(u64),
+    Quantum(f64),
+    IdDefinitions(Box<[&'static str]>),
+    IdDomainShape {
+        shape: Box<str>,
+        unit: Box<str>,
+        min: Json,
+    },
+    IdDomainIdentity(&'static str),
+    IdDomainGlobal,
+    KeyRefAndTuple,
+    KeyCycle(Box<[Box<str>]>),
+    MemberOnlyFor {
+        member: &'static str,
+        identity: &'static str,
+    },
+    SingletonWithLife,
+    BornWithoutLife,
+    RevivableUnborn,
+    RevivableSpendsRows,
+    GoverningOutsideProduct,
+    GoverningNotMinted(&'static str),
+    GoverningRevivable,
+    GoverningScopedIds,
+    TwoGoverningTypes(Box<str>, Box<str>),
+    TypeWithoutReplicaOrigin,
+    HeadlineNotPrimary,
+    HeadlineOutsideProduct,
+    TwoHeadlines(Box<str>, Box<str>),
+    VisibleWhenWithLife,
+    WholePutUnkeyed(&'static str),
+    WholePutWithoutLife,
+    WholePutText(Box<str>),
+    WholePutMergedField(Box<str>),
+    MintBeyondDomain {
+        id_chars: u64,
+        max_chars: u64,
+    },
+    MintOffPattern {
+        drawn: char,
+        pattern: Box<str>,
+    },
+    FallbackBeyondDomain {
+        fallback_chars: u64,
+        max_chars: u64,
+    },
+    OrderFieldUnborn,
+    TwoParentFields(Box<str>, Box<str>),
+    ParentWithoutRef,
+    ClientSerial,
+    TextWithoutMax,
+    RankNotInteger(Box<str>),
+    DefaultOffLattice(&'static str),
+    DefaultOffDomain(ValueError),
+    OpensClientWritten,
+    OpensOutsideTreeSingleton,
+    OpensOutsideDomain(Box<str>),
+    TwoOpeningFields(Box<str>, Box<str>),
+    RefAndRefPaths,
+    RefPathsKind(&'static str),
+    RefPathsIntoScalar(Box<str>),
+    UndeclaredArgument(Box<str>),
+    PathOutsideDomain(Box<str>),
+    LeafDomain,
+    TupleLeaf(Box<str>),
+    OriginNamesNoTree(Box<str>),
+    FixedScope(Box<str>),
+    FixedScopeElsewhere(Box<str>, Box<str>),
+    TreeFromProductType(Box<str>),
+    TreeFromSource(Box<str>, Box<str>),
+    OverlappingLeaves(Box<str>, Box<str>),
+    CreationUnborn(Box<str>),
+    CreationUnpredicted(Box<str>),
+    EngineWithoutScopedEffects,
+    EngineWithArguments(usize),
+    RestorePredictsNothing,
+    RestoreRefPaths,
+    RestoreElsewhere(Box<str>),
+    RestoreGoverning(Box<str>),
+    PredictsWholePut(Box<str>),
+    InverseWithoutScopedEffects,
+    InverseEngine,
+    InverseArguments(Box<[Box<str>]>),
+    InverseInputKind(&'static str),
+    InverseInputOptional,
+    ServerInternalFromReplica,
+    BeforePullNotInternal,
+    EngineCode(Box<str>),
+    CodeTwice {
+        code: Box<str>,
+        first: Box<str>,
+        second: Box<str>,
+    },
+}
+
+impl RegistryError {
+    pub fn new(place: &str, violation: Violation) -> Self {
+        Self {
+            place: place.into(),
+            violation: Box::new(violation),
+        }
+    }
+
+    pub fn place(&self) -> &str {
+        &self.place
+    }
+
+    pub fn violation(&self) -> &Violation {
+        &self.violation
+    }
+}
+
+impl fmt::Display for RegistryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.place, self.violation)
+    }
+}
+
+impl Error for RegistryError {}
+
+impl fmt::Display for Violation {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Expected { expected, found } => {
+                write!(
+                    formatter,
+                    "expected {expected}, found {}",
+                    FoundText::new(found)
+                )
+            }
+            Self::MissingMember(member) => write!(formatter, "{member} is required"),
+            Self::UnknownMember(member) => write!(
+                formatter,
+                "{member} is no member the registry declares here"
+            ),
+            Self::NotAName { name, grammar } => {
+                write!(formatter, "{name:?} does not match {grammar}")
+            }
+            Self::NotOneOf(value, allowed) => write!(formatter, "{value:?} is not {allowed}"),
+            Self::NotACount { value, least, most } => write!(
+                formatter,
+                "{} is not an integer from {least} to {most}",
+                FoundText::new(value)
+            ),
+            Self::NotAPathStep(step) => {
+                write!(formatter, "{} is not a property name", FoundText::new(step))
+            }
+            Self::TooFew { length, least } => {
+                write!(formatter, "{length} item(s), fewer than {least}")
+            }
+            Self::TooMany { what, length, most } => {
+                write!(
+                    formatter,
+                    "{length} {what}, more than the {most} an id can number"
+                )
+            }
+            Self::Repeated(value) => write!(formatter, "{value:?} is listed twice"),
+            Self::DeclaredTwice(name) => write!(
+                formatter,
+                "{name} is declared twice, which makes it ambiguous"
+            ),
+            Self::UnknownProduct(name) => write!(formatter, "the product {name} is not declared"),
+            Self::UnknownType(name) => write!(formatter, "the type {name} is not declared"),
+            Self::UnknownCommand(name) => write!(formatter, "the command {name} is not declared"),
+            Self::UnknownField(name) => write!(formatter, "the field {name} is not declared"),
+            Self::MinAboveVersion {
+                min_version,
+                version,
+            } => {
+                write!(
+                    formatter,
+                    "minVersion {min_version} is above version {version}"
+                )
+            }
+            Self::Pattern(error) => write!(formatter, "{error}"),
+            Self::Id(error) => write!(formatter, "{error}"),
+            Self::Scope(scope) => write!(
+                formatter,
+                "{scope:?} is not product:<product>, tree or overlay"
+            ),
+            Self::DomainType(kind) => write!(formatter, "{kind:?} is no domain type"),
+            Self::DeclaredAndRetired(name) => {
+                write!(formatter, "{name} is both declared and retired")
+            }
+            Self::BoundWithoutUnit(bound) => write!(formatter, "the bound {bound} states no unit"),
+            Self::Quantum(step) => write!(
+                formatter,
+                "the quantum {step} is neither a positive integer nor 1/k"
+            ),
+            Self::IdDefinitions(declared) => write!(
+                formatter,
+                "exactly one of idPattern, idDomain and key defines ids, not [{}]",
+                declared.join(", ")
+            ),
+            Self::IdDomainShape { shape, unit, min } => write!(
+                formatter,
+                "idDomain is a string of 1 to max chars, not a {shape} counted in {unit} from {}",
+                FoundText::new(min)
+            ),
+            Self::IdDomainIdentity(identity) => {
+                write!(
+                    formatter,
+                    "idDomain is for derived and keyed ids, not {identity}"
+                )
+            }
+            Self::IdDomainGlobal => write!(
+                formatter,
+                "idDomain is for scope-local ids, never global ones"
+            ),
+            Self::KeyRefAndTuple => write!(formatter, "a key is a ref or a tuple, never both"),
+            Self::KeyCycle(cycle) => {
+                write!(formatter, "the keys lead around {}", cycle.join(" -> "))
+            }
+            Self::MemberOnlyFor { member, identity } => {
+                write!(formatter, "{member} is only for {identity} types")
+            }
+            Self::SingletonWithLife => write!(formatter, "a singleton has no life"),
+            Self::BornWithoutLife => write!(formatter, "a minted or derived type has life"),
+            Self::RevivableUnborn => {
+                write!(formatter, "only a minted or derived type is revivable")
+            }
+            Self::RevivableSpendsRows => write!(formatter, "a revivable type keeps its dead rows"),
+            Self::GoverningOutsideProduct => {
+                write!(formatter, "a governing type lives in a product scope")
+            }
+            Self::GoverningNotMinted(identity) => {
+                write!(formatter, "a governing type is minted, not {identity}")
+            }
+            Self::GoverningRevivable => write!(formatter, "a governing type is not revivable"),
+            Self::GoverningScopedIds => {
+                write!(
+                    formatter,
+                    "a governing type mints ids in the global space, not per scope"
+                )
+            }
+            Self::TwoGoverningTypes(first, second) => write!(
+                formatter,
+                "{first} and {second} both govern trees, so which one a tree belongs to is ambiguous"
+            ),
+            Self::TypeWithoutReplicaOrigin => {
+                write!(formatter, "a type's origins always include replica")
+            }
+            Self::HeadlineNotPrimary => write!(formatter, "a headline type is a primary type"),
+            Self::HeadlineOutsideProduct => {
+                write!(formatter, "a headline type lives in a product scope")
+            }
+            Self::TwoHeadlines(first, second) => write!(
+                formatter,
+                "{first} and {second} are both headline types of one product, so its tally is ambiguous"
+            ),
+            Self::VisibleWhenWithLife => write!(formatter, "visibleWhen is for types without life"),
+            Self::WholePutUnkeyed(identity) => {
+                write!(
+                    formatter,
+                    "wholePut is for keyed types, not {identity} ones"
+                )
+            }
+            Self::WholePutWithoutLife => write!(formatter, "wholePut is for types with life"),
+            Self::WholePutText(field) => write!(
+                formatter,
+                "a wholePut type holds no text field, but {field} is one"
+            ),
+            Self::WholePutMergedField(field) => {
+                write!(
+                    formatter,
+                    "a wholePut type's client fields are lww, but {field} is not"
+                )
+            }
+            Self::MintBeyondDomain {
+                id_chars,
+                max_chars,
+            } => {
+                write!(
+                    formatter,
+                    "a minted id of {id_chars} chars exceeds the id domain's {max_chars}"
+                )
+            }
+            Self::MintOffPattern { drawn, pattern } => {
+                write!(
+                    formatter,
+                    "an id drawn from {drawn:?} does not match {pattern}"
+                )
+            }
+            Self::FallbackBeyondDomain {
+                fallback_chars,
+                max_chars,
+            } => write!(
+                formatter,
+                "the fallback of {fallback_chars} chars exceeds the id domain's {max_chars}"
+            ),
+            Self::OrderFieldUnborn => write!(
+                formatter,
+                "an order field belongs to a minted or derived type"
+            ),
+            Self::TwoParentFields(first, second) => write!(
+                formatter,
+                "{first} and {second} are both parent fields, so the record's parent is ambiguous"
+            ),
+            Self::ParentWithoutRef => write!(formatter, "a parent field is a ref"),
+            Self::ClientSerial => write!(formatter, "a serial field is server-written"),
+            Self::TextWithoutMax => write!(formatter, "a text field states its unit and max"),
+            Self::RankNotInteger(value) => {
+                write!(formatter, "the rank of {value:?} is not a safe integer")
+            }
+            Self::DefaultOffLattice(kind) => write!(
+                formatter,
+                "a default is for a lattice field, not a {kind} one"
+            ),
+            Self::DefaultOffDomain(error) => {
+                write!(formatter, "the default is off the field's domain: {error}")
+            }
+            Self::OpensClientWritten => write!(formatter, "opens is for a server-written field"),
+            Self::OpensOutsideTreeSingleton => {
+                write!(formatter, "opens is for a field of a tree singleton")
+            }
+            Self::OpensOutsideDomain(value) => write!(
+                formatter,
+                "opens holds {value:?}, outside the field's domain"
+            ),
+            Self::TwoOpeningFields(first, second) => write!(
+                formatter,
+                "{first} and {second} both open trees, so which values open a tree is ambiguous"
+            ),
+            Self::RefAndRefPaths => write!(
+                formatter,
+                "a field holds one scalar ref or refPaths, not both"
+            ),
+            Self::RefPathsKind(kind) => write!(
+                formatter,
+                "refPaths are for an lww, fww or const field, not {kind}"
+            ),
+            Self::RefPathsIntoScalar(argument) => {
+                write!(
+                    formatter,
+                    "refPaths reach into a json argument, not the argument {argument}"
+                )
+            }
+            Self::UndeclaredArgument(argument) => write!(
+                formatter,
+                "refPaths name the undeclared argument {argument}"
+            ),
+            Self::PathOutsideDomain(path) => write!(
+                formatter,
+                "the path {path} runs outside the declared objects"
+            ),
+            Self::LeafDomain => write!(formatter, "a typed leaf's domain holds a string"),
+            Self::TupleLeaf(target) => write!(
+                formatter,
+                "a typed leaf holds a string id, never {target}'s tuple"
+            ),
+            Self::OriginNamesNoTree(target) => {
+                write!(
+                    formatter,
+                    "{target} lives in no scope the holder's origin names"
+                )
+            }
+            Self::FixedScope(value) => {
+                write!(formatter, "{value:?} is not self/<a declared product>")
+            }
+            Self::FixedScopeElsewhere(target, value) => {
+                write!(formatter, "{target} does not live in {value}")
+            }
+            Self::TreeFromProductType(target) => {
+                write!(
+                    formatter,
+                    "treeFrom names a tree or overlay scope, where {target} does not live"
+                )
+            }
+            Self::TreeFromSource(leaf, source) => write!(
+                formatter,
+                "the treeFrom of {leaf} names {source}, which is no ordinary leaf of the governing type here"
+            ),
+            Self::OverlappingLeaves(leaf, other) => {
+                write!(
+                    formatter,
+                    "the leaf {leaf} repeats or sits inside the leaf {other}"
+                )
+            }
+            Self::CreationUnborn(target) => write!(
+                formatter,
+                "a creation names a minted or derived type, not {target}"
+            ),
+            Self::CreationUnpredicted(target) => {
+                write!(
+                    formatter,
+                    "a creation names a type the command predicts, not {target}"
+                )
+            }
+            Self::EngineWithoutScopedEffects => {
+                write!(formatter, "an engine command has scopedEffects")
+            }
+            Self::EngineWithArguments(arguments_length) => write!(
+                formatter,
+                "an engine command takes no arguments, but this one declares {arguments_length}"
+            ),
+            Self::RestorePredictsNothing => {
+                write!(formatter, "a restore predicts the types it restores")
+            }
+            Self::RestoreRefPaths => write!(
+                formatter,
+                "a restore's arguments are fixed, without refPaths"
+            ),
+            Self::RestoreElsewhere(target) => write!(
+                formatter,
+                "a restore restores types of its own scope, and {target} lives in another"
+            ),
+            Self::RestoreGoverning(target) => write!(
+                formatter,
+                "a restore restores types that govern no tree, and {target} governs trees"
+            ),
+            Self::PredictsWholePut(target) => {
+                write!(formatter, "no command writes the wholePut type {target}")
+            }
+            Self::InverseWithoutScopedEffects => {
+                write!(formatter, "an inverse command has scopedEffects")
+            }
+            Self::InverseEngine => write!(formatter, "an inverse command is no engine command"),
+            Self::InverseArguments(arguments) => write!(
+                formatter,
+                "an inverse command declares only its input argument, not [{}]",
+                arguments.join(", ")
+            ),
+            Self::InverseInputKind(kind) => {
+                write!(formatter, "an inverse command's input is json, not {kind}")
+            }
+            Self::InverseInputOptional => {
+                write!(
+                    formatter,
+                    "an inverse command's input is required, not optional"
+                )
+            }
+            Self::ServerInternalFromReplica => write!(
+                formatter,
+                "a server-internal command has server origin only"
+            ),
+            Self::BeforePullNotInternal => {
+                write!(formatter, "a beforePull command is server-internal")
+            }
+            Self::EngineCode(code) => write!(formatter, "{code} is an engine code"),
+            Self::CodeTwice {
+                code,
+                first,
+                second,
+            } => {
+                write!(
+                    formatter,
+                    "{first} and {second} both declare the code {code}, so its product is ambiguous"
+                )
+            }
+        }
+    }
+}
+
+// A value refused against a declaration: the property path into the value, and the fault there.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ValueError {
+    path: Vec<Box<str>>,
+    fault: ValueFault,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ValueFault {
+    Null,
+    NotAString(&'static str),
+    NotANumber(&'static str),
+    NotABoolean(&'static str),
+    NotAnArray(&'static str),
+    NotAnObject(&'static str),
+    NotOneOf(Json),
+    OffPattern(Box<str>),
+    Shorter {
+        length: u64,
+        min: u64,
+        unit: &'static str,
+    },
+    Longer {
+        length: u64,
+        max: u64,
+        unit: &'static str,
+    },
+    NotASafeInteger(f64),
+    Below {
+        value: f64,
+        min: f64,
+    },
+    Above {
+        value: f64,
+        max: f64,
+    },
+    OffQuantum {
+        value: f64,
+        step: f64,
+    },
+    NotAnOrderKey(Json),
+    NotAStamp(Json),
+    TooManyItems {
+        items_length: u64,
+        max_items: u64,
+    },
+    MissingProperty(Box<str>),
+    UnknownProperty(Box<str>),
+    NotTheSingleton(Box<str>),
+    TupleParts(usize),
+    NulInId,
+    IdLength {
+        length: u64,
+        max_chars: u64,
+    },
+    NotAStringId(&'static str),
+    NotRanked(Json),
+    NotEpochMs(Json),
+    NotASerial(Json),
+    UnknownArgument(Box<str>),
+    MissingArgument(Box<str>),
+    UnderNonObject,
+    NamesNoTree(Box<str>),
+}
+
+impl ValueError {
+    pub fn new(fault: ValueFault) -> Self {
+        Self {
+            path: Vec::new(),
+            fault,
+        }
+    }
+
+    pub fn within(mut self, step: &str) -> Self {
+        self.path.insert(0, step.into());
+        self
+    }
+
+    pub fn within_path(mut self, steps: &[&str]) -> Self {
+        let mut path: Vec<Box<str>> = steps.iter().map(|step| Box::from(*step)).collect();
+        path.append(&mut self.path);
+        self.path = path;
+        self
+    }
+
+    pub fn path(&self) -> &[Box<str>] {
+        &self.path
+    }
+
+    pub fn fault(&self) -> &ValueFault {
+        &self.fault
+    }
+}
+
+impl fmt::Display for ValueError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.path.is_empty() {
+            write!(formatter, "{}: ", self.path.join("."))?;
+        }
+
+        match &self.fault {
+            ValueFault::Null => write!(formatter, "null is outside the domain"),
+            ValueFault::NotAString(found) => write!(formatter, "{found}, not a string"),
+            ValueFault::NotANumber(found) => write!(formatter, "{found}, not a number"),
+            ValueFault::NotABoolean(found) => write!(formatter, "{found}, not a boolean"),
+            ValueFault::NotAnArray(found) => write!(formatter, "{found}, not an array"),
+            ValueFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
+            ValueFault::NotOneOf(value) => write!(
+                formatter,
+                "{} is not one of the domain's values",
+                FoundText::new(value)
+            ),
+            ValueFault::OffPattern(pattern) => write!(formatter, "does not match {pattern}"),
+            ValueFault::Shorter { length, min, unit } => {
+                write!(formatter, "{length} {unit} is shorter than {min}")
+            }
+            ValueFault::Longer { length, max, unit } => {
+                write!(formatter, "{length} {unit} is longer than {max}")
+            }
+            ValueFault::NotASafeInteger(value) => {
+                write!(formatter, "{value} is not a safe integer")
+            }
+            ValueFault::Below { value, min } => write!(formatter, "{value} is below {min}"),
+            ValueFault::Above { value, max } => write!(formatter, "{value} is above {max}"),
+            ValueFault::OffQuantum { value, step } => {
+                write!(formatter, "{value} is off the quantum {step}")
+            }
+            ValueFault::NotAnOrderKey(key) => {
+                write!(formatter, "{} is not an order key", FoundText::new(key))
+            }
+            ValueFault::NotAStamp(stamp) => {
+                write!(formatter, "{} is not a stamp", FoundText::new(stamp))
+            }
+            ValueFault::TooManyItems {
+                items_length,
+                max_items,
+            } => {
+                write!(formatter, "{items_length} items, more than {max_items}")
+            }
+            ValueFault::MissingProperty(name) => write!(formatter, "missing property {name}"),
+            ValueFault::UnknownProperty(name) => write!(formatter, "unknown property {name}"),
+            ValueFault::NotTheSingleton(id) => write!(formatter, "not the singleton id {id}"),
+            ValueFault::TupleParts(parts) => write!(formatter, "not a {parts}-part key"),
+            ValueFault::NulInId => write!(formatter, "an id holds no NUL"),
+            ValueFault::IdLength { length, max_chars } => {
+                write!(
+                    formatter,
+                    "an id of {length} chars is outside 1 to {max_chars}"
+                )
+            }
+            ValueFault::NotAStringId(found) => write!(formatter, "{found}, not a string id"),
+            ValueFault::NotRanked(value) => {
+                write!(formatter, "{} is not a ranked value", FoundText::new(value))
+            }
+            ValueFault::NotEpochMs(value) => write!(
+                formatter,
+                "{} is not an epoch ms from 0 to 2^53 - 1",
+                FoundText::new(value)
+            ),
+            ValueFault::NotASerial(value) => write!(
+                formatter,
+                "{} is not a serial from 1 to 2^53 - 1",
+                FoundText::new(value)
+            ),
+            ValueFault::UnknownArgument(name) => {
+                write!(formatter, "the argument {name} is not declared")
+            }
+            ValueFault::MissingArgument(name) => {
+                write!(formatter, "the required argument {name} is missing")
+            }
+            ValueFault::UnderNonObject => {
+                write!(formatter, "lies under a value that is not an object")
+            }
+            ValueFault::NamesNoTree(source) => {
+                write!(formatter, "names no tree: {source} is absent")
+            }
+        }
+    }
+}
+
+impl Error for ValueError {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CompositionError {
+    Unreadable {
+        path: PathBuf,
+        kind: io::ErrorKind,
+    },
+    NotJson {
+        path: PathBuf,
+        error: JsonError,
+    },
+    TooLarge {
+        path: PathBuf,
+        limit: u64,
+    },
+    ManifestNotObject(&'static str),
+    ManifestMembers(Box<[Box<str>]>),
+    CompositionName(Json),
+    RegistryList(Json),
+    RegistryFileName(Json),
+    RepeatedRegistry(Box<str>),
+    MissingRegistry(Box<str>),
+    Member {
+        file: Box<str>,
+        error: RegistryError,
+    },
+    VersionsDisagree {
+        file: Box<str>,
+        version: u64,
+        min_version: u64,
+        shared_version: u64,
+        shared_min_version: u64,
+    },
+    RepeatedProduct(Box<str>),
+    RepeatedType(Box<str>),
+    RepeatedCommand(Box<str>),
+    Joined(RegistryError),
+}
+
+impl fmt::Display for CompositionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable { path, kind } => {
+                write!(formatter, "{} cannot be read: {kind}", path.display())
+            }
+            Self::NotJson { path, error } => {
+                write!(formatter, "{} is not JSON: {error}", path.display())
+            }
+            Self::TooLarge { path, limit } => {
+                write!(formatter, "{} is larger than {limit} bytes", path.display())
+            }
+            Self::ManifestNotObject(found) => {
+                write!(
+                    formatter,
+                    "a composition manifest is an object, not {found}"
+                )
+            }
+            Self::ManifestMembers(members) => write!(
+                formatter,
+                "a composition manifest holds composition and registries, not [{}]",
+                members.join(", ")
+            ),
+            Self::CompositionName(name) => write!(
+                formatter,
+                "{} is not a composition name matching ^[a-z][a-z0-9-]*$",
+                FoundText::new(name)
+            ),
+            Self::RegistryList(registries) => write!(
+                formatter,
+                "the registries {} are not a nonempty list",
+                FoundText::new(registries)
+            ),
+            Self::RegistryFileName(file) => write!(
+                formatter,
+                "{} is not a file name matching ^[a-z][a-z0-9-]*\\.registry\\.json$",
+                FoundText::new(file)
+            ),
+            Self::RepeatedRegistry(file) => write!(formatter, "the composition lists {file} twice"),
+            Self::MissingRegistry(file) => write!(
+                formatter,
+                "the composition lists {file}, which is not there"
+            ),
+            Self::Member { file, error } => {
+                write!(formatter, "{file} does not load on its own: {error}")
+            }
+            Self::VersionsDisagree {
+                file,
+                version,
+                min_version,
+                shared_version,
+                shared_min_version,
+            } => write!(
+                formatter,
+                "{file} declares versions {min_version} to {version}, where the registries before it declare {shared_min_version} to {shared_version}"
+            ),
+            Self::RepeatedProduct(product) => {
+                write!(formatter, "two registries declare the product {product}")
+            }
+            Self::RepeatedType(name) => write!(formatter, "two registries declare the type {name}"),
+            Self::RepeatedCommand(name) => {
+                write!(formatter, "two registries declare the command {name}")
+            }
+            Self::Joined(error) => write!(formatter, "the joined registry does not load: {error}"),
+        }
+    }
+}
+
+impl Error for CompositionError {}

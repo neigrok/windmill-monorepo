@@ -1,10 +1,22 @@
-use crate::errors::{LiteralError, NumberError};
+use crate::errors::{DecimalError, LiteralError, NumberError};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Number(f64);
 
+// The value of plain decimal text: digits only, no sign and no leading zero, within a u64.
+pub fn plain_decimal(text: &str) -> Result<u64, DecimalError> {
+    let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let leading_zero = text.len() > 1 && text.starts_with('0');
+    if !digits || leading_zero {
+        return Err(DecimalError::NotPlainDecimal);
+    }
+
+    text.parse().map_err(|_| DecimalError::BeyondU64)
+}
+
 impl Number {
     pub const MAX_SAFE_INTEGER: i64 = 9_007_199_254_740_991;
+    pub const MAX_SAFE_COUNT: u64 = Self::MAX_SAFE_INTEGER as u64;
 
     pub fn new(value: f64) -> Result<Self, NumberError> {
         if value.is_nan() {

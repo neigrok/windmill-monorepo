@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use sync_core::errors::JsonError;
+use sync_core::errors::{JsonError, RegistryError};
 
 use crate::names::{CorpusPath, EntryName};
 
@@ -48,6 +48,19 @@ pub enum CorpusError {
         path: CorpusPath,
         vector: EntryName,
         reason: &'static str,
+    },
+    RefusedRegistry {
+        path: CorpusPath,
+        vector: EntryName,
+        error: RegistryError,
+    },
+    ProbeNotJson {
+        path: PathBuf,
+        error: JsonError,
+    },
+    ProbeRefused {
+        path: PathBuf,
+        error: RegistryError,
     },
 }
 
@@ -108,6 +121,32 @@ impl fmt::Display for CorpusError {
                     "{}: vector {:?}: {reason}",
                     path.as_str(),
                     vector.as_str()
+                )
+            }
+            Self::RefusedRegistry {
+                path,
+                vector,
+                error,
+            } => {
+                write!(
+                    formatter,
+                    "{}: vector {:?}: its registry is refused: {error}",
+                    path.as_str(),
+                    vector.as_str()
+                )
+            }
+            Self::ProbeNotJson { path, error } => {
+                write!(
+                    formatter,
+                    "the probe registry {} is not JSON: {error}",
+                    path.display()
+                )
+            }
+            Self::ProbeRefused { path, error } => {
+                write!(
+                    formatter,
+                    "the probe registry {} is refused: {error}",
+                    path.display()
                 )
             }
         }
