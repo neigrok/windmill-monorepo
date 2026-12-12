@@ -12,7 +12,7 @@ import SyncTesting
 @testable import Windmill
 
 @Suite(.serialized) @MainActor struct AppRuntimeTests {
-  // The composition is windmill's three registries at 16 / minimum 16, and the engine carries all three.
+  // The composition is windmill's three registries at 17 / minimum 16, and the engine carries all three.
   @Test func theEngineCarriesEveryProductOfTheComposition() {
     #expect(SyncSchema.registry.products.map(\.name) == ["gym", "journal", "roadmap"])
     #expect(SyncSchema.version == 17 && SyncSchema.registry.minVersion == 16)

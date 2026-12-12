@@ -31,18 +31,63 @@ public struct RoadmapEntry: ProductEntity, Writable, Removable {
 
   public let id: ID<RoadmapEntry>
   public let parent: Parent?
+  // The folder a root is filed in, nil for none; the account reads it for a root alone.
+  public var folder: String?
+  // A roadmap is born in no folder and its birth writes no field, so its folder is the registry's null until a filing
+  // writes it.
+  let born: Bool
 
-  public init(id: ID<RoadmapEntry>, parent: Parent? = nil) {
+  public init(id: ID<RoadmapEntry>, parent: Parent? = nil, folder: String? = nil) {
+    self.init(id: id, parent: parent, folder: folder, born: false)
+  }
+
+  private init(id: ID<RoadmapEntry>, parent: Parent?, folder: String?, born: Bool) {
     self.id = id
     self.parent = parent
+    self.folder = folder
+    self.born = born
   }
 
   public init(_ r: Fields) throws(DecodeError) {
-    self.init(id: ID(r.id), parent: Parent(r.json("parent")))
+    self.init(id: ID(r.id), parent: Parent(r.json("parent")), folder: try r.optionalString("folder"))
   }
 
-  public var fields: [String: JSON] { [:] }
-  public static let checks: [Check<RoadmapEntry>] = []
+  static func born(_ id: ID<RoadmapEntry>) -> RoadmapEntry { RoadmapEntry(id: id, parent: nil, folder: nil, born: true) }
+
+  public var fields: [String: JSON] { born ? [:] : ["folder": folder.map(JSON.string) ?? .null] }
+  public static let checks: [Check<RoadmapEntry>] = [
+    Check("folder") { e, _ in e.folder = try RoadmapSpecs.folder.apply(e.folder, at: "folder") },
+  ]
+}
+
+// A folder of the person's roadmaps: its name, and the guide every roadmap filed in it reads before its own. The iPhone
+// holds the rules of its record; it neither makes, files into nor deletes one yet.
+public struct RoadmapFolder: ProductEntity, Writable, Removable {
+  public static let type = Roadmap.Types.folder
+  public static let scope = Roadmap.scope
+  public static let heldRemoval = true
+
+  public let id: ID<RoadmapFolder>
+  public var name: String
+  public var guide: String
+
+  public init(id: ID<RoadmapFolder>, name: String = Roadmap.Defaults.Folder.name, guide: String = Roadmap.Defaults.Folder.guide) {
+    self.id = id
+    self.name = name
+    self.guide = guide
+  }
+
+  public init(_ r: Fields) throws(DecodeError) {
+    self.init(id: ID(r.id), name: try r.string("name", default: Roadmap.Defaults.Folder.name),
+              guide: try r.string("guide", default: Roadmap.Defaults.Folder.guide))
+  }
+
+  public var fields: [String: JSON] { ["name": .string(name), "guide": .string(guide)] }
+
+  public static let checks: [Check<RoadmapFolder>] = [
+    Check("name") { f, _ in f.name = try RoadmapSpecs.folderName.apply(f.name, at: "name") },
+    Check("guide") { f, _ in f.guide = try RoadmapSpecs.folderGuide.apply(f.guide, at: "guide") },
+  ]
 }
 
 extension ID where E == RoadmapEntry {
@@ -335,7 +380,7 @@ public struct CreateRoadmap: ActAction {
     }
     let imported = try StepsImport(steps, into: RoadmapTree(id: tree.description, meta: nil), under: nil, in: tree.tree, at: moment, ids: ids)
     var entry = Plan()
-    entry.create(try Valid(RoadmapEntry(id: tree), at: moment))
+    entry.create(try Valid(RoadmapEntry.born(tree), at: moment))
     entry.device(tree.made, [:])
     entry.undoBy(.command(Roadmap.Commands.undoCreateRoadmap, input: ["tree": tree.json], unchangedCreatedRecords: [.of(tree)],
                           unchangedCreatedScopes: [tree.tree]))
