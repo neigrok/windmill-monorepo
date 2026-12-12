@@ -2,13 +2,12 @@ import Foundation
 import Observation
 import SyncEngine
 
-// Fork (Roadmap on iOS §3; Roadmap · iOS 07.7, 09.7, 09.9a, 09.9b, 09.12a): the server copies a root someone shared, every
-// step with its progress cleared, into the person's own list, where the copy arrives by sync. It needs a connection and a
-// session the phone can send as, and asks for a sign-in otherwise: signed out, or under a session the server no longer
-// takes. A reader's cover, the attach list's Fork Roadmap and a row of the public gallery each hold one for the roadmap
-// they offer. Its events name where it was asked by the web's words, `instant` on a roadmap's own screen and `browse` in
-// the gallery; its failed request's report names the door itself. One request a fork: asked again after an answer that
-// was lost, the server answers the same copy.
+// Fork (Roadmap on iOS §3; Roadmap · iOS 07.7, 09.7, 09.9a, 09.9b): the server copies a root someone shared, every step with
+// its progress cleared, into the person's own list, where the copy arrives by sync. It needs a connection and a session the
+// phone can send as, and asks for a sign-in otherwise: signed out, or under a session the server no longer takes. A
+// reader's cover and the attach list's Fork Roadmap each hold one for the roadmap they offer. Its events name it by the
+// web's word for a fork asked on a roadmap's own screen, `instant`; its failed request's report names the door itself. One
+// request a fork: asked again after an answer that was lost, the server answers the same copy.
 @Observable @MainActor
 final class RoadmapFork {
   // At rest; asked of the server and waiting for its copy, which whoever holds the fork ends; tapped with no connection; or
@@ -17,12 +16,9 @@ final class RoadmapFork {
     case idle, running, offline, failed
   }
 
-  // Where the fork was asked: a reader's cover, the attach list, or a row of the gallery.
+  // Where the fork was asked: a reader's cover or the attach list.
   enum Mode: String {
-    case cover, attach, browse
-
-    // The web's word for it in the fork's events.
-    var told: String { self == .browse ? "browse" : "instant" }
+    case cover, attach
   }
 
   // What a run came to: the copy the server made, a sign-in it needs under the session it last ran with, none signed out,
@@ -52,22 +48,22 @@ final class RoadmapFork {
   // otherwise. A copy answered leaves the fork running until its holder sees the copy arrive.
   func run(then answered: @escaping @MainActor (Outcome) -> Void) {
     guard state != .running else { return }
-    telemetry.event("fork_attempt", properties: ["mode": mode.told])
+    telemetry.event("fork_attempt", properties: ["mode": "instant"])
     guard sources.online() else {
       state = .offline
-      telemetry.event("fork_attempt", properties: ["mode": mode.told, "outcome": "offline"])
+      telemetry.event("fork_attempt", properties: ["mode": "instant", "outcome": "offline"])
       return answered(.nothing)
     }
     guard let credential = sources.credential() else {
       state = .idle
-      telemetry.event("fork_attempt", properties: ["mode": mode.told, "outcome": "signed_out"])
+      telemetry.event("fork_attempt", properties: ["mode": "instant", "outcome": "signed_out"])
       return answered(.signIn(nil))
     }
     state = .running
     Task { [requests = sources.requests, tree, request, mode] in
       do throws(SharingFailure) {
         let copy = try await requests.fork(tree, request: request, from: mode)
-        telemetry.event("fork_claim", properties: ["mode": mode.told])
+        telemetry.event("fork_claim", properties: ["mode": "instant"])
         answered(.copy(copy))
       } catch {
         // A request that found no connection says so, as a fork tapped with none does.
@@ -83,7 +79,7 @@ final class RoadmapFork {
         case .busy: "busy"
         case .failed, .cancelled: "failed"
         }
-        telemetry.event("fork_attempt", properties: ["mode": mode.told, "outcome": outcome])
+        telemetry.event("fork_attempt", properties: ["mode": "instant", "outcome": outcome])
         answered(error == .signedOut ? .signIn(credential) : .nothing)
       }
     }

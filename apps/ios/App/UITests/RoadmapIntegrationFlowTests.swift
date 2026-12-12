@@ -1,11 +1,11 @@
 import XCTest
 
-// Share, Export, links and the public gallery against the verify skill's backend (Roadmap on iOS §3, §4, §7.3, §7.4): signed
-// in as the owner of a roadmap the account holds, the phone makes it public and exports it where the launch names; then,
-// signed in as another account, Planted in Public lists it, its Fork copies it, and the copy arrives by sync and opens on
-// its Board. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of its own: a public roadmap's link opens on
-// a cover in the app signed out; a roadmap made public on the phone opens by its link in a real browser signed out; and
-// a gallery the server fails to answer reports under the gallery's name and is read again by Try Again.
+// Share, Export and links against the verify skill's backend (Roadmap on iOS §3, §4, §6, §7.3, §7.4): signed in as the owner
+// of a roadmap the account holds, the phone makes it public, copies its link and exports it where the launch names; then,
+// signed in as another account, the link pasted into Attach a Roadmap is forked first, the copy arrives by sync and is
+// attached to the reader's own step, which opens it. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of
+// its own: a public roadmap's link opens on a cover in the app signed out; and a roadmap made public on the phone opens by
+// its link in a real browser signed out.
 @MainActor final class RoadmapIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -30,7 +30,7 @@ import XCTest
     return title
   }
 
-  func testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromTheGallery() throws {
+  func testARoadmapMadePublicIsExportedAndAnotherAccountForksItFromItsLink() throws {
     let environment = ProcessInfo.processInfo.environment
     guard let server = environment["WM_ROADMAP_E2E_SERVER"], let owner = environment["WM_ROADMAP_E2E_OWNER"],
           let reader = environment["WM_ROADMAP_E2E_READER"], let roadmap = environment["WM_ROADMAP_E2E_ROADMAP"] else {
@@ -67,18 +67,27 @@ import XCTest
     name.tap()
     name.typeText("A place to start")
     app.buttons["roadmap-new-create"].tap()
-    title("A place to start", in: app).tap()
-    app.buttons["All Roadmaps…"].tap()
-    XCTAssertTrue(app.buttons["roadmap-gallery-open"].waitForExistence(timeout: 10))
-    app.buttons["roadmap-gallery-open"].tap()
-    let row = app.cells.containing(.staticText, identifier: roadmap).firstMatch
-    XCTAssertTrue(row.waitForExistence(timeout: 30))
-    row.buttons["roadmap-gallery-fork"].tap()
-    let copy = row.buttons["roadmap-gallery-copy"]
-    XCTAssertTrue(copy.waitForExistence(timeout: 60))
+    // The blank roadmap's one step, named as the roadmap, is given the owner's roadmap by the link the owner copied.
+    XCTAssertTrue(title("A place to start", in: app).exists && app.roadmapStep("A place to start").waitForHittable(timeout: 30))
+    app.roadmapStep("A place to start").tap()
+    XCTAssertTrue(app.roadmapStepPage("A place to start"))
+    app.buttons["roadmap-step-more"].tap()
+    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
+    app.buttons["Attach a Roadmap"].tap()
+    XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-attach-paste"].tap()
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-attach-pasted"].waitForExistence(timeout: 60))
+    let fork = app.buttons["roadmap-attach-fork"]
+    XCTAssertTrue(fork.waitForHittable(timeout: 10) && fork.label == "Fork Roadmap")
+    fork.tap()
+    let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).firstMatch
+    XCTAssertTrue(copy.waitForHittable(timeout: 90), "the copy arrives by sync among the reader's roadmaps")
     copy.tap()
-    XCTAssertTrue(app.staticTexts["Forked"].exists || title(roadmap, in: app).exists)
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 60) || app.buttons["roadmap-group-upNext"].exists)
+    XCTAssertTrue(app.roadmapStepPage("A place to start"))
+    let attached = app.buttons["roadmap-step-roadmap"]
+    XCTAssertTrue(attached.waitForHittable(timeout: 10) && attached.label.hasPrefix(roadmap))
+    attached.tap()
+    XCTAssertTrue(title(roadmap, in: app).exists)
   }
 
   // Roadmap · iOS 09.4: a public roadmap's link on the stack's site, handed to the app on a phone never signed in, opens on
@@ -116,24 +125,5 @@ import XCTest
     XCTAssertEqual(page.found, ["E2E Plan", "Read the wind", "Leave the dock"], "the web app draws the roadmap signed out")
     XCTAssertFalse(page.failed)
     try stack.end(words: ["E2E Plan", "Read the wind"], events: ["roadmap_verb"])
-  }
-
-  // Roadmap on iOS §11: the gallery's read that the server answers 500 says the gallery cannot be reached, with Try Again,
-  // and reports once under the gallery's name with no address or title; Try Again reads it.
-  func testAGalleryTheServerFailsReportsUnderItsNameAndTryAgainReadsIt() throws {
-    let stack = try RoadmapStack(self)
-    try stack.plant("E2E Plan")
-    let app = stack.launch()
-    stack.title("E2E Plan", in: app).tap()
-    app.buttons["All Roadmaps…"].tap()
-    XCTAssertTrue(app.buttons["roadmap-gallery-open"].waitForExistence(timeout: 10))
-    try stack.fail("/v1/gallery")
-    app.buttons["roadmap-gallery-open"].tap()
-    let unreached = app.staticTexts["Can’t reach the gallery just now."]
-    XCTAssertTrue(unreached.waitForExistence(timeout: 30))
-    app.buttons["roadmap-gallery-try-again"].tap()
-    XCTAssertTrue(unreached.waitForNonExistence(timeout: 30))
-    let ended = try stack.end(words: ["E2E Plan"], events: ["roadmap_gallery"], reports: 1)
-    XCTAssertEqual(ended.reports, [RoadmapStack.Ended.Report(operation: "roadmap_gallery", kind: "http")])
   }
 }

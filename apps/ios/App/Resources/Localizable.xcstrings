@@ -10835,7 +10835,7 @@
       }
     },
     "%lld steps" : {
-      "comment" : "A gallery row: how many steps its roadmap holds\nHow many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute\nWhat Coach Read: a roadmap's steps, where the read kept no count of the done ones",
+      "comment" : "How many steps: beside Opens on a step's page, and Activity's row of the steps added within one minute\nWhat Coach Read: a roadmap's steps, where the read kept no count of the done ones",
       "localizations" : {
         "bn" : {
           "variations" : {
@@ -29110,52 +29110,6 @@
         }
       }
     },
-    "Can’t reach the gallery just now." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "এই মুহূর্তে গ্যালারিতে পৌঁছানো যাচ্ছে না।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Galerie ist gerade nicht erreichbar."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se puede acceder a la galería ahora."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de joindre la galerie pour l’instant."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Galeri tidak bisa dijangkau saat ini."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível acessar a galeria agora."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сейчас не удаётся открыть галерею."
-          }
-        }
-      }
-    },
     "Change" : {
       "comment" : "A button that changes the email address",
       "localizations" : {
@@ -40348,52 +40302,6 @@
         }
       }
     },
-    "Fork" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "কপি নিন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopieren"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dupliquer"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salin"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copiar"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скопировать"
-          }
-        }
-      }
-    },
     "Fork Roadmap" : {
       "localizations" : {
         "bn" : {
@@ -45428,52 +45336,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ссылки изменены · %@"
-          }
-        }
-      }
-    },
-    "Listed by you" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার তালিকাভুক্ত"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Von dir eingestellt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publicado por ti"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Publié par toi"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dicantumkan olehmu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Listada por você"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Опубликовано тобой"
           }
         }
       }
@@ -52532,52 +52394,6 @@
         }
       }
     },
-    "Nothing on the wall yet" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "দেয়ালে এখনো কিছু নেই"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch nichts an der Wand"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aún no hay nada en el muro"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien sur le mur pour l’instant"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Belum ada apa pun di dinding"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada no mural ainda"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "На стене пока пусто"
-          }
-        }
-      }
-    },
     "Nothing to restore" : {
       "localizations" : {
         "bn" : {
@@ -53682,52 +53498,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Открыть поддерево"
-          }
-        }
-      }
-    },
-    "Open Your Copy" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার কপি খুলুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deine Kopie öffnen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir tu copia"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrir ta copie"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buka salinanmu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abrir sua cópia"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Открыть свою копию"
           }
         }
       }
@@ -55806,52 +55576,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Посади цель как дерево шагов. Каждый завершённый шаг открывает следующий, и ты видишь, как оно растёт."
-          }
-        }
-      }
-    },
-    "Planted in Public" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "প্রকাশ্যে লাগানো"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffentlich gepflanzt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plantados en público"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plantés en public"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ditanam untuk publik"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plantadas em público"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Посажено публично"
           }
         }
       }

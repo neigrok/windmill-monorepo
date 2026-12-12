@@ -1,9 +1,8 @@
 import XCTest
 
-// The boards of Share, Export and the public gallery (Roadmap · iOS 09.1a to 09.3, 09.12a, 09.12b), each in Dark and
-// Daylight unless a board is drawn in Dark alone: the Share sheet over the open roadmap on the boards' accounts, before and
-// after its change reaches Windmill, the system's exporter, and Planted in Public under
-// All Roadmaps over the board's gallery.
+// The boards of Share and Export (Roadmap · iOS 09.1a to 09.3), each in Dark and Daylight unless a board is drawn in Dark
+// alone: the Share sheet over the open roadmap on the boards' accounts, before and after its change reaches Windmill, and
+// the system's exporter.
 final class RoadmapSharingCaptures: DesignCapture {
   // A board's roadmap with an item of its title menu chosen, once the roadmap's name stands in the bar and its Board is
   // read: Locked stands, or at the largest text, where Locked is below the fold, Up next.
@@ -27,14 +26,6 @@ final class RoadmapSharingCaptures: DesignCapture {
     XCTAssertTrue(toggle.waitForExistence(timeout: 10))
     if turned { toggle.switches.firstMatch.tap() }
     if let footer { XCTAssertTrue(app.staticTexts["roadmap-share-footer"].waitForLabel(footer, timeout: 30)) }
-    return app
-  }
-
-  // Planted in Public, from All Roadmaps, on the gallery's board.
-  func gallery(_ board: String, _ look: Look) -> XCUIApplication {
-    let app = titleMenu(of: board, named: "Spanish B1", item: "All Roadmaps…", look)
-    XCTAssertTrue(app.buttons["roadmap-gallery-open"].waitForExistence(timeout: 10))
-    app.buttons["roadmap-gallery-open"].tap()
     return app
   }
 
@@ -108,26 +99,5 @@ final class RoadmapSharingCaptures: DesignCapture {
   // 09.3: the system's exporter over the room, handed *Learn to sail*'s file.
   func testExport() {
     captureBoard("09.3-roadmap-export", settle: 3) { look in titleMenu(of: "roadmap-learn-to-sail", item: "Export", look) }
-  }
-
-  // 09.12a: Planted in Public, both pages read, *Room makeover* forked so it offers the copy.
-  func testGallery() {
-    captureBoard("09.12a-roadmap-gallery") { look in
-      let app = gallery("roadmap-gallery", look)
-      let makeover = app.cells.containing(.staticText, identifier: "Room makeover").firstMatch
-      XCTAssertTrue(makeover.waitForExistence(timeout: 30) && app.staticTexts["ML foundations"].waitForExistence(timeout: 30))
-      makeover.buttons["roadmap-gallery-fork"].tap()
-      XCTAssertTrue(makeover.buttons["roadmap-gallery-copy"].waitForExistence(timeout: 60))
-      return app
-    }
-  }
-
-  // 09.12b: a gallery that cannot be reached.
-  func testGalleryUnreachable() {
-    captureBoard("09.12b-roadmap-gallery-unreachable") { look in
-      let app = gallery("roadmap-gallery-unreachable", look)
-      XCTAssertTrue(app.buttons["roadmap-gallery-try-again"].waitForExistence(timeout: 30))
-      return app
-    }
   }
 }

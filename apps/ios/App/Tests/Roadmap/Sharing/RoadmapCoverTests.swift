@@ -42,8 +42,6 @@ import SyncTesting
       asked.append("fork \(tree) \(request)")
       return try copy.get()
     }
-
-    func gallery(after cursor: String?) async throws(SharingFailure) -> GalleryPage { throw .offline }
   }
 
   // `following`: the engine follows each scope a cover follows, as the app's does, which nothing pulls until it syncs.

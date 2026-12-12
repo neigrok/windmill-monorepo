@@ -280,11 +280,12 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(TelemetryPrivacy.properties(["act": "guide", "outcome": "ok"]) == ["act": .label("guide"), "outcome": .label("ok")])
   }
 
-  // Share, Export and the public gallery (Roadmap on iOS §11): each step by its kind, a fork by its mode, and nothing of a
-  // roadmap, its address, its file or a page of the gallery.
-  @Test func shareExportAndTheGalleryTellTheirStepsAndNothingOfARoadmap() {
-    let events = ["roadmap_verb", "roadmap_export", "roadmap_gallery", "fork_attempt", "fork_claim"]
+  // Share, Export and Fork (Roadmap on iOS §11): each step by its kind, a fork by its mode, and nothing of a roadmap, its
+  // address or its file. The public gallery is the web's alone, so the iPhone tells none of it.
+  @Test func shareExportAndForkTellTheirStepsAndNothingOfARoadmap() {
+    let events = ["roadmap_verb", "roadmap_export", "fork_attempt", "fork_claim"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
+    #expect(!TelemetryPrivacy.events.contains("roadmap_gallery"))
     for step in ["open", "link", "copy", "sign_in"] {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "url": "https://windmill.works/t/t_0000000000000001"]) ==
               ["verb": .label("share"), "step": .label(step)])
@@ -305,21 +306,18 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
         #expect(TelemetryPrivacy.properties(["outcome": outcome, "door": door]) == ["outcome": .label(outcome), "door": .label(door)])
       }
     }
-    for (step, outcome) in [("load", "available"), ("load", "empty"), ("page", "failed")] {
-      #expect(TelemetryPrivacy.properties(["step": step, "outcome": outcome, "cursor": "t_0000000000000005", "rows": "24"]) ==
-              ["step": .label(step), "outcome": .label(outcome)])
+    for mode in ["instant", "cover", "attach"] {
+      #expect(TelemetryPrivacy.properties(["mode": mode, "outcome": "signed_out", "tree": "t_0000000000000001"]) ==
+              ["mode": .label(mode), "outcome": .label("signed_out")])
     }
-    for mine in ["true", "false"] {
-      #expect(TelemetryPrivacy.properties(["step": "row", "mine": mine, "tree": "t_0000000000000001"]) == ["step": .label("row"), "mine": .label(mine)])
-    }
-    for step in ["open", "retry", "copy"] { #expect(TelemetryPrivacy.properties(["step": step]) == ["step": .label(step)]) }
-    #expect(TelemetryPrivacy.properties(["mode": "browse", "outcome": "signed_out"]) == ["mode": .label("browse"), "outcome": .label("signed_out")])
+    #expect(TelemetryPrivacy.properties(["mode": "browse", "step": "switch", "door": "gallery"]) == ["step": .label("switch")])
     #expect(TelemetryPrivacy.properties(["write": "visibility", "refusal": "notARoot"]) == ["write": .label("visibility"), "refusal": .label("notARoot")])
-    #expect(TelemetryPrivacy.properties(["step": "switch", "door": "gallery"]) == ["step": .label("switch"), "door": .label("gallery")])
-    for operation in ["roadmap_gallery", "roadmap_export"] {
-      #expect(TelemetryPrivacy.properties(["operation": operation, "failure_kind": "decode", "route": "/v1/gallery"]) ==
-              ["operation": .label(operation), "failure_kind": .label("decode"), "route": .label("/v1/gallery")])
+    for operation in ["roadmap_fork", "roadmap_export"] {
+      #expect(TelemetryPrivacy.properties(["operation": operation, "failure_kind": "decode", "route": "/v1/trees"]) ==
+              ["operation": .label(operation), "failure_kind": .label("decode"), "route": .label("/v1/trees")])
     }
+    #expect(TelemetryPrivacy.properties(["operation": "roadmap_gallery", "failure_kind": "http", "route": "/v1/gallery"]) ==
+            ["failure_kind": .label("http")])
   }
 
   @Test func theGraphTellsItsSwitchItsSelectionAndItsReportsAndNothingOfAStep() {

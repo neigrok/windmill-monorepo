@@ -243,6 +243,11 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
   elsewhere*.
 - **A shared link opens in a full-screen cover** with its own close button, on the Graph, so another
   person's roadmap never enters the room's own stack. The cover shows no guide.
+- **The public gallery is the web's alone.** The room shows a person's own roadmaps and the links shared
+  with them; All Roadmaps lists the person's own and nothing more. App Review asks an app that shows what
+  people publish to offer report and block, which no surface has, so the owner kept the first release to
+  these ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-16, 2026-12-12). Share's *Public link* still
+  makes a roadmap public, and it can appear in the web's gallery.
 - **Reset, Detach and Fork ask nothing**; each has *Undo* or is undone by an ordinary act. Only a delete
   asks.
 - **The Graph** is for looking and choosing: a tap selects, the foot's bar opens the step. Structure is
