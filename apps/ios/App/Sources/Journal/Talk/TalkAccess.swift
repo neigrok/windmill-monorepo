@@ -96,18 +96,27 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
 
   func failure(operation: String, kind: String) { failure(operation, kind: kind, properties: ["room": "journal"]) }
 
-  // One `journal_talk_refused`: the row, when it came, and the code that made it hold, bounded.
-  func refused(_ refusal: TalkRefusal, phase: TalkRefusal.Phase, code: String?) {
-    var properties = ["reason": refusal.reason, "phase": phase.rawValue]
+  // One `journal_talk_refused`: the row, when it came, the code that made it hold, bounded, and whether the press opened
+  // quick, its microphone open from the touch, or slow (D-7).
+  func refused(_ refusal: TalkRefusal, phase: TalkRefusal.Phase, code: String?, quick: Bool) {
+    var properties = ["reason": refusal.reason, "phase": phase.rawValue, "open": quick ? "quick" : "slow"]
     properties["code"] = code.map(TalkRefusal.label)
     event("journal_talk_refused", properties: properties)
   }
 }
 
-// The check a press of Talk runs before the microphone opens (§4): who is signed in, the connection, Windmill One from the
-// backend's `GET /v1/subscription` and the allowance from the AI service's `GET /v1/allowance`, read together, then the
-// microphone's permission, asked only once every other row has passed (R-10). It answers nil when a take may open, or
-// the first row that holds. Presses made while a check runs share it.
+// Where the phone keeps the last check's standing (D-7), one account's at a time: the app's, so nothing of Talk names a
+// store (INV-1), and the app forgets it with the account.
+@MainActor protocol TalkStandings {
+  func load() -> TalkAccess.Standing?
+  func keep(_ standing: TalkAccess.Standing)
+}
+
+// The check a press of Talk runs (§4): who is signed in, the connection, Windmill One from the backend's
+// `GET /v1/subscription` and the allowance from the AI service's `GET /v1/allowance`, read together, then the microphone's
+// permission, asked only once every other row has passed (R-10). It answers nil when a take may open, or the first row
+// that holds. Presses made while a check runs share it. What its reads found is kept on the phone, and decides whether the
+// next press opens quick (D-7).
 @MainActor final class TalkAccess {
   // Who is signed in as the shell knows it, and whether the server has refused that session (the app's paused state).
   nonisolated struct Session: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
@@ -217,6 +226,25 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     var customMirror: Mirror { Mirror(self, children: ["refusal": refusal.reason, "report": report != nil], displayStyle: .struct) }
   }
 
+  // The last read of §4 this phone made, for the account it was made for (D-7): whether it found Windmill One,
+  // `capabilities.transcription` true and the allowance not used. One account's at a time, so another account's press
+  // opens slow until its own read.
+  nonisolated struct Standing: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    let account: String
+    let opensQuick: Bool
+
+    init(account: String, opensQuick: Bool) { self.account = account; self.opensQuick = opensQuick }
+
+    init(account: String, _ subscription: Subscription?, _ allowance: Allowance?) {
+      let funded = allowance.map { $0.transcription && $0.code != "subject_exhausted" } ?? false
+      self.init(account: account, opensQuick: subscription?.windmillOne == true && funded)
+    }
+
+    var description: String { "TalkAccess.Standing(quick:\(opensQuick))" }
+    var debugDescription: String { description }
+    var customMirror: Mirror { Mirror(self, children: ["quick": opensQuick], displayStyle: .struct) }
+  }
+
   static let use = AiUse(name: "journal.talk", version: 1, label: "talk")
 
   let session: @MainActor () -> Session?
@@ -224,6 +252,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   let client: ServiceAiClient
   let microphone: any Microphone
   let telemetry: TalkTelemetry
+  // Where the last read's standing is kept on the phone.
+  let standings: any TalkStandings
   // The longest the allowance's read may take, its pass included; the subscription's read keeps a deadline of its own.
   let wait: Duration
   // The account the last check began under, none while signed out: a check under another tells the client its seat changed,
@@ -233,18 +263,29 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   // checks have begun, which names each.
   var running: (check: Int, task: Task<TalkRefusal?, any Error>, presses: Int)?
   var checks = 0
+  // Whether the system's question on the microphone is on screen, which takes the finger from a hold (D-6).
+  private(set) var asksForMicrophone = false
 
   init(session: @escaping @MainActor () -> Session?, subscription: any SubscriptionReading, client: ServiceAiClient,
-       microphone: any Microphone, telemetry: TalkTelemetry, wait: Duration = .seconds(10)) {
+       microphone: any Microphone, telemetry: TalkTelemetry, standings: any TalkStandings, wait: Duration = .seconds(10)) {
     self.session = session; self.subscription = subscription; self.client = client; self.microphone = microphone
-    self.telemetry = telemetry; self.wait = wait
+    self.telemetry = telemetry; self.standings = standings; self.wait = wait
     seen = session()?.account
   }
 
-  // A press of Talk: nil when a take may open, else the one reason it may not. A press made while another's check runs
-  // waits for that check's answer: one set of reads, one prompt, one event. Throws only when the press is cancelled, and
-  // then tells nothing; the check stops once no press waits on it.
-  func check() async throws -> TalkRefusal? {
+  // Whether a press now opens quick (D-7): signed in with a session the server takes, the microphone allowed already, the
+  // last read of §4 this phone made for this account found Windmill One with Talk funded and the allowance not used, and
+  // a connection. Any other press opens slow.
+  func opensQuick() -> Bool {
+    guard microphone.permission == .granted, client.connected, let standing = standings.load(), standing.opensQuick,
+          let session = session(), !session.paused else { return false }
+    return standing.account == session.account
+  }
+
+  // A press of Talk, quick or slow: nil when a take may open, else the one reason it may not. A press made while another's
+  // check runs waits for that check's answer: one set of reads, one prompt, one event, which names how the first press
+  // opened. Throws only when the press is cancelled, and then tells nothing; the check stops once no press waits on it.
+  func check(quick: Bool) async throws -> TalkRefusal? {
     try Task.checkCancellation()
     let check: Int, task: Task<TalkRefusal?, any Error>
     if let running {
@@ -255,7 +296,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       check = checks
       task = Task {
         defer { if running?.check == check { running = nil } }
-        return try await decide()
+        return try await decide(quick: quick)
       }
       running = (check, task, 1)
     }
@@ -278,8 +319,9 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     task.cancel()
   }
 
-  // The check itself: answers that the account or the seat made stale start it over once; a second time it is busy.
-  func decide() async throws -> TalkRefusal? {
+  // The check itself: answers that the account or the seat made stale start it over once; a second time it is busy. Reads
+  // that both answered for the account are kept as its standing.
+  func decide(quick: Bool) async throws -> TalkRefusal? {
     for _ in 0..<2 {
       try Task.checkCancellation()
       let session = session()
@@ -290,8 +332,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       // A pass kept from an earlier press states the plan the account held then, as before a purchase: each press reads
       // its allowance under a new one.
       client.forgetPass()
-      guard let session, !session.paused else { return refuse(Held(.signedOut)) }
-      guard client.connected else { return refuse(Held(.offline)) }
+      guard let session, !session.paused else { return refuse(Held(.signedOut), quick: quick) }
+      guard client.connected else { return refuse(Held(.offline), quick: quick) }
       let filed = telemetry.filed
       let seat = Agent.Seat(kind: .bound, key: session.account)
       async let subscription = readSubscription()
@@ -301,19 +343,22 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       if case .stale = subscriptionRead { continue }
       if case .stale = allowanceRead { continue }
       guard self.session() == session else { continue }
+      standings.keep(Standing(account: session.account, subscriptionRead.answer, allowanceRead.answer))
       if let held = held(subscriptionRead, allowanceRead) {
         if let report = held.report, report.filedUnder.allSatisfy({ telemetry.filed[$0] == filed[$0] }) {
           telemetry.failure("journal-talk-access", kind: report.kind, properties: report.properties)
         }
-        return refuse(held)
+        return refuse(held, quick: quick)
       }
       guard microphone.permission == .undetermined else { return nil }
+      asksForMicrophone = true
       let answer = await microphone.requestPermission()
+      asksForMicrophone = false
       try Task.checkCancellation()
       guard self.session() == session else { continue }
-      return answer == .granted ? nil : refuse(Held(.microphone))
+      return answer == .granted ? nil : refuse(Held(.microphone), quick: quick)
     }
-    return refuse(Held(.busy))
+    return refuse(Held(.busy), quick: quick)
   }
 
   // §4's rows over what both reads answered, in order, with the connection and the microphone's permission as they stand:
@@ -366,8 +411,8 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     }
   }
 
-  func refuse(_ held: Held) -> TalkRefusal {
-    telemetry.refused(held.refusal, phase: .before, code: held.code)
+  func refuse(_ held: Held, quick: Bool) -> TalkRefusal {
+    telemetry.refused(held.refusal, phase: .before, code: held.code, quick: quick)
     return held.refusal
   }
 }
@@ -377,8 +422,8 @@ extension TalkAccess {
   // only where the AI transport accepts it, on this Mac's own loopback address, or on `transport` where a played service
   // is given; its pass fetched with the session of the account signed in and no installation credential; and Windmill
   // One read from the backend.
-  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, microphone: any Microphone = SystemMicrophone(),
-                   transport: (any AiTransport)? = nil) throws -> TalkAccess {
+  static func make(runtime: AppRuntime, telemetry: any EventTelemetry, standings: any TalkStandings,
+                   microphone: any Microphone = SystemMicrophone(), transport: (any AiTransport)? = nil) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
     let transport = try transport ?? AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
     let engine = runtime.engine
@@ -386,6 +431,6 @@ extension TalkAccess {
                                  credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     return TalkAccess(session: { Session(runtime) }, subscription: SubscriptionREST(runtime: runtime, telemetry: talk), client: client,
-                      microphone: microphone, telemetry: talk)
+                      microphone: microphone, telemetry: talk, standings: standings)
   }
 }

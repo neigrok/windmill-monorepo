@@ -11,7 +11,7 @@ enum JournalEchoFixture {
     do {
       try await model.signIn(server.identity(email: "echo-fixture@example.com"))
       guard model.account != nil, !model.editorReadOnly else { throw JournalEchoFailure.unavailable }
-      model.preferences.set(true, forKey: "inkShown")
+      model.journal.markInkShown()
       model.openJournal()
       model.keepDismissed = true
       let today = model.journal.today

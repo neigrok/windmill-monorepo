@@ -81,8 +81,11 @@ function input(json) {
   if (name === undefined || others.length > 0) throw new ContractError('an input is an object of one key');
   const value = json[name];
   switch (name) {
-    case 'press': case 'end': case 'undo': case 'background': case 'microphoneTaken': case 'captureFailed': case 'recover': case 'unsaved':
+    case 'press': case 'listen': case 'end': case 'undo': case 'background': case 'microphoneTaken': case 'captureFailed': case 'recover': case 'unsaved':
       return { kind: name };
+    case 'checked':
+      if (typeof value !== 'boolean') throw new ContractError('a check passed or not');
+      return { kind: 'checked', passed: value };
     case 'clock': case 'zone': return { kind: 'clock' };
     case 'frames': return { kind: 'frames', energies: expand(value) };
     case 'heard': return { kind: 'heard', callId: text(value.callId), message: message(value.message) };
@@ -319,9 +322,10 @@ for (const file of stories) {
         out = { phase: stepped.phase, do: stepped.orders.map(orderForm), send: stepped.frames.map(frameForm),
           page: stepped.page === null ? null : { text: stepped.page.text, unsettled: stepped.page.unsettled.map(([from, to]) => [from, to]) },
           saved: store.page, mark: store.mark, wakeAt: stepped.wakeAt };
-        if (given.kind === 'press' && talk.take?.pressedAt !== pressedBefore) {
-          witness.opened(stepped.phase === 'connecting' ? integer(store.mark?.bytesBefore) : null, store);
-        }
+        // A press or a listen that began a take, and a quick open's check that opened its first door: the take finds the page as the step's saves left it.
+        const firstDoor = stepped.orders.some((order) => order.kind === 'open') && store.mark?.sessions?.length === 1;
+        const began = given.kind === 'press' || given.kind === 'listen' ? talk.take?.pressedAt !== pressedBefore : given.kind === 'checked' && firstDoor;
+        if (began) witness.opened(firstDoor ? integer(store.mark?.bytesBefore) : null, store);
         const told = witness.passage(stepped.page?.text ?? '', stepped.phase, store, talk.offersUndo);
         assert.ok(jcs(stepped.page?.passage ?? null) === jcs(told), `${place}: the passage's range differs`);
       }

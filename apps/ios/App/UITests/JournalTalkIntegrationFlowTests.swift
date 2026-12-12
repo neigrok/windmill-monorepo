@@ -141,11 +141,12 @@ import XCTest
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
-  // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): it started, then ended by `cause` with its bridges
-  // and no failed read of the page. Its length, turns and commits follow the clock, and the stack lets them be.
+  // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): a tap's take that opened slow, its account's first
+  // press, started, then ended by `cause` with its bridges and no failed read of the page. Its wait, length, turns and
+  // commits follow the clock, and the stack lets them be.
   func take(ended cause: String, _ properties: [String: Any] = [:]) -> [[String: Any]] {
-    [["name": "journal_talk_started"],
-     ["name": "journal_talk_ended", "cause": cause, "bridges": 0, "reads_failed": 0].merging(properties) { $1 }]
+    [["name": "journal_talk_started", "open": "slow"],
+     ["name": "journal_talk_ended", "pressed": "tap", "open": "slow", "cause": cause, "bridges": 0, "reads_failed": 0].merging(properties) { $1 }]
   }
 
   func testATakeEndsWithItsWordsOnThePage() throws {
@@ -167,7 +168,8 @@ import XCTest
   // The service cuts the take once a LIVE_SLICE of audio, a minute, has been heard under an allowance of one slice, so that
   // minute is waited for at the stack, which reads no screen, and the band then within the take's end.
   func testATakeTheAllowanceCutsKeepsItsWords() throws {
-    let refused: [String: Any] = ["name": "journal_talk_refused", "reason": "allowanceUsed", "code": "subject_exhausted", "phase": "before"]
+    let refused: [String: Any] = ["name": "journal_talk_refused", "reason": "allowanceUsed", "code": "subject_exhausted", "phase": "before",
+                                  "open": "slow"]
     let (control, app) = try begin(allowance: "short", events: take(ended: "service", ["code": "subject_exhausted"]) + [refused])
     talk(app)
     wait("The service ends the session", on: control, timeout: 120) { $0.sessions.count == 1 && $0.sessions[0].closed }
@@ -228,7 +230,7 @@ import XCTest
   // and a fresh launch pulls that page from the server. The ended take tells no end of its own.
   func testATakeTheAppWasEndedDuringIsRecoveredFromTheService() throws {
     let recovered: [String: Any] = ["name": "journal_talk_recovered", "cause": "recovered", "sessions": 1, "answered": 1, "gone": 0, "written": 1]
-    let (control, app) = try begin(events: [["name": "journal_talk_started"], recovered])
+    let (control, app) = try begin(events: [["name": "journal_talk_started", "open": "slow"], recovered])
     talk(app)
     wait("A turn settles and words of the next arrive", on: control) { state in
       state.sessions.first.map { !$0.settled.isEmpty && !$0.arriving.isEmpty } ?? false

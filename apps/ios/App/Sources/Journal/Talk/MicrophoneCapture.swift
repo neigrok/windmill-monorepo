@@ -158,6 +158,9 @@ protocol Foreground: AnyObject {
 
   var permission: MicrophonePermission { microphone.permission }
 
+  // Whether the last start opened the microphone and it has not stopped since.
+  var isOpen: Bool { take?.open == true }
+
   func requestPermission() async -> MicrophonePermission { await microphone.requestPermission() }
 
   // A capture still running when another starts ends as stopped by its owner.

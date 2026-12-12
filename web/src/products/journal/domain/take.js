@@ -43,9 +43,16 @@ export class PauseRule {
     return Math.floor(sum / PauseRule.samples);
   }
 
-  // Whether a commit follows this frame: the seventh in a row that is not speech, once ten speech frames have come since the last commit.
+  // §5.1: whether frames a quick open kept hold a speech frame, judged as a session's first frames would be.
+  /** @param {number[]} energies */
+  static holdsSpeech(energies) {
+    const rule = new PauseRule();
+    return energies.some((energy) => rule.speaks(energy));
+  }
+
+  // Takes one frame into the blocks, and answers whether it is speech: ten times the floor and SPEECH_MIN at least.
   /** @param {number} energy */
-  commits(energy) {
+  speaks(energy) {
     const floor = this.blocks.length === 0 ? 0 : Math.min(...this.blocks);
     this.block.push(energy);
     if (this.block.length === 10) {
@@ -53,7 +60,13 @@ export class PauseRule {
       this.block = [];
       if (this.blocks.length > 10) this.blocks.shift();
     }
-    if (energy >= 10 * floor && energy >= PauseRule.speechMin) {
+    return energy >= 10 * floor && energy >= PauseRule.speechMin;
+  }
+
+  // Whether a commit follows this frame: the seventh in a row that is not speech, once ten speech frames have come since the last commit.
+  /** @param {number} energy */
+  commits(energy) {
+    if (this.speaks(energy)) {
       this.speech += 1;
       this.quiet = 0;
     } else {
@@ -150,21 +163,29 @@ class Session {
   }
 }
 
-// A connection lost and the new session not yet started: its wait, a retry of a refused opening, the frames kept meanwhile, and an end owed.
+// A connection lost and the new session not yet started: its wait, and a retry of a refused opening.
 class Bridge {
-  /** @param {number} endsAt @param {{ number: number, energy: number }[]} kept @param {boolean} endOwed */
-  constructor(endsAt, kept, endOwed) {
+  /** @param {number} endsAt */
+  constructor(endsAt) {
     this.endsAt = endsAt;
     /** @type {number | null} */
     this.retryAt = null;
     /** @type {string | null} */
     this.refusal = null;
-    this.kept = kept;
-    this.endOwed = endOwed;
   }
 }
 
-// One use of Talk, from the press until it ends (§5.1 to §5.5).
+// Frames captured while no session can take them, a quick open's before its first `started` or a bridge's, and whether `end` follows them.
+class Kept {
+  constructor() {
+    /** @type {{ number: number, energy: number }[]} */
+    this.frames = [];
+    this.endOwed = false;
+  }
+}
+
+// One use of Talk, from the press until it ends (§5.1 to §5.5). A quick open (D-7) opens the microphone at the press and keeps
+// what it captures until §4's check has passed and its first session says `started`.
 export class Take {
   static takeMax = 600_000;
   static frame = 100;
@@ -176,14 +197,18 @@ export class Take {
   // How long before the phone's midnight a take's day ends, so that a save ordered at its last deadline commits inside the day when its wake is late.
   static dayMargin = 5_000;
 
-  // The press reads the page once; within END_WAIT of the day's end, or on a page with no room for the blank line and one byte, nothing opens and nothing is written.
-  /** @param {number} at @param {number} offsetSeconds @param {() => string} mint @param {Effects} effects */
-  constructor(at, offsetSeconds, mint, effects) {
+  // The press reads the page; refused by its day's end or the page's room, nothing opens and nothing is written. A slow open's door
+  // opens with its mark; a quick open's microphone opens and its door waits for §4's check.
+  /** @param {number} at @param {number} offsetSeconds @param {boolean} quick @param {() => string} mint @param {Effects} effects */
+  constructor(at, offsetSeconds, quick, mint, effects) {
     /** @type {TakePhase} */
     this.phase = 'connecting';
     // Frames captured while the microphone was open, numbered from 1.
     this.captured = 0;
     this.pressedAt = at;
+    // Opened quick (D-7): the microphone opened at the press, before §4's check.
+    this.quick = quick;
+    this.microphoneOpen = false;
     // When the microphone closed for good; null while it is open or before it opened.
     /** @type {number | null} */
     this.microphoneClosedAt = null;
@@ -191,13 +216,15 @@ export class Take {
     this.day = LocalDay.from(new Instant(at), offsetSeconds);
     this.offsetSeconds = offsetSeconds;
     // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
-    this.found = effects.held.page;
-    this.before = effects.held.text;
+    /** @type {PageDocument | null} */
+    this.found = null;
+    this.before = '';
     /** @type {Session[]} */
     this.sessions = [];
     this.reading = new Reading();
     /** @type {Bridge | null} */
     this.bridge = null;
+    this.kept = new Kept();
     /** @type {number | null} */
     this.endSentAt = null;
     /** @type {EndCause | null} */
@@ -213,21 +240,56 @@ export class Take {
     /** @type {TakeUndo | null} */
     this.offer = null;
     // The page's text as the take last saved it, or found it before any save.
-    this.written = this.before;
+    this.written = '';
     // The page's text as the take last wrote it, shown once it has ended.
-    this.shownAfter = this.before;
-    const head = new Passage(this.before).head;
-    if (at >= this.dayEndsAt - Take.endWait) {
-      this.stop('dayEnd');
-      return;
+    this.shownAfter = '';
+    this.reads(effects.held);
+    const refusal = this.refusal(at);
+    if (refusal !== null) {
+      this.stop(refusal);
+    } else if (quick) {
+      this.openMicrophone(effects);
+    } else {
+      this.open(at, mint, effects);
+      effects.save(new SaveSpoken({ day: this.day, body: null, mark: this.mark }));
     }
-    if (head !== '' && utf8(head).length + 3 > PAGE_MAX_BYTES) {
-      this.stop('pageFull');
-      return;
-    }
+  }
+
+  // §4's check of a quick open. Passed, the take reads the page only now, as a slow press does, writes its mark and opens its door;
+  // refused, or with its day's end near or no room on the page, it drops what it kept.
+  /** @param {boolean} passed @param {number} at @param {() => string} mint @param {Effects} effects */
+  checked(passed, at, mint, effects) {
+    if (!passed) return this.drop(at, 'refused', effects);
+    this.reads(effects.held);
+    const refusal = this.refusal(at);
+    if (refusal !== null) return this.drop(at, refusal, effects);
     this.open(at, mint, effects);
     effects.save(new SaveSpoken({ day: this.day, body: null, mark: this.mark }));
   }
+
+  // The page the take is written after, read at its press and again while no save of its own has written the page.
+  /** @param {import('./talkWriting.js').HeldPage} held */
+  reads(held) {
+    this.found = held.page;
+    this.before = held.text;
+    this.written = this.before;
+    this.shownAfter = this.before;
+  }
+
+  // A press's own refusals: within END_WAIT of its day's end, or on a page with no room for the blank line and one byte.
+  /** @param {number} at @returns {EndCause | null} */
+  refusal(at) {
+    if (at >= this.dayEndsAt - Take.endWait) return 'dayEnd';
+    const head = new Passage(this.before).head;
+    if (head !== '' && utf8(head).length + 3 > PAGE_MAX_BYTES) return 'pageFull';
+    return null;
+  }
+
+  // A quick open that §4's check has not answered.
+  get awaitsCheck() { return this.quick && this.sessions.length === 0 && this.phase !== 'ended'; }
+
+  // Whether its first session has said `started`: until then nothing it captured has reached the service.
+  get hasStarted() { return this.sessions[0]?.started ?? false; }
 
   // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before its day's end where that comes first.
   get mustEndBy() { return Math.min(this.pressedAt + Take.takeMax, this.dayEndsAt - Take.endWait); }
@@ -249,8 +311,6 @@ export class Take {
     };
   }
 
-  get microphoneOpen() { return this.phase === 'listening' || this.phase === 'bridging'; }
-
   get current() {
     const session = this.sessions.at(-1);
     if (session === undefined) throw new RangeError('a take with no session has no current one');
@@ -271,8 +331,11 @@ export class Take {
       sessions: this.sessions.map((session) => ({ callId: session.callId, bytesSaved: utf8(session.saved).length, heardAt: session.heardAt })) });
   }
 
-  // Once it has ended, or the page is full, it shows a page, whose passage it lights only while that page is its own as it last saved it.
-  get shown() {
+  // A quick open that has opened no session shows the page as held. Once it has ended, or the page is full, a take shows a page,
+  // whose passage it lights only while that page is its own as it last saved it.
+  /** @param {import('./talkWriting.js').HeldPage} held */
+  shown(held) {
+    if (this.quick && this.sessions.length === 0) return new ShownPage(held.text);
     const passage = new Passage(this.before, this.sessions.map((session) => session.shownWords));
     if (this.phase !== 'ended' && !this.full) return passage.shown;
     return new ShownPage(this.shownAfter, [], this.shownAfter === this.written ? passage.range(this.shownAfter) : null);
@@ -282,7 +345,8 @@ export class Take {
     if (this.phase === 'ended') return [];
     const due = this.reading.deadlines(this.sessions.map((session) => session.callId));
     if (this.phase !== 'ending') due.push(new Deadline(this.dayEndsAt - Take.endWait, 'dayEnd'), new Deadline(this.pressedAt + Take.takeMax, 'limit'));
-    if (this.phase === 'connecting') due.push(new Deadline(this.pressedAt + Take.openWait, 'openWait'));
+    // A quick open waits BRIDGE_WAIT, no more audio than the service reads ahead of `started` (LIVE_BURST).
+    if (!this.hasStarted) due.push(new Deadline(this.pressedAt + (this.quick ? Take.bridgeWait : Take.openWait), 'openWait'));
     if (this.bridge !== null) due.push(new Deadline(this.bridge.endsAt, 'bridgeWait'));
     if (this.bridge?.retryAt != null) due.push(new Deadline(this.bridge.retryAt, 'retry'));
     if (this.endSentAt !== null) due.push(new Deadline(Math.min(this.endSentAt + Take.endWait, this.dayEndsAt), 'endWait'));
@@ -301,6 +365,36 @@ export class Take {
   open(at, mint, effects) {
     this.sessions.push(new Session(mint(), at));
     effects.orders.push({ kind: 'open', callId: this.current.callId });
+  }
+
+  /** @param {Effects} effects */
+  openMicrophone(effects) {
+    effects.orders.push({ kind: 'microphone', state: 'open' });
+    this.microphoneOpen = true;
+  }
+
+  /** @param {number} at @param {Effects} effects */
+  closeMicrophone(at, effects) {
+    if (!this.microphoneOpen) return;
+    effects.orders.push({ kind: 'microphone', state: 'closed' });
+    this.microphoneOpen = false;
+    this.microphoneClosedAt = at;
+  }
+
+  // A take that ends before its first `started` recorded nothing that reaches the page: the microphone closes, what it kept is
+  // dropped unsent, an opening door closes and the mark it wrote is cleared. An end the person owed after the speech kept
+  // is lost with it, so the drop speaks for the take.
+  /** @param {number} at @param {EndCause} cause @param {Effects} effects @param {string | null} [code] */
+  drop(at, cause, effects, code = null) {
+    this.closeMicrophone(at, effects);
+    if (this.kept.endOwed) this.cause = null;
+    this.kept = new Kept();
+    if (this.sessions.length > 0) {
+      this.closeDoor(effects);
+      this.current.door = false;
+      effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
+    }
+    this.stop(cause, code);
   }
 
   /** @param {EndCause} cause @param {string | null} [code] */
@@ -344,7 +438,7 @@ export class Take {
     if (!this.microphoneOpen) return;
     this.captured += 1;
     if (this.phase === 'listening') return this.send(this.captured, energy, effects);
-    this.bridge?.kept.push({ number: this.captured, energy });
+    this.kept.frames.push({ number: this.captured, energy });
   }
 
   /** @param {number} number @param {number} energy @param {Effects} effects */
@@ -373,19 +467,21 @@ export class Take {
     }
   }
 
+  // A slow open's microphone opens at its first `started`; a quick open's, and a bridge's, send what they kept, then `end` where one is owed.
   /** @param {number} at @param {Effects} effects */
   started(at, effects) {
     if (this.current.started) return this.defect(at, effects);
     this.current.started = true;
-    const held = this.bridge;
     this.bridge = null;
-    if (this.sessions.length === 1) {
-      effects.orders.push({ kind: 'microphone', state: 'open' });
+    if (this.sessions.length === 1 && !this.quick) {
+      this.openMicrophone(effects);
       this.phase = 'listening';
       return;
     }
-    for (const frame of held?.kept ?? []) this.send(frame.number, frame.energy, effects);
-    if (held?.endOwed) return this.sendEnd(at, effects);
+    const held = this.kept;
+    this.kept = new Kept();
+    for (const frame of held.frames) this.send(frame.number, frame.energy, effects);
+    if (held.endOwed) return this.sendEnd(at, effects);
     this.phase = 'listening';
   }
 
@@ -434,13 +530,10 @@ export class Take {
     this.bridge.retryAt = at + Take.bridgeRetry;
   }
 
-  // A first session refused clears the mark, since nothing was recorded; a bridge's ends the take with its words.
+  // A first session refused is dropped, since nothing was recorded; a bridge's ends the take with its words.
   /** @param {string | null} code @param {number} at @param {Effects} effects */
   giveUp(code, at, effects) {
-    if (this.sessions.length <= 1) {
-      effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
-      return this.stop('refused', code);
-    }
+    if (this.sessions.length <= 1) return this.drop(at, 'refused', effects, code);
     this.current.answered = true;
     this.because('bridge', code);
     this.finish(at, effects);
@@ -460,14 +553,11 @@ export class Take {
     this.defect(at, effects);
   }
 
-  // A defect closes the connection; before `started` it clears the mark, after it the words shown are saved and the mark stays.
+  // A defect closes the connection; before `started` the take is dropped, after it the words shown are saved and the mark stays.
   /** @param {number} at @param {Effects} effects */
   defect(at, effects) {
+    if (!this.hasStarted) return this.drop(at, 'defect', effects);
     effects.orders.push({ kind: 'close', callId: this.current.callId });
-    if (this.phase === 'connecting') {
-      effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
-      return this.stop('defect');
-    }
     this.current.lost = true;
     this.because('defect');
     this.finish(at, effects);
@@ -478,10 +568,7 @@ export class Take {
     if (!this.hears(callId)) return;
     this.current.lost = true;
     this.current.door = false;
-    if (this.phase === 'connecting') {
-      effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
-      return this.stop('refused');
-    }
+    if (!this.hasStarted) return this.drop(at, 'refused', effects);
     if (this.endSentAt !== null) return this.finish(at, effects);
     this.bridgeAfterLoss(at, mint, effects);
   }
@@ -515,27 +602,24 @@ export class Take {
     }
     this.bridges += 1;
     this.open(at, mint, effects);
-    this.bridge = new Bridge(this.bridge?.endsAt ?? at + Take.bridgeWait, this.bridge?.kept ?? [], this.bridge?.endOwed ?? false);
+    this.bridge = new Bridge(this.bridge?.endsAt ?? at + Take.bridgeWait);
     if (this.phase === 'listening') this.phase = 'bridging';
     return true;
   }
 
-  // An end: the microphone closes and `end` is sent, after the kept frames where a bridge is under way; before `started` the connection closes and the mark clears.
+  // An end: the microphone closes and `end` is sent, after what was kept where a bridge or a quick open waits for `started`. Before
+  // the first `started` a take is dropped unless it kept speech; leaving the foreground drops what it kept (INV-3, R-8).
   /** @param {number} at @param {EndCause} cause @param {Effects} effects */
   end(at, cause, effects) {
     if (cause === 'background' && this.bridge !== null) return this.leaveBridge(at, effects);
+    if (cause === 'background' && !this.hasStarted && this.phase !== 'ended') return this.drop(at, cause, effects);
     if (this.phase === 'ending' || this.phase === 'ended') return;
-    if (this.phase === 'connecting') {
-      effects.orders.push({ kind: 'close', callId: this.current.callId });
-      effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
-      return this.stop(cause);
-    }
+    if (this.phase === 'connecting' && !PauseRule.holdsSpeech(this.kept.frames.map((frame) => frame.energy))) return this.drop(at, cause, effects);
     this.because(cause);
-    effects.orders.push({ kind: 'microphone', state: 'closed' });
-    this.microphoneClosedAt = at;
+    this.closeMicrophone(at, effects);
     this.phase = 'ending';
-    if (this.bridge !== null) {
-      this.bridge.endOwed = true;
+    if (this.bridge !== null || !this.hasStarted) {
+      this.kept.endOwed = true;
       return;
     }
     this.sendEnd(at, effects);
@@ -560,13 +644,11 @@ export class Take {
   // The take ends: every word shown is saved as it arrived, the mark clears once all have answered or stays for the recovery, and its Undo is offered.
   /** @param {number} at @param {Effects} effects */
   finish(at, effects) {
-    if (this.microphoneOpen) {
-      effects.orders.push({ kind: 'microphone', state: 'closed' });
-      this.microphoneClosedAt = at;
-    }
+    this.closeMicrophone(at, effects);
     for (const session of this.sessions) session.arrived = true;
     this.phase = 'ended';
     this.bridge = null;
+    this.kept = new Kept();
     this.endSentAt = null;
     this.reading = new Reading();
     const unanswered = this.sessions.some((session) => !session.answered);
@@ -610,10 +692,7 @@ export class Take {
         this.current.door = true;
         effects.orders.push({ kind: 'open', callId: this.current.callId });
         return;
-      case 'openWait':
-        this.closeDoor(effects);
-        effects.save(new SaveSpoken({ day: this.day, body: null, mark: null }));
-        return this.stop('refused');
+      case 'openWait': return this.drop(deadline.at, 'refused', effects);
       case 'bridgeWait':
         this.closeDoor(effects);
         this.current.answered = true;
@@ -636,16 +715,15 @@ export class Take {
   /** @param {number} at @param {LocalDay} today @param {string} page @param {Effects} effects */
   leaveDay(at, today, page, effects) {
     if (this.phase === 'ended') return;
+    if (this.sessions.length === 0) return this.drop(at, 'dayEnd', effects);
     this.because('dayEnd');
-    if (this.microphoneOpen) {
-      effects.orders.push({ kind: 'microphone', state: 'closed' });
-      this.microphoneClosedAt = at;
-    }
+    this.closeMicrophone(at, effects);
     if (this.phase === 'listening') effects.sent.push({ kind: 'end' });
     this.closeDoor(effects);
     for (const session of this.sessions) session.arrived = true;
     this.phase = 'ended';
     this.bridge = null;
+    this.kept = new Kept();
     this.endSentAt = null;
     this.reading = new Reading();
     effects.save(new SaveSpoken({ day: today, body: null, mark: null }));
@@ -674,11 +752,7 @@ export class Take {
       this.pageSaved = stash.pageSaved;
     }
     // A take that has saved no page of its own reads its head again from the page the store holds, as at its press.
-    if (!this.pageSaved) {
-      this.found = held.page;
-      this.before = held.text;
-      this.written = this.before;
-    }
+    if (!this.pageSaved) this.reads(held);
     if (stash !== null && this.phase === 'ended') this.offer = this.undo;
     this.shownAfter = held.text;
   }

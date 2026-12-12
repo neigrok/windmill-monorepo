@@ -227,7 +227,7 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
   let textView: JournalTextView
   let appendArea = UIView()
   let appendTap = UITapGestureRecognizer()
-  // A take's passage lit while its Undo stands (03.18P): one block of journal/lamp-soft behind its lines, the page's width
+  // A take's passage lit while its Undo stands (03T.17): one block of journal/lamp-soft behind its lines, the page's width
   // and a little more.
   let passageBlock = UIView()
   var litPassage: NSRange? { didSet { setNeedsLayout() } }

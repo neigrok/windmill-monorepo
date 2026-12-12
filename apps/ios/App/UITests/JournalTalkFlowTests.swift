@@ -44,13 +44,16 @@ import XCTest
   }
 
   // The `finishing` board holds the take's end twelve seconds, so the screen is read while the take ends and not after.
-  // The Talk line is its icon alone, no wider than a target, and its state is VoiceOver's label (R-19).
+  // The Talk line is a capsule in the bar's row, opening from its leading edge up to Stop, and its state is VoiceOver's
+  // label, never drawn (R-19).
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
     let app = launch("finishing")
     let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
     listening(app)
     XCTAssertEqual(line.label, "Listening")
-    XCTAssertLessThanOrEqual(line.frame.width, 44, "The Talk line draws no word beside its icon")
+    let stop = app.buttons["talk-stop"].frame
+    XCTAssertTrue(abs(line.frame.midY - stop.midY) < 4 && line.frame.maxX <= stop.minX && line.frame.width > 2 * stop.width,
+                  "The Talk line stands in the bar's row before Stop: \(line.frame) beside \(stop)")
     XCTAssertFalse(app.buttons["write-today"].exists, "The capsule holds Stop alone while the page takes no typing")
     XCTAssertEqual(app.buttons["talk-stop"].label, "Stop")
     editor.tap()
@@ -58,7 +61,7 @@ import XCTest
 
     app.buttons["talk-stop"].tap()
     XCTAssertTrue(line.waitForLabel("Finishing…", timeout: 5), line.label)
-    XCTAssertLessThanOrEqual(line.frame.width, 44, "The Talk line draws no word beside its spinner")
+    XCTAssertLessThanOrEqual(line.frame.maxX, app.buttons["talk"].frame.minX, "The Talk line stays in the bar's row before Talk and Write")
     XCTAssertTrue(app.buttons["write-today"].exists && !app.buttons["write-today"].isEnabled, "Talk and Write wait, disabled, while the take ends")
     XCTAssertTrue(editor.value as? String == Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
@@ -79,6 +82,22 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "journal-talk-finishing", "-restore-board"]
     app.launch()
     XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.taken + " Home by six.", timeout: 30), "The typed words and the take's are saved together")
+  }
+
+  // A hold slid up past the lock runs hands-free once the finger lifts, Stop in Talk's place (D-6); once it has ended, the
+  // next touch of Talk is a press of its own, no finger of the lock left holding it.
+  func testAHoldLockedRunsUntilStopAndTheNextTouchPresses() {
+    let app = launch("words")
+    let talk = app.buttons["talk"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+    talk.press(forDuration: 0.8, thenDragTo: talk.withOffset(CGVector(dx: 0, dy: -120)))
+    XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "The locked take runs on once the finger lifts")
+    XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15),
+                  "The page holds \((app.textViews["journal-editor"].value as? String)?.count ?? 0) characters")
+    app.buttons["talk-stop"].tap()
+    XCTAssertTrue(band(app).waitForExistence(timeout: 20))
+    XCTAssertTrue(app.buttons["talk"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
+    app.buttons["talk"].tap()
+    XCTAssertTrue(app.buttons["talk-stop"].waitForExistence(timeout: 10), "One tap presses Talk again")
   }
 
   // The app ended while a take listens: launched again, the page holds the words saved as they arrived, and once the

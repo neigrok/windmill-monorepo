@@ -1,9 +1,7 @@
 # Talk — iOS Journal
 
-Status: ✅ Ready for dev, approved by the owner on 2026-12-12: the take's state beside the thumb with no state
-word, a tap, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22). Not built
-yet: the iPhone runs the design of 2026-12-05, which 03.11P–03.19P draw in
-[03 · Windmill One — Talk and Echoes](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=259-1850).
+Status: approved by the owner on 2026-12-12, and the iPhone runs it: the take's state beside the thumb with no state
+word, a tap, a hold and a lock, and the microphone opening at the press (Journal Talk R-19, R-21, R-22).
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
 file holds what a person sees on the iPhone and every word Talk says there.
 
@@ -73,6 +71,10 @@ A press begins when the finger touches Talk (R-21).
   in the lamp with one haptic, the pill drops into the bar as Stop, and the finger can lift: the take
   is then a tapped take. Only upward travel counts. There is no slide to cancel, since Undo takes a
   take's words back.
+- **A touch the system takes** ends the take as a lift would: a hold whose microphone is open stops,
+  one still being checked ends silently, and a press found signed out opens sign-in. The system's
+  question on the microphone is the one exception: the hold it interrupts goes on as a tapped take,
+  hands-free until Stop.
 - **Without the gesture.** VoiceOver's double tap, Switch Control, Voice Control and a keyboard start
   a take as a tap does and are offered no lock. At accessibility text sizes the bar's long press is
   the Large Content Viewer's, so Talk takes a tap only (03T.42, 03T.43).

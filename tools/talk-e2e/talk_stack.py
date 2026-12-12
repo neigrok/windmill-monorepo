@@ -38,9 +38,9 @@ SYLLABLES = ("zor", "vex", "plim", "quan", "dle", "thra", "miv", "oks", "pel", "
 # not the app's own: the network stack names each request's URL, a callId in its path; XCTest's agent describes the screen.
 FRAMEWORKS = {("com.apple.network", "callId"), ("com.apple.CFNetwork", "callId"), ("com.apple.dt.xctest", "word")}
 # What an event may carry that its case does not name: the labels the app's telemetry puts on every event, and those of a
-# take's end that follow the clock, its length's bucket, its turns and its commits.
+# take that follow the clock, its start's wait and its end's length bucket, turns and commits.
 METADATA = {"platform", "version", "build", "release", "environment"}
-CLOCK = {"seconds", "turns", "commits"}
+CLOCK = {"wait", "seconds", "turns", "commits"}
 LOG_LINE = re.compile(rb"^\d{4}-\d\d-\d\d \S+ +\S+ +Windmill\[[^\]]+\] (?:\[([^\]:]+):([^\]]*)\])?")
 
 

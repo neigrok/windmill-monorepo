@@ -129,14 +129,14 @@ extension Contract {
     microphone.permission = permission
     let reader = SubscriptionREST(runtime: runtime, telemetry: talk, session: URLSession(configuration: configuration), deadline: deadline)
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, subscription: reader, client: client, microphone: microphone,
-                            telemetry: talk, wait: wait)
+                            telemetry: talk, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), wait: wait)
     return Rig(access: access, runtime: runtime, server: server, network: network, door: door, microphone: microphone,
                telemetry: telemetry, host: host)
   }
 
   // A press, and what it came to; whatever it told passes the app's privacy filter whole.
   func press(_ rig: Rig) async throws -> Outcome {
-    let answer = try await rig.access.check()
+    let answer = try await rig.access.check(quick: false)
     let outcome = Outcome(answer: answer, reads: PlayedSubscriptionRoute.requests(on: rig.host).count, ai: rig.door.paths,
                           asked: rig.microphone.asked, telemetry: rig.telemetry.all)
     #expect(TelemetryLog.admitted(outcome.telemetry))
@@ -144,7 +144,7 @@ extension Contract {
   }
 
   func refused(_ reason: String, code: String? = nil) -> TelemetryLog.Entry {
-    var properties = ["reason": reason, "phase": "before"]
+    var properties = ["reason": reason, "phase": "before", "open": "slow"]
     properties["code"] = code
     return .event("journal_talk_refused", properties)
   }
@@ -233,7 +233,7 @@ extension Contract {
     #expect(try await press(rig) == Outcome(answer: nil))
     #expect(rig.door.cancels == 0)
     try await signOut(rig)
-    #expect(try await rig.access.check() == .signedOut)
+    #expect(try await rig.access.check(quick: false) == .signedOut)
     #expect(rig.door.cancels == 1)
     try await signIn(rig, as: "other-talk-access@example.com")
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read, telemetry: [refused("signedOut")]))
@@ -244,7 +244,7 @@ extension Contract {
 
   @Test func bothReadsAreInFlightTogether() async throws {
     let rig = try await rig(.held, try Contract.allowance("one_subscription"))
-    let pressed = Task { try await rig.access.check() }
+    let pressed = Task { try await rig.access.check(quick: false) }
     let held = try await PlayedSubscriptionRoute.holding(on: rig.host)
     for _ in 0..<400 where rig.door.requests.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
     #expect(rig.door.paths == Self.read)
@@ -334,9 +334,9 @@ extension Contract {
     let rig = try await rig(try none(), try Contract.allowance("free"))
     rig.door.passes = [PlayedAiDoor.pass("plan-none"), PlayedAiDoor.pass("plan-one")]
     rig.door.allowanceByPass = ["Bearer plan-none": try Contract.allowance("free"), "Bearer plan-one": try Contract.allowance("one_subscription")]
-    #expect(try await rig.access.check() == .noWindmillOne)
+    #expect(try await rig.access.check(quick: false) == .noWindmillOne)
     PlayedSubscriptionRoute.play(try active(), on: rig.host)
-    #expect(try await rig.access.check() == nil)
+    #expect(try await rig.access.check(quick: false) == nil)
     #expect(rig.door.paths == Self.read + Self.read)
   }
 
@@ -548,11 +548,47 @@ extension Contract {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined)
     rig.microphone.answer = .refused
     rig.microphone.prompt = { try? await Task.sleep(for: .seconds(30)) }
-    let pressed = Task { try await rig.access.check() }
+    let pressed = Task { try await rig.access.check(quick: false) }
     for _ in 0..<400 where rig.microphone.asked == 0 { try await Task.sleep(for: .milliseconds(5)) }
     pressed.cancel()
     await #expect(throws: CancellationError.self) { try await pressed.value }
     #expect(rig.telemetry.all.isEmpty && rig.microphone.asked == 1)
+  }
+
+  // MARK: - The standing kept for the next press (D-7)
+
+  // A check whose reads both answered keeps what they found for its account: Windmill One with Talk funded opens the next
+  // press quick, while the microphone stays allowed and the phone has a connection; another account's press opens slow.
+  @Test func aCheckThatFoundTalkFundedOpensTheNextPressQuick() async throws {
+    let rig = try await rig(try active(), try Contract.allowance("one_subscription"))
+    #expect(!rig.access.opensQuick(), "a first press opens slow")
+    #expect(try await press(rig) == Outcome(answer: nil))
+    #expect(rig.access.opensQuick())
+    let account = try #require(TalkAccess.Session(rig.runtime)).account
+    #expect(rig.access.standings.load() == TalkAccess.Standing(account: account, opensQuick: true))
+    rig.microphone.permission = .refused
+    #expect(!rig.access.opensQuick(), "the microphone no longer allowed")
+    rig.microphone.permission = .granted
+    try await goOffline(rig)
+    #expect(!rig.access.opensQuick(), "no connection")
+    rig.network.set(online: true)
+    for _ in 0..<200 where !rig.runtime.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(rig.access.opensQuick())
+    try await signOut(rig)
+    try await signIn(rig, as: "another-talk-access@example.com")
+    #expect(!rig.access.opensQuick(), "another account")
+  }
+
+  // A check whose reads found no Windmill One, no funded period or the allowance used keeps that, and the next press opens
+  // slow; another request running leaves the allowance unused.
+  @Test(arguments: [("none", "ok", false), ("active", "unfunded", false), ("active", "subject_exhausted", false),
+                    ("active", "concurrency_exhausted", true)])
+  func aCheckKeepsWhatItsReadsFound(_ subscription: String, _ allowance: String, _ quick: Bool) async throws {
+    let rig = try await rig(subscription == "none" ? try none() : try active(),
+                            allowance == "unfunded" ? try Contract.allowance("one_without_grant") : try funded(code: allowance))
+    rig.access.standings.keep(TalkAccess.Standing(account: try #require(TalkAccess.Session(rig.runtime)).account, opensQuick: !quick))
+    _ = try await rig.access.check(quick: false)
+    #expect(rig.access.opensQuick() == quick)
   }
 
   // MARK: - Presses at once (R5)
@@ -560,8 +596,8 @@ extension Contract {
   @Test func twoPressesAtOnceShareOneCheck() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined)
     rig.microphone.prompt = { try? await Task.sleep(for: .milliseconds(50)) }
-    async let one = rig.access.check()
-    async let two = rig.access.check()
+    async let one = rig.access.check(quick: false)
+    async let two = rig.access.check(quick: false)
     #expect(try await [one, two] == [nil, nil])
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read, asked: 1))
   }
@@ -569,9 +605,9 @@ extension Contract {
   @Test func twoPressesRefusedAtOnceTellOneEvent() async throws {
     let rig = try await rig(.held, try Contract.allowance("free"))
     PlayedSubscriptionRoute.play(.held, try none(), on: rig.host)
-    let one = Task { try await rig.access.check() }
+    let one = Task { try await rig.access.check(quick: false) }
     let held = try await PlayedSubscriptionRoute.holding(on: rig.host)
-    let two = Task { try await rig.access.check() }
+    let two = Task { try await rig.access.check(quick: false) }
     for _ in 0..<400 where rig.access.running?.presses != 2 { try await Task.sleep(for: .milliseconds(5)) }
     held.answer(200, try Contract.subscription("never_subscribed_line_closed"))
     #expect(try await [one.value, two.value] == [.noWindmillOne, .noWindmillOne])
@@ -582,7 +618,7 @@ extension Contract {
   // cancellation lands after the check it waited on has given its answer.
   @Test func aPressLeavingACheckThatHasEndedChangesNothingForTheNext() async throws {
     let rig = try await rig(.held, try Contract.allowance("one_subscription"))
-    let pressed = Task { try await rig.access.check() }
+    let pressed = Task { try await rig.access.check(quick: false) }
     let held = try await PlayedSubscriptionRoute.holding(on: rig.host)
     let running = try #require(rig.access.running)
     let ended = Task<TalkRefusal?, any Error> { nil }
@@ -594,9 +630,9 @@ extension Contract {
 
   @Test func aPressCancelledWhileAnotherWaitsLeavesTheCheckRunningForIt() async throws {
     let rig = try await rig(.held, try Contract.allowance("one_subscription"))
-    let one = Task { try await rig.access.check() }
+    let one = Task { try await rig.access.check(quick: false) }
     let held = try await PlayedSubscriptionRoute.holding(on: rig.host)
-    let two = Task { try await rig.access.check() }
+    let two = Task { try await rig.access.check(quick: false) }
     for _ in 0..<400 where rig.access.running?.presses != 2 { try await Task.sleep(for: .milliseconds(5)) }
     one.cancel()
     for _ in 0..<400 where rig.access.running?.presses != 1 { try await Task.sleep(for: .milliseconds(5)) }
@@ -684,7 +720,7 @@ extension Contract {
     if state == "offline" { try await goOffline(rig) }
     let pressed = Task {
       withUnsafeCurrentTask { $0?.cancel() }
-      return try await rig.access.check()
+      return try await rig.access.check(quick: false)
     }
     await #expect(throws: CancellationError.self) { try await pressed.value }
     #expect(rig.telemetry.all.isEmpty && rig.door.requests.isEmpty && rig.access.running == nil)
@@ -692,7 +728,7 @@ extension Contract {
 
   @Test func aCancelledPressThrowsAndTellsNothing() async throws {
     let rig = try await rig(try active(), .held, wait: .seconds(30))
-    let pressed = Task { try await rig.access.check() }
+    let pressed = Task { try await rig.access.check(quick: false) }
     for _ in 0..<400 where rig.door.requests.count < 2 { try await Task.sleep(for: .milliseconds(5)) }
     pressed.cancel()
     await #expect(throws: CancellationError.self) { try await pressed.value }
@@ -704,11 +740,11 @@ extension Contract {
   @Test func theAppsTalkReadsTheShellsSessionAndConnection() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), signedIn: false)
     let telemetry = TelemetryLog()
-    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, microphone: rig.microphone)
-    #expect(try await access.check() == .signedOut)
+    let access = try TalkAccess.make(runtime: rig.runtime, telemetry: telemetry, standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)
+    #expect(try await access.check(quick: false) == .signedOut)
     try await signIn(rig, as: "talk-access@example.com")
     try await goOffline(rig)
-    #expect(try await access.check() == .offline)
+    #expect(try await access.check(quick: false) == .offline)
     #expect(telemetry.all == [refused("signedOut"), refused("offline")])
     #expect(PlayedSubscriptionRoute.requests(on: rig.host).isEmpty && rig.microphone.asked == 0)
   }
@@ -718,7 +754,7 @@ extension Contract {
                     ("http://localhost:8089", false), ("http://192.168.1.5:8089", false)])
   func theFactoryAcceptsPlainHTTPOnLoopbackAlone(origin: String, builds: Bool) async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), server: origin)
-    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), microphone: rig.microphone)) != nil
+    let built = (try? TalkAccess.make(runtime: rig.runtime, telemetry: TelemetryLog(), standings: TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!), microphone: rig.microphone)) != nil
     #expect(built == builds)
   }
 
@@ -747,9 +783,11 @@ extension Contract {
                                    .microphone, .anotherRequest, .busy, .off, .defect]
     for refusal in refusals {
       for phase in TalkRefusal.Phase.allCases {
-        talk.refused(refusal, phase: phase, code: nil)
-        for code in TalkRefusal.codes { talk.refused(refusal, phase: phase, code: code) }
-        talk.refused(refusal, phase: phase, code: "private-marker")
+        for quick in [true, false] {
+          talk.refused(refusal, phase: phase, code: nil, quick: quick)
+          for code in TalkRefusal.codes { talk.refused(refusal, phase: phase, code: code, quick: quick) }
+          talk.refused(refusal, phase: phase, code: "private-marker", quick: quick)
+        }
       }
     }
     talk.failure(operation: "ai-call", kind: "wire")
@@ -762,7 +800,7 @@ extension Contract {
     talk.failure("journal-talk-access", kind: "http", properties: ["route": "/v1/subscription", "status": "404"])
     talk.failure("journal-talk-access", kind: "decode", properties: ["route": "/v1/subscription"])
     let entries = log.all
-    #expect(entries.count == refusals.count * 2 * (TalkRefusal.codes.count + 2) + 8)
+    #expect(entries.count == refusals.count * 2 * 2 * (TalkRefusal.codes.count + 2) + 8)
     #expect(TelemetryLog.admitted(entries))
     #expect(!entries.contains { if case .event(_, let properties) = $0 { properties.values.contains("private-marker") } else { false } })
     #expect(talk.filed == ["ai-call": 1, "ai-pass": 2, "journal-talk-access": 5])

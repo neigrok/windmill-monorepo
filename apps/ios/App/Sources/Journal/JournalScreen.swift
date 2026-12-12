@@ -23,6 +23,8 @@ struct JournalScreen: View {
   @State var echoSheetHeight: CGFloat = 0
   // The day the sheet last showed, so a closing sheet keeps its passages until it has gone.
   @State var echoSheetDay: String?
+  // Where Talk stands on screen, which the lock rises above.
+  @State var talkKey: CGRect = .zero
   @AccessibilityFocusState var echoFocus: String?
   @Environment(\.dynamicTypeSize) var typeSize
   @Environment(\.scenePhase) var scenePhase
@@ -50,6 +52,18 @@ struct JournalScreen: View {
               .disabled(app.editorReadOnly)
           }
         }.roomBar(.journal)
+    }
+    // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
+    .overlay {
+      GeometryReader { screen in
+        if let finger = model.finger, finger.press != .tap, talkKey != .zero {
+          let origin = screen.frame(in: .global).origin
+          TalkLock(finger: finger, still: reduceMotion)
+            .position(x: talkKey.midX - origin.x, y: talkKey.minY - origin.y - 14 - TalkLock.height / 2)
+            .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+        }
+      }
+      .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: model.finger?.press)
     }
   }
 
@@ -105,30 +119,16 @@ struct JournalScreen: View {
           do { try await Task.sleep(for: .milliseconds(2600)) } catch { return }
           echoHighlight = nil
         }
-        // Talk and Write in the system's bottom bar, trailing in one glass capsule (05.1A, 03.11P); iOS 18 draws the classic
-        // bar. While a take runs the capsule holds Stop alone, and while it ends Talk and Write wait, disabled (03.17P).
-        .toolbar {
-          ToolbarItemGroup(placement: .bottomBar) {
-            Spacer()
-            if let talk = model.talk, let phase = model.takeUnderStop {
-              TakeStop(talk: talk, phase: phase, stop: model.stopTalk)
-            } else {
-              if model.talk != nil {
-                Button { model.pressTalk() } label: { Label("Talk", systemImage: "waveform") }
-                  .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.talkPressable)
-                  .accessibilityHint("Writes what you say on today’s page.").accessibilityShowsLargeContentViewer()
-                  .accessibilityIdentifier("talk")
-              }
-              Button { write(scroll) } label: { Label("Write", systemImage: "square.and.pencil") }
-                .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.writable)
-                .accessibilityHint("Opens the keyboard on today's page").accessibilityIdentifier("write-today")
-            }
-          }
-        }
-        // The room's band above the bar (02.2P): what Talk says when no take runs, with at most one control (03.18P, 03.25P).
+        .modifier(JournalBar(model: model, talkKey: $talkKey, still: reduceMotion, tapOnly: typeSize.isAccessibilitySize,
+                             write: { write(scroll) }))
+        // The room's band above the bar (02.2P): what Talk says when no take runs, with at most one control (03T.17, 03T.32).
+        // At accessibility sizes the bar's items keep their size, so the Talk line stands here at the text's size (03T.42).
         .reachBand {
           VStack(spacing: 0) {
-            if let band = model.talkBand {
+            if typeSize.isAccessibilitySize, let talk = model.talk, let line = model.talkLine {
+              TakeState(talk: talk, phase: line, still: reduceMotion, large: true)
+                .padding(.horizontal, 20).padding(.vertical, 14).modifier(TalkLock.GlassPill())
+            } else if let band = model.talkBand {
               RoomTransient(message: band.sentence, room: .journal, actionTitle: band.control.title,
                             actionSymbol: band.control == .dismiss ? "xmark" : nil, actionIdentifier: "talk-band-action",
                             action: { act(on: band.control) }, dismiss: model.dismissTalkBand, type: .subheadline, actionWeight: .semibold)
@@ -293,8 +293,7 @@ struct JournalScreen: View {
     }
   }
 
-  // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim, and the Talk line under them
-  // while a take runs (03.13P–03.17P).
+  // Today's page as the room draws it (`JournalModel.drawnToday`), its unsettled words dim while a take runs (03T.12, 03T.13).
   func today(echoesVisible: Bool) -> some View {
     let page = model.drawnToday
     return VStack(alignment: .leading, spacing: 0) {
@@ -320,9 +319,6 @@ struct JournalScreen: View {
             }.allowsHitTesting(false)
           }
         }.inkAnchor("caret", enabled: inkMounted, frames: $inkFrames)
-        if let talk = model.talk, let phase = model.talkLine {
-          TalkLine(talk: talk, phase: phase, still: reduceMotion).padding(.top, 14)
-        }
         if model.showPrivacy && (!model.document.body.isEmpty || focused) { privacyLine.padding(.top, 14) }
       }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
         .gesture(TapGesture().onEnded {
@@ -362,5 +358,57 @@ struct JournalScreen: View {
     return String(localized: "journal.date-line", defaultValue: "\(weekday) \(number) \(month)",
                   comment: "A journal page's date line, set in capitals: the weekday, the day of the month and the month, each already in your language (Wed, 23, Sep). Order them and add the marks your language writes a date with.")
       .uppercased(with: .app)
+  }
+}
+
+// The room's bottom bar (03T.01–03T.17): the Talk line in the bar's row from the press until the last words have settled,
+// apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. iOS 18
+// draws the classic bar, the line leading. At accessibility sizes the line stands in the band's place and Talk takes a tap.
+struct JournalBar: ViewModifier {
+  let model: JournalModel
+  @Binding var talkKey: CGRect
+  let still: Bool
+  let tapOnly: Bool
+  let write: () -> Void
+
+  func body(content: Content) -> some View {
+    if #available(iOS 26, *) {
+      content.toolbar {
+        if let talk = model.talk, let line = model.talkLine, !tapOnly {
+          ToolbarItem(placement: .bottomBar) {
+            TakeState(talk: talk, phase: line, still: still, large: false)
+              .padding(.horizontal, 12).frame(minWidth: 0, idealWidth: 1000, maxWidth: .infinity)
+          }
+          ToolbarSpacer(.fixed, placement: .bottomBar)
+        } else {
+          ToolbarSpacer(.flexible, placement: .bottomBar)
+        }
+        if model.stopShown {
+          ToolbarItem(placement: .bottomBar) { TakeStop(stop: model.stopTalk) }
+        } else {
+          ToolbarItemGroup(placement: .bottomBar) { trailing }
+        }
+      }
+    } else {
+      content.toolbar {
+        ToolbarItemGroup(placement: .bottomBar) {
+          if let talk = model.talk, let line = model.talkLine, !tapOnly {
+            TakeState(talk: talk, phase: line, still: still, large: false).frame(maxWidth: .infinity)
+          } else {
+            Spacer()
+          }
+          if model.stopShown { TakeStop(stop: model.stopTalk) } else { trailing }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder var trailing: some View {
+    if model.talk != nil {
+      TalkKey(model: model, tapOnly: tapOnly) { talkKey = $0 }
+    }
+    Button(action: write) { Label("Write", systemImage: "square.and.pencil") }
+      .labelStyle(.iconOnly).imageScale(.medium).disabled(!model.writable)
+      .accessibilityHint("Opens the keyboard on today's page").accessibilityIdentifier("write-today")
   }
 }
