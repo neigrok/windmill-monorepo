@@ -80,6 +80,7 @@ struct Transcript {
     bytes: u64,
     last_text_bytes: u64,
     failure_kind: Option<FailureKind>,
+    key_account_fault: bool,
 }
 
 impl Transcript {
@@ -97,6 +98,7 @@ impl Transcript {
             bytes: 0,
             last_text_bytes: 0,
             failure_kind: None,
+            key_account_fault: false,
         }
     }
     fn seconds(&self) -> u64 {
@@ -129,6 +131,7 @@ impl Transcript {
     }
     fn provider_error(&mut self, failure: ProviderFailure) -> StaticCode {
         self.failure_kind = Some(failure.kind);
+        self.key_account_fault |= failure.key_account_fault;
         StaticCode::ProviderFailed
     }
 
@@ -946,7 +949,7 @@ impl Live {
         } else {
             Stop::Cut
         };
-        if self.transcript.failure_kind == Some(FailureKind::KeyOrAccount) {
+        if self.transcript.key_account_fault {
             telemetry::report_failure(Failure::ProviderTranscription, "provider_credentials", None);
         }
         let charged = settle(

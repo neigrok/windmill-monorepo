@@ -38,7 +38,9 @@ is bounded at ten seconds. The adapter sends neither language hints nor end-user
 OpenAI accepts the upgrade whatever the key and refuses a key, or an account that cannot pay, with
 an `error` event. One whose code is `invalid_api_key`, `insufficient_quota`,
 `credit_balance_exhausted` or a spend or usage limit's, or whose type is `insufficient_quota`, is a
-key/account refusal wherever it arrives; any other `error` event is the provider's error.
+key/account refusal, at the open or inside an open session; any other `error` event is the provider's error. A
+billing fault OpenAI states only in a turn's `conversation.item.input_audio_transcription.failed`, or as an HTTP
+status at the upgrade, is not read as one.
 
 The wire shapes are based on the official [Anthropic stream](https://platform.claude.com/docs/en/build-with-claude/streaming),
 [token count](https://platform.claude.com/docs/en/api/messages/count_tokens),

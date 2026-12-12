@@ -679,7 +679,7 @@ fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_
         .map(|(index, error)| {
             let mut failed = Value::Null;
             let events = sentry::test::with_captured_events(|| {
-                failed = runtime.block_on(async {
+                failed = runtime.block_on(tokio::time::timeout(Duration::from_secs(10), async {
                     let mut request = format!(
                         "ws://{address}/v1/calls/a_session_the_provider_refused_{index}/transcription?label=talk"
                     )
@@ -694,7 +694,7 @@ fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_
                         "wm-live.v1".parse().unwrap(),
                     );
                     let (mut caller, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-                    tokio::time::timeout(Duration::from_secs(10), async {
+                    async {
                         loop {
                             let message = caller.next().await.unwrap().unwrap();
                             if message.is_text() {
@@ -702,10 +702,10 @@ fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_
                                     .unwrap();
                             }
                         }
-                    })
+                    }
                     .await
-                    .expect("the session sent no message within ten seconds")
-                });
+                }))
+                .expect("the session sent no message within ten seconds");
             });
             (
                 error["code"].clone(),
@@ -728,7 +728,10 @@ fn a_live_provider_refusing_the_key_or_the_account_reports_provider_credentials_
         })
         .collect::<Vec<_>>();
     server.abort();
-    runtime.block_on(provider).unwrap();
+    runtime
+        .block_on(tokio::time::timeout(Duration::from_secs(10), provider))
+        .expect("the provider was not reached by every session within ten seconds")
+        .unwrap();
     service.drain.cancel();
     drop(service);
     runtime.block_on(disposable.finish());
@@ -815,7 +818,8 @@ fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_cre
                     break;
                 }
             }
-            let _ = socket.close(None).await;
+            // Dropped with no close frame, so the session's next read fails after the refusal.
+            drop(socket);
         }
     });
     let service = Arc::new(runtime.block_on(disposable.service(
@@ -839,7 +843,7 @@ fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_cre
         .map(|(index, error)| {
             let mut failed = Value::Null;
             let events = sentry::test::with_captured_events(|| {
-                failed = runtime.block_on(async {
+                failed = runtime.block_on(tokio::time::timeout(Duration::from_secs(10), async {
                     let mut request = format!(
                         "ws://{address}/v1/calls/a_session_refused_after_it_opened_{index}/transcription?label=talk"
                     )
@@ -854,7 +858,7 @@ fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_cre
                         "wm-live.v1".parse().unwrap(),
                     );
                     let (mut caller, _) = tokio_tungstenite::connect_async(request).await.unwrap();
-                    tokio::time::timeout(Duration::from_secs(10), async {
+                    async {
                         loop {
                             let message = caller.next().await.unwrap().unwrap();
                             if !message.is_text() {
@@ -870,10 +874,10 @@ fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_cre
                                 .await
                                 .unwrap();
                         }
-                    })
+                    }
                     .await
-                    .expect("the session sent no terminal within ten seconds")
-                });
+                }))
+                .expect("the session sent no terminal within ten seconds");
             });
             (
                 error["code"].clone(),
@@ -896,7 +900,10 @@ fn a_live_provider_refusing_the_key_after_the_session_opens_reports_provider_cre
         })
         .collect::<Vec<_>>();
     server.abort();
-    runtime.block_on(provider).unwrap();
+    runtime
+        .block_on(tokio::time::timeout(Duration::from_secs(10), provider))
+        .expect("the provider was not reached by every session within ten seconds")
+        .unwrap();
     service.drain.cancel();
     drop(service);
     runtime.block_on(disposable.finish());
