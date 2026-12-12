@@ -23,10 +23,12 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
     private fun now(wall: Long): Long { greatestNow = maxOf(wall, greatestNow); return greatestNow }
     private fun base(account: String?, now: Long) = Json.objectOf("serverTime" to Json.of(now), "epoch" to Json.of(tables.epoch), "as" to (account?.let(Json::of) ?: Json.Null))
     private fun failure(status: Int, error: String, account: String?, now: Long) = Reply(status, base(account, now).with("error" to Json.of(error)))
+    // §9.2 hello; from HELLO_COMPOSITION_SCHEMA every 200 names the composition the registry composes (§2.4 Product rails), and a 401 none.
     fun hello(credential: Credential, at: Long): Reply {
         val now = now(at); if (credential.fails) return failure(401, "unauthenticated", null, now)
-        return Reply(200, base(credential.account, now).with("schema" to Json.of(registry.version), "minSchema" to Json.of(registry.minVersion), "holdsRecords" to credential.account?.let { feed.holdsRecords(it, tables) },
-            "holdings" to credential.account?.let { feed.holdings(it, tables) }))
+        val composition = if (registry.helloNamesComposition) Json.of(registry.name) else null
+        return Reply(200, base(credential.account, now).with("schema" to Json.of(registry.version), "minSchema" to Json.of(registry.minVersion), "composition" to composition,
+            "holdsRecords" to credential.account?.let { feed.holdsRecords(it, tables) }, "holdings" to credential.account?.let { feed.holdings(it, tables) }))
     }
     fun push(request: Json, credential: Credential, at: Long, faults: PushFaults = PushFaults()) = push(request.jcs.encodeToByteArray(), credential, at, faults)
     fun push(received: ByteArray, credential: Credential, at: Long, faults: PushFaults = PushFaults()): Reply {

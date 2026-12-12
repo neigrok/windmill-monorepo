@@ -59,6 +59,12 @@ public struct Registry: Sendable {
     try checkReferences()
   }
 
+  // §2.4 Product rails: the composed version from which hello names the composition it serves, a lone registry's own name
+  // or its composition's. A server at it answers `composition`, and a replica at it requires its own.
+  public static let helloCompositionSchema = 17
+
+  public var helloNamesComposition: Bool { version >= Self.helloCompositionSchema }
+
   // A name matches by its bytes: the table's key matches by canonical equivalence, which a name of other bytes may share.
   public func type(_ name: String) -> TypeDef? {
     typesByName[name].flatMap { $0.name.utf8.elementsEqual(name.utf8) ? $0 : nil }

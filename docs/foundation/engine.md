@@ -16,7 +16,8 @@ and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journa
 `windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
 server and the C++ binding.
 
-**Registry contract:** The composed source registry is version 16 with minimum version 16. Gym's
+**Registry contract:** The composed source registry is version 16 with minimum version 16. Roadmap's rails compose
+their own registry at version 17, minimum 17 (§2.4 Product rails). Gym's
 finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
 (A.2, Load bound), and a load stored past it stands. Exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
@@ -377,11 +378,12 @@ authoritative. A registry declares its `version` and `minVersion` (§9.2), its `
 its `surfaces`, its device rows and its refusal `codes`), its `types` and its `commands`. Every
 product-specific behaviour the engine applies is registry data or a product binding (Appendix A); the
 engine body names no product. Each product ships a registry of its own
-(`packages/api-contract/sync/<product>.registry.json`). A deployment composes the registries
-`packages/api-contract/sync/composition.json` names into one: they declare one `version` and one
-`minVersion`, and no product, type or command name twice. The deployment binds every type and
+(`packages/api-contract/sync/<product>.registry.json`). A deployment composes the registries its
+composition names into one: the shared composition `windmill` is `packages/api-contract/sync/composition.json`,
+and a product on rails of its own has its own (**Product rails**, below). The composed registries declare one
+`version` and one `minVersion`, and no product, type or command name twice. The deployment binds every type and
 command they declare, so it never admits a type it cannot store, and its clients compose exactly
-those registries: server and client speak one registry, named by its version. A product joins the
+those registries: server and client speak one registry, named by its composition and version. A product joins the
 composition, and a type its product's registry, in the change that binds it on the server, and the
 composition's `version` rises with it (§9.1). `minVersion` MUST rise above every incompatible
 version when the envelope shape changes, a declared product or type is dropped, or a rule enforced
@@ -406,9 +408,13 @@ version. Version 14, minimum 11, declares `values` on a restore that brings a ke
 client sends them only while the replica's latest hello served as its account advertised schema 14 or later, and
 otherwise the life alone, which every server admits. Version 15 narrows roadmap's `meta.visibility` and `meta.reach` to
 private and public, and `reach` opens at public alone (A.1): a rule enforced by clients changes, so version 15 requires
-minimum 15. Sets without an `rpe` field require version 16 / minimum 16.
+minimum 15. Sets without an `rpe` field require version 16 / minimum 16. Version 17 opens product rails: from it
+hello names the composition (**Product rails**, below), an envelope change, so a composition reaches version 17 at
+minimum 17. Roadmap's rails start there, at version 17, minimum 17; the shared composition stays at 16. An
+engine-wide threshold is a version no composition has reached when it is introduced.
 
-- **Types:** `scope` (`product:<name>`, `tree` or `overlay`), `identity`, `idSpace`, `idPattern` or `idDomain`,
+- **Types:** `scope` (`product:<name>`, `tree` or `overlay`; a registry whose `product:<name>` names no product it
+  declares is refused as it loads), `identity`, `idSpace`, `idPattern` or `idDomain`,
   `key` (a keyed type's natural key: an id of another type, or a tuple of such ids, whose types, and
   the types their own keys name in turn, never lead back to the keyed type), `singletonId`,
   `derive.fallback` (D-26), `seeded` and `mint` (D-8), `life`, `wholePut`, `revivable`, `deadRows`,
@@ -443,7 +449,7 @@ minimum 15. Sets without an `rpe` field require version 16 / minimum 16.
   define a match, not any named regex engine: an implementation matches by them, with an engine that
   honours them for the subset or with a matcher of its own, and never by a search, which in some
   dialects lets `$` match before a final line terminator.
-- **Commands:** `name`, `scope`, `origins`, `serverInternal`, `beforePull`, `args` (each of type
+- **Commands:** `name`, `scope` (as a type's), `origins`, `serverInternal`, `beforePull`, `args` (each of type
   `json`, `time`, `instant` or `ref<t>`, `optional` or not, with a `domain`), `predicts`, optional
   `scopedEffects: true`, optional `engine: "capture" | "restore"`, optional `inverse: true` and optional
   `refPaths`. The engine tag requires `scopedEffects` and empty `args`; the platform binds the command. Capture
@@ -529,6 +535,50 @@ The engine applies:
   declare `invalid` as before (§6.1 step 2). A client's sender drops a retired name from a write queued
   under a registry that declared it (§7.4); a name the registry neither declares nor retires stays, since a
   newer registry may declare it.
+
+#### Product rails
+
+A product's **rails** are a deployment that serves one composition: its own service, store and process, its
+door base and its live socket. The C++ server serves the shared composition `windmill`, version 16, which composes
+gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
+(`packages/api-contract/roadmap/sync/composition.json`, version 17, minimum 17) from a service of its own
+([roadmap-service.md](roadmap-service.md)). A client keeps one store for each rails it syncs with, with its own
+replicas, door base and live socket, and each store speaks its rails' composition alone.
+
+- **Composition in hello.** From composition version `HELLO_COMPOSITION_SCHEMA` (17), every `200` hello MUST
+  answer `composition` (§9.2), the name its composition manifest gives (`composition`). A registry served without
+  a manifest, such as the corpus's probe, is named by its `registry`. No other status carries it; a `composition`
+  that is not a string is none. Below `HELLO_COMPOSITION_SCHEMA` a hello answers none and a replica reads none, so
+  the C++ server and its clients stay as they are. The field is an envelope change gated by version, as §9.1
+  requires of every envelope change: a composition reaches `HELLO_COMPOSITION_SCHEMA` at minimum
+  `HELLO_COMPOSITION_SCHEMA` (above). Every implementation names the threshold as one constant, as it names the
+  version that declares a keyed revival's values.
+- **Hello first.** A replica whose composition's `version` is `HELLO_COMPOSITION_SCHEMA` or more sends no pull,
+  push or live upgrade after an engine start until a `200` hello names its composition. A `200` hello that names
+  none, or another, MUST stop it: the replica applies nothing of that hello, not its offset sample (§10.4), its
+  `schema` (§9.2) or its `as` (§9.1), and reports why, `composition-missing`, or `composition-mismatch` with the
+  name served.
+- **The stop.** A stop holds the whole store, every replica of it, as `upgradeRequired` does (§7.4): it is kept
+  in memory, published in `SyncStatus` as `compositionStop` with its reason, and filed once as a telemetry issue.
+  While it holds, the store sends no pull, push or live upgrade, and commits queue as they do offline. Hello is
+  retried on §7.5's start, foreground and reconnect triggers, backing off as the sender does (§7.4). A `200` hello
+  that names the composition clears the stop; a hello of any other status leaves it.
+- **Credentials.** Every rails service accepts exactly §9.1's credentials, under §9.1's rules, and resolves each
+  through the platform that owns sessions. A rails service MUST NOT mint, set or clear a credential: sign-in,
+  sign-out and the session cookie's scopes stay the platform's, so one session serves every rails a client
+  syncs with.
+- **Revocation.** A session's deletion (§6.8) MUST complete only once every rails service has acknowledged its
+  revocation. In the transaction that makes the credential unusable, so its resolution answers unknown at once,
+  the platform records durably the revocation it owes each rails service, and it answers the deleting request
+  then. It asks each rails service to drop what it holds of the credential and to close the session's live
+  sockets before answering, retries each owed revocation across restarts until that service acknowledges it, and
+  deletes the session after the last acknowledgement. So §6.8's bound holds on every rails: no frame follows the
+  deletion. Resolution answers the session's expiry with its account, and a rails service's cache never serves a
+  credential past that expiry.
+- **Moving a product.** While a product moves to rails of its own, the shared composition keeps composing and
+  binding it and withholds it (§9.2), which changes no version, so no client of the shared composition has to
+  upgrade. Dropping the product from the shared composition is a later, normal release: a dropped product
+  raises `minVersion` (above).
 
 ### §2.5 Client: the local store
 
@@ -2194,12 +2244,13 @@ command entry or an inverse slot that cannot bind yet, asks the server nothing, 
 for a kick: a held entry's release, a commit, an undo, a pull's new epoch and a sign-in each are one.
 
 **What holds work back.** The Swift and Kotlin engines publish it as `SyncStatus`: `online`,
-`authPaused`, `upgradeRequired` and `failedPushes`, the records of the unsent entries of each scope
-whose last push failed with anything but a `400`, `409` or `413`, until a push of that scope is
+`authPaused`, `upgradeRequired`, `compositionStop` (§2.4 Product rails) and `failedPushes`, the
+records of the unsent entries of each scope whose last push failed with anything but a `400`, `409`
+or `413`, until a push of that scope is
 answered `200` or one of those three (a `400` or `413` changes the next push, a `409` re-identifies or
 pauses). An opted command's records are listed under every scope it predicts, as its origin's push
 ended. A malformed recovery `409` (below) is a failure. A product shows an unconfirmed record as
-unsent while any of the four holds it back; Kotlin's `SyncStatus.Snapshot.holdsBack(scope, key)`
+unsent while any of the five holds it back; Kotlin's `SyncStatus.Snapshot.holdsBack(scope, key)`
 applies that rule, and holds nothing back signed out. `unansweredPushes` names the scopes of
 `failedPushes` whose last push got no answer the engine could read — no network, a refused connection,
 the request deadline, or a `200` whose body is not a push response (Kotlin also counts a reply over
@@ -2278,7 +2329,10 @@ scope, a subscribe its resolved scopes (§7.9), a re-pull its scope, and every o
 subscribed scope, those in doubt included. A scope with a pull in flight is not pulled again by a
 trigger; the trigger marks it, and the answer's handling pulls it once more if it is marked or
 `more`. A request names at most `PULL_MAX_SCOPES` scopes; a run over more sends several, and a run
-left with no scope to pull (every one waiting for its governing record's create, §7.9) sends none.
+left with no scope to pull (every one waiting for its governing record's create, §7.9) sends none. A replica at
+`HELLO_COMPOSITION_SCHEMA` or above says hello first: after an engine start it pulls only once a `200` hello has
+named its composition, and while a stop holds it sends only hello, on start, foreground and reconnect (§2.4
+Product rails).
 Each run first reconciles the subscription set (§7.9). A pull answered `401`, or served as another
 principal (§9.1), sets `authPaused` and applies nothing (§9.6).
 
@@ -3177,6 +3231,7 @@ doubt (§7.9), whether or not its id changed.
 | `bound(A)` | 401, `account-mismatch`, an answer served as another principal, or (browser) the session owner finding the browser holds no credential of A (§9.1) / re-authentication as A | `authPaused` set / cleared |
 | `anon` (browser) | an answer or frame served as an account (§9.1) / a finished sign-out, a deletion that leaves no credential, or the session owner finding the browser holds none | `authPaused` set / cleared |
 | `dormant` | explicit discard | deleted |
+| any, at `HELLO_COMPOSITION_SCHEMA` or above | a `200` hello naming another composition or none / a `200` hello naming its own (§2.4 Product rails) | the whole store stopped / cleared |
 | any | fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change | same state, new replica id |
 
 ### §8.3 Scope
@@ -3345,13 +3400,16 @@ A thin dead row is `{t, id, life, born?, seq}`.
 
 ```ts
 → { serverTime, epoch, as: string | null, schema: number, minSchema: number,
+    composition?: string,                       // from HELLO_COMPOSITION_SCHEMA (§2.4 Product rails)
     holdsRecords?: Record<product, boolean>,   // authenticated callers; every product the registry declares
     holdings?: Record<product, { count: number, lastWrittenAt: number | null }> }
                                                 // authenticated callers; every product with a headline type
 ```
 
 A client reads `minSchema` from a `200` hello only: one above its registry `version` stops sync as
-the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict.
+the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict. A replica at
+`HELLO_COMPOSITION_SCHEMA` or above reads `composition` before anything else of a `200` hello, and stops on one
+that names another composition or none (§2.4 Product rails).
 A `200` hello served as a bound replica's account records its `schema` in the replica's `serverSchema`, which
 outlasts a restart; a hello handled as a `401` (§9.1) clears it. A client uses what a version declares only
 while `serverSchema` reaches that version (§2.4).

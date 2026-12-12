@@ -1,6 +1,7 @@
 package works.windmill.sync.testing
 
 import java.io.File
+import works.windmill.sync.core.HELLO_COMPOSITION_SCHEMA
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.Registry
 import works.windmill.sync.core.Row
@@ -76,6 +77,14 @@ class Corpus(val root: File) {
             if (actual.jcs != vector.expect.jcs) throw AssertionError("${vector.file} · ${vector.name}\nexpected ${vector.expect.jcs}\nactual   ${actual.jcs}")
         }
     }
+}
+
+// A vector's optional `version` (corpus/README.md): this registry composed at that version, its name and every rule kept. From
+// HELLO_COMPOSITION_SCHEMA its `minVersion` is that version, since hello's `composition` is an envelope change (§2.4).
+fun Registry.forVector(input: Json): Registry {
+    val version = input["version"]?.long() ?: return this
+    val minVersion = if (version >= HELLO_COMPOSITION_SCHEMA) version else this.minVersion
+    return Registry(json.with("version" to Json.of(version), "minVersion" to Json.of(minVersion)))
 }
 
 fun Record(confirmed: Row, registry: Registry): works.windmill.sync.api.Record {

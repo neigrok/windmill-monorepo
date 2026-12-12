@@ -264,7 +264,9 @@ export class Registry {
     const fail = (message) => {
       throw new RegistryError(`${this.name}: ${message}`);
     };
+    const undeclaredProduct = (scope) => scope.startsWith('product:') && !Object.hasOwn(this.products, this.productOfScopeKind(scope));
     for (const type of this.types.values()) {
+      if (undeclaredProduct(type.scope)) fail(`${type.type}: lives in ${type.scope}, a product the registry does not declare`);
       const definitions = ['idPattern', 'idDomain', 'key'].filter((name) => Object.hasOwn(type, name));
       if (definitions.length !== 1) fail(`${type.type}: exactly one idPattern, idDomain or key defines ids`);
       if (type.key && type.identity !== 'keyed') fail(`${type.type}: only a keyed type declares key`);
@@ -330,6 +332,7 @@ export class Registry {
       }
     }
     for (const command of this.commands.values()) {
+      if (undeclaredProduct(command.scope)) fail(`${command.name}: lives in ${command.scope}, a product the registry does not declare`);
       if (command.scopedEffects !== undefined && command.scopedEffects !== true) fail(`${command.name}: scopedEffects is true or absent`);
       if (command.engine !== undefined && (!['capture', 'restore'].includes(command.engine) || !command.scopedEffects || Object.keys(command.args).length)) fail(`${command.name}: an engine command requires scopedEffects and empty args`);
       if (command.engine === 'restore') {

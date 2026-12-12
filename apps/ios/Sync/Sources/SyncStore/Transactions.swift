@@ -348,13 +348,17 @@ extension Store {
   }
 
   // A hello's answer to the active replica, which reads its meta alone: its offset sample (§10.4) and the server's schema it
-  // records or forgets (§9.2). Its pause is the engine's, which checks the token first.
-  public func hear(_ hello: Answer<HelloResponse>, timing: Timing) throws -> Written<Void> {
-    try onActive(.offset, entries: EntrySelection(), journal: .unread) { replica in
+  // records or forgets (§9.2). Its pause is the engine's, which checks the token first. A hello that stops the replica
+  // (§2.4 Product rails) writes nothing, and answers why.
+  public func hear(_ hello: Answer<HelloResponse>, timing: Timing) throws -> Written<HelloStop?> {
+    if let stop = HelloStop(hello, registry: registry) { return Written(value: stop, events: [], change: StoreChange()) }
+
+    return try onActive(.offset, entries: EntrySelection(), journal: .unread) { replica in
       replica.update { meta in
         if let serverTime = hello.serverTime { meta.sample(serverTime: serverTime, send: timing.send, recv: timing.recv) }
         meta.hear(hello)
       }
+      return nil
     }
   }
 

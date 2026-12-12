@@ -76,6 +76,25 @@ function revivables() {
   });
 }
 
+// A `product:<name>` scope names a product the registry declares, for a type as for a command.
+function productScopes() {
+  const commandIn = (scope) => {
+    const document = documentOf(ITEM);
+    document.commands[0].scope = scope;
+    return document;
+  };
+  return [
+    ['a type lives in any product the registry declares', documentOf({ ...ITEM, scope: 'product:q' }), true],
+    ['a type cannot live in a product the registry does not declare', documentOf({ ...ITEM, scope: 'product:nope' }), false],
+    ['a command lives in any product the registry declares', commandIn('product:q'), true],
+    ['a command cannot live in a product the registry does not declare', commandIn('product:nope'), false],
+  ].map(([name, document, expected]) => {
+    const sample = loaded(name, document);
+    assert.equal(sample.expect.admitted, expected, name);
+    return sample;
+  });
+}
+
 function unicodeDocument() {
   return documentOf(
     {
@@ -127,10 +146,10 @@ function idDomains() {
     ['a mint prefix is a string', (t) => { t.mint.prefix = 123; }, false],
     ['a mint cannot contain NUL', (t) => { t.mint.prefix = '\0'; }, false],
     ['a fallback must fit the id domain', (t) => { t.derive.fallback = 'n'.repeat(129); }, false],
-    ['a singleton cannot take an id domain', (t, r) => { r.types[0] = { ...META, idDomain: t.idDomain }; }, false],
+    ['a singleton cannot take an id domain', (t, r) => { const { idPattern, ...meta } = META; r.types.push({ ...meta, idDomain: t.idDomain }); }, false],
     ['a reference key cannot add an id pattern', (t, r) => { r.types[2].idPattern = '^a+$'; }, false],
     ['a tuple key cannot add an id domain', (t, r) => { r.types[3].idDomain = t.idDomain; }, false],
-    ['a governing type cannot take an id domain', (t, r) => { const { idPattern, ...board } = BOARD; r.types[0] = { ...board, idDomain: t.idDomain }; }, false],
+    ['a governing type cannot take an id domain', (t, r) => { const { idPattern, ...board } = BOARD; r.types.push({ ...board, idDomain: t.idDomain }); }, false],
   ];
   return examples.map(([name, change, admitted]) => {
     const registry = unicodeDocument();
@@ -215,5 +234,5 @@ function scopedCommands() {
 }
 
 export function files() {
-  return { 'registry/refusals.json': [...headlines(), ...revivables(), ...idDomains(), ...scopedCommands()], 'registry/ids.json': unicodeIds() };
+  return { 'registry/refusals.json': [...headlines(), ...revivables(), ...productScopes(), ...idDomains(), ...scopedCommands()], 'registry/ids.json': unicodeIds() };
 }

@@ -99,7 +99,7 @@ struct MixedVersionTests {
     #expect(greeting.status == 200)
     #expect(greeting.body["schema"] == JSON(serverRegistry.version))
     #expect(greeting.body["minSchema"] == JSON(serverRegistry.minVersion))
-    try device.hello(.ok(try HelloResponse(json: greeting.body)), timing: .steady(send: now + 6, recv: now + 6))
+    #expect(try device.hello(.ok(try HelloResponse(json: greeting.body)), timing: .steady(send: now + 6, recv: now + 6)) == nil)
     if phase != "acked" {
       request = try #require(try device.push(limit: nil, at: now + 7))
       #expect(try request!.json.member("intents").asArray()[0]["cmd"]?["args"] == args)

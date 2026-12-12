@@ -62,9 +62,10 @@ enum ServerHandlers {
       return (file, run)
     })
 
+  // The probe's server over the vector's state and limits, at its `version`.
   static func makeServer(_ input: JSON) throws -> ModelServer {
     ModelServer(
-      registry: probe, rules: ProbeServerRules(), state: try ServerState(json: input.member("state")),
+      registry: try probe.composed(atVersionOf: input), rules: ProbeServerRules(), state: try ServerState(json: input.member("state")),
       limits: try ServerLimits(json: input["limits"]))
   }
 

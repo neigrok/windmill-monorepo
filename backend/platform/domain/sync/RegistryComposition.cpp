@@ -5,6 +5,10 @@
 
 namespace wm::sync {
 
+bool helloNamesComposition(const Registry& registry) {
+  return registry.version() >= kHelloCompositionSchema;
+}
+
 Json::Value composeRegistry(const Json::Value& manifest, const std::map<std::string, Json::Value>& documents) {
   if (!manifest.isObject() || manifest.getMemberNames() != std::vector<std::string>{"composition", "registries"} ||
       !manifest["composition"].isString() || manifest["composition"].asString().empty() ||

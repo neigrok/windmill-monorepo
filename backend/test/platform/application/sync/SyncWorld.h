@@ -53,6 +53,19 @@ public:
 
   ServerClock& clock() { return *clock_; }
 
+  // Binds this world's stores, rules, commands and withheld products into another catalog of the same types and commands.
+  void bindTo(SyncCatalog& catalog) const {
+    const SyncCatalog& bound = this->catalog();
+    for (const TypeDef& type : bound.registry().types()) catalog.bindType(bound.store(type.name), bound.rules(type.name));
+    for (const CommandDef& command : bound.registry().commands()) {
+      if (command.engine) continue;  // every catalog binds the engine's capture and restore itself
+      catalog.bindCommand(command.name, bound.command(command.name));
+    }
+    for (const auto& [product, def] : bound.registry().products()) {
+      if (!bound.serves(product)) catalog.withhold(product);
+    }
+  }
+
   fake::RecordingChangeFeed feed;
   fake::RecordingFailures failures;
 

@@ -45,7 +45,8 @@ public struct ModelServer: Sendable {
 
   // MARK: - Hello
 
-  // §9.2: `holdsRecords` and `holdings` are present iff the hello is served as an account.
+  // §9.2: `holdsRecords` and `holdings` are present iff the hello is served as an account. From the composed version that
+  // names it (§2.4 Product rails), every 200 names the composition the registry composes.
   public mutating func hello(credential: Credential, at wall: Int64) -> Reply {
     let serverNow = physNow(wall: wall)
     guard !credential.fails else { return failure(401, "unauthenticated", as: nil, at: serverNow) }
@@ -54,6 +55,7 @@ public struct ModelServer: Sendable {
       "serverTime": JSON(serverNow), "epoch": .string(state.epoch), "as": Self.served(account),
       "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion),
     ]
+    if registry.helloNamesComposition { body["composition"] = .string(registry.name) }
     body["holdsRecords"] = account.map { feed.holdsRecords($0, in: state) }
     body["holdings"] = account.map { feed.holdings($0, in: state) }
     return Reply(status: 200, body: .object(body))

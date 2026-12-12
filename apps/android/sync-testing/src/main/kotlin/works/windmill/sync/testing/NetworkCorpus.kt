@@ -16,7 +16,7 @@ object NetworkCorpus {
     fun productHandlers(root: File): Map<String, Handler> =
         mapOf("roadmap/client.json" to handler(Registry(Json.parse(File(root, "sync/roadmap.registry.json").readBytes()))))
 
-    fun handler(registry: Registry): Handler = { input -> run(registry, input) }
+    fun handler(registry: Registry): Handler = { input -> run(registry.forVector(input), input) }
 
     // A vector's `renameDeviceKeys` table as the write map's key hook (corpus/README.md "Client steps"): each `{product, type, key, to}` moves
     // the row at `key` to `to`, or drops it where `to` is null, `{from}` and `{to}` in either standing for the two ids. Without a table every
@@ -100,13 +100,18 @@ object NetworkCorpus {
                         "releaseReversibleAct" -> Json.of(engine.releaseReversibleAct(step.member("actId").str()))
                         "dismiss" -> Json.of(engine.dismissNotice(step.member("id").str()))
                         "notices" -> ClientCorpus.notices(engine, step.member("product").str())
-                        "push" -> engine.nextPush(step["limit"]?.long(1)?.toInt() ?: Constants.PUSH_MAX_INTENTS).also { lastPush = it } ?: Json.Null
+                        // While a hello holds the store stopped (§2.4 Product rails), `push` and `pull` send nothing and answer null.
+                        "push" -> (if (engine.compositionStop == null) engine.nextPush(step["limit"]?.long(1)?.toInt() ?: Constants.PUSH_MAX_INTENTS) else null)
+                            .also { lastPush = it } ?: Json.Null
                         // A response with no push in the vector answers one its device sent before a restart, from the active replica.
                         "pushResponse" -> engine.onPushResponse(lastPush ?: Json.objectOf("replica" to Json.of(engine.activeReplica()), "intents" to Json.array()), response(), timing,
                             step["dieAfter"]?.long(0)?.toInt() ?: Int.MAX_VALUE) ?: Json.Null
-                        "hello" -> { engine.onHello(response(), timing); Json.Null }
+                        "hello" -> engine.onHello(response(), timing)?.json ?: Json.Null
                         "engineStart" -> engine.start(step["backupGuard"])
-                        "pull" -> {
+                        "pull" -> if (engine.compositionStop != null) {
+                            lastPull = null; pulledFor = null
+                            Json.Null
+                        } else {
                             val scopes = step["scopes"]?.arr()?.map(::ScopeRef) ?: engine.subscriptions(registry.products.keys.toList()).also { engine.reconcile(it) }.toList()
                             engine.pullRequest(scopes).also { lastPull = it; pulledFor = engine.activeReplica() } ?: Json.Null
                         }

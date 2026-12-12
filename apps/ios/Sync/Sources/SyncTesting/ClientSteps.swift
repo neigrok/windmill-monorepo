@@ -27,7 +27,8 @@ public protocol ClientDevice {
   mutating func push(limit: Int?, at deviceNow: Int64) throws -> PushRequest?
   // One transaction of a push answer, on the active replica.
   mutating func apply(_ step: PushStep, instance: inout Instance, timing: Timing, identities: IdentitySource) throws
-  mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws
+  // A hello's answer on the active replica: nil, or why the replica stops, having applied nothing (§2.4 Product rails).
+  mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop?
   mutating func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> EngineStart
   // Nil when no scope asked is pulled, so nothing is sent.
   mutating func pullRequest(_ scopes: [ScopeRef]) throws -> PullRequest?
@@ -178,7 +179,7 @@ public struct PlannedDevice: ClientDevice {
     try device.modify(device.active) { try pushes.apply(step, to: &$0, instance: &instance, timing: timing, identities: identities) }
   }
 
-  public mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws {
+  public mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop? {
     device.modify(device.active) { lifecycle.receive(answer, in: &$0, timing: timing) }
   }
 
@@ -271,6 +272,9 @@ public struct StepContext {
   var lastPull: (request: PullRequest?, replica: String)?
   var subscribed: [ScopeRef]?
   var opened: [ScopeRef] = []
+  // §2.4 Product rails: why a hello stopped the whole store, held in memory as the engine holds it. While it holds, `push` and
+  // `pull` send nothing and answer null; a 200 hello that names the composition clears it.
+  var compositionStop: HelloStop?
 
   public init(registry: Registry, identities: QueuedIdentities, actor: Stamp.Actor) {
     self.registry = registry
@@ -298,14 +302,17 @@ public enum ClientSteps {
     })
   }
 
-  // Runs a vector's steps on a device built from its input, answering `{returns, device, ended, telemetry?, events?}`. A
-  // step that throws a commit or transition error answers `{throws: true}` and leaves everything as it was.
+  // Runs a vector's steps on a device built from its input, answering `{returns, device, ended, telemetry?, events?}`. The
+  // device runs against `registry` at the vector's `version`. A step that throws a commit or transition error answers
+  // `{throws: true}` and leaves everything as it was.
   public static func run<Device: ClientDevice>(_ input: JSON, registry: Registry,
-                                               device makeDevice: (LoadedDevice, Limits, DeviceHooks) throws -> Device) throws -> JSON {
+                                               device makeDevice: (LoadedDevice, Registry, Limits, DeviceHooks) throws -> Device) throws -> JSON {
+    let registry = try registry.composed(atVersionOf: input)
     let limits = Limits(
       pushMaxBytes: Int(try input["limits"]?["PUSH_MAX_BYTES"]?.asInteger() ?? Int64(Constants.pushMaxBytes)),
       effectMaxBytes: Int(try input["limits"]?["EFFECT_MAX_BYTES"]?.asInteger() ?? Int64(Constants.effectMaxBytes)))
-    var device = try makeDevice(try LoadedDevice(json: input.member("device"), registry: registry), limits, try deviceHooks(input))
+    let loaded = try LoadedDevice(json: input.member("device"), registry: registry)
+    var device = try makeDevice(loaded, registry, limits, try deviceHooks(input))
     var context = StepContext(
       registry: registry, identities: try QueuedIdentities(input), actor: try Stamp.Actor(input["actor"]?.asString() ?? ClientSteps.actor))
     var returns: [JSON] = []
@@ -375,6 +382,11 @@ public enum ClientSteps {
       let read = try device.notices(of: step.member("product").asString())
       return ["notices": .array(read.notices.map(\.storedJSON)), "unread": JSON(Int64(read.unread))]
     case "push":
+      guard context.compositionStop == nil else {
+        context.lastPush = nil
+        return .null
+      }
+
       context.lastPush = try device.push(limit: try step["limit"].map { Int(try $0.asInteger()) }, at: deviceNow)
       return context.lastPush?.json ?? .null
     case "pushResponse":
@@ -383,12 +395,19 @@ public enum ClientSteps {
                               on: &device, instance: &instance, timing: timing, context: context)
       return limit.map { ["limit": JSON($0)] } ?? .null
     case "hello":
-      try device.hello(try answer(step, HelloResponse.init(json:)), timing: timing)
-      return .null
+      let hello = try answer(step, HelloResponse.init(json:))
+      let stop = try device.hello(hello, timing: timing)
+      if case .ok = hello { context.compositionStop = stop }
+      return stop.map(json) ?? .null
     case "engineStart":
       let backup: BackupCopy = try step["backupGuard"].map { $0.isNull ? .missing : .held(try $0.asString()) } ?? .notKept
       return json(try device.start(backup: backup, instance: &instance, identities: identities))
     case "pull":
+      guard context.compositionStop == nil else {
+        context.lastPull = nil
+        return .null
+      }
+
       let scopes: [ScopeRef]
       if let given = step["scopes"] { scopes = try given.asArray().map { try ScopeRef(json: $0) } }
       else {
@@ -645,6 +664,14 @@ public enum ClientSteps {
       var object: JSON.Object = ["refused": code.json]
       object["detail"] = detail
       return .object(object)
+    }
+  }
+
+  static func json(_ stop: HelloStop) -> JSON {
+    switch stop {
+    case .compositionMissing(let expected): ["stopped": "composition-missing", "expected": .string(expected)]
+    case .compositionMismatch(let expected, let served):
+      ["stopped": "composition-mismatch", "expected": .string(expected), "served": .string(served)]
     }
   }
 

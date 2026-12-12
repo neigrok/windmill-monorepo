@@ -433,7 +433,7 @@ struct OutcomesTests {
          {"op": "push", "deviceNow": 5011}
        ]}
       """)
-    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
       .member("returns").asArray()
     #expect(returns[4] == ["replica": "rp_1", "account": "A", "ackThrough": 1, "intents": [[
       "n": 2, "scope": "self/probe", "gestureId": "label",
@@ -470,7 +470,7 @@ struct OutcomesTests {
          {"op": "push", "deviceNow": 5013}
        ]}
       """)
-    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let returns = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
       .member("returns").asArray()
     let link = try returns[5].member("intents").asArray()[0]
     #expect(try link.member("guard") == [["t": "link", "id": ["tagB", "tagX"], "field": "strength", "stamp": "1:0:srv"]])
@@ -500,7 +500,7 @@ struct OutcomesTests {
        "deviceNow": 5004}
        ]}
       """)
-    let device = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }.member("device")
+    let device = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }.member("device")
     let card = { (id: String, born: String, title: String, stamp: String, creates: Bool) -> JSON in
       var delta: JSON.Object = ["t": "card", "id": .string(id), "born": .string("\(born):r_aaaaaaaaaaaa"),
                                 "f": ["title": [.string(title), .string("\(stamp):r_aaaaaaaaaaaa")]]]
@@ -565,7 +565,7 @@ struct OutcomesTests {
       "steps": [["op": "push", "deviceNow": 5005]],
       "limits": ["PUSH_MAX_BYTES": 400],
     ]
-    let answer = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let answer = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
     let intent: JSON = ["n": 3, "scope": "self/probe", "d": [day], "gestureId": "g3"]
     var numbered = try entry(3, [day], "5003", nil).asObject()
     numbered["state"] = "sent"

@@ -343,6 +343,9 @@ class TypeDef(val json: Json) {
     }
 }
 
+// The composed version from which hello names the composition it serves (§2.4 Product rails): a server at it answers `composition`, and a replica at it requires its own.
+const val HELLO_COMPOSITION_SCHEMA = 17L
+
 // Lossless descriptors for generated registries. No source JSON member is removed except $schema.
 class Registry(input: Json) {
     val json: Json = input.let {
@@ -353,6 +356,7 @@ class Registry(input: Json) {
     val name = json.member("registry").str()
     val version = json.member("version").long(1)
     val minVersion = json.member("minVersion").long(1)
+    val helloNamesComposition: Boolean get() = version >= HELLO_COMPOSITION_SCHEMA
     val products = json.member("products").obj()
     val types = json.member("types").arr().map(::TypeDef)
     val commands = json.member("commands").arr()

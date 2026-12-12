@@ -10,7 +10,7 @@ object ServerCorpus {
         val probe = Registry(Json.parse(File(root, "sync/probe.registry.json").readBytes()))
         fun registry(product: String) = Registry(Json.parse(File(root, "sync/$product.registry.json").readBytes()))
         fun credential(input: Json): Credential = if (input["credential"] == Json.of("unresolved")) Credential.Unresolved else input.member("account").orNull()?.str()?.let(Credential::Account) ?: Credential.Absent
-        fun server(input: Json) = ModelServer(probe, ProbeServerRules(), ServerState(input.member("state")), ServerLimits(input["limits"]))
+        fun server(input: Json) = ModelServer(probe.forVector(input), ProbeServerRules(), ServerState(input.member("state")), ServerLimits(input["limits"]))
         fun admit(input: Json, registry: Registry = probe, rules: ServerRules = ProbeServerRules()): Json {
             val origin = input.member("origin"); val account = origin.member("account").str()
             val from = if (origin.member("kind").str() == "replica") IntentOrigin(account, origin.member("replica").str(), origin.member("n").long()) else IntentOrigin(account)

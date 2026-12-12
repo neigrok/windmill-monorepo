@@ -92,13 +92,40 @@ fun Engine.nextPush(limit: Int = Constants.PUSH_MAX_INTENTS): Json? = write(Engi
     }
     sent().take(max).takeIf { it.isNotEmpty() }?.let { replica.pushRequest(it.map { it.intent }) }
 }
+// §2.4 Product rails: why a replica at HELLO_COMPOSITION_SCHEMA or above stops on a 200 hello. It takes one only from a server that names its own composition.
+sealed interface HelloStop {
+    val json: Json
+    data class CompositionMissing(val expected: String) : HelloStop {
+        override val json: Json get() = Json.objectOf("stopped" to Json.of("composition-missing"), "expected" to Json.of(expected))
+    }
+    data class CompositionMismatch(val expected: String, val served: String) : HelloStop {
+        override val json: Json get() = Json.objectOf("stopped" to Json.of("composition-mismatch"), "expected" to Json.of(expected), "served" to Json.of(served))
+    }
+}
+internal fun SyncResponse.helloStop(registry: Registry): HelloStop? {
+    if (status != 200 || !registry.helloNamesComposition) return null
+    val served = body?.get("composition") as? Json.Str ?: return HelloStop.CompositionMissing(registry.name)
+    if (served.value != registry.name) return HelloStop.CompositionMismatch(registry.name, served.value)
+    return null
+}
 // §9.2: a hello's offset sample, the pause of an answer handled as a 401, which forgets the server's schema, and the schema a 200
-// served as the account advertises, which gates what a version declares (§2.4).
-fun Engine.onHello(response: SyncResponse, timing: RequestTiming) { write(EngineOperation.hello) { replica ->
-    response.body?.get("serverTime")?.let { offset(replica, it.long(), timing) }
-    if (response.unauthenticated(replica.account)) replica.meta = replica.meta.with("authPaused" to Json.of(true), "serverSchema" to null)
-    else if (response.status == 200 && replica.account != null) response.body?.get("schema")?.let { replica.meta = replica.meta.with("serverSchema" to it) }
-} }
+// served as the account advertises, which gates what a version declares (§2.4). A hello that stops the replica applies nothing, stops the
+// whole store, and answers why; any other answers null, and a 200 among them clears the store's stop.
+fun Engine.onHello(response: SyncResponse, timing: RequestTiming): HelloStop? {
+    val stop = response.helloStop(registry)
+    if (stop != null) {
+        compositionStop = stop
+        return stop
+    }
+
+    write(EngineOperation.hello) { replica ->
+        response.body?.get("serverTime")?.let { offset(replica, it.long(), timing) }
+        if (response.unauthenticated(replica.account)) replica.meta = replica.meta.with("authPaused" to Json.of(true), "serverSchema" to null)
+        else if (response.status == 200 && replica.account != null) response.body?.get("schema")?.let { replica.meta = replica.meta.with("serverSchema" to it) }
+    }
+    if (response.status == 200) compositionStop = null
+    return null
+}
 fun Engine.onPushResponse(request: Json, response: SyncResponse, timing: RequestTiming, dieAfter: Int = Int.MAX_VALUE): Json? {
     val body = response.body
     val requestedReplica = request.member("replica").str()

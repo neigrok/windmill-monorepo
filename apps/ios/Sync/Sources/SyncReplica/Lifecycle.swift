@@ -23,6 +23,29 @@ public struct EngineStart: Sendable, Hashable {
   public let oldestInverseRequestedAt: Int64?
 }
 
+// §2.4 Product rails: why a replica whose registry names its composition in hello stops on a 200 hello. It takes a hello
+// only from a server that names the replica's own composition; a non-200 hello, or one below that version, stops nothing.
+public enum HelloStop: Sendable, Hashable {
+  case compositionMissing(expected: String)
+  case compositionMismatch(expected: String, served: String)
+
+  public init?(_ hello: Answer<HelloResponse>, registry: Registry) {
+    guard registry.helloNamesComposition, case .ok(let body) = hello else { return nil }
+
+    guard let served = body.composition else {
+      self = .compositionMissing(expected: registry.name)
+      return
+    }
+
+    guard served.utf8.elementsEqual(registry.name.utf8) else {
+      self = .compositionMismatch(expected: registry.name, served: served)
+      return
+    }
+
+    return nil
+  }
+}
+
 public enum LineageAnswer: String, Sendable, Hashable {
   case add, discard
 }
@@ -366,11 +389,15 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   // §9.2 a hello's answer to the replica: its offset sample (§10.4), the server's schema it records or forgets, then the
-  // pause of an answer handled as a 401, a hello served as anyone but the replica's account among them (§9.1).
-  public func receive(_ hello: Answer<HelloResponse>, in replica: inout LoadedReplica, timing: Timing) {
+  // pause of an answer handled as a 401, a hello served as anyone but the replica's account among them (§9.1). A hello that
+  // stops the replica applies nothing, and answers why.
+  public func receive(_ hello: Answer<HelloResponse>, in replica: inout LoadedReplica, timing: Timing) -> HelloStop? {
+    if let stop = HelloStop(hello, registry: registry) { return stop }
+
     if let serverTime = hello.serverTime { replica.update { $0.sample(serverTime: serverTime, send: timing.send, recv: timing.recv) } }
     replica.update { $0.hear(hello) }
     if hello.isUnauthenticated(for: replica.meta.account) { replica.update { $0.authPaused = true } }
+    return nil
   }
 
   // §8.2: a bound replica a 401 paused resumes when its account re-authenticates. True iff it was paused.

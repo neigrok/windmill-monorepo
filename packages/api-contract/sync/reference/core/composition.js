@@ -1,5 +1,13 @@
 import { Registry, RegistryError } from './registry.js';
 
+// The composed version from which hello names the composition it serves (§2.4 Product rails): a server at it
+// answers `composition`, and a replica at it requires its own.
+export const HELLO_COMPOSITION_SCHEMA = 17;
+
+export function helloNamesComposition(registry) {
+  return registry.version >= HELLO_COMPOSITION_SCHEMA;
+}
+
 export function composeRegistry(manifest, documents) {
   const fail = (message) => { throw new RegistryError(`composition: ${message}`); };
   if (!manifest || Object.keys(manifest).sort().join(',') !== 'composition,registries'

@@ -79,6 +79,9 @@ class Engine internal constructor(val registry: Registry, internal val store: En
     // What the status shows that the store does not hold: the network, an upgrade the server requires, and how each replica's scopes' last failed push ended.
     internal var networkOnline = true
     internal var networkUpgradeRequired = false
+    // §2.4 Product rails: why a hello stopped the whole store, or null; held in memory alone, as an upgrade the server requires is.
+    @Volatile var compositionStop: HelloStop? = null
+        internal set
     internal val pushFailures = mutableMapOf<String, Map<ScopeRef, PushFailure>>()
     internal fun networkStatus(online: Boolean = networkOnline, upgradeRequired: Boolean = networkUpgradeRequired) = lock.withLock {
         networkOnline = online; networkUpgradeRequired = upgradeRequired

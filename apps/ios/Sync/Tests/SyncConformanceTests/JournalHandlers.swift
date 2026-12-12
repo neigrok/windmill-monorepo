@@ -10,7 +10,7 @@ enum JournalHandlers {
   static let scope = ScopeRef.product("journal")
 
   static func client(_ input: JSON) throws -> JSON {
-    var answer = try ClientSteps.run(input, registry: registry) { PlannedDevice($0, registry: registry, limits: $1, deviceHooks: $2) }.asObject()
+    var answer = try ClientSteps.run(input, registry: registry) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }.asObject()
     answer["events"] = answer["events"] ?? []
     answer["telemetry"] = answer["telemetry"] ?? []
     let steps = try input.member("steps").asArray(), returns = try answer.member("returns").asArray()
