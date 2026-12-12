@@ -150,8 +150,9 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   diagnostics report the other.
 - `guideInherited` is cleared by the server when the owner writes the guide.
 - The list of a person's roadmaps is their own `tree` records. A.1's `track` is not built.
-- The registry joins the composition beside gym's and journal's, and the composition's version
-  rises to 13. Nothing a gym or journal client relies on changes, so the minimum version stays 11.
+- The registry joins the composition beside gym's and journal's. The registry and the composition
+  are at version 16, minimum 16 (`packages/api-contract/sync/roadmap.registry.json`). Roadmap leaves
+  that composition for rails of its own at the cut-over ([roadmap-service.md](roadmap-service.md) §11).
 
 **Commands**
 

@@ -171,8 +171,8 @@ from the products actually connected. **An empty scope is the account-wide grant
 (`platform/domain/ToolScope.h`).
 
 Above the auth check both HTTP roots meter by IP, keyed on the forwarded client address:
-`windmill_server`'s general API ceiling (25 req/s per client, burst 50) covers `/mcp`;
-`windmill_mcp_http` runs its own (20 req/s, burst 40). Traffic arriving with no proxy header is
+`windmill_server`'s general API ceiling (25 req/s per client, burst 50) covers `/mcp`. Traffic
+arriving with no proxy header is
 treated as internal and is not limited.
 
 ## Tools
