@@ -1360,7 +1360,8 @@ unsettled words as Differentiate Without Colour and Reduce Motion do. The take's
 end. Wherever the app runs on the model server, the driver it composes talks to a played AI service
 (`TalkFixture.transport`), and a board whose take speaks, launched again with `-restore-board` after the app was ended
 during that take, answers the take's first session with its settled words a moment after launch, so its mark is seen
-recovered. `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+recovered. A Talk board's model server is kept across that launch (`model-server.json`), as a real server outlives the
+app, so the launch again pulls the journal whole before the recovery begins (§5.6). `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
 app leaving during a take, a take the app was ended during recovered once it is launched again, and the largest text; `JournalTalkCaptures` takes every board's state.
 A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
 least ten seconds, since one read of the screen can take four on the runner.
