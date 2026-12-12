@@ -167,11 +167,7 @@ impl<'a> Members<'a> {
             return Ok(None);
         };
 
-        let count = value
-            .as_number()
-            .and_then(Number::safe_integer)
-            .and_then(|count| u64::try_from(count).ok())
-            .filter(|&count| count >= least);
+        let count = value.as_number().and_then(Number::safe_count).filter(|&count| count >= least);
         let Some(count) = count else {
             let not_a_count = Violation::NotACount {
                 value: value.clone(),

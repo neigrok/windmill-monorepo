@@ -469,7 +469,7 @@ impl Quantum {
         self.0
     }
 
-    // §7.1 step 4, half away from zero, never to -0; a value with no more decimals than a 1/10^n step has stays.
+    // A step rounds half away from zero, never to -0; a value with no more decimals than a 1/10^n step has stays.
     pub fn round(&self, value: Number) -> f64 {
         let value = value.get();
         if self.0.fract() == 0.0 {

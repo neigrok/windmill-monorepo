@@ -1,3 +1,5 @@
+use std::ptr;
+
 use crate::declarations::domain::Shape;
 use crate::declarations::fields::{FieldDecl, FieldKind, Writer};
 use crate::declarations::identity::{IdSpace, Identity, IdentityKind};
@@ -8,7 +10,7 @@ use crate::errors::{IdError, RegistryError, Violation};
 use crate::id::{FieldId, ProductId, SeededId, TypeId};
 use crate::json::Json;
 
-// One record type of §2.4: where its records live, how their ids are made and checked, and its fields.
+// One record type: where its records live, how their ids are made and checked, and its fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TypeDecl {
     id: TypeId,
@@ -256,7 +258,7 @@ impl TypeDecl {
         })
     }
 
-    // §7.1: a whole put writes every client field at once: keyed, with life, no text, client lattices lww.
+    // A whole put writes every client field at once: keyed, with life, no text, client lattices lww.
     pub fn check_whole_put(
         identity: &Identity,
         life: bool,
@@ -369,6 +371,18 @@ impl TypeDecl {
     pub fn field(&self, name: &str) -> Option<&FieldDecl> {
         let found = self.fields.binary_search_by(|field| field.name().cmp(name));
         found.ok().map(|index| &self.fields[index])
+    }
+
+    // Fields take their ids in name order, so the same list is sorted by id too.
+    pub fn field_by_id(&self, id: FieldId) -> Option<&FieldDecl> {
+        let found = self.fields.binary_search_by_key(&id, FieldDecl::id);
+        found.ok().map(|index| &self.fields[index])
+    }
+
+    // Whether the field is this declaration's own, not an equal field of another type or registry.
+    pub fn declares(&self, field: &FieldDecl) -> bool {
+        let own = self.field_by_id(field.id());
+        own.is_some_and(|own| ptr::eq(own, field))
     }
 
     pub fn retired(&self) -> &[Box<str>] {

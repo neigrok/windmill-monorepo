@@ -1,6 +1,8 @@
 use std::fmt;
 
-use crate::errors::{DecimalError, StampError};
+use crate::errors::{DecimalError, FoundText, StampError};
+use crate::jcs::Canonical;
+use crate::json::Json;
 use crate::number::{self, Number};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -66,6 +68,31 @@ impl Stamp {
         })?;
 
         Self::new(ms, counter, actor)
+    }
+
+    // A stamp as JSON carries it: its text.
+    pub fn decode(value: &Json) -> Result<Self, StampError> {
+        let Some(text) = value.as_str() else {
+            let found = FoundText::new(value).to_string();
+            return Err(StampError::NotText(found.into()));
+        };
+
+        Self::parse(text)
+    }
+
+    pub fn to_json(&self) -> Json {
+        Json::String(self.to_string().into())
+    }
+
+    // The stamp's text as a canonical string: digits, colons and the escaped actor.
+    pub fn write(&self, out: &mut String) {
+        out.push('"');
+        Number::write_count(self.ms, out);
+        out.push(':');
+        Number::write_count(u64::from(self.counter), out);
+        out.push(':');
+        Canonical::write_escaped(self.actor.as_str(), out);
+        out.push('"');
     }
 
     pub fn ms(&self) -> u64 {

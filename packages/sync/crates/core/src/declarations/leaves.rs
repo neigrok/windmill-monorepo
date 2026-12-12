@@ -242,7 +242,7 @@ impl Holder<'_> {
     }
 }
 
-// §2.4's load rules for the leaves of each declaration, against the registry's parsed types.
+// The load rules for the leaves of each declaration, against the registry's parsed types.
 pub struct LeafCompiler<'a> {
     names: &'a Names<'a>,
     types: &'a [TypeDecl],

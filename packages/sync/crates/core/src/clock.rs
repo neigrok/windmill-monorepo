@@ -1,7 +1,31 @@
 use crate::errors::StampError;
+use crate::json::Json;
+use crate::number::Number;
 use crate::stamp::{Actor, Stamp};
 
-// §10.3's hybrid logical clock: the last stamp it issued or observed, under its own actor.
+// A wall-clock time in milliseconds since the Unix epoch: a safe integer from zero on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EpochMs(u64);
+
+impl EpochMs {
+    pub fn new(ms: u64) -> Option<Self> {
+        if ms > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(ms))
+    }
+
+    pub fn parse(value: &Json) -> Option<Self> {
+        value.as_number().and_then(Number::safe_count).map(Self)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+// The hybrid logical clock: the last stamp it issued or observed, under its own actor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Hlc {
     last: Stamp,

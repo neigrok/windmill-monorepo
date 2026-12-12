@@ -9,7 +9,7 @@ use crate::errors::CompositionError;
 use crate::json::{Json, Object};
 use crate::number::Number;
 
-// A deployment's composition (§2.4): the registries its manifest names, joined under one name and version.
+// A deployment's composition: the registries its manifest names, joined under one name and version.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Composition {
     name: Box<str>,

@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
 use crate::families;
+use crate::families::join::RegisterFamily;
 use crate::findings::Finding;
 use crate::names::EntryName;
 
@@ -21,6 +22,18 @@ pub enum Runner {
     RegistryIds,
     RegistryReferences,
     IdentitySeeded,
+    JoinLww,
+    JoinFww,
+    JoinRanked,
+    JoinLife,
+    JoinBorn,
+    JoinRecord,
+    DigestRow,
+    DigestScope,
+    TextTokens,
+    TextScript,
+    TextDiff3,
+    TextMerge,
 }
 
 impl Runner {
@@ -36,6 +49,18 @@ impl Runner {
             Self::RegistryIds => families::registry::ids(file)?,
             Self::RegistryReferences => families::registry::references(file)?,
             Self::IdentitySeeded => families::identity::seeded(file)?,
+            Self::JoinLww => families::join::registers(file, RegisterFamily::Lww)?,
+            Self::JoinFww => families::join::registers(file, RegisterFamily::Fww)?,
+            Self::JoinRanked => families::join::registers(file, RegisterFamily::Ranked)?,
+            Self::JoinLife => families::join::lives(file)?,
+            Self::JoinBorn => families::join::borns(file)?,
+            Self::JoinRecord => families::join::records(file)?,
+            Self::DigestRow => families::digest::rows(file)?,
+            Self::DigestScope => families::digest::scopes(file)?,
+            Self::TextTokens => families::text::tokens(file)?,
+            Self::TextScript => families::text::scripts(file)?,
+            Self::TextDiff3 => families::text::diff3(file)?,
+            Self::TextMerge => families::text::merges(file)?,
         };
 
         Ok(Run::new(answers))

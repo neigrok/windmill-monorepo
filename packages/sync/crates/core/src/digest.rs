@@ -1,0 +1,213 @@
+use std::fmt;
+
+use sha2::{Digest as _, Sha256};
+
+use crate::errors::DigestError;
+use crate::jcs::Canonical;
+
+// h(r): the SHA-256 of a row's page form, read as a big-endian 256-bit integer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct RowHash([u8; 32]);
+
+impl RowHash {
+    pub fn new(page_form: &Canonical) -> Self {
+        let hash = Sha256::digest(page_form.as_str().as_bytes());
+        Self(hash.into())
+    }
+
+    pub fn bytes(&self) -> &[u8; 32] {
+        &self.0
+    }
+
+    // Most significant first.
+    pub fn limbs(&self) -> [u64; 4] {
+        let mut limbs = [0; 4];
+        for (limb, bytes) in limbs.iter_mut().zip(self.0.as_chunks::<8>().0) {
+            *limb = u64::from_be_bytes(*bytes);
+        }
+
+        limbs
+    }
+}
+
+// The scope digest: a sum modulo 2^256, held as four limbs, most significant first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Digest {
+    limbs: [u64; 4],
+}
+
+impl Digest {
+    pub const ZERO: Self = Self { limbs: [0; 4] };
+    pub const HEX_LENGTH: usize = 64;
+    const LIMB_DIGITS: usize = 16;
+
+    pub fn parse(hex: &str) -> Result<Self, DigestError> {
+        if hex.len() != Self::HEX_LENGTH {
+            return Err(DigestError::Length(hex.len()));
+        }
+
+        let mut limbs = [0; 4];
+        for (at, digit) in hex.char_indices() {
+            let lowercase = matches!(digit, '0'..='9' | 'a'..='f');
+            let Some(value) = digit.to_digit(16).filter(|_| lowercase) else {
+                return Err(DigestError::NotLowercaseHex { at, found: digit });
+            };
+
+            let limb = &mut limbs[at / Self::LIMB_DIGITS];
+            *limb = (*limb << 4) | u64::from(value);
+        }
+
+        Ok(Self { limbs })
+    }
+
+    pub fn add_hash(self, hash: RowHash) -> Self {
+        let mut limbs = self.limbs;
+        let mut carry = false;
+        for (limb, term) in limbs.iter_mut().zip(hash.limbs()).rev() {
+            let (sum, overflow) = limb.overflowing_add(term);
+            let (sum, carried_over) = sum.overflowing_add(u64::from(carry));
+            *limb = sum;
+            carry = overflow || carried_over;
+        }
+
+        Self { limbs }
+    }
+
+    pub fn sub_hash(self, hash: RowHash) -> Self {
+        let mut limbs = self.limbs;
+        let mut borrow = false;
+        for (limb, term) in limbs.iter_mut().zip(hash.limbs()).rev() {
+            let (difference, underflow) = limb.overflowing_sub(term);
+            let (difference, borrowed_under) = difference.overflowing_sub(u64::from(borrow));
+            *limb = difference;
+            borrow = underflow || borrowed_under;
+        }
+
+        Self { limbs }
+    }
+
+    // One row change: absent and non-alive rows hash to nothing.
+    pub fn apply(self, before: Option<RowHash>, after: Option<RowHash>) -> Self {
+        let mut digest = self;
+        if let Some(before) = before {
+            digest = digest.sub_hash(before);
+        }
+
+        if let Some(after) = after {
+            digest = digest.add_hash(after);
+        }
+
+        digest
+    }
+}
+
+impl fmt::Display for Digest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for limb in self.limbs {
+            write!(formatter, "{limb:016x}")?;
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
+
+    use super::*;
+    use crate::json::Json;
+    use crate::number::Number;
+
+    // Every law runs a thousand deterministic cases, so CI checks the same thousand each time.
+    fn thousand_case_runner() -> TestRunner {
+        let rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
+        TestRunner::new_with_rng(Config::with_cases(1_000), rng)
+    }
+
+    // The hash of a synthetic row standing for any page form.
+    fn row_hash(row: u32) -> RowHash {
+        RowHash::new(&Canonical::new(&Json::Number(Number::from(row))))
+    }
+
+    #[test]
+    fn a_scope_digest_is_the_same_whatever_the_order_of_its_rows() {
+        let orders = vec(any::<u32>(), 0..24)
+            .prop_flat_map(|rows| (Just(rows.clone()), Just(rows).prop_shuffle()));
+
+        let outcome = thousand_case_runner().run(&orders, |(rows, shuffled)| {
+            let summed =
+                rows.iter().fold(Digest::ZERO, |digest, row| digest.add_hash(row_hash(*row)));
+            let reordered =
+                shuffled.iter().fold(Digest::ZERO, |digest, row| digest.add_hash(row_hash(*row)));
+
+            prop_assert_eq!(summed, reordered);
+            Ok(())
+        });
+
+        outcome.unwrap();
+    }
+
+    #[test]
+    fn adding_then_subtracting_a_row_hash_leaves_the_digest() {
+        let changes = (any::<[u64; 4]>(), any::<u32>());
+
+        let outcome = thousand_case_runner().run(&changes, |(limbs, row)| {
+            let hex: String = limbs.iter().map(|limb| format!("{limb:016x}")).collect();
+            let digest = Digest::parse(&hex).unwrap();
+            let hash = row_hash(row);
+
+            prop_assert_eq!(digest.to_string(), hex);
+            prop_assert_eq!(digest.add_hash(hash).sub_hash(hash), digest);
+            prop_assert_eq!(digest.sub_hash(hash).add_hash(hash), digest);
+            prop_assert_eq!(digest.apply(Some(hash), Some(hash)), digest);
+            Ok(())
+        });
+
+        outcome.unwrap();
+    }
+
+    #[test]
+    fn a_sum_wraps_modulo_two_to_the_256_carrying_and_borrowing_through_every_limb() {
+        let largest = Digest::parse(&"f".repeat(64)).unwrap();
+        let hash = row_hash(10);
+
+        let past_the_top = largest.add_hash(hash);
+        let below_zero = Digest::ZERO.sub_hash(hash);
+        let carried_back = below_zero.add_hash(hash);
+        let borrowed_back = past_the_top.sub_hash(hash);
+
+        assert_eq!(
+            past_the_top.to_string(),
+            "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd4"
+        );
+        assert_eq!(
+            below_zero.to_string(),
+            "b5bb23eac9bdfb57f017f16fc6baa33e9f7d7e7df01d4db0e1adcc521950e22b"
+        );
+        assert_eq!(carried_back, Digest::ZERO);
+        assert_eq!(borrowed_back, largest);
+    }
+
+    #[test]
+    fn a_digest_is_exactly_64_lowercase_hexadecimal_characters() {
+        let refusals = [
+            Digest::parse(&"0".repeat(63)),
+            Digest::parse(&format!("{}A{}", "0".repeat(5), "0".repeat(58))),
+            Digest::parse(&format!("{}é{}", "0".repeat(10), "0".repeat(52))),
+        ];
+
+        assert_eq!(
+            refusals,
+            [
+                Err(DigestError::Length(63)),
+                Err(DigestError::NotLowercaseHex { at: 5, found: 'A' }),
+                Err(DigestError::NotLowercaseHex {
+                    at: 10, found: 'é'
+                }),
+            ]
+        );
+    }
+}

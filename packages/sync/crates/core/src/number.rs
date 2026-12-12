@@ -104,10 +104,26 @@ impl Number {
         Some(self.0 as i64)
     }
 
+    // A safe integer from zero on: a seq, a count, a time.
+    pub fn safe_count(self) -> Option<u64> {
+        let integer = self.safe_integer()?;
+        u64::try_from(integer).ok()
+    }
+
+    // The number's ECMAScript text, formatted in the caller's buffer.
+    pub fn text(self, buffer: &mut ryu_js::Buffer) -> &str {
+        buffer.format_finite(self.0)
+    }
+
     pub fn write(self, out: &mut String) {
         let mut buffer = ryu_js::Buffer::new();
-        let text = buffer.format_finite(self.0);
-        out.push_str(text);
+        out.push_str(self.text(&mut buffer));
+    }
+
+    // A safe count's text: its digits, as ECMAScript writes an integer within 2^53 - 1.
+    pub fn write_count(count: u64, out: &mut String) {
+        let mut buffer = ryu_js::Buffer::new();
+        out.push_str(buffer.format_finite(count as f64));
     }
 }
 

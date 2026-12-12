@@ -37,10 +37,10 @@ pub fn ids(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
             vector: vector.name().clone(),
             error,
         })?;
-        let type_id = input
+        let declared = input
             .get("type")
             .and_then(Json::as_str)
-            .and_then(|name| registry.type_id(name))
+            .and_then(|name| registry.type_decl(name))
             .ok_or_else(|| file.malformed(vector, "type is not a declared type"))?;
         let id_text = input
             .get("idJson")
@@ -48,9 +48,9 @@ pub fn ids(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
             .ok_or_else(|| file.malformed(vector, "idJson is not a string"))?;
 
         let id = Json::parse(id_text.as_bytes()).ok();
-        let is_id = id.as_ref().is_some_and(|id| registry.check_id(type_id, id).is_ok());
+        let is_id = id.as_ref().is_some_and(|id| registry.check_id(declared, id).is_ok());
         let is_field =
-            id.as_ref().is_some_and(|id| registry.check_reference(type_id, false, id).is_ok());
+            id.as_ref().is_some_and(|id| registry.check_reference(declared, false, id).is_ok());
         let key = id.filter(|_| is_id).and_then(|id| RecordId::new(&id).ok());
         let key = key.map_or(Json::Null, |key| {
             Json::String(key.canonical().as_str().into())
@@ -84,14 +84,12 @@ pub fn references(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusErr
 
         let admitted = match (input.get("field"), input.get("command")) {
             (Some(field), None) => {
-                let type_id = field
+                let owner = field
                     .get("type")
                     .and_then(Json::as_str)
-                    .and_then(|name| registry.type_id(name));
+                    .and_then(|name| registry.type_decl(name));
                 let field_name = field.get("name").and_then(Json::as_str);
-                let declared = type_id
-                    .zip(field_name)
-                    .and_then(|(type_id, name)| registry.field(type_id, name));
+                let declared = owner.zip(field_name).and_then(|(owner, name)| owner.field(name));
                 let Some(declared) = declared else {
                     return Err(file.malformed(vector, "the field is not a declared field"));
                 };

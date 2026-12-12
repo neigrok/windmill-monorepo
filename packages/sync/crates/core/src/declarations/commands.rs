@@ -7,7 +7,7 @@ use crate::errors::{RegistryError, Violation};
 use crate::id::{CommandId, TypeId};
 use crate::json::Json;
 
-// One command of §2.4: where it runs, who may send it, its arguments and the types it predicts.
+// One command: where it runs, who may send it, its arguments and the types it predicts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandDecl {
     id: CommandId,

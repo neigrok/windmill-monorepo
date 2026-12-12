@@ -1,30 +1,43 @@
+use crate::clock::EpochMs;
 use crate::declarations::commands::{ArgumentDecl, ArgumentKind};
 use crate::declarations::fields::{FieldDecl, FieldKind};
 use crate::declarations::identity::{IdRule, Identity};
 use crate::declarations::leaves::{Found, Leaf, LeafBase, LeafScope};
 use crate::declarations::registry::Registry;
+use crate::declarations::types::TypeDecl;
 use crate::errors::{ValueError, ValueFault};
-use crate::id::{CommandId, TypeId};
+use crate::id::CommandId;
 use crate::json::Json;
-use crate::number::Number;
+use crate::seq::Serial;
 
-// A time: milliseconds since the epoch, a safe integer from zero on.
 pub fn check_epoch_ms(value: &Json) -> Result<(), ValueError> {
-    let ms = value.as_number().and_then(|number| number.safe_integer());
-    if !ms.is_some_and(|ms| (0..=Number::MAX_SAFE_INTEGER).contains(&ms)) {
+    if EpochMs::parse(value).is_none() {
         return Err(ValueError::new(ValueFault::NotEpochMs(value.clone())));
     }
 
     Ok(())
 }
 
-// §6.1 step 2: values against the registry's declarations, each refusal naming where it sits and why.
+pub fn check_serial(value: &Json) -> Result<(), ValueError> {
+    if Serial::parse(value).is_none() {
+        return Err(ValueError::new(ValueFault::NotASerial(value.clone())));
+    }
+
+    Ok(())
+}
+
+// Values against the registry's declarations, each refusal naming where it sits and why.
 impl Registry {
     // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.
-    pub fn check_id(&self, type_id: TypeId, id: &Json) -> Result<(), ValueError> {
-        let mut unchecked: Vec<(TypeId, &Json, Vec<&str>)> = vec![(type_id, id, Vec::new())];
-        while let Some((type_id, id, at)) = unchecked.pop() {
-            match self.type_decl(type_id).identity() {
+    pub fn check_id(&self, declared: &TypeDecl, id: &Json) -> Result<(), ValueError> {
+        if !self.declares(declared) {
+            let fault = ValueFault::ForeignType(declared.name().into());
+            return Err(ValueError::new(fault));
+        }
+
+        let mut unchecked: Vec<(&TypeDecl, &Json, Vec<&str>)> = vec![(declared, id, Vec::new())];
+        while let Some((declared, id, at)) = unchecked.pop() {
+            match declared.identity() {
                 Identity::Singleton { id: singleton, .. } => {
                     if id.as_str() != Some(singleton) {
                         let fault = ValueFault::NotTheSingleton(singleton.clone());
@@ -46,7 +59,7 @@ impl Registry {
                 Identity::Keyed {
                     key: IdRule::Ref(target),
                     ..
-                } => unchecked.push((*target, id, at)),
+                } => unchecked.push((self.type_decl_by_id(*target), id, at)),
                 Identity::Keyed {
                     key: IdRule::Tuple(parts),
                     ..
@@ -58,7 +71,7 @@ impl Registry {
                     for (part, part_id) in parts.iter().zip(ids).rev() {
                         let mut part_at = at.clone();
                         part_at.push(part.name());
-                        unchecked.push((part.target(), part_id, part_at));
+                        unchecked.push((self.type_decl_by_id(part.target()), part_id, part_at));
                     }
                 }
             }
@@ -70,7 +83,7 @@ impl Registry {
     // A reference to a record of `target`: its id, or null where the reference may be empty.
     pub fn check_reference(
         &self,
-        target: TypeId,
+        target: &TypeDecl,
         nullable: bool,
         value: &Json,
     ) -> Result<(), ValueError> {
@@ -87,6 +100,11 @@ impl Registry {
 
     // A field's value by its kind, and for a value kind by its ref, domain, bounds and typed leaves.
     pub fn check_field_value(&self, field: &FieldDecl, value: &Json) -> Result<(), ValueError> {
+        let Some(owner) = self.owner(field) else {
+            let fault = ValueFault::ForeignField(field.name().into());
+            return Err(ValueError::new(fault));
+        };
+
         match field.kind() {
             FieldKind::Ranked(ranks) => {
                 let ranked = value.as_str().is_some_and(|text| ranks.contains_key(text));
@@ -96,13 +114,7 @@ impl Registry {
                 Ok(())
             }
             FieldKind::Time => check_epoch_ms(value),
-            FieldKind::Serial(_) => {
-                let serial = value.as_number().and_then(|number| number.safe_integer());
-                if !serial.is_some_and(|serial| serial >= 1) {
-                    return Err(ValueError::new(ValueFault::NotASerial(value.clone())));
-                }
-                Ok(())
-            }
+            FieldKind::Serial(_) => check_serial(value),
             FieldKind::Text => {
                 if value.as_str().is_none() {
                     return Err(ValueError::new(ValueFault::NotAString(value.kind())));
@@ -112,7 +124,7 @@ impl Registry {
             FieldKind::Lww | FieldKind::Fww | FieldKind::Const => {
                 if let Some(target) = field.target() {
                     let nullable = field.domain().is_some_and(|domain| domain.nullable());
-                    self.check_reference(target, nullable, value)?;
+                    self.check_reference(self.type_decl_by_id(target), nullable, value)?;
                 }
                 if let Some(domain) = field.domain() {
                     domain.check(value)?;
@@ -121,8 +133,7 @@ impl Registry {
                     bounds.check(value)?;
                 }
 
-                let leaves = self.type_decl(field.owner()).leaves();
-                self.check_leaves(leaves, LeafBase::Field(field.id()), value)
+                self.check_leaves(owner.leaves(), LeafBase::Field(field.id()), value)
             }
         }
     }
@@ -130,7 +141,7 @@ impl Registry {
     pub fn check_argument(&self, argument: &ArgumentDecl, value: &Json) -> Result<(), ValueError> {
         match argument.kind() {
             ArgumentKind::Time | ArgumentKind::Instant => check_epoch_ms(value),
-            ArgumentKind::Ref(target) => self.check_id(target, value),
+            ArgumentKind::Ref(target) => self.check_id(self.type_decl_by_id(target), value),
             ArgumentKind::Json => argument.domain().map_or(Ok(()), |domain| domain.check(value)),
         }
     }
@@ -189,7 +200,8 @@ impl Registry {
                 let fault = ValueFault::NotAStringId(id.kind());
                 return Err(ValueError::new(fault).within(leaf.name()));
             }
-            self.check_id(leaf.target(), id).map_err(|error| error.within(leaf.name()))?;
+            let target = self.type_decl_by_id(leaf.target());
+            self.check_id(target, id).map_err(|error| error.within(leaf.name()))?;
 
             let LeafScope::TreeFrom(path) = leaf.scope() else {
                 continue;
@@ -234,9 +246,9 @@ mod tests {
         )
         .unwrap();
         let registry = Registry::load(&document).unwrap();
-        let holder = registry.type_id("holder").unwrap();
-        let wrap = registry.type_id("wrap").unwrap();
-        let data = registry.field(holder, "data").unwrap();
+        let holder = registry.type_decl("holder").unwrap();
+        let wrap = registry.type_decl("wrap").unwrap();
+        let data = holder.field("data").unwrap();
 
         let tuple = Json::parse(br#"["c1", "c2"]"#).unwrap();
         let held = Json::parse(br#"{"p": ["c1", "c2"]}"#).unwrap();
@@ -245,6 +257,50 @@ mod tests {
         assert_eq!(
             registry.check_field_value(data, &held),
             Err(ValueError::new(ValueFault::NotAStringId("an array")).within("p"))
+        );
+    }
+
+    #[test]
+    fn a_registry_checks_ids_and_values_only_of_the_declarations_it_loaded() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "task", "scope": "product:p", "identity": "keyed", "idPattern": "^t[0-9]$",
+                     "life": false, "origins": ["replica"], "fields": {"title": {"kind": "lww", "writer": "client"}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let other_registry = Registry::load(&document).unwrap();
+        let task = registry.type_decl("task").unwrap();
+        let other_task = other_registry.type_decl("task").unwrap();
+
+        let id = Json::String("t1".into());
+        let title = Json::String("Big task".into());
+        let ids = [
+            registry.check_id(task, &id),
+            registry.check_id(other_task, &id),
+        ];
+        let values = [
+            registry.check_field_value(task.field("title").unwrap(), &title),
+            registry.check_field_value(other_task.field("title").unwrap(), &title),
+        ];
+
+        assert_eq!(
+            ids,
+            [
+                Ok(()),
+                Err(ValueError::new(ValueFault::ForeignType("task".into())))
+            ]
+        );
+        assert_eq!(
+            values,
+            [
+                Ok(()),
+                Err(ValueError::new(ValueFault::ForeignField("title".into())))
+            ]
         );
     }
 }

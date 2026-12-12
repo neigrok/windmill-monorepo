@@ -1,14 +1,23 @@
+use std::borrow::BorrowMut;
 use std::cmp::Ordering;
+use std::iter;
 
 use crate::errors::CanonicalError;
 use crate::json::Json;
-
-const HEX_DIGITS: &[u8; 16] = b"0123456789abcdef";
+use crate::number::Number;
+use crate::stamp::Stamp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Canonical(String);
 
 impl Canonical {
+    const CONTROLS: [&str; 0x20] = [
+        "\\u0000", "\\u0001", "\\u0002", "\\u0003", "\\u0004", "\\u0005", "\\u0006", "\\u0007",
+        "\\b", "\\t", "\\n", "\\u000b", "\\f", "\\r", "\\u000e", "\\u000f", "\\u0010", "\\u0011",
+        "\\u0012", "\\u0013", "\\u0014", "\\u0015", "\\u0016", "\\u0017", "\\u0018", "\\u0019",
+        "\\u001a", "\\u001b", "\\u001c", "\\u001d", "\\u001e", "\\u001f",
+    ];
+
     pub fn new(value: &Json) -> Self {
         let mut text = String::new();
         Self::write(value, &mut text);
@@ -32,6 +41,205 @@ impl Canonical {
         a.as_str().as_bytes().cmp(b.as_str().as_bytes())
     }
 
+    // Orders two values as their canonical bytes order, writing neither: containers walk in step.
+    pub fn compare(a: &Json, b: &Json) -> Ordering {
+        let mut walks: Vec<Walk<'_>> = Vec::new();
+        let mut ours = a;
+        let mut theirs = b;
+        let mut our_next = None;
+        let mut their_next = None;
+        loop {
+            let order = match (ours, theirs) {
+                (Json::Array(our_items), Json::Array(their_items)) => {
+                    match (our_items.first(), their_items.first()) {
+                        (Some(our_item), Some(their_item)) => {
+                            walks.push(Walk::Items {
+                                ours: our_items,
+                                theirs: their_items,
+                                at: 0,
+                                our_after: our_next,
+                                their_after: their_next,
+                            });
+                            ours = our_item;
+                            theirs = their_item;
+                            our_next = Some(if our_items.len() > 1 { b',' } else { b']' });
+                            their_next = Some(if their_items.len() > 1 { b',' } else { b']' });
+                            continue;
+                        }
+                        (None, Some(their_item)) => b']'.cmp(&Self::first_byte(their_item)),
+                        (Some(our_item), None) => Self::first_byte(our_item).cmp(&b']'),
+                        (None, None) => our_next.cmp(&their_next),
+                    }
+                }
+                (Json::Object(our_object), Json::Object(their_object)) => {
+                    let our_members = our_object.members();
+                    let their_members = their_object.members();
+                    match (our_members.first(), their_members.first()) {
+                        (Some((our_key, our_item)), Some((their_key, their_item))) => {
+                            let keys = Self::str_bytes(our_key).cmp(Self::str_bytes(their_key));
+                            if keys != Ordering::Equal {
+                                return keys;
+                            }
+
+                            walks.push(Walk::Members {
+                                ours: our_members,
+                                theirs: their_members,
+                                at: 0,
+                                our_after: our_next,
+                                their_after: their_next,
+                            });
+                            ours = our_item;
+                            theirs = their_item;
+                            our_next = Some(if our_members.len() > 1 { b',' } else { b'}' });
+                            their_next = Some(if their_members.len() > 1 { b',' } else { b'}' });
+                            continue;
+                        }
+                        (None, Some(_)) => b'}'.cmp(&b'"'),
+                        (Some(_), None) => b'"'.cmp(&b'}'),
+                        (None, None) => our_next.cmp(&their_next),
+                    }
+                }
+                (Json::Null, Json::Null) => our_next.cmp(&their_next),
+                (Json::Bool(our_bool), Json::Bool(their_bool)) if our_bool == their_bool => {
+                    our_next.cmp(&their_next)
+                }
+                (Json::Number(our_number), Json::Number(their_number)) => {
+                    let mut our_buffer = ryu_js::Buffer::new();
+                    let mut their_buffer = ryu_js::Buffer::new();
+                    let our_bytes = our_number.text(&mut our_buffer).bytes().chain(our_next);
+                    let their_bytes =
+                        their_number.text(&mut their_buffer).bytes().chain(their_next);
+                    our_bytes.cmp(their_bytes)
+                }
+                (Json::String(our_text), Json::String(their_text)) => {
+                    let our_bytes = Self::str_bytes(our_text).chain(our_next);
+                    let their_bytes = Self::str_bytes(their_text).chain(their_next);
+                    our_bytes.cmp(their_bytes)
+                }
+                (
+                    Json::Null
+                    | Json::Bool(_)
+                    | Json::Number(_)
+                    | Json::String(_)
+                    | Json::Array(_)
+                    | Json::Object(_),
+                    Json::Null
+                    | Json::Bool(_)
+                    | Json::Number(_)
+                    | Json::String(_)
+                    | Json::Array(_)
+                    | Json::Object(_),
+                ) => Self::first_byte(ours).cmp(&Self::first_byte(theirs)),
+            };
+            if order != Ordering::Equal {
+                return order;
+            }
+
+            // The pair and the bytes after it are equal, so both containers hold the same count.
+            loop {
+                let Some(walk) = walks.last_mut() else {
+                    return Ordering::Equal;
+                };
+
+                match walk {
+                    Walk::Items {
+                        ours: our_items,
+                        theirs: their_items,
+                        at,
+                        our_after,
+                        their_after,
+                    } => {
+                        *at += 1;
+                        let at = *at;
+                        let our_items: &[Json] = our_items;
+                        let their_items: &[Json] = their_items;
+                        let (Some(our_item), Some(their_item)) =
+                            (our_items.get(at), their_items.get(at))
+                        else {
+                            let after = our_after.cmp(&their_after);
+                            if after != Ordering::Equal {
+                                return after;
+                            }
+
+                            walks.pop();
+                            continue;
+                        };
+
+                        ours = our_item;
+                        theirs = their_item;
+                        our_next = Some(if at + 1 < our_items.len() { b',' } else { b']' });
+                        their_next = Some(if at + 1 < their_items.len() {
+                            b','
+                        } else {
+                            b']'
+                        });
+                        break;
+                    }
+                    Walk::Members {
+                        ours: our_members,
+                        theirs: their_members,
+                        at,
+                        our_after,
+                        their_after,
+                    } => {
+                        *at += 1;
+                        let at = *at;
+                        let our_members: &[(Box<str>, Json)] = our_members;
+                        let their_members: &[(Box<str>, Json)] = their_members;
+                        let (Some((our_key, our_item)), Some((their_key, their_item))) =
+                            (our_members.get(at), their_members.get(at))
+                        else {
+                            let after = our_after.cmp(&their_after);
+                            if after != Ordering::Equal {
+                                return after;
+                            }
+
+                            walks.pop();
+                            continue;
+                        };
+
+                        let keys = Self::str_bytes(our_key).cmp(Self::str_bytes(their_key));
+                        if keys != Ordering::Equal {
+                            return keys;
+                        }
+
+                        ours = our_item;
+                        theirs = their_item;
+                        our_next = Some(if at + 1 < our_members.len() {
+                            b','
+                        } else {
+                            b'}'
+                        });
+                        their_next = Some(if at + 1 < their_members.len() {
+                            b','
+                        } else {
+                            b'}'
+                        });
+                        break;
+                    }
+                }
+            }
+        }
+    }
+
+    // The first byte a value's canonical text holds; values of different kinds differ in it.
+    pub fn first_byte(value: &Json) -> u8 {
+        match value {
+            Json::Null => b'n',
+            Json::Bool(true) => b't',
+            Json::Bool(false) => b'f',
+            Json::Number(number) => {
+                let mut buffer = ryu_js::Buffer::new();
+                let text = number.text(&mut buffer);
+                text.bytes().next().unwrap_or(b'0')
+            }
+            Json::String(_) => b'"',
+            Json::Array(_) => b'[',
+            Json::Object(_) => b'{',
+        }
+    }
+
+    // Recursive on the value's depth, which JSON_MAX_DEPTH keeps within a 2 MiB thread.
     pub fn write(value: &Json, out: &mut String) {
         match value {
             Json::Null => out.push_str("null"),
@@ -66,29 +274,44 @@ impl Canonical {
 
     pub fn write_str(text: &str, out: &mut String) {
         out.push('"');
+        Self::write_escaped(text, out);
+        out.push('"');
+    }
 
+    // A string's characters as canonical text writes them between its quotes.
+    pub fn write_escaped(text: &str, out: &mut String) {
         for character in text.chars() {
-            match character {
-                '"' => out.push_str("\\\""),
-                '\\' => out.push_str("\\\\"),
-                '\u{8}' => out.push_str("\\b"),
-                '\t' => out.push_str("\\t"),
-                '\n' => out.push_str("\\n"),
-                '\u{c}' => out.push_str("\\f"),
-                '\r' => out.push_str("\\r"),
-                '\0'..='\u{1f}' => {
-                    let code = character as u8;
-                    let high = HEX_DIGITS[usize::from(code >> 4)];
-                    let low = HEX_DIGITS[usize::from(code & 0x0f)];
-                    out.push_str("\\u00");
-                    out.push(char::from(high));
-                    out.push(char::from(low));
-                }
-                _ => out.push(character),
+            match Self::escape(character) {
+                Some(escape) => out.push_str(escape),
+                None => out.push(character),
             }
         }
+    }
 
-        out.push('"');
+    // The escape for a quote, a backslash or a control; none for any other character.
+    pub fn escape(character: char) -> Option<&'static str> {
+        match character {
+            '"' => Some("\\\""),
+            '\\' => Some("\\\\"),
+            '\0'..='\u{1f}' => Self::CONTROLS.get(character as usize).copied(),
+            _ => None,
+        }
+    }
+
+    // The bytes write_str writes for a string, quotes included, one at a time.
+    pub fn str_bytes(text: &str) -> impl Iterator<Item = u8> + '_ {
+        let escaped = text.chars().flat_map(|character| {
+            let mut buffer = [0; 6];
+            let length = match Self::escape(character) {
+                Some(escape) => {
+                    buffer[..escape.len()].copy_from_slice(escape.as_bytes());
+                    escape.len()
+                }
+                None => character.encode_utf8(&mut buffer).len(),
+            };
+            buffer.into_iter().take(length)
+        });
+        iter::once(b'"').chain(escaped).chain(iter::once(b'"'))
     }
 
     pub fn as_str(&self) -> &str {
@@ -96,11 +319,186 @@ impl Canonical {
     }
 }
 
+// Two containers Canonical::compare walks in step: their items, the index, the bytes after each.
+enum Walk<'v> {
+    Items {
+        ours: &'v [Json],
+        theirs: &'v [Json],
+        at: usize,
+        our_after: Option<u8>,
+        their_after: Option<u8>,
+    },
+    Members {
+        ours: &'v [(Box<str>, Json)],
+        theirs: &'v [(Box<str>, Json)],
+        at: usize,
+        our_after: Option<u8>,
+        their_after: Option<u8>,
+    },
+}
+
+// A canonical text being written, and the containers still open in it, innermost last.
+pub struct OpenText {
+    text: String,
+    open: Vec<OpenContainer>,
+}
+
+impl OpenText {
+    // Closes what writers deeper than `depth` left open, then readies the next value at `depth`.
+    fn next_value(&mut self, depth: usize) -> &mut String {
+        for container in self.open.drain(depth + 1..).rev() {
+            self.text.push(container.closing);
+        }
+
+        let Some(container) = self.open.last_mut() else {
+            unreachable!("a writer's own container stays open while the writer lives");
+        };
+        if !container.empty {
+            self.text.push(',');
+        }
+        container.empty = false;
+
+        &mut self.text
+    }
+
+    fn open(&mut self, opening: char, closing: char) {
+        self.text.push(opening);
+        self.open.push(OpenContainer {
+            closing,
+            empty: true,
+        });
+    }
+}
+
+// An object or an array open in a text: the byte that closes it, and whether it holds a value yet.
+struct OpenContainer {
+    closing: char,
+    empty: bool,
+}
+
+// An object written member by member, in jcs order, from typed values only.
+#[must_use]
+pub struct ObjectWriter<T> {
+    text: T,
+    depth: usize,
+}
+
+impl ObjectWriter<OpenText> {
+    pub fn new() -> Self {
+        let mut text = OpenText {
+            text: String::new(),
+            open: Vec::new(),
+        };
+        text.open('{', '}');
+
+        Self { text, depth: 0 }
+    }
+
+    // Closes every container still open, this object last.
+    pub fn finish(self) -> Canonical {
+        let OpenText { mut text, open } = self.text;
+        for container in open.into_iter().rev() {
+            text.push(container.closing);
+        }
+
+        Canonical(text)
+    }
+}
+
+impl Default for ObjectWriter<OpenText> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+// A nested writer has no finish: its container closes when its opener writes again or finishes.
+impl<T: BorrowMut<OpenText>> ObjectWriter<T> {
+    fn member(&mut self, name: &str) -> &mut String {
+        let text = self.text.borrow_mut().next_value(self.depth);
+        Canonical::write_str(name, text);
+        text.push(':');
+        text
+    }
+
+    pub fn json(&mut self, name: &str, value: &Json) {
+        Canonical::write(value, self.member(name));
+    }
+
+    pub fn canonical(&mut self, name: &str, value: &Canonical) {
+        self.member(name).push_str(value.as_str());
+    }
+
+    pub fn count(&mut self, name: &str, count: u64) {
+        Number::write_count(count, self.member(name));
+    }
+
+    pub fn str(&mut self, name: &str, text: &str) {
+        Canonical::write_str(text, self.member(name));
+    }
+
+    pub fn bool(&mut self, name: &str, value: bool) {
+        let literal = if value { "true" } else { "false" };
+        self.member(name).push_str(literal);
+    }
+
+    pub fn stamp(&mut self, name: &str, stamp: Stamp) {
+        stamp.write(self.member(name));
+    }
+
+    pub fn object(&mut self, name: &str) -> ObjectWriter<&mut OpenText> {
+        self.member(name);
+        let text = self.text.borrow_mut();
+        text.open('{', '}');
+
+        ObjectWriter {
+            text,
+            depth: self.depth + 1,
+        }
+    }
+
+    pub fn array(&mut self, name: &str) -> ArrayWriter<'_> {
+        self.member(name);
+        let text = self.text.borrow_mut();
+        text.open('[', ']');
+
+        ArrayWriter {
+            text,
+            depth: self.depth + 1,
+        }
+    }
+}
+
+// An array written item by item, each item typed; it closes as a nested object writer does.
+#[must_use]
+pub struct ArrayWriter<'w> {
+    text: &'w mut OpenText,
+    depth: usize,
+}
+
+impl ArrayWriter<'_> {
+    pub fn json(&mut self, value: &Json) {
+        Canonical::write(value, self.text.next_value(self.depth));
+    }
+
+    pub fn canonical(&mut self, value: &Canonical) {
+        self.text.next_value(self.depth).push_str(value.as_str());
+    }
+
+    pub fn str(&mut self, text: &str) {
+        Canonical::write_str(text, self.text.next_value(self.depth));
+    }
+
+    pub fn stamp(&mut self, stamp: Stamp) {
+        stamp.write(self.text.next_value(self.depth));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::collection::{btree_map, vec};
     use proptest::prelude::*;
-    use proptest::test_runner::TestRunner;
+    use proptest::sample::select;
+    use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 
     use super::*;
     use crate::errors::JsonError;
@@ -137,6 +535,75 @@ mod tests {
         });
 
         outcome.unwrap();
+    }
+
+    #[test]
+    fn values_compare_as_the_bytes_of_their_canonical_texts() {
+        let leaf = select(vec![
+            Json::Null,
+            Json::Bool(true),
+            Json::Number(Number::from(1_u32)),
+            Json::Number(Number::from(10_u32)),
+            Json::Number(Number::new(1.5).unwrap()),
+            Json::String("a".into()),
+            Json::String("ab".into()),
+            Json::String("a\"".into()),
+            Json::String("a\\".into()),
+            Json::String("\u{1}".into()),
+            Json::String("a#".into()),
+        ]);
+        let values = leaf.prop_recursive(2, 12, 3, |inner| {
+            let keys =
+                select(vec!["a", "ab", "b", "a\"", "a\\", "\u{1}", "a#"]).prop_map(Box::from);
+            prop_oneof![
+                vec(inner.clone(), 0..3).prop_map(|items| Json::Array(items.into())),
+                btree_map(keys, inner, 0..3).prop_map(|members| Json::Object(Object::new(members))),
+            ]
+        });
+        let pairs = (values.clone(), values);
+        let rng = TestRng::deterministic_rng(RngAlgorithm::ChaCha);
+        let mut runner = TestRunner::new_with_rng(Config::with_cases(1_000), rng);
+
+        let outcome = runner.run(&pairs, |(a, b)| {
+            let ours = Canonical::new(&a);
+            let theirs = Canonical::new(&b);
+
+            let by_bytes = ours.as_str().as_bytes().cmp(theirs.as_str().as_bytes());
+            prop_assert_eq!(Canonical::compare(&a, &b), by_bytes);
+            Ok(())
+        });
+
+        outcome.unwrap();
+    }
+
+    #[test]
+    fn values_equal_but_for_a_later_member_or_what_follows_a_container_compare_by_that_byte() {
+        let pairs = [
+            (r#"{"a":1,"b":1}"#, r#"{"a":1,"b":10}"#),
+            (r#"{"a":1,"b":1}"#, r#"{"a":1,"c":1}"#),
+            (r#"[[1],2]"#, r#"[[1]]"#),
+            (r#"{"a":{"b":1},"c":2}"#, r#"{"a":{"b":1}}"#),
+        ];
+
+        let orders: Vec<(Ordering, Ordering)> = pairs
+            .iter()
+            .map(|(a, b)| {
+                let a = Json::parse(a.as_bytes()).unwrap();
+                let b = Json::parse(b.as_bytes()).unwrap();
+                let by_bytes = Canonical::new(&a).as_str().cmp(Canonical::new(&b).as_str());
+                (Canonical::compare(&a, &b), by_bytes)
+            })
+            .collect();
+
+        assert_eq!(
+            orders,
+            [
+                (Ordering::Greater, Ordering::Greater),
+                (Ordering::Less, Ordering::Less),
+                (Ordering::Less, Ordering::Less),
+                (Ordering::Less, Ordering::Less),
+            ]
+        );
     }
 
     #[test]
@@ -182,6 +649,32 @@ mod tests {
         assert_eq!(
             page,
             r#"[{"a":null,"b":[1.5,true]}{"a":null,"b":[1.5,true]}"#
+        );
+    }
+
+    #[test]
+    fn a_nested_container_closes_when_the_writer_that_opened_it_writes_again_or_finishes() {
+        let stamp = Stamp::parse("5:0:r_aaaaaaaaaaaa").unwrap();
+        let mut writer = ObjectWriter::new();
+
+        let mut notes = writer.object("a");
+        notes.str("text", "Big \"task\"");
+        let mut register = notes.array("u");
+        register.json(&Json::Null);
+        register.stamp(stamp);
+        writer.bool("b", true);
+        writer.count("c", 10);
+        let mut tags = writer.array("d");
+        tags.str("x");
+        let canonical = writer.finish();
+
+        assert_eq!(
+            canonical.as_str(),
+            r#"{"a":{"text":"Big \"task\"","u":[null,"5:0:r_aaaaaaaaaaaa"]},"b":true,"c":10,"d":["x"]}"#
+        );
+        assert_eq!(
+            Canonical::parse(canonical.as_str().as_bytes()),
+            Ok(canonical)
         );
     }
 
