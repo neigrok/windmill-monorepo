@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ids::StepId;
 use crate::reachability::{BitSet, Components, Reachability};
-use crate::records::{Edge, Step};
+use crate::records::{Edge, Life, Step};
 use crate::roadmap::Roadmap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

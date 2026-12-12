@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::changes::{Change, Changes};
 use crate::errors::RoadmapError;
-use crate::ids::{StepId, TreeId};
-use crate::records::{Edge, Kind, Mark, Meta, Pointer, Step};
+use crate::ids::{KindId, StepId, TreeId};
+use crate::records::{Edge, Kind, Life, Mark, Meta, Pointer, Step};
 
 pub struct Roadmap {
     tree: TreeId,
@@ -85,6 +86,70 @@ impl Roadmap {
         })
     }
 
+    pub fn with_changes(self, changes: &Changes) -> Roadmap {
+        let tree = self.tree;
+        let mut meta = self.meta;
+        let mut step_lives: BTreeMap<&StepId, bool> = BTreeMap::new();
+        let mut kind_lives: BTreeMap<&KindId, bool> = BTreeMap::new();
+
+        for change in changes.changes() {
+            match change {
+                Change::ReachWritten {
+                    tree: target,
+                    reach,
+                } if *target == tree => {
+                    meta = meta.map(|meta| meta.with_reach(*reach));
+                }
+                Change::GuideOwned { tree: target } if *target == tree => {
+                    meta = meta.map(Meta::with_guide_owned);
+                }
+                Change::StepRevived { tree: target, step } if *target == tree => {
+                    step_lives.insert(step, true);
+                }
+                Change::StepEnded { tree: target, step } if *target == tree => {
+                    step_lives.insert(step, false);
+                }
+                Change::KindRevived { tree: target, kind } if *target == tree => {
+                    kind_lives.insert(kind, true);
+                }
+                Change::ReachWritten { .. }
+                | Change::GuideOwned { .. }
+                | Change::StepRevived { .. }
+                | Change::StepEnded { .. }
+                | Change::KindRevived { .. }
+                | Change::SubtreeEnded { .. }
+                | Change::ThreadEnded { .. }
+                | Change::MessageEnded { .. }
+                | Change::ProposalEnded { .. }
+                | Change::WriteFateEnded { .. } => {}
+            }
+        }
+
+        let steps = self
+            .steps
+            .into_iter()
+            .map(|step| match step_lives.get(step.id()) {
+                Some(&present) => step.with_present(present),
+                None => step,
+            })
+            .collect();
+        let kinds = self
+            .kinds
+            .into_iter()
+            .map(|kind| match kind_lives.get(kind.id()) {
+                Some(&present) => kind.with_present(present),
+                None => kind,
+            })
+            .collect();
+
+        Roadmap {
+            meta,
+            steps,
+            kinds,
+            ..self
+        }
+    }
+
     pub fn tree(&self) -> TreeId {
         self.tree
     }
@@ -111,12 +176,24 @@ impl Roadmap {
         self.steps.get(*position)
     }
 
+    pub fn kind(&self, id: &KindId) -> Option<&Kind> {
+        self.kinds.iter().find(|kind| kind.id() == id)
+    }
+
     pub fn mark(&self, step: &StepId) -> Option<&Mark> {
         self.marks.get(step)
     }
 
     pub fn pointer(&self, step: &StepId) -> Option<&Pointer> {
         self.pointers.get(step)
+    }
+
+    pub fn marks(&self) -> Vec<&Mark> {
+        self.marks.values().collect()
+    }
+
+    pub fn pointers(&self) -> Vec<&Pointer> {
+        self.pointers.values().collect()
     }
 
     pub fn completed_by_own_marks(&self) -> Vec<&Step> {
@@ -131,11 +208,77 @@ impl Roadmap {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::FracKey;
-    use crate::records::MarkStatus;
+    use crate::ids::{FracKey, ThreadId};
+    use crate::records::{MarkStatus, Visibility};
     use crate::time::Stamp;
 
     use super::*;
+
+    #[test]
+    fn a_roadmap_takes_every_change_said_of_it_and_none_said_of_another() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let goal = TreeId::new("t_0000000000000002").unwrap();
+        let step = |id: &str| StepId::new(id).unwrap();
+        let build = KindId::new("build").unwrap();
+        let roadmap = |tree: TreeId| {
+            let meta = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned(), true);
+            let steps = vec![
+                Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0")).with_present(false),
+                Step::new(step("Small task"), Stamp::UNSET, FracKey::new("a1")),
+            ];
+            let kinds = vec![
+                Kind::new(build.clone(), Stamp::UNSET, FracKey::new("a0")).with_present(false),
+            ];
+            Roadmap::new(tree, Some(meta), steps, vec![], kinds, vec![], vec![]).unwrap()
+        };
+        let changes = Changes::new(vec![
+            Change::ReachWritten {
+                tree: home,
+                reach: Visibility::Public,
+            },
+            Change::GuideOwned { tree: home },
+            Change::StepRevived {
+                tree: home,
+                step: step("Big task"),
+            },
+            Change::StepEnded {
+                tree: home,
+                step: step("Small task"),
+            },
+            Change::KindRevived {
+                tree: home,
+                kind: build.clone(),
+            },
+            Change::SubtreeEnded { tree: home },
+            Change::ThreadEnded {
+                thread: ThreadId::new("about-big-task").unwrap(),
+            },
+        ]);
+
+        let applied = [roadmap(home), roadmap(goal)].map(|roadmap| {
+            let changed = roadmap.with_changes(&changes);
+            let meta = changed.meta().map(|meta| (meta.reach(), meta.guide_inherited()));
+            let steps: Vec<bool> = changed.steps().iter().map(Step::present).collect();
+            let kinds: Vec<bool> = changed.kinds().iter().map(Kind::present).collect();
+            (meta, steps, kinds)
+        });
+
+        assert_eq!(
+            applied,
+            [
+                (
+                    Some((Visibility::Public, false)),
+                    vec![true, false],
+                    vec![true]
+                ),
+                (
+                    Some((Visibility::Private, true)),
+                    vec![false, true],
+                    vec![false]
+                ),
+            ]
+        );
+    }
 
     #[test]
     fn steps_take_authored_order_by_ord_then_birth_then_id_bytes() {

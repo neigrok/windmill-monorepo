@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::account::Account;
-use domain::ids::{FracKey, KindId, StepId, TreeId};
+use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId};
 use domain::records::{
     Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
 };
@@ -73,7 +73,7 @@ pub fn account(input: &Value, names: &Names) -> Account {
         }
     }
 
-    Account::new(trees, roadmaps).unwrap()
+    Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap()
 }
 
 pub fn roadmap(record: &Value, names: &Names) -> Roadmap {

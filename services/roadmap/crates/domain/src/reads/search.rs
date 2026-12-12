@@ -1,5 +1,5 @@
 use crate::ids::KindId;
-use crate::records::{Hue, Step};
+use crate::records::{Hue, Life, Step};
 use crate::roadmap::Roadmap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

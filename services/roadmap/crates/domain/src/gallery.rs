@@ -1,0 +1,655 @@
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
+
+use crate::account::{Account, Counts};
+use crate::ids::{AccountId, TreeId};
+use crate::reads::graph::FollowGraph;
+use crate::reads::legend::Legend;
+use crate::reads::progress::Progress;
+use crate::records::{Hue, Life, LifeChange, Mark, Meta, Touched, Tree, Visibility};
+use crate::time::EpochMillis;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OwnScopeEditedAt(EpochMillis);
+
+impl OwnScopeEditedAt {
+    pub fn new(at: EpochMillis) -> OwnScopeEditedAt {
+        OwnScopeEditedAt(at)
+    }
+
+    pub fn at(self) -> EpochMillis {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unlisted {
+    DeadRoot,
+    Subtree,
+    HouseAccount,
+    Absent,
+    BlankTitle,
+    FewSteps { total: usize },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Exhibit {
+    Listed(Listing),
+    Unlisted(Unlisted),
+}
+
+impl Exhibit {
+    pub const MIN_STEPS: usize = 3;
+    pub const TITLE_BLANKS: [char; 4] = [' ', '\t', '\n', '\r'];
+
+    pub fn new(
+        account: &Account,
+        root: TreeId,
+        forks: usize,
+        edited_at: OwnScopeEditedAt,
+    ) -> Exhibit {
+        let Some(tree) = account.tree(root).filter(|tree| tree.present()) else {
+            return Exhibit::Unlisted(Unlisted::DeadRoot);
+        };
+        if tree.parent().is_some() {
+            return Exhibit::Unlisted(Unlisted::Subtree);
+        }
+        if account.owner().is_house() {
+            return Exhibit::Unlisted(Unlisted::HouseAccount);
+        }
+
+        let Some(roadmap) = account.roadmap(root) else {
+            return Exhibit::Unlisted(Unlisted::Absent);
+        };
+        let Some(meta) = roadmap.meta() else {
+            return Exhibit::Unlisted(Unlisted::BlankTitle);
+        };
+        if meta.title().trim_matches(&Exhibit::TITLE_BLANKS[..]).is_empty() {
+            return Exhibit::Unlisted(Unlisted::BlankTitle);
+        }
+
+        let Some(counts) = account.counts(root) else {
+            return Exhibit::Unlisted(Unlisted::Absent);
+        };
+        if counts.total() < Exhibit::MIN_STEPS {
+            return Exhibit::Unlisted(Unlisted::FewSteps {
+                total: counts.total(),
+            });
+        }
+
+        let Some(progress) = Progress::new(account, root) else {
+            return Exhibit::Unlisted(Unlisted::Absent);
+        };
+
+        let completed = account.completed_steps(root);
+        let graph = FollowGraph::new(roadmap, &completed);
+        let dominant_kind = Legend::new(roadmap).dominant_hue(&graph);
+
+        let own_marks_at = roadmap
+            .marks()
+            .into_iter()
+            .filter(|mark| account.followed_opening(root, mark.step()).is_none())
+            .filter_map(Mark::recorded_at);
+        let openings_completed_at = progress
+            .completed()
+            .iter()
+            .filter(|dated| account.followed_opening(root, dated.step()).is_some())
+            .filter_map(|dated| dated.at());
+        let updated_at =
+            own_marks_at.chain(openings_completed_at).fold(edited_at.at(), EpochMillis::max);
+
+        let cover = Cover::new(meta.title().to_owned(), counts, dominant_kind);
+        let ranking = Ranking::new(forks, updated_at);
+        let listing = Listing::new(
+            root,
+            account.owner().clone(),
+            cover,
+            ranking,
+            meta.forked_from(),
+            meta.reach(),
+        );
+
+        Exhibit::Listed(listing)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cover {
+    title: String,
+    counts: Counts,
+    dominant_kind: Option<Hue>,
+}
+
+impl Cover {
+    pub fn new(title: String, counts: Counts, dominant_kind: Option<Hue>) -> Cover {
+        Cover {
+            title,
+            counts,
+            dominant_kind,
+        }
+    }
+
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub fn counts(&self) -> Counts {
+        self.counts
+    }
+
+    pub fn dominant_kind(&self) -> Option<Hue> {
+        self.dominant_kind
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ranking {
+    forks: usize,
+    updated_at: EpochMillis,
+}
+
+impl Ranking {
+    pub fn new(forks: usize, updated_at: EpochMillis) -> Ranking {
+        Ranking { forks, updated_at }
+    }
+
+    pub fn forks(self) -> usize {
+        self.forks
+    }
+
+    pub fn updated_at(self) -> EpochMillis {
+        self.updated_at
+    }
+
+    pub fn order(self) -> (Reverse<usize>, Reverse<EpochMillis>) {
+        (Reverse(self.forks), Reverse(self.updated_at))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listing {
+    tree: TreeId,
+    owner: AccountId,
+    cover: Cover,
+    ranking: Ranking,
+    source: Option<TreeId>,
+    reach: Visibility,
+}
+
+impl Listing {
+    pub fn new(
+        tree: TreeId,
+        owner: AccountId,
+        cover: Cover,
+        ranking: Ranking,
+        source: Option<TreeId>,
+        reach: Visibility,
+    ) -> Listing {
+        Listing {
+            tree,
+            owner,
+            cover,
+            ranking,
+            source,
+            reach,
+        }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        self.tree
+    }
+
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
+    }
+
+    pub fn cover(&self) -> &Cover {
+        &self.cover
+    }
+
+    pub fn ranking(&self) -> Ranking {
+        self.ranking
+    }
+
+    pub fn source(&self) -> Option<TreeId> {
+        self.source
+    }
+
+    pub fn reach(&self) -> Visibility {
+        self.reach
+    }
+
+    pub fn rank(&self) -> ((Reverse<usize>, Reverse<EpochMillis>), TreeId) {
+        (self.ranking.order(), self.tree)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkChange {
+    Came { fork: TreeId, source: TreeId },
+    Went { fork: TreeId },
+}
+
+impl ForkChange {
+    pub fn came(fork: TreeId, meta: &Touched<Meta>) -> Option<ForkChange> {
+        if meta.before().is_some() {
+            return None;
+        }
+
+        let source = meta.after()?.forked_from()?;
+
+        Some(ForkChange::Came { fork, source })
+    }
+
+    pub fn went(tree: &Touched<Tree>) -> Option<ForkChange> {
+        match tree.life_change() {
+            LifeChange::Went(tree) => Some(ForkChange::Went { fork: tree.id() }),
+            LifeChange::Came(_) | LifeChange::Stayed { .. } | LifeChange::Absent => None,
+        }
+    }
+}
+
+pub struct Source {
+    tree: Tree,
+    meta: Meta,
+}
+
+impl Source {
+    pub fn new(tree: Tree, meta: Meta) -> Source {
+        Source { tree, meta }
+    }
+
+    pub fn id(&self) -> TreeId {
+        self.tree.id()
+    }
+
+    pub fn named_title(&self) -> Option<&str> {
+        let alive_root = self.tree.present() && self.tree.parent().is_none();
+        let public = self.meta.reach() == Visibility::Public;
+        let titled = !self.meta.title().is_empty();
+
+        (alive_root && public && titled).then(|| self.meta.title())
+    }
+}
+
+pub struct Asker {
+    account: Option<AccountId>,
+    forked: BTreeSet<TreeId>,
+}
+
+impl Asker {
+    pub fn new(account: Option<AccountId>, forked: BTreeSet<TreeId>) -> Asker {
+        Asker { account, forked }
+    }
+
+    pub fn owns(&self, listing: &Listing) -> bool {
+        self.account.as_ref() == Some(listing.owner())
+    }
+
+    pub fn forked(&self, listing: &Listing) -> bool {
+        self.forked.contains(&listing.tree())
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GalleryEntry<'a> {
+    listing: &'a Listing,
+    mine: bool,
+    forked: bool,
+    source_title: Option<&'a str>,
+}
+
+impl<'a> GalleryEntry<'a> {
+    pub fn new(
+        listing: &'a Listing,
+        mine: bool,
+        forked: bool,
+        source_title: Option<&'a str>,
+    ) -> GalleryEntry<'a> {
+        GalleryEntry {
+            listing,
+            mine,
+            forked,
+            source_title,
+        }
+    }
+
+    pub fn listing(self) -> &'a Listing {
+        self.listing
+    }
+
+    pub fn mine(self) -> bool {
+        self.mine
+    }
+
+    pub fn forked(self) -> bool {
+        self.forked
+    }
+
+    pub fn source_title(self) -> Option<&'a str> {
+        self.source_title
+    }
+}
+
+pub struct Gallery {
+    page: Vec<Listing>,
+    count: usize,
+    sources: BTreeMap<TreeId, Source>,
+}
+
+impl Gallery {
+    pub fn new(page: Vec<Listing>, count: usize, sources: Vec<Source>) -> Gallery {
+        Gallery {
+            page,
+            count,
+            sources: sources.into_iter().map(|source| (source.id(), source)).collect(),
+        }
+    }
+
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    pub fn entries(&self, asker: &Asker) -> Vec<GalleryEntry<'_>> {
+        self.page
+            .iter()
+            .map(|listing| {
+                let source_title = listing
+                    .source()
+                    .and_then(|source| self.sources.get(&source))
+                    .and_then(Source::named_title);
+                GalleryEntry::new(
+                    listing,
+                    asker.owns(listing),
+                    asker.forked(listing),
+                    source_title,
+                )
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ids::{FracKey, StepId};
+    use crate::records::{Branch, Edge, MarkStatus, Parent, Step};
+    use crate::roadmap::Roadmap;
+    use crate::time::Stamp;
+
+    use super::*;
+
+    fn id(number: u64) -> TreeId {
+        TreeId::new(&format!("t_{number:016x}")).unwrap()
+    }
+
+    fn step(id: &str, hue: Hue) -> Step {
+        Step::new(StepId::new(id).unwrap(), Stamp::UNSET, FracKey::new(id)).with_color(hue)
+    }
+
+    fn listing(tree: u64, owner: &str, ranking: Ranking, source: Option<u64>) -> Listing {
+        Listing::new(
+            id(tree),
+            AccountId::new(owner),
+            Cover::new("Big plan".to_owned(), Counts::new(0, 3), None),
+            ranking,
+            source.map(id),
+            Visibility::Public,
+        )
+    }
+
+    fn ranking(forks: usize, updated_at: u64) -> Ranking {
+        Ranking::new(forks, EpochMillis::new(updated_at))
+    }
+
+    #[test]
+    fn a_listing_dates_a_root_by_its_own_edits_its_owners_marks_and_its_completed_openings() {
+        let root = id(1);
+        let subtree = id(2);
+        let source = id(9);
+        let mark = |step: &str, status: MarkStatus, at: u64| {
+            Mark::new(
+                StepId::new(step).unwrap(),
+                status,
+                Stamp::new(at, 0, "r_aaaaaaaaaaaa"),
+            )
+            .with_recorded_at(EpochMillis::new(at))
+        };
+
+        let meta = Meta::new("Big plan".to_owned())
+            .with_visibility(Visibility::Public)
+            .with_reach(Visibility::Public)
+            .with_forked_from(source);
+        let steps = vec![
+            step("Alpha", Hue::Sky),
+            step("Bravo", Hue::Sky).with_branch(Branch::new(subtree, Stamp::UNSET)),
+            step("Charlie", Hue::Olive),
+            step("Delta", Hue::Gold).with_present(false),
+        ];
+        let edges = vec![Edge::new(
+            StepId::new("Alpha").unwrap(),
+            StepId::new("Bravo").unwrap(),
+        )];
+        let marks = vec![
+            mark("Alpha", MarkStatus::Complete, 3000).with_device_at(EpochMillis::new(6000)),
+            mark("Bravo", MarkStatus::Unmarked, 9000),
+        ];
+        let holder = Roadmap::new(root, Some(meta), steps, edges, vec![], marks, vec![]).unwrap();
+        let branch = Roadmap::new(
+            subtree,
+            Some(Meta::new(String::new())),
+            vec![step("Small task", Hue::Sky)],
+            vec![],
+            vec![],
+            vec![mark("Small task", MarkStatus::Complete, 5000)],
+            vec![],
+        )
+        .unwrap();
+        let trees = vec![
+            Tree::new(root, None),
+            Tree::new(
+                subtree,
+                Some(Parent::new(root, StepId::new("Bravo").unwrap())),
+            ),
+        ];
+        let account =
+            Account::new(AccountId::new("John Doe"), trees, vec![holder, branch]).unwrap();
+
+        let marked_last = Exhibit::new(
+            &account,
+            root,
+            4,
+            OwnScopeEditedAt::new(EpochMillis::new(2000)),
+        );
+        let edited_last = Exhibit::new(
+            &account,
+            root,
+            4,
+            OwnScopeEditedAt::new(EpochMillis::new(10000)),
+        );
+
+        let listed = |updated_at: u64| {
+            let cover = Cover::new("Big plan".to_owned(), Counts::new(2, 3), Some(Hue::Sky));
+            let listing = Listing::new(
+                root,
+                AccountId::new("John Doe"),
+                cover,
+                ranking(4, updated_at),
+                Some(source),
+                Visibility::Public,
+            );
+            Exhibit::Listed(listing)
+        };
+        assert_eq!([marked_last, edited_last], [listed(5000), listed(10000)]);
+    }
+
+    #[test]
+    fn a_root_stays_off_the_gallery_for_the_reason_it_names() {
+        let roadmap = |tree: TreeId, title: &str, visibility: Visibility, step_count: usize| {
+            let meta =
+                Meta::new(title.to_owned()).with_visibility(visibility).with_reach(visibility);
+            let steps = ["Alpha", "Bravo", "Charlie"][..step_count]
+                .iter()
+                .map(|id| step(id, Hue::Sky))
+                .collect();
+            Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], vec![]).unwrap()
+        };
+
+        let trees = vec![
+            Tree::new(id(1), None),
+            Tree::new(id(2), None),
+            Tree::new(id(3), None),
+            Tree::new(id(4), None),
+            Tree::new(id(6), None).with_present(false),
+            Tree::new(
+                id(7),
+                Some(Parent::new(id(1), StepId::new("Alpha").unwrap())),
+            ),
+            Tree::new(id(8), None),
+        ];
+        let roadmaps = vec![
+            roadmap(id(1), "Big plan", Visibility::Public, 3),
+            roadmap(id(2), "Secret plan", Visibility::Private, 3),
+            roadmap(id(3), "Small plan", Visibility::Public, 2),
+            roadmap(id(4), " \t", Visibility::Public, 3),
+            roadmap(id(6), "Gone plan", Visibility::Public, 3),
+            roadmap(id(7), "Sub plan", Visibility::Public, 3),
+        ];
+        let john = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
+
+        let house_plan = roadmap(id(5), "House plan", Visibility::Public, 3);
+        let house = Account::new(
+            AccountId::new(AccountId::HOUSE),
+            vec![Tree::new(id(5), None)],
+            vec![house_plan],
+        )
+        .unwrap();
+
+        let edited_at = OwnScopeEditedAt::new(EpochMillis::new(1000));
+        let exhibits: Vec<Result<(TreeId, Visibility), Unlisted>> = [
+            (&john, 1),
+            (&john, 2),
+            (&john, 3),
+            (&john, 4),
+            (&house, 5),
+            (&john, 6),
+            (&john, 7),
+            (&john, 8),
+        ]
+        .into_iter()
+        .map(
+            |(account, number)| match Exhibit::new(account, id(number), 0, edited_at) {
+                Exhibit::Listed(listing) => Ok((listing.tree(), listing.reach())),
+                Exhibit::Unlisted(reason) => Err(reason),
+            },
+        )
+        .collect();
+
+        assert_eq!(
+            exhibits,
+            [
+                Ok((id(1), Visibility::Public)),
+                Ok((id(2), Visibility::Private)),
+                Err(Unlisted::FewSteps { total: 2 }),
+                Err(Unlisted::BlankTitle),
+                Err(Unlisted::HouseAccount),
+                Err(Unlisted::DeadRoot),
+                Err(Unlisted::Subtree),
+                Err(Unlisted::Absent),
+            ]
+        );
+    }
+
+    #[test]
+    fn listings_rank_by_forks_then_last_activity_then_id() {
+        let mut listings = [
+            listing(1, "John Doe", ranking(0, 3000), None),
+            listing(2, "John Doe", ranking(5, 1000), None),
+            listing(3, "John Doe", ranking(0, 3000), None),
+            listing(4, "John Doe", ranking(5, 2000), None),
+            listing(5, "John Doe", ranking(0, 4000), None),
+        ];
+
+        listings.sort_by_key(Listing::rank);
+
+        let ranked: Vec<TreeId> = listings.iter().map(Listing::tree).collect();
+        assert_eq!(ranked, [id(4), id(2), id(5), id(1), id(3)]);
+    }
+
+    #[test]
+    fn a_fork_comes_with_its_meta_and_goes_with_its_tree_record() {
+        let fork = id(2);
+        let source = id(1);
+        let forked = Meta::new("Fork of big plan".to_owned()).with_forked_from(source);
+        let alive = Tree::new(fork, None);
+        let dead = alive.clone().with_present(false);
+
+        let came = [
+            ForkChange::came(fork, &Touched::new(None, Some(forked.clone()))),
+            ForkChange::came(fork, &Touched::new(Some(forked.clone()), Some(forked))),
+            ForkChange::came(
+                fork,
+                &Touched::new(None, Some(Meta::new("Big plan".to_owned()))),
+            ),
+        ];
+        let went = [
+            ForkChange::went(&Touched::new(Some(alive.clone()), Some(dead))),
+            ForkChange::went(&Touched::new(None, Some(alive))),
+        ];
+
+        assert_eq!(came, [Some(ForkChange::Came { fork, source }), None, None]);
+        assert_eq!(went, [Some(ForkChange::Went { fork }), None]);
+    }
+
+    #[test]
+    fn a_page_adds_what_depends_on_the_asker_and_names_a_source_only_while_it_is_an_alive_public_titled_root()
+     {
+        let page = vec![
+            listing(7, "Jane Roe", ranking(5, 3000), None),
+            listing(5, "John Doe", ranking(1, 2000), Some(1)),
+            listing(8, "John Doe", ranking(0, 1000), Some(4)),
+            listing(9, "John Doe", ranking(0, 1000), Some(6)),
+            listing(10, "John Doe", ranking(0, 1000), Some(3)),
+            listing(11, "John Doe", ranking(0, 1000), Some(12)),
+        ];
+        let public = |title: &str| Meta::new(title.to_owned()).with_reach(Visibility::Public);
+        let under_house_plan = Some(Parent::new(id(1), StepId::new("Alpha").unwrap()));
+        let sources = vec![
+            Source::new(Tree::new(id(1), None), public("House plan")),
+            Source::new(Tree::new(id(4), None), Meta::new("Secret plan".to_owned())),
+            Source::new(
+                Tree::new(id(6), None).with_present(false),
+                public("Gone plan"),
+            ),
+            Source::new(Tree::new(id(3), under_house_plan), public("Sub plan")),
+            Source::new(Tree::new(id(12), None), public("")),
+        ];
+        let gallery = Gallery::new(page, 6, sources);
+        let asker = Asker::new(Some(AccountId::new("John Doe")), BTreeSet::from([id(7)]));
+
+        let entries: Vec<(TreeId, bool, bool, Option<&str>)> = gallery
+            .entries(&asker)
+            .into_iter()
+            .map(|entry| {
+                (
+                    entry.listing().tree(),
+                    entry.mine(),
+                    entry.forked(),
+                    entry.source_title(),
+                )
+            })
+            .collect();
+
+        assert_eq!(gallery.count(), 6);
+        assert_eq!(
+            entries,
+            [
+                (id(7), false, true, None),
+                (id(5), true, false, Some("House plan")),
+                (id(8), true, false, None),
+                (id(9), true, false, None),
+                (id(10), true, false, None),
+                (id(11), true, false, None),
+            ]
+        );
+    }
+}

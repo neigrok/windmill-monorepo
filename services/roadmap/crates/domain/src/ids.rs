@@ -1,25 +1,195 @@
+use std::ops::RangeInclusive;
+
 use crate::errors::IdError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeId(u64);
+struct HexDigits(u64);
 
-impl TreeId {
-    pub fn new(value: &str) -> Result<TreeId, IdError> {
-        let malformed = || IdError::Tree(value.to_owned());
-        let Some(digits) = value.strip_prefix("t_") else {
-            return Err(malformed());
-        };
+impl HexDigits {
+    const DIGITS: usize = 16;
+
+    fn new(value: &str, prefix: &str) -> Option<HexDigits> {
+        let digits = value.strip_prefix(prefix)?;
 
         let lower_hex = digits.bytes().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'));
-        if digits.len() != 16 || !lower_hex {
-            return Err(malformed());
+        if digits.len() != HexDigits::DIGITS || !lower_hex {
+            return None;
         }
 
-        u64::from_str_radix(digits, 16).map(TreeId).map_err(|_| malformed())
+        u64::from_str_radix(digits, 16).ok().map(HexDigits)
+    }
+
+    fn text(self, prefix: &str) -> String {
+        format!("{prefix}{:016x}", self.0)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TreeId(HexDigits);
+
+impl TreeId {
+    const PREFIX: &str = "t_";
+
+    pub fn new(value: &str) -> Result<TreeId, IdError> {
+        HexDigits::new(value, TreeId::PREFIX).map(TreeId).ok_or_else(|| IdError::Tree {
+            value: value.to_owned(),
+            prefix: TreeId::PREFIX,
+            digits: HexDigits::DIGITS,
+        })
     }
 
     pub fn text(self) -> String {
-        format!("t_{:016x}", self.0)
+        self.0.text(TreeId::PREFIX)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FolderId(HexDigits);
+
+impl FolderId {
+    const PREFIX: &str = "f_";
+
+    pub fn new(value: &str) -> Result<FolderId, IdError> {
+        HexDigits::new(value, FolderId::PREFIX).map(FolderId).ok_or_else(|| IdError::Folder {
+            value: value.to_owned(),
+            prefix: FolderId::PREFIX,
+            digits: HexDigits::DIGITS,
+        })
+    }
+
+    pub fn text(self) -> String {
+        self.0.text(FolderId::PREFIX)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct MintedId(Box<str>);
+
+impl MintedId {
+    const LENGTH: RangeInclusive<usize> = 8..=64;
+
+    fn new(value: &str) -> Option<MintedId> {
+        let length_fits = MintedId::LENGTH.contains(&value.len());
+        let alphabet_fits =
+            value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+        if !length_fits || !alphabet_fits {
+            return None;
+        }
+
+        Some(MintedId(value.into()))
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ThreadId(MintedId);
+
+impl ThreadId {
+    pub fn new(value: &str) -> Result<ThreadId, IdError> {
+        MintedId::new(value).map(ThreadId).ok_or_else(|| IdError::Thread {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct MessageId(MintedId);
+
+impl MessageId {
+    pub fn new(value: &str) -> Result<MessageId, IdError> {
+        MintedId::new(value).map(MessageId).ok_or_else(|| IdError::Message {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ProposalId(MintedId);
+
+impl ProposalId {
+    pub fn new(value: &str) -> Result<ProposalId, IdError> {
+        MintedId::new(value).map(ProposalId).ok_or_else(|| IdError::Proposal {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WriteFateId(MintedId);
+
+impl WriteFateId {
+    pub fn new(value: &str) -> Result<WriteFateId, IdError> {
+        MintedId::new(value).map(WriteFateId).ok_or_else(|| IdError::WriteFate {
+            value: value.to_owned(),
+            length: MintedId::LENGTH,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountId(Box<str>);
+
+impl AccountId {
+    pub const HOUSE: &str = "00000000-0000-4000-8000-00000000d3e0";
+
+    pub fn new(value: &str) -> AccountId {
+        AccountId(value.into())
+    }
+
+    pub fn is_house(&self) -> bool {
+        &*self.0 == AccountId::HOUSE
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GestureId(Box<str>);
+
+impl GestureId {
+    pub fn new(value: &str) -> GestureId {
+        GestureId(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TreeSeq(u64);
+
+impl TreeSeq {
+    pub fn new(seq: u64) -> TreeSeq {
+        TreeSeq(seq)
+    }
+
+    pub fn value(self) -> u64 {
+        self.0
     }
 }
 
@@ -109,6 +279,40 @@ mod tests {
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "t_0123456789abcdef0" is not"#.to_owned()),
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "0123456789abcdef" is not"#.to_owned()),
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "t_0123456789abcdeg" is not"#.to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn folder_and_coach_ids_take_only_their_registry_patterns() {
+        let folders = [
+            "f_00000000000000a1",
+            "f_00000000000000A1",
+            "t_00000000000000a1",
+        ]
+        .map(|value| FolderId::new(value).map(FolderId::text).map_err(|error| error.to_string()));
+        let threads = ["thread-1_A", "short-1", &"a".repeat(65), "with space"].map(|value| {
+            ThreadId::new(value).map(|id| id.as_str().to_owned()).map_err(|error| error.to_string())
+        });
+
+        assert_eq!(
+            folders,
+            [
+                Ok("f_00000000000000a1".to_owned()),
+                Err(r#"a folder id is f_ and 16 lowercase hex digits, and "f_00000000000000A1" is not"#.to_owned()),
+                Err(r#"a folder id is f_ and 16 lowercase hex digits, and "t_00000000000000a1" is not"#.to_owned()),
+            ]
+        );
+        assert_eq!(
+            threads,
+            [
+                Ok("thread-1_A".to_owned()),
+                Err(r#"a conversation id is 8 to 64 of A-Z, a-z, 0-9, _ and -, and "short-1" is not"#.to_owned()),
+                Err(format!(
+                    "a conversation id is 8 to 64 of A-Z, a-z, 0-9, _ and -, and {:?} is not",
+                    "a".repeat(65)
+                )),
+                Err(r#"a conversation id is 8 to 64 of A-Z, a-z, 0-9, _ and -, and "with space" is not"#.to_owned()),
             ]
         );
     }

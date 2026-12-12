@@ -51,8 +51,8 @@ The owner ruled on 2026-12-12:
 - **P-3 Writes are records.** An edit computes the record changes it wants and hands them to admission
   as one server-origin intent. No intermediate CRDT and no second clock exist (sync-server.md R-10).
 - **P-4 Read models are projections.** Anything a door lists across owners, such as the gallery, fork
-  counts or activity, is a product table that admission writes in the same transaction. No door
-  scans roadmaps to answer.
+  counts or activity, is a product table that admission writes in the same transaction, or marks
+  stale there for a worker to refresh. No door scans roadmaps to answer.
 - **P-5 The domain is pure.** The `domain` crate has no dependencies. Every rule, read and edit plan
   is a function over its records and is unit-tested there.
 
@@ -105,7 +105,7 @@ services/roadmap/
                 and the ports of the product's own tables
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
-    storage/    the `roadmap` schema: activity and listings, implementing the domain's ports
+    storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
     mcp/        the MCP protocol, tool catalog, arguments, error sentences, read shapes, quickstart
     server/     the composition root: config, HTTP routes, pages, internal doors, credentials, telemetry
   migrations/   the `roadmap` schema (the `sync` schema is the library's own)
@@ -125,7 +125,7 @@ services/roadmap/
 | `tools/copy` | `binding`, `storage`, `sync_core`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
-`ActivityRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
+`ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
 and `server` wires the two together.
 
 ## §5 Domain (`domain`)
@@ -259,24 +259,47 @@ and roadmap death. Nothing else of the Coach is a server concern.
 ### §6.3 Projections
 
 `RoadmapProjection` projects each commit purely, and adds its writes to the admission's batch
-(sync-server.md §6.4):
+(sync-server.md §6.4). Activity and forks are projected in the admitting transaction. Listings are
+only marked stale there, and a worker refreshes them: what a listing shows spans scopes a commit does
+not lock. A mark in `acct:X/overlay/S` moves the progress of S's root without locking the root's branch,
+and a fork's death does not carry its meta.
 - **`roadmap.activity`** `(tree, seq, gesture, actor, deeds jsonb, at)`, primary key `(tree, seq)`.
-  - Deeds are a typed enum derived from the record changes of the commit, such as step added, renamed
-    or completed, edge drawn and kind recoloured.
+  - Deeds are a typed enum derived from the record changes of the commit, such as step added or
+    renamed, edge drawn and kind recoloured. Completions are not deeds: marks live in the overlay,
+    and the web reads them from the tree.
   - Later intents of one gesture fold into its row, which moves to the latest seq.
   - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders
     today, and any verb the web no longer renders is dropped.
-- **`roadmap.listings`**, one row per root, holding what the gallery shows of it whoever asks.
-  - **Fields:** title, `done` and `total` (from the owner's overlay marks), `dominantKind`,
-    `updatedAt` (the owner's latest `markedAt` or the roadmap's last change), forks, source, reach and
-    life.
-  - **Computed** by the pure `domain::Listing` from the root's branch and its owner's overlay. Today's
-    rules are kept: a title that is empty or only whitespace is left out, as are roadmaps under three
-    steps and the house account's.
-  - **Recomputed** by every commit that touches the branch's tree scopes, the owner's overlay of it, a
-    source it was forked from (a rename or a death) or a fork of it.
-  - **Read:** the gallery reads one index in today's order and adds what depends on who asks at read
-    time: `mine`, `forked`, the total `count`, and `sourceTitle` under its privacy rule.
+- **`roadmap.forks`** `(fork, source, owner)`, primary key `fork`, indexed by source and by owner.
+  - Projected from a pure `domain::ForkChange` of the committed records: `Came { fork, source }` from
+    a meta born with `forkedFrom`, and `Went { fork }` from a tree record's death, which deletes the
+    fork's row if it has one.
+  - A source's forks are a count of its rows, so no counter drifts. `forkedSources` reads the rows of
+    one owner.
+- **`roadmap.listings`**, one row per listed root, holding what the gallery shows of it whoever asks.
+  - **Fields:** title, `done` and `total` (from the owner's overlay marks), `dominantKind`, forks,
+    `updatedAt`, source and reach. `updatedAt` is the later of the root's `editedAt` (the newest `ru`
+    of the root's own tree scope, not its subtrees' or overlays') and the latest mark the gallery
+    shows of the owner's.
+  - **Marked stale** in the admitting transaction, for each tree the commit touched:
+    - its tree scopes;
+    - the trees of its overlays;
+    - the tree records it changed;
+    - the source of a fork that came or went. `Went` reads the source from the row it deletes.
+  - **Refreshed** by a worker. It claims a stale tree, reads the root's branch and the owner's overlay
+    through the store, and calls `domain::Exhibit::new(&Account, root, forks, editedAt)`. The
+    `Exhibit` is either the `Listing`, the row written whole, or the reason the root is unlisted,
+    which deletes the row. Today's reasons are kept: a subtree, a dead root, the house account's, a
+    title that is empty or only whitespace, and a roadmap under three steps. A root the account holds
+    no roadmap for is absent, and unlisted for that reason.
+  - **Passed up** by the same worker. An opening counts toward its holder, a pointer's as much as a
+    subtree's: a mark that completes Q's last step also completes R's step that points at Q. So once
+    it refreshes a tree, the worker marks stale the root of every roadmap that opens it, which
+    `Account::opened_by` reads up the chain.
+  - **Read:** the gallery reads one page of the public rows from the index, in `Listing::rank` order
+    (forks, then `updatedAt` newest first, then id), with the total `count`. At read time it adds what
+    depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
+    source is an alive public root with a title (`domain::Source`).
 
 `scope_purged` and `account_erased` delete what each projection keyed by that scope or account.
 
@@ -375,7 +398,7 @@ anonymous and reads what is open to readers.
 | `POST /v1/trees/{id}/fork` | web, iPhone | the fork plan through a server-origin call; `Idempotency-Key` or `requestId`; answers today's `201` shape |
 | `GET /v1/trees/{id}/progress` | web, iPhone | owner's marks or what readers see, with subtree counts |
 | `GET /v1/trees/{id}/activity?since&limit` | web | one range read of `roadmap.activity`, `limit ≤ 500` |
-| `GET /v1/gallery?limit&cursor` | web | one read of `roadmap.listings`, `limit ≤ 60`, plus `forkedSources` for a signed-in caller |
+| `GET /v1/gallery?limit&cursor` | web | one page of `roadmap.listings` in `Listing::rank` order, `limit ≤ 60`, with the count and the sources' titles; `forkedSources` from `roadmap.forks` for a signed-in caller |
 
 Every route takes the credentials the apps send today, the web's cookie and the iPhone's bearer,
 resolved as §8.2 says.
@@ -383,7 +406,8 @@ resolved as §8.2 says.
 ### §8.4 Pages
 
 `GET /t/{id}` serves the web's `index.html` with the roadmap's share meta (title, step count, reach,
-lineage) spliced between its markers. `og:image` is the site's card. `GET /gallery` is served as today
+and lineage: the fork count from `roadmap.forks`, and the source as `domain::Source` names it)
+spliced between its markers. `og:image` is the site's card. `GET /gallery` is served as today
 from `roadmap.listings`, each card showing the site's card. Both read the deployed web root, which is
 mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
 
@@ -423,7 +447,7 @@ The roadmap service calls these doors on the C++ backend:
    the C++ server stored, or the copy stops and names the scope.
 4. **Map** each row into the rails registry: retired fields dropped, `seq`, `rc` and `ru` kept, the
    digest recomputed. Ids are kept, so links, MCP clients and notes still resolve. `tree_ops` becomes
-   activity deeds, and `roadmap.listings` is built from the records.
+   activity deeds, `roadmap.forks` is built from the records, and every root's listing is refreshed.
 5. **Write** the engine's part through `sync_postgres::import` (sync-server.md §9.6), under a fresh
    epoch, and the product's tables through `storage`'s repositories, in one transaction. No replica,
    result or request is copied: the devices start new replicas.

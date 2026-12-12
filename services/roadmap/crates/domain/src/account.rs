@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::AccountError;
-use crate::ids::{StepId, TreeId};
+use crate::folders::{Folder, Folders};
+use crate::ids::{AccountId, StepId, TreeId};
 use crate::reachability::Components;
-use crate::records::{Branch, Mark, Meta, Parent, Step, Tree};
+use crate::records::{Branch, Life, Mark, Meta, Parent, Step, Tree};
 use crate::roadmap::Roadmap;
 use crate::time::DatedStamp;
 
@@ -209,15 +210,21 @@ impl WayBack {
 }
 
 pub struct Account {
+    owner: AccountId,
     trees: BTreeMap<TreeId, Tree>,
     roadmaps: BTreeMap<TreeId, Roadmap>,
+    folders: Folders,
     standings: Standings,
     opened: Opened,
     loops: Loops,
 }
 
 impl Account {
-    pub fn new(trees: Vec<Tree>, roadmaps: Vec<Roadmap>) -> Result<Account, AccountError> {
+    pub fn new(
+        owner: AccountId,
+        trees: Vec<Tree>,
+        roadmaps: Vec<Roadmap>,
+    ) -> Result<Account, AccountError> {
         let mut trees_by_id = BTreeMap::new();
         for tree in trees {
             let id = tree.id();
@@ -242,12 +249,22 @@ impl Account {
         let loops = Loops::new(&opened);
 
         Ok(Account {
+            owner,
             trees: trees_by_id,
             roadmaps: roadmaps_by_tree,
+            folders: Folders::default(),
             standings,
             opened,
             loops,
         })
+    }
+
+    pub fn with_folders(self, folders: Folders) -> Account {
+        Account { folders, ..self }
+    }
+
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
     }
 
     pub fn trees(&self) -> Vec<&Tree> {
@@ -260,6 +277,30 @@ impl Account {
 
     pub fn roadmap(&self, id: TreeId) -> Option<&Roadmap> {
         self.roadmaps.get(&id)
+    }
+
+    pub fn roadmaps(&self) -> Vec<&Roadmap> {
+        self.roadmaps.values().collect()
+    }
+
+    pub fn folders(&self) -> &Folders {
+        &self.folders
+    }
+
+    pub fn folder(&self, id: TreeId) -> Option<&Folder> {
+        let Standing::Stands { root, .. } = self.standing(id) else {
+            return None;
+        };
+        let filed = self.tree(root)?.folder()?;
+
+        self.folders.read_as(filed)
+    }
+
+    pub fn owned_subtree(&self, id: TreeId, step: &StepId) -> Option<TreeId> {
+        let branch = self.roadmap(id)?.step(step)?.branch()?;
+        let subtree = self.tree(branch.tree())?;
+
+        (subtree.present() && subtree.sits_at(id, step)).then_some(subtree.id())
     }
 
     pub fn standing(&self, id: TreeId) -> Standing {
@@ -343,6 +384,20 @@ impl Account {
 
     pub fn shares_a_loop(&self, first: TreeId, second: TreeId) -> bool {
         self.loops.shares(first, second)
+    }
+
+    pub fn opened_by(&self, tree: TreeId) -> BTreeSet<TreeId> {
+        let mut openers = BTreeSet::new();
+        let mut opened = vec![tree];
+        while let Some(below) = opened.pop() {
+            for &opener in self.opened.openers(below) {
+                if openers.insert(opener) {
+                    opened.push(opener);
+                }
+            }
+        }
+
+        openers
     }
 
     pub fn ways_back(&self, target: TreeId) -> BTreeMap<TreeId, WayBack> {
@@ -658,7 +713,69 @@ impl Loops {
 
 #[cfg(test)]
 mod tests {
+    use crate::ids::FracKey;
+    use crate::records::Pointer;
+    use crate::time::Stamp;
+
     use super::*;
+
+    #[test]
+    fn a_tree_is_opened_by_every_roadmap_whose_completion_it_moves_up_the_chain() {
+        let id = |number: u64| TreeId::new(&format!("t_{number:016x}")).unwrap();
+        let step = |id: &str| StepId::new(id).unwrap();
+        let roadmap = |tree: TreeId, steps: Vec<Step>, pointers: Vec<Pointer>| {
+            let meta = Some(Meta::new("Original".to_owned()));
+            Roadmap::new(tree, meta, steps, vec![], vec![], vec![], pointers).unwrap()
+        };
+        let pointing = |tree: TreeId, label: &str, opens: TreeId| {
+            roadmap(
+                tree,
+                vec![Step::new(step(label), Stamp::UNSET, FracKey::new("a0"))],
+                vec![Pointer::new(step(label), opens, Stamp::UNSET)],
+            )
+        };
+
+        let trees = vec![
+            Tree::new(id(1), None),
+            Tree::new(id(2), None),
+            Tree::new(id(3), None),
+            Tree::new(id(4), None),
+            Tree::new(id(5), Some(Parent::new(id(4), step("Big task")))),
+            Tree::new(id(6), None),
+        ];
+        let holder = roadmap(
+            id(4),
+            vec![
+                Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0"))
+                    .with_branch(Branch::new(id(5), Stamp::UNSET)),
+            ],
+            vec![],
+        );
+        let stale = roadmap(
+            id(6),
+            vec![Step::new(
+                step("Old task"),
+                Stamp::UNSET,
+                FracKey::new("a0"),
+            )],
+            vec![Pointer::new(step("Old task"), id(1), Stamp::UNSET).with_present(false)],
+        );
+        let roadmaps = vec![
+            roadmap(id(1), vec![], vec![]),
+            pointing(id(2), "Learn the goal", id(1)),
+            pointing(id(3), "Learn the plan", id(2)),
+            holder,
+            pointing(id(5), "Learn the goal", id(1)),
+            stale,
+        ];
+        let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
+
+        let goal = account.opened_by(id(1));
+        let plan = account.opened_by(id(3));
+
+        assert_eq!(goal, BTreeSet::from([id(2), id(3), id(4), id(5)]));
+        assert_eq!(plan, BTreeSet::new());
+    }
 
     #[test]
     fn an_account_refuses_records_it_cannot_place() {
@@ -668,12 +785,23 @@ mod tests {
             Roadmap::new(tree, None, vec![], vec![], vec![], vec![], vec![]).unwrap()
         };
 
-        let tree_twice = Account::new(vec![Tree::new(home, None), Tree::new(home, None)], vec![]);
+        let owner = || AccountId::new("John Doe");
+
+        let tree_twice = Account::new(
+            owner(),
+            vec![Tree::new(home, None), Tree::new(home, None)],
+            vec![],
+        );
         let roadmap_twice = Account::new(
+            owner(),
             vec![Tree::new(home, None)],
             vec![empty_roadmap(home), empty_roadmap(home)],
         );
-        let roadmap_alone = Account::new(vec![Tree::new(home, None)], vec![empty_roadmap(goal)]);
+        let roadmap_alone = Account::new(
+            owner(),
+            vec![Tree::new(home, None)],
+            vec![empty_roadmap(goal)],
+        );
 
         let refusals = [tree_twice, roadmap_twice, roadmap_alone]
             .map(|refused| refused.map(|_| ()).map_err(|error| error.to_string()));
