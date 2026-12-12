@@ -273,6 +273,9 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   var checks = 0
   // Whether the system's question on the microphone is on screen, which takes the finger from a hold (D-6).
   private(set) var asksForMicrophone = false
+  // Whether the check in flight waits for the journal's pull (§5.1 step 1): a quick open's wait for `started` that runs out
+  // meanwhile is offline.
+  private(set) var waitsForPull = false
 
   init(session: @escaping @MainActor () -> Session?, pulled: @escaping @MainActor () -> Bool, subscription: any SubscriptionReading,
        client: ServiceAiClient, microphone: any Microphone, telemetry: TalkTelemetry, standings: any TalkStandings, clock: any AiClock,
@@ -329,8 +332,10 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   }
 
   // The check itself: answers that the account or the seat made stale start it over once; a second time it is busy. Reads
-  // that both answered for the account are kept as its standing. They begin only once the journal's scope is pulled whole.
+  // that both answered for the account are kept as its standing. They begin only once the journal's scope is pulled whole,
+  // which the check waits for until `OPEN_WAIT` from its press, however often it starts over.
   func decide(quick: Bool) async throws -> TalkRefusal? {
+    let openBy = clock.nowMs + Take.openWait
     for _ in 0..<2 {
       try Task.checkCancellation()
       let session = session()
@@ -343,7 +348,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
       client.forgetPass()
       guard let session, !session.paused else { return refuse(Held(.signedOut), quick: quick) }
       guard client.connected else { return refuse(Held(.offline), quick: quick) }
-      guard try await pulledWhole() else { return refuse(Held(.offline), quick: quick) }
+      if let held = try await waitForPull(until: openBy) { return refuse(held, quick: quick) }
       let filed = telemetry.filed
       let seat = Agent.Seat(kind: .bound, key: session.account)
       async let subscription = readSubscription()
@@ -372,14 +377,17 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
   }
 
   // §5.1 step 1: the press waits until a pull since the app started has brought the journal's scope to its head, so a page
-  // another device wrote is the take's head; false once the connection is lost, or at `OPEN_WAIT`, which is Offline.
-  func pulledWhole() async throws -> Bool {
-    let deadline = clock.nowMs + Take.openWait
+  // another device wrote is the take's head. Nil once it has; else the row the wait ends on, looked for at each look as
+  // §4's rows hold it: signed out once the session goes or is refused, offline once the connection goes or at `deadline`.
+  func waitForPull(until deadline: Int64) async throws -> Held? {
+    waitsForPull = true
+    defer { waitsForPull = false }
     while !pulled() {
-      guard client.connected, clock.nowMs < deadline else { return false }
+      guard let session = session(), !session.paused else { return Held(.signedOut) }
+      guard client.connected, clock.nowMs < deadline else { return Held(.offline) }
       try await clock.waitUntil(min(clock.nowMs + Self.pullLook, deadline))
     }
-    return true
+    return nil
   }
 
   // §4's rows over what both reads answered, in order, with the connection and the microphone's permission as they stand:

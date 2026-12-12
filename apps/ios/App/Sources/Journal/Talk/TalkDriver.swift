@@ -26,12 +26,13 @@ import WindmillPlatform
 
 // A take of Talk, run (journal-talk.md §5). A press saves the room's typing and runs the check of §4, which first waits for
 // the journal's scope pulled whole since the app started: a slow open before its take, a quick one (D-7) while its take's
-// microphone keeps what it hears. From then on each input goes to the journal domain's `Talk` with the page as the store
-// holds it, and the step it gives is carried out whole before the next input is read: its saves in order until one does
-// not commit, then its frames, then its orders, then the store's word on a save that did not commit. A take is timed on
-// the store's clock read at its press, run on by a monotonic clock and moved on to the store's wherever that is later;
-// each step reads the day by the offset of the store's zone at its instant. A screen draws what it publishes, and plays
-// what it is felt as. Nothing it holds or tells carries a word, a level, audio, a callId or a pass (INV-1, INV-4).
+// microphone keeps what it hears, offline where its wait for `started` runs out first. From then on each input goes to
+// the journal domain's `Talk` with the page as the store holds it, and the step it gives is carried out whole before the
+// next input is read: its saves in order until one does not commit, then its frames, then its orders, then the store's
+// word on a save that did not commit. A take is timed on the store's clock read at its press, run on by a monotonic clock
+// and moved on to the store's wherever that is later; each step reads the day by the offset of the store's zone at its
+// instant. A screen draws what it publishes, and plays what it is felt as. Nothing it holds or tells carries a word, a
+// level, audio, a callId or a pass (INV-1, INV-4).
 @MainActor @Observable final class TalkDriver {
   // How the last take ended, as a screen tells it: the logic's end, and whether its first session said `started`, so that
   // what it heard reached the service.
@@ -128,15 +129,17 @@ import WindmillPlatform
   }
 
   // What has been told of the take in memory: that its first session said `started`, that it ended, whether the capture
-  // ever opened the microphone, the row §4's check refused a quick open with, which the check told itself, what began each
-  // bridge, the sessions fed `started`, those whose result was once answered gone during the take and those whose result
-  // stood unknown or gone and was reported, how many reads of the store failed, the capture's stop and the allowance the
-  // message with its code gave.
+  // ever opened the microphone, the row §4's check refused a quick open with, which the check told itself, and whether a
+  // quick open's wait for `started` ran out while its check still waited for the journal's pull; what began each bridge,
+  // the sessions fed `started`, those whose result was once answered gone during the take and those whose result stood
+  // unknown or gone and was reported, how many reads of the store failed, the capture's stop and the allowance the message
+  // with its code gave.
   struct Told {
     var began = false
     var ended = false
     var microphoneOpened = false
     var checked: TalkRefusal?
+    var outwaitedPull = false
     var bridges: [String] = []
     var started: Set<String> = []
     var goneOnce: Set<String> = []
@@ -457,10 +460,10 @@ import WindmillPlatform
     case .result, .clock: timed || reading
     default: timed
     }
-    // A recovery is begun only over the journal's scope pulled whole since the app started, in the replica active now, and
-    // a mark standing, and then under a session the server takes; a mark left standing by the scope or the session is told
-    // once a process a reason, before any recovery has begun, and only signed in. The session is asked for once a mark
-    // stands, so a word with no mark to recover reads nothing of the account.
+    // A recovery is begun only over the journal's scope pulled whole since the app started, the seat changed or the app
+    // came back, and a mark standing, and then under a session the server takes; a mark left standing by the scope or the
+    // session is told once a process a reason, before any recovery has begun, and only signed in. The session is asked for
+    // once a mark stands, so a word with no mark to recover reads nothing of the account.
     let begins = if case .recover = input { true } else { false }
     // A press's failed reads are its own, the first of them reported, whether or not the press before it was stepped.
     switch input {
@@ -611,11 +614,12 @@ import WindmillPlatform
   // is reported where it threw outside the store's own reports; one that would begin a recovery is the room's to report,
   // its own read made just before.
   private func stored(askingWhole asked: Bool = false) -> (at: Int64, held: HeldPage, whole: Bool)? {
+    let whole = asked && access.pulled()
     do {
       let read = try runner.read(Journal.scope) { read in (at: read.moment.now.ms, held: try HeldPage(read)) }
       held = read.held
       if running { timing?.reach(read.at, at: clock.nowMs) }
-      return (read.at, read.held, asked && access.pulled())
+      return (read.at, read.held, whole)
     } catch {
       guard !asked else { return nil }
       told.unread += 1
@@ -775,6 +779,8 @@ import WindmillPlatform
   // check that it no longer waits for; and its start and its end told and felt once each.
   private func publish(_ step: TakeStep?) {
     let take = talk.take
+    // Read before a quick open's check is let go below, which ends its wait.
+    if let end = take?.end, !told.ended, end.cause == .refused, access.waitsForPull { told.outwaitedPull = true }
     phase = step?.phase
     page = step?.page
     let open = running && take?.microphoneOpen == true
@@ -810,9 +816,11 @@ import WindmillPlatform
       return
     }
     // The row of the end's code; a take the door refused is told as a refusal, a defect where no row names its code; a
-    // quick open the check refused, by the check's row.
+    // quick open the check refused, by the check's row, and one whose wait for `started` ran out while its check still
+    // waited for the journal's pull as offline (§5.1 step 1).
     let row = end.code.flatMap { TalkRefusal(endCode: $0, allowance: told.allowance) }
-    let why = told.checked ?? (end.cause == .refused ? row ?? (end.code == nil ? .busy : .defect) : row)
+    let unanswered: TalkRefusal = told.outwaitedPull ? .offline : .busy
+    let why = told.checked ?? (end.cause == .refused ? row ?? (end.code == nil ? unanswered : .defect) : row)
     ended = Ended(end: end, started: take.hasStarted)
     endedWhy = why
     stop = end.cause == .microphone || end.cause == .capture ? told.stop : nil

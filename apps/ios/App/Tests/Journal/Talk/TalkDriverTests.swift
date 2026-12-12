@@ -661,6 +661,7 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:1")
+    #expect(try rig.stored().mark != nil)
     #expect(rig.telemetry.all == [Self.started(), Self.ended("person", commits: 1, bridges: ["closed"])])
   }
 
@@ -1205,8 +1206,11 @@ extension Contract {
     let press = rig.driver.press()
     try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
     #expect(rig.driver.checking && rig.driver.phase == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.fed == 0)
+
     try await rig.move(to: pressed + Take.openWait - 1)
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + Take.openWait } }
     #expect(rig.driver.checking && rig.subscription.reads == 0)
+
     try await rig.move(to: pressed + Take.openWait)
     await press?.value
     #expect(rig.driver.refusal == .offline && rig.driver.phase == nil && !rig.driver.checking && rig.fed == 0)
@@ -1214,8 +1218,9 @@ extension Contract {
     #expect(rig.telemetry.all == [Self.refused("offline", phase: "before")])
   }
 
-  // A quick open listens at the touch while its check waits for the pull, keeping what it hears and writing nothing; the
-  // pull landed, the check reads, and the take reads the page only then, writes its mark and opens its door.
+  // A quick open listens at the touch while its check waits for the pull, keeping what it hears unsent and writing
+  // nothing; the pull landed, the check reads, the take reads the page only then, writes its mark and opens its door, and
+  // at `started` what it kept goes first.
   @Test func aQuickOpenListensWhileItsCheckWaitsForThePull() async throws {
     let rig = try quickRig()
     rig.room.pulled = false
@@ -1223,14 +1228,38 @@ extension Contract {
     let press = rig.driver.press()
     try await rig.hear(1...3)
     try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
-    #expect(rig.driver.microphoneOpen && rig.driver.checking && rig.subscription.reads == 0 && rig.service.requests.isEmpty)
-    #expect(try rig.stored().mark == nil)
+    #expect(rig.driver.microphoneOpen && rig.driver.checking && rig.driver.unsent.count == 3)
+    #expect(try rig.stored().mark == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty)
+
     rig.room.pulled = true
     try await rig.moveOn(TalkAccess.pullLook)
     await press?.value
     try await Self.waitUntil { rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     #expect(!rig.driver.checking && rig.subscription.reads == 1 && rig.room.takesBegun == 1)
     #expect(try rig.stored().mark != nil)
+
+    let socket = try await rig.started("AAAAAAAAAAAAAAAAAAAAAA")
+    #expect(Self.firstSamples(socket) == [1, 2, 3] && rig.driver.unsent.isEmpty && rig.driver.phase == .listening)
+    Self.leavesWhole(rig)
+  }
+
+  // A quick open whose check still waits for the pull when BRIDGE_WAIT runs out ends refused before its take, no door
+  // having opened, and drops what it kept: offline, as a press no pull reached in time is (§5.1 step 1).
+  @Test func aQuickOpenWhoseCheckStillWaitsForThePullAtItsWaitIsOffline() async throws {
+    let rig = try quickRig()
+    rig.room.pulled = false
+    let pressed = rig.now
+    let press = rig.driver.press()
+    try await rig.hear(1...3)
+    try await Self.waitUntil { rig.time.sleepers.contains { $0.until == pressed + TalkAccess.pullLook } }
+
+    try await rig.move(to: pressed + Take.bridgeWait)
+    await press?.value
+
+    #expect(rig.driver.phase == .ended && rig.driver.refusal == .offline && !rig.driver.checking && rig.microphone.closed == 1)
+    #expect(try rig.stored().mark == nil && rig.subscription.reads == 0 && rig.service.requests.isEmpty && rig.room.takesBegun == 0)
+    #expect(rig.telemetry.all == [Self.ended("refused", open: "quick"), Self.refused("offline", phase: "before", open: "quick")])
+    Self.leavesWhole(rig)
   }
 
   // MARK: - A save that does not commit
@@ -1636,6 +1665,7 @@ extension Contract {
       try await rig.fed { rig.driver.end() }
       try await rig.moveOn(10_000)
       #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:false turns:0 commits:1 bridges:1")
+      #expect(try rig.stored().mark != nil)
       #expect(rig.telemetry.all == [Self.started(), read, Self.ended("person", commits: 1, bridges: ["closed"], readsFailed: 2)])
       return
     }
@@ -1802,6 +1832,7 @@ extension Contract {
     try await rig.fed { rig.driver.end() }
     try await rig.say(bridge, try Contract.last("completed", ""))
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:0 commits:1 bridges:2")
+    #expect(try rig.stored().mark != nil)
     let reported: [TelemetryLog.Entry] = loss == "transport" ? [Self.live("transport")] : []
     #expect(rig.telemetry.all == [Self.started()] + reported + [Self.ended("person", commits: 1, bridges: ["closed", loss])])
   }

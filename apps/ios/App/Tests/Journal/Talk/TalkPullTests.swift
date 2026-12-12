@@ -7,6 +7,7 @@ import SyncCore
 import SyncEngine
 import SyncIOS
 import SyncSchema
+import SyncStore
 import SyncTesting
 import WindmillPlatform
 @testable import Windmill
@@ -87,30 +88,39 @@ nonisolated final class HeldPulls: SyncTransport {
                  service: service, telemetry: telemetry)
   }
 
-  // The phone's first launch, which ends offline with its pulls held, so nothing of it reaches the copy again. Answers
-  // its today.
+  // The phone's first launch, stopped once it has pulled the journal whole and, where `marked`, pushed a take's page with
+  // its mark stored: offline, then let go until its store closes, so nothing of it reaches the copy again. Answers its
+  // today.
   func firstLaunch(over directory: URL, keychain: String, server: JournalModelTransport, identity: AuthIdentity,
                    marked: Bool) async throws -> LocalDay {
-    let pulls = HeldPulls(server), network = SwitchedConnectivity()
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain, syncTransport: pulls,
-                                 connectivity: network)
-    _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
-    await runtime.engine.start()
-    try await Self.eventually("the first launch pulls the journal whole") { runtime.engine.pulledSinceStart(Journal.scope) }
-    let moment = try runtime.runner.moment()
-    if marked {
-      let page = "Up early.\n\nWalked to"
-      let mark = TalkMark(day: moment.today.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
-                          sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: moment.now.ms)])
-      _ = try runtime.runner.run(SaveSpoken(day: moment.today, body: page, source: "spoken", mark: mark))
-      let row = RecordKey("page", RecordID(moment.today.text))
-      try await Self.eventually("the take's page reaches the server") {
-        server.state.withLock { $0.server.state.rows.values.contains { $0[row] != nil } }
+    weak var store: Store?
+    let today: LocalDay
+    do {
+      let network = SwitchedConnectivity()
+      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain,
+                                   syncTransport: HeldPulls(server), connectivity: network)
+      _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+      await runtime.engine.start()
+      try await Self.eventually("the first launch pulls the journal whole") { runtime.engine.pulledSinceStart(Journal.scope) }
+
+      let moment = try runtime.runner.moment()
+      if marked {
+        let page = "Up early.\n\nWalked to"
+        let mark = TalkMark(day: moment.today.text, bytesBefore: 9, pageDigest: TalkMark.digest(of: page),
+                            sessions: [TalkMark.Session(callId: "AAAAAAAAAAAAAAAAAAAAAA", bytesSaved: 9, heardAt: moment.now.ms)])
+        _ = try runtime.runner.run(SaveSpoken(day: moment.today, body: page, source: "spoken", mark: mark))
+        let row = RecordKey("page", RecordID(moment.today.text))
+        try await Self.eventually("the take's page reaches the server") {
+          server.state.withLock { $0.server.state.rows.values.contains { $0[row] != nil } }
+        }
       }
+
+      network.set(online: false)
+      store = runtime.store
+      today = moment.today
     }
-    network.set(online: false)
-    await pulls.gate.setBlocked()
-    return moment.today
+    try await Self.eventually("the first launch's engine stops and closes its store") { store == nil }
+    return today
   }
 
   // Another device of the account writes today's page: its push of the journal's save, stamped now, which the server
@@ -150,6 +160,10 @@ nonisolated final class HeldPulls: SyncTransport {
     let held = try phone.stored()
     TalkDriverTests.same(held.text, "Written on the laptop.", "the page the other device wrote")
     TalkDriverTests.same(held.mark?.pageDigest, TalkMark.digest(of: "Written on the laptop."), "the take's head")
+
+    // The door refuses the take, so the test ends with none left opening.
+    phone.service.upgrades.give(.refused(status: 400), to: "BBBBBBBBBBBBBBBBBBBBBB")
+    try await TalkDriverTests.waitUntil { phone.driver.ended != nil }
   }
 
   // A quick open listens at the touch while its check waits for the pull, writing nothing; once the pull lands the check
@@ -168,6 +182,10 @@ nonisolated final class HeldPulls: SyncTransport {
     let held = try phone.stored()
     TalkDriverTests.same(held.text, "Written on the laptop.", "the page the other device wrote")
     TalkDriverTests.same(held.mark?.pageDigest, TalkMark.digest(of: "Written on the laptop."), "the take's head")
+
+    // The door refuses the take, so the test ends with none left opening.
+    phone.service.upgrades.give(.refused(status: 400), to: "BBBBBBBBBBBBBBBBBBBBBB")
+    try await TalkDriverTests.waitUntil { phone.driver.ended != nil }
   }
 
   // The phone relaunches with its stored cursor, its pull held and a take's mark standing: the room's word begins no
