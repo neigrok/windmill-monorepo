@@ -851,20 +851,20 @@ test('a sign-in’s Discard takes roadmap’s device rows from the browser with 
     { before: ['picture', 'runningTurn'], after: [], seat: 'bound', conversations: [] });
 });
 
-test('where Coach is on, a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
-  const accountChange = await import('../../../../src/products/roadmap/carry/accountChange.js');
+test('a sign-out ends each turn the browser marks before it sends what it holds, its finish takes Coach’s rows from the account’s replica, and a browser that keeps none loads nothing of Coach', async (t) => {
+  const { roadmapRoutes: { sync } } = await import('../../../../src/products/roadmap/routes.js');
   const server = new Server();
   const engine = await tab(t, ownDisk(), server, 'A');
   const made = await runnerOf(engine).runAct(new CreateRoadmap('Learn to sail'));
-  assert.deepEqual([await accountChange.coachSignOutForgets(engine), await accountChange.coachSignOutBegins(engine), await accountChange.coachSeatWillChange(engine)],
-    [null, undefined, undefined]);
+  assert.deepEqual([sync.signOutForgets(engine), sync.signOutBegins(engine), sync.seatWillChange(engine)], [null, null, null],
+    'with no row of Coach’s each hook answers at once, so none loads a module');
   const coach = await askedWithPhoto(runnerOf(engine), String(made.result.tree));
   await sent(engine);
-  await accountChange.coachSeatWillChange(engine);
+  await sync.seatWillChange(engine);
   const state = () => runnerOf(engine).read(RoadmapScopes.account, (read) => read.repository(CoachMessage).find(coach, 'drawn').state);
   const untouched = state();
-  await accountChange.coachSignOutBegins(engine);
-  const forgets = await accountChange.coachSignOutForgets(engine);
+  await sync.signOutBegins(engine);
+  const forgets = await sync.signOutForgets(engine);
   assert.deepEqual({ untouched, ended: state(), rows: coachRows(engine), forgets }, { untouched: 'running', ended: 'interrupted', rows: ['picture'], forgets: ['picture:picture0001'] },
     'no page runs the turn, so a seat about to change leaves it to the sign-out, which ends it as its record holds it');
   await sent(engine);

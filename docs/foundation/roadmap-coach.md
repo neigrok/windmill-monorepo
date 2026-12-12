@@ -37,21 +37,20 @@ copy, with its composer, a photo, conversation, receipts and Undo, History and W
 review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
 where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
-On the web a turn runs behind a switch that is off for people (`web/src/products/roadmap/coach/coachSwitch.js`): the page's
-Coach (`coach/roadmapCoach.js`) runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
+On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
+runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
-left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Behind the same switch the
-room draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
-the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the row, ⌘K, the roadmap sheet and a step's menu, with the conversation, a
+left read back or ended, and a running turn ended before the seat changes (`coach/README.md`). Every room but the demo's
+draws it (`coach/useRoomCoach.js`, `coach/RoomCoach.jsx`): the panel docked beside the room in a window of 1160px or wider, where
+the room keeps 744px and lays out for the width it has, a bottom sheet from 744px and a page on a phone, opened from the head's ✦, a row of the head's ⋯, ⌘K and a step's page, with the conversation, a
 photo, receipts and Undo in the room's band, History and What Coach Read, for an owner and for a reader, and a signed-out
 browser asks on its installation credential (§11). The direct writes of one turn stand there as one band, whose Undo
 takes back every one of them, and Coach's band waits for a band that holds a delete. A proposal stands as a card in its conversation
 (`coach/proposal/useRoomProposals.jsx`): Review draws it on the Board or the Graph beside a docked Coach, with Apply in
 the review bar, and opens the review sheet below the docking width; Apply, Reject, the review's opening and the Undo
 of an Apply are the domain's acts on the device's copy, and a row found `applying` is settled as the room mounts on a seat. Coach is the
-roadmap's one AI: tending, the server-side agent that edited a roadmap at once from one sentence, is gone (§12). What a person
-sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this document says how it
-is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
+roadmap's one AI (§12). What a person sees of Coach is ruled in the [design canon](../design/roadmap-coach.md); this
+document says how it is built. The build order lives in the Roadmap Coach roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `roadmap-coach`.
 
 **Scope:** Coach in the roadmap room, on the web and on the iPhone: the turn that runs on the
@@ -840,6 +839,9 @@ What a turn writes beyond its opening and end, and History's read, are proven by
 
 - A turn's states are gym's: `running`, then `completed`, `declined`, `failed`, `stopped` or
   `interrupted`. Once a turn has ended, its message's text, calls and receipts are final.
+- A turn's calls and receipts are kept in the memory of the tab that runs it until its end writes them, and the registry
+  gives them no place that outlives the tab. A turn read back or ended after its tab closed carries none of them, so a
+  direct write made just before its tab closed may have no receipt in the conversation (owner, 2026-11-30).
 - History is one list of every conversation, each tagged with its roadmap or with "All roadmaps",
   the current roadmap's first, filtered by roadmap from the title. A conversation's proposal is tagged with the changes a
   person counts in it and the state the device shows it in (§7). A conversation asked from the New step form is tagged as
@@ -904,7 +906,7 @@ Tending is gone (design ruling 11):
 - `POST /v1/trees/{id}/tend`, `GET /v1/tend/{runId}` and `GET /v1/tending` answer 404; the service and
   prompt behind them, the `tend_runs` table and the run quota of 30 and 300 a month are deleted;
 - `web/src/products/roadmap/tending/`, the AI meter in settings and the room's Ask AI entry are deleted.
-  ⌘K opens Coach where its switch has it, and does nothing elsewhere.
+  ⌘K opens Coach in every room but the demo's, where it does nothing.
 
 The roadmap tools an outside assistant reaches over MCP stay on the server as they are.
 
@@ -968,8 +970,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The backend logs nothing of a turn but the pass it signed.
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,
-  `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `row`, `key`,
-  `more`, `sheet`, `step`, `link` or `traverse`, with the `frame` it showed in; `roadmap_coach_history_opened`,
+  `roadmap_coach_write_undone`), what its screens tell (`roadmap_coach_opened`, whose `entry` on the web is `head`, `key`,
+  `more`, `step`, `link` or `traverse`, with the `frame` it showed in; `roadmap_coach_history_opened`,
   `roadmap_coach_read_opened` and `roadmap_coach_conversation_deleted` with its `outcome`; `roadmap_coach_picture_added`,
   `roadmap_coach_picture_failed` and `roadmap_coach_picture_removed`, whose one `source` on the web is `file`; `roadmap_proposal_review_opened`,
   `roadmap_proposal_decided` and `roadmap_proposal_undone`) and the operations `roadmap-coach-turn`, `roadmap-coach-screen` and

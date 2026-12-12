@@ -299,30 +299,6 @@ async function anonymousTrees(engine, stores) {
   return trees;
 }
 
-// Roadmap Coach as the seat changes (Coach engine §5, Roadmap Coach §11), where Coach is on. Whether the active replica
-// keeps a row of one of these kinds decides if Coach's own code is loaded at all: a browser that never asked Coach keeps
-// none.
-const keepsCoachRows = (engine, kinds) => Object.keys(engine.readDeviceRows('roadmap')).some((key) => kinds.some((kind) => key.startsWith(kind)));
-
-// A sign-out begins, before the engine sends what the device holds: each turn the device marks ends `interrupted`, the one
-// this page runs through its engine, so the account's record carries the end.
-export async function coachSignOutBegins(engine) {
-  if (keepsCoachRows(engine, ['runningTurn:'])) await (await import('../coach/roadmapCoach.js')).coachSignOutBegins(engine);
-}
-
-// A sign-out is decided: the device rows Coach keeps that its finish takes from the account's replica, the turns' marks
-// and the pictures no unsent question names; null where it keeps none.
-export async function coachSignOutForgets(engine) {
-  if (!keepsCoachRows(engine, ['runningTurn:', 'picture:'])) return null;
-  return (await import('../coach/roadmapCoach.js')).coachRowsToForget(engine);
-}
-
-// The seat is about to change, a sign-in binding the browser to an account among the ways: the turn this page runs ends
-// `interrupted` on the replica it opened on, before that replica is another seat's.
-export async function coachSeatWillChange(engine) {
-  if (keepsCoachRows(engine, ['runningTurn:'])) await (await import('../coach/roadmapCoach.js')).coachSeatWillChange(engine);
-}
-
 // An explicit sign-out, an account replacement or an account closure of `previous`, Keep or Discard: every replica's
 // landing notes and its rows saying it made a roadmap go, as the account's copy of what they name may go with the seat
 // and be pulled again whole; the told notices go, and so does what the browser kept of every roadmap but the anonymous ones (the

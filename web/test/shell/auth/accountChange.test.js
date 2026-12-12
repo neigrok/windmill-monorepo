@@ -236,7 +236,7 @@ test('before the seat changes each product’s hook runs in rail order, one at a
   });
 });
 
-test('a product hook that throws is asked of as one that says nothing, and each throw reports the question it was asked', async () => {
+test('a product hook that throws is asked of as one that says nothing, and each throw reports the question it was asked and the product', async () => {
   const thrown = new Error('the product chunk did not load');
   const broken = { id: 'broken', sync: {
     signedOutWork: { type: 'page', counted: (count) => `${count} ${count === 1 ? 'page' : 'pages'}`, many: 'pages' },
@@ -247,7 +247,7 @@ test('a product hook that throws is asked of as one that says nothing, and each 
   } };
   const wording = { id: 'wording', sync: { signOutWords: async () => ({ title: 'Sign out?' }) } };
   const reported = [];
-  const questions = new ProductQuestions([broken, wording], (question, error) => reported.push([question, error]));
+  const questions = new ProductQuestions([broken, wording], (question, product, error) => reported.push([question, product, error]));
   const due = { kind: 'signed-out', product: 'broken', count: { page: 1 }, counted: ['p1'] };
   const question = { complete: false, unsent: 0, ready: 0, sent: 0, counted: [] };
   const answer = await questions.adoptionAnswer({}, due);
@@ -256,16 +256,17 @@ test('a product hook that throws is asked of as one that says nothing, and each 
   assert.deepEqual({
     answer, words, told: typeof told,
     signOut: { ...signOut, words: worded, told: typeof onStep },
-    alone: await new ProductQuestions([broken], (asked, error) => reported.push([asked, error])).signOutWords({}, question),
+    alone: await new ProductQuestions([broken], (asked, product, error) => reported.push([asked, product, error])).signOutWords({}, question),
   }, { answer: undefined, told: 'function',
     words: { title: 'Add to your account?', lead: 'This browser has 1 page from before you signed in. Your account already has pages.',
       items: [{ label: '1 page' }], note: 'Add it, or discard it from this browser.',
       discard: { title: 'Discard 1 page?', body: 'It is deleted from this browser. You can’t undo this.' } },
     signOut: { ...question, words: { title: 'Sign out?' }, told: 'function' }, alone: question });
-  assert.deepEqual(reported, [['adoption', thrown], ['signin', thrown], ['signin', thrown], ['signout', thrown], ['signout', thrown]]);
+  assert.deepEqual(reported, [['adoption', 'broken', thrown], ['signin', 'broken', thrown], ['signin', 'broken', thrown], ['signout', 'broken', thrown],
+    ['signout', 'broken', thrown]]);
 });
 
-test('a product whose sign-out notice or whose words\' steps throw is heard as one that says nothing there, and each throw reports the question it was asked', async () => {
+test('a product whose sign-out notice or whose words\' steps throw is heard as one that says nothing there, and each throw reports the question it was asked and the product', async () => {
   const thrown = new Error('the product chunk did not load');
   const notice = { line: 'A draft only this tab holds will be discarded.', download: { label: 'Download draft' } };
   const steps = [];
@@ -275,14 +276,14 @@ test('a product whose sign-out notice or whose words\' steps throw is heard as o
     sync: { signOutWords: async () => ({ title: 'Sign out?', onStep: (step) => steps.push(step) }) } };
   const reported = [];
   const questions = new ProductQuestions([broken, drafting, { id: 'quiet', signOutNotice: () => null }],
-    (question, error) => reported.push([question, error]));
+    (question, product, error) => reported.push([question, product, error]));
   const notices = questions.signOutNotices();
   const signIn = await questions.signInWords({}, { kind: 'signed-out', product: 'broken', count: {}, counted: [] });
   const signOut = await questions.signOutWords({}, { unsent: 0 });
   signIn.onStep('shown');
   signOut.words.onStep('keep');
   assert.deepEqual({ notices, steps, reported, titles: [signIn.title, signOut.words.title] },
-    { notices: [notice], steps: ['keep'], reported: [['notice', thrown], ['step', thrown]], titles: ['Add?', 'Sign out?'] });
+    { notices: [notice], steps: ['keep'], reported: [['notice', 'broken', thrown], ['step', 'broken', thrown]], titles: ['Add?', 'Sign out?'] });
 });
 
 test('what products say passes through unchanged, each step told back to it, and a product with no hook leaves the question to the engine and the shell', async () => {

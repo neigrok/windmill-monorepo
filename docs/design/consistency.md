@@ -1344,7 +1344,7 @@ words centred beneath in balanced lines.
   the sheet keeps the title, the guide row and the roadmaps list. To draw: 08.3 against I.06.
 - **Roadmap Coach on the web · the Shell's head on the phone's page (08.1).** The board draws the head 44 px tall; the
   shipped Shell's head is 52 px, and the Coach page stands under it. To redraw 08.1 on the 52 px head.
-- **Roadmap Coach on the web · a reader's door.** Where Coach's switch is on, a reader's head carries ✦ before Share and
+- **Roadmap Coach on the web · a reader's door.** A reader's head carries ✦ before Share and
   Fork, named, keyed and opening as the owner's; I.11 draws a reader's head with Share and Fork alone, and 10.1 opens a
   reader's panel from the row's Coach button, which the row no longer has. To draw: the reader's ✦ in I.11.
 - **Roadmap Coach on the web · the phone's page on a share opened by its path.** A share opened as `/t/<id>` has no hash
@@ -2761,6 +2761,10 @@ bought in a store are drawn at 🚧 in the Shell file, section `302:361`.
   pages give a control on a phone. With scripts off all four header buttons show at once (Sign in, Start your tree, My
   account, My trees), because only a script stamps `data-auth`. Fix them in the template, or as each page moves to
   the Instrument look.
+- **C · Pricing board words.** Under With Windmill’s AI the pricing page names Coach in Roadmap beside Coach in Gym,
+  its signed-out row reads *Signed out, in a phone app or in Roadmap on the web*, and a used amount pauses the AI until
+  it resets or, signed out, until you sign in (`web/public/pricing.html`). Compare the Marketing file's C · Pricing
+  board (`284:2508`) with those words and redraw what differs.
 - **The static pages report nothing.** The pages in `web/public/` load no error reporting. On the pricing page a failed
   `/instrument.css` leaves the text in the browser's default face with the header unlaid, a failed `/appearance.js` leaves
   no switch and a failed `/events.js` tells nothing, and none of it reaches Sentry. Give the static pages a failure

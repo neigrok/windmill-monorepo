@@ -54,7 +54,7 @@ shape and distance. Both read one roadmap and one model.
 **Phone.** Identity: roadmap title, progress, Board/Graph switch. The bottom band holds the
 segments with counts (*Locked 3 · Up next 2 · Done 3*), then *Find a step*, Display (Sort and Filter by kind
 in one sheet) and a 44px labelled New step at the right thumb. Tapping a segment changes column; there is no column swipe, because the card swipe owns
-horizontal drags. The shell head's ⋯ holds every verb: New step, Coach where its switch has it, Share, Activity, Export and
+horizontal drags. The shell head's ⋯ holds every verb: New step, Coach, Share, Activity, Export and
 Roadmap settings. Tapping the title opens the roadmap sheet: the guide, your roadmaps, New roadmap and Planted in public.
 Owners land on Board, visitors on Graph.
 
@@ -64,7 +64,7 @@ Owners land on Board, visitors on Graph.
 **Desktop.** Columns run in flow order, **Locked · Up next · Done**, with no frame and no fill (the owner, 2026-12-02;
 Instrument I.01 draws a hairline frame). Up next is marked by its accent dot and its count alone. Each heading carries its count. The room row
 holds the title ⌄, the progress, Board | Graph and *Find a step* (`/` in its tooltip); the verbs live in the shell head:
-Share, ✦ (Coach where its switch has it, ⌘K), **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄**
+Share, ✦ (Coach, ⌘K), **New step** and ⋯ (Activity, Export, Roadmap settings, Keyboard shortcuts). **Display ⌄**
 beside *Find a step* holds Sort and Filter by kind; each kind filtered shows as one removable chip between them while the
 row has room, and the rest fold into a +N chip that opens Display. On the Graph, Display highlights a kind and turns the
 legend and the minimap on, and the camera's **Focus ⌄** lists the up-next steps; on the Board the Up next column is its
@@ -125,7 +125,7 @@ completes the focused Up next card: the card lands in Done, focus stays in Up ne
 place, and the Board does not move. C does nothing on Locked or Done. Focus that moves without the person
 steering it (a card leaving, a column folding to the rail) lands on a card already in view, or on the Board itself when none is, and never scrolls the Board.
 ⌫ deletes, held nine seconds with Undo. **G** switches Board and Graph. `/` focuses *Find a step*;
-⌘K opens Coach where its switch has it. Locked and Done cards stay focusable.
+⌘K opens Coach. Locked and Done cards stay focusable.
 
 **Motion.** Complete is a full bloom; the newly up-next step wakes; the toast speaks last, 120ms
 after the last beat, and holds 6s with Undo. A second completion inside the hold replaces the older toast;

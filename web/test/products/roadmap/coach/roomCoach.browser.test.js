@@ -1,8 +1,8 @@
-// Coach in the roadmap room, in Chromium, on the room that reads the device's copy with Coach switched on (and once with
-// it off): the room is reached through roadmap's route table, its engine syncs with the reference server, and the AI
-// service is played. Each test is one of the screens' promises: the doors, the docked panel and the sheet, a streamed
-// answer, a direct write with its receipt and Undo, a reader's Coach, History, the signed-out seat, the notices and the
-// events. The phone's page and its address are `coachPage.browser.test.js`'s.
+// Coach in the roadmap room, in Chromium, on the room that reads the device's copy: the room is reached through roadmap's
+// route table, its engine syncs with the reference server, and the AI service is played. Each test is one of the
+// screens' promises: the doors, the docked panel and the sheet, a streamed answer, a direct write with its receipt and
+// Undo, a reader's Coach, History, the signed-out seat, the notices and the events. The phone's page and its address
+// are `coachPage.browser.test.js`'s.
 
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -20,20 +20,6 @@ const focused = (page) => page.evaluate(() => {
   return element.matches('[data-room-action="coach"]') ? 'the Coach button' : element.hasAttribute('data-room-actions-more') ? 'More' : element.getAttribute('aria-label') ?? element.className;
 });
 const answered = (page, words) => page.locator('.st-coach-bubble--coach', { hasText: words }).waitFor();
-
-test('with the switch off nothing of Coach is in the room: no door, no key, and the step page draws no slot for it', async (t) => {
-  const page = await room.ownersRoom(t, DESK, { coach: false });
-  await page.keyboard.press('Meta+k');
-  await page.locator('.st-board-card-title', { hasText: 'Read the wind' }).click();
-  await page.getByRole('article', { name: 'Read the wind', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'More', exact: true }).last().click();
-  assert.deepEqual({
-    doors: await page.locator('[data-room-action="coach"], .st-coach').count(),
-    rail: await page.locator('aside.st-step-coach, .st-step-ask-coach, .st-step-band-coach').count(),
-    menu: await page.getByRole('menuitem').allInnerTexts(),
-    events: await coachEvents(page), failures: page.failures,
-  }, { doors: 0, rail: 0, menu: ['Copy link', 'Attach a tree', 'Delete step'], events: [], failures: [] });
-});
 
 test('in a 1440 window the head\'s ✦, ⌘K and a step page\'s Ask Coach each open the panel docked beside the room, which lays out in the 1024 left; Esc and Close Coach close it and focus returns to what opened it', async (t) => {
   const page = await room.ownersRoom(t);
@@ -313,7 +299,7 @@ test('"mark Tie a bowline done" marks it: the conversation shows the receipt, th
   });
 });
 
-test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and keyed as the owner\'s; its Coach reads "Read-only", asks about this roadmap, is offered the reads alone, a change it is asked for leaves no receipt and no band, and Esc gives focus back to the ✦; with the switch off the head has no ✦', async (t) => {
+test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and keyed as the owner\'s; its Coach reads "Read-only", asks about this roadmap, is offered the reads alone, a change it is asked for leaves no receipt and no band, and Esc gives focus back to the ✦', async (t) => {
   const owners = await room.ownersRoom(t);
   await owners.close();
   const context = await room.browser.newContext(DESK);
@@ -343,16 +329,13 @@ test('a reader\'s head carries Coach\'s ✦ before Share and Fork, named and key
   await panel.waitFor({ state: 'detached' });
   await page.waitForFunction(() => document.activeElement.matches('.wm-head [data-room-action="coach"]'));
   const closed = await summon.getAttribute('aria-expanded');
-  const off = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}`, coach: false });
-  await off.locator('.wm-head [data-room-action="share"]').waitFor();
-  assert.deepEqual({ head, fresh, asked, closed, opened: await told(page, 'roadmap_coach_opened'), off: await doors(off), failures: [page.failures, off.failures] }, {
+  assert.deepEqual({ head, fresh, asked, closed, opened: await told(page, 'roadmap_coach_opened'), failures: page.failures }, {
     head: { doors: ['coach', 'share', 'fork'], tooltip: 'Coach⌘K', name: 'Coach', keys: 'Meta+K', expanded: 'false' },
     fresh: { expanded: 'true', scope: 'Learn to sail · Read-only', placeholder: 'Ask about this roadmap', greeting: ['Hi, I’m Coach. I know Learn to sail — every step.'] },
     asked: { log: ['Mark Tie a bowline done', 'I can’t change Learn to sail: it isn’t yours. | Read Learn to sail · 8 steps'],
       offered: ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'], receipts: 0, bands: 0, marks: 0 },
     closed: 'false',
-    opened: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'],
-    off: ['share', 'fork'], failures: [[], []],
+    opened: ['roadmap_coach_opened {"entry":"head","frame":"docked"}'], failures: [],
   });
 });
 
