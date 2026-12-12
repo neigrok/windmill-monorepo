@@ -199,6 +199,40 @@ test('a check whose account changed under its reads keeps no standing for the ac
   assert.deepEqual([...storage.kept], [['journalTalkStanding', JSON.stringify({ account: 'b', quick: true })]]);
 });
 
+test('a check no press waits on any longer tells, keeps and reads nothing more, and one a later press joined goes on for it', async () => {
+  let account = 'a';
+  let release;
+  const storage = new PlayedStorage();
+  storage.setItem('journalTalkStanding', JSON.stringify({ account: 'a', quick: true }));
+  const { access, client, events } = checking({ storage, session: () => ({ account, paused: false }),
+    subscription: { answer: { windmillOne: false } }, allowance: () => new Promise((resolve) => { release = resolve; }) });
+  let waits = true;
+  const answer = access.check({ quick: true, current: () => waits });
+  await new Promise((resolve) => setImmediate(resolve));
+  waits = false;
+  account = 'b';
+  release(funded);
+  assert.deepEqual([await answer, client.reads, events, [...storage.kept]],
+    [null, 1, [], [['journalTalkStanding', JSON.stringify({ account: 'a', quick: true })]]]);
+
+  account = 'a';
+  let first = true;
+  const shared = access.check({ current: () => first });
+  const joined = access.check({ current: () => true });
+  await new Promise((resolve) => setImmediate(resolve));
+  first = false;
+  release(funded);
+  assert.deepEqual([shared, reasonOf(await joined), events.map(([, properties]) => properties.reason)], [joined, 'noWindmillOne', ['noWindmillOne']]);
+});
+
+test('a subscription read the server answers 401 keeps the standing it found', async () => {
+  const storage = new PlayedStorage();
+  storage.setItem('journalTalkStanding', JSON.stringify({ account: 'a', quick: true }));
+  const { access } = checking({ storage, subscription: { failure: { kind: 'signedOut', status: 401 } } });
+  assert.equal(reasonOf(await access.check()), 'signedOut');
+  assert.deepEqual([...storage.kept], [['journalTalkStanding', JSON.stringify({ account: 'a', quick: true })]]);
+});
+
 test('a quick press’s refusal is told as quick', async () => {
   const { access, events } = checking({ subscription: { answer: { windmillOne: false } } });
   await access.check({ quick: true });

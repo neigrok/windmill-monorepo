@@ -178,8 +178,10 @@ export class MicrophonePermission {
 }
 
 // The check a press runs (§4): who is signed in, the connection, Windmill One and the allowance read together, and the microphone's
-// standing where the browser tells it. Nil when a take may open, else the first row that holds. Presses made while a check runs
-// share it. What both reads found for the account is kept as its standing, which decides whether its next press opens quick (D-7).
+// standing where the browser tells it. Nil when a take may open, else the first row that holds. A press made while another's check
+// runs waits for that check's answer: one set of reads, one event, which names how the first press opened. What both reads found for
+// the account is kept as its standing, which decides whether its next press opens quick (D-7). A check no press waits on any longer
+// stops at its next step and tells, keeps and reads nothing more.
 export class TalkAccess {
   // `session()` answers who is signed in and whether the server refused that session, or null signed out; `permission` the browser's
   // word on the microphone; `standing` where this browser keeps the last check's standing.
@@ -200,15 +202,25 @@ export class TalkAccess {
     return this.standing.opensQuick(session.account);
   }
 
-  // A press's check, quick or slow: the first press's kind names the refusal its event tells.
-  check({ quick = false } = {}) {
-    if (this.running === null) this.running = this.decide(quick).finally(() => { this.running = null; });
-    return this.running;
+  // A press's check, quick or slow, which waits on it while `current()` holds. A press after every press of the running check has
+  // gone starts its own.
+  check({ quick = false, current = () => true } = {}) {
+    if (this.running?.waited()) {
+      this.running.presses.push(current);
+      return this.running.answer;
+    }
+    const presses = [current];
+    const running = { presses, waited: () => presses.some((waits) => waits()) };
+    this.running = running;
+    running.answer = this.decide(quick, running.waited).finally(() => { if (this.running === running) this.running = null; });
+    return running.answer;
   }
 
-  // Answers that the account changed while the reads were in flight start the check over once; a second time it is busy.
-  async decide(quick) {
+  // Answers that the account changed while the reads were in flight start the check over once; a second time it is busy. A read
+  // that found the account signed out keeps no standing.
+  async decide(quick, waited) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (!waited()) return null;
       const session = this.session();
       if ((session?.account ?? null) !== this.seen) {
         this.seen = session?.account ?? null;
@@ -220,10 +232,13 @@ export class TalkAccess {
       if (!this.connected()) return this.refuse(new Held('offline'), quick);
       const filed = new Map(this.telemetry.filed);
       const [subscription, allowance, microphone] = await Promise.all([this.subscription(), this.allowance(), this.permission.read()]);
+      if (!waited()) return null;
       if (this.session()?.account !== session.account) continue;
       const read = allowance.answer;
       const funded = read !== undefined && read.transcription && read.code !== 'subject_exhausted';
-      this.standing.keep(session.account, subscription.answer?.windmillOne === true && funded);
+      const passDoor = allowance.failure?.source === 'pass' ? TalkRefusal.passDoor(allowance.failure.code) : null;
+      const signedOut = subscription.failure?.kind === 'signedOut' || passDoor?.reason === 'signedOut';
+      if (!signedOut) this.standing.keep(session.account, subscription.answer?.windmillOne === true && funded);
       const held = this.held(subscription, allowance, microphone);
       if (held === null) return null;
       const report = held.report;
@@ -232,7 +247,7 @@ export class TalkAccess {
       }
       return this.refuse(held, quick);
     }
-    return this.refuse(new Held('busy'), quick);
+    return waited() ? this.refuse(new Held('busy'), quick) : null;
   }
 
   // The allowance under Talk's use, its pass fetched first, given up once `wait` has passed.

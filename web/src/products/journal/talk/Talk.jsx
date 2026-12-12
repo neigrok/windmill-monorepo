@@ -71,20 +71,25 @@ export function useTalk({ today, covered }) {
     return () => clearInterval(timer);
   }, [running]);
 
-  const pressing = Boolean(snapshot?.checking) || snapshot?.waiting === true || snapshot?.asking === true;
-  return {
-    driver, snapshot, elsewhere: elsewhere && !running, running,
-    // While a press is checked, the browser asks, a take runs, or another tab's take holds today's page, the page takes no typing.
-    holdsPage: pressing || running || elsewhere,
-    // From the press until the take's microphone has closed the rail holds Talk alone: held while the pointer holds it, else Stop.
-    holdsRail: pressing || STOPPABLE.has(snapshot?.phase),
-  };
+  const holds = holdsOf(snapshot);
+  // Another tab's take holding today's page holds it here too.
+  return { driver, snapshot, elsewhere: elsewhere && !running, running, holdsPage: holds.page || elsewhere, holdsRail: holds.rail };
+}
+
+// What a press and its take hold, from what the driver published: while a press is checked, waits for the journal's copy or for the
+// browser's question, or a take runs, the page takes no typing; from the press until the take's microphone has closed the rail holds
+// Talk alone, held while the pointer holds it, else Stop. A take that ends is no press, though a quick one's check may still run under
+// it: the rail's tools come back and its line finishes.
+export function holdsOf(snapshot) {
+  const pressing = snapshot !== null && snapshot.phase !== 'ending'
+    && (Boolean(snapshot.checking) || snapshot.waiting === true || snapshot.asking === true);
+  return { pressing, page: pressing || RUNNING.has(snapshot?.phase), rail: pressing || STOPPABLE.has(snapshot?.phase) };
 }
 
 // The pointer on Talk as the rail draws it: down or not, and a hold's press and rise; and the button's handlers, which act on what the
-// button is when they run, `mode`. A key and a screen reader's click, which reach the button as a click with no pointer before it,
-// press as a tap; the click that follows a pointer's own lift is its, and is let go. The browser taking the pointer, the window
-// losing focus, or the button leaving the page under the pointer, take the touch (TalkFinger.taken).
+// button is when they run, `mode`. A key and a screen reader's click, which reach the button as a click the browser made (`detail`
+// 0), press as a tap; a pointer's click after a touch the finger took is the finger's, and is let go. The browser taking the
+// pointer, the window losing focus, or the button leaving the page under the pointer, take the touch (TalkFinger.taken).
 function useTalkFinger(driver, mode) {
   const finger = useRef(null);
   const pointed = useRef(false);
@@ -103,7 +108,10 @@ function useTalkFinger(driver, mode) {
   const taken = useRef(() => {});
   taken.current = () => lift((now) => now.taken());
   useEffect(() => {
-    const onBlur = () => taken.current();
+    const onBlur = () => {
+      pointed.current = false;
+      taken.current();
+    };
     window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('blur', onBlur);
@@ -127,18 +135,20 @@ function useTalkFinger(driver, mode) {
       show();
     },
     onPointerUp: () => lift((now) => now.lifted()),
-    onPointerCancel: () => taken.current(),
+    // No click follows a pointer the browser took; one follows the capture let go at every lift.
+    onPointerCancel: () => {
+      pointed.current = false;
+      taken.current();
+    },
     onLostPointerCapture: () => taken.current(),
     onContextMenu: (event) => { if (finger.current !== null) event.preventDefault(); },
     onKeyDown: (event) => {
-      pointed.current = false;
       if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault();
     },
-    onClick: () => {
-      if (pointed.current) {
-        pointed.current = false;
-        return;
-      }
+    onClick: (event) => {
+      const fingers = pointed.current && event.detail > 0;
+      pointed.current = false;
+      if (fingers) return;
       if (mode.current === 'stop') driver.end();
       if (mode.current === 'talk') driver.press();
     },
@@ -188,7 +198,7 @@ export function TalkTool({ talk }) {
 export function TalkTake({ talk }) {
   const { driver, snapshot } = talk;
   if (!snapshot || talk.elsewhere) return null;
-  const phase = snapshot.asking ? 'asking' : snapshot.microphoneOpen ? snapshot.phase : snapshot.checking || snapshot.waiting ? 'connecting'
+  const phase = snapshot.asking ? 'asking' : snapshot.microphoneOpen ? snapshot.phase : holdsOf(snapshot).pressing ? 'connecting'
     : snapshot.phase;
   const states = {
     asking: t('journal.talk.waiting'),

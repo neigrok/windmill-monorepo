@@ -15,7 +15,7 @@ function pointing({ startsWhileDown = true, asking = false } = {}) {
   };
   const driver = {
     touched: () => startsWhileDown,
-    press: () => told.push('press'),
+    press: ({ touched = false } = {}) => told.push(touched ? 'press' : 'press untouched'),
     pressed: (as) => told.push(`pressed ${as}`),
     end: () => told.push('end'),
     getSnapshot: () => ({ asking }),
@@ -67,7 +67,7 @@ test('a browser that does not let audio start while the pointer is down presses 
   assert.deepEqual(taken.told, []);
 });
 
-test('a touch the browser takes ends a hold as a lift does, but while the browser asks for the microphone the hold goes on as a tap', () => {
+test('a touch the browser takes ends a hold as a lift does, but while the browser asks for the microphone a hold taken or lifted goes on as a tap', () => {
   const lifted = pointing();
   const hold = new TalkFinger({ driver: lifted.driver, y: 500, clock: lifted.clock });
   lifted.clock.elapse();
@@ -79,6 +79,12 @@ test('a touch the browser takes ends a hold as a lift does, but while the browse
   asked.clock.elapse();
   asking.taken();
   assert.deepEqual([asked.told, asked.timers.length], [['press', 'pressed hold', 'pressed tap'], 0]);
+
+  const liftedAsking = pointing({ asking: true });
+  const answering = new TalkFinger({ driver: liftedAsking.driver, y: 500, clock: liftedAsking.clock });
+  liftedAsking.clock.elapse();
+  answering.lifted();
+  assert.deepEqual(liftedAsking.told, ['press', 'pressed hold', 'pressed tap']);
 
   const early = pointing({ asking: true });
   new TalkFinger({ driver: early.driver, y: 500, clock: early.clock }).taken();

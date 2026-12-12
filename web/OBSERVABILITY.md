@@ -238,14 +238,16 @@ browser can read, ends as `refused` with the code `upgrade_refused`. `journal_ta
 says why Talk will not run, with `reason` (`signedOut`, `offline`, `updateRequired`, `noWindmillOne`, `notFunded`,
 `allowanceUsed`, `microphone`, `noMicrophone`, `microphoneInUse`, `needsPress`, `unsupported`, `anotherRequest`, `busy`,
 `off`, `defect`), `phase` (`before` the take, while no live door had opened, a quick open whose `BRIDGE_WAIT` ran out
-during its check among them, or `during` it), `open` and, where a code made it hold, that bounded `code`; a press that
+during its check among them, or `during` it), `open` (`quick` only where a quick open's microphone had opened, so a
+browser that would not open it tells `slow`) and, where a code made it hold, that bounded `code`; a press that
 waited for the journal's copy past `OPEN_WAIT`, or without a connection, is `offline` before. A quick open the check or the
 browser refuses tells its `journal_talk_refused` and then its take's `journal_talk_ended`. A live door that ends a take
 with `funding_required` or `subject_exhausted` turns this browser's standing for the account slow, as a check that found
 the same would. A slow press the person lets go with Stop, Escape or the lift of a hold before its take opens sends
 `journal_talk_cancelled` with `step`: `waiting` (for the journal's copy), `checking` (the check of the account) or `asking`
 (the browser's question on the microphone); one the tab hidden, the room left or a change of seat lets go tells nothing,
-as on the iPhone. A quick press is its take's: Stop or the lift ends the take, which `journal_talk_ended` tells. `journal_talk_undone` carries `outcome`:
+as on the iPhone. A quick press is its take's: Stop or the lift ends the take, which `journal_talk_ended` tells. A check
+that no press waits on any longer stops at its next step: it tells no refusal and keeps no standing. `journal_talk_undone` carries `outcome`:
 `removed` (Undo took the take's words off the page), `not_saved`, `page_changed`, or `busy` (another tab's take held
 today's page, so the Undo wrote nothing). The band's Reload and Start send `journal_talk_band` with `step` (`reload` or
 `start`) and `door: band`, as the iPhone tells its band's Update and Open Settings; a band dismissed tells nothing.
@@ -258,7 +260,7 @@ under it. Sentry hears, under static operations: `journal-talk-access` (the chec
 names, or failed unexpectedly, with `failure_kind`, `door` (`pass`, `allowance` or `subscription`) and a bounded
 `code`), `subscription_read` (the subscription read failed, with its `status`), `journal-talk-read`, `journal-talk-save`
 (with `reason` for a refusal), `journal-talk-step` (a step that threw, reported once) and `journal-talk-recover`
-(`call_unknown`, `result_gone`, or `unsaved`) for the take's own steps, `journal-talk-send` (`overflow` for frames the
+(`call_unknown`, `result_gone`, or `unsaved`) for the take's own steps, `journal-talk-send` (`overflow`, once a take, for frames the
 bridge could not hold, `malformed` for a send the connection threw on), `journal-talk-capture` (`getUserMedia` for an
 answer no row names, `worklet` for a worklet that would not load, `processor` for one that failed while a take
 listened) and the AI client's `ai-pass`, `ai-call` and `ai-live` (`wire`, `code`, `refusal`, or `upgrade` for a live

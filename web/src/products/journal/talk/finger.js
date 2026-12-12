@@ -1,8 +1,9 @@
 // The pointer on Talk, from its touch to its lift (journal-talk.md D-6, §7, §11): a tap until it is still down at HOLD_MIN, then a
 // hold, which locks once it has risen LOCK_TRAVEL above its touch. Only upward travel counts, and a lock stays locked. The lift of a
-// hold that has not locked ends the take; a tap's and a lock's leave it running hands-free. A browser that does not let audio start
-// while the pointer is still down takes the touch as a tap, pressed when it lifts, with no hold. A key and a screen reader's click
-// press as a tap and never reach the finger.
+// hold that has not locked ends the take; a tap's and a lock's leave it running hands-free, and so does a hold's while the browser
+// asks for the microphone, which goes on as a tap (D-6). A browser that does not let audio start while the pointer is still down
+// takes the touch as a tap, pressed when it lifts, with no hold. A key and a screen reader's click press as a tap and never reach the
+// finger.
 
 export class TalkFinger {
   static holdMin = 500;
@@ -17,7 +18,7 @@ export class TalkFinger {
     this.holds = driver.touched();
     this.timer = null;
     if (!this.holds) return;
-    driver.press();
+    driver.press({ touched: true });
     this.timer = clock.setTimeout(() => {
       this.timer = null;
       this.press = 'hold';
@@ -37,29 +38,30 @@ export class TalkFinger {
   }
 
   // The pointer let go of Talk: a tap that waited for its lift presses now, and a hold that has not locked ends its take as Stop
-  // does, which a take that already ended, or a press already refused, does not hear.
+  // does, which a take that already ended, or a press already refused, does not hear. While the browser asks for the microphone, the
+  // hold goes on as a tapped take, hands-free until Stop.
   lifted() {
     this.letGo();
     if (!this.holds) {
-      this.driver.press();
+      this.driver.press({ touched: true });
       return;
     }
-    if (this.press === 'hold') this.driver.end();
+    if (this.press !== 'hold') return;
+    if (this.driver.getSnapshot().asking) {
+      this.driver.pressed('tap');
+      return;
+    }
+    this.driver.end();
   }
 
   // The browser took the touch, or Talk left the page under it: a tap that waited for its lift presses nothing, and a hold ends as a
-  // lift ends it, but while the browser asks for the microphone, after which a hold goes on as a tapped take, hands-free until Stop.
+  // lift ends it.
   taken() {
     if (!this.holds) {
       this.letGo();
       return;
     }
-    if (!this.driver.getSnapshot().asking) {
-      this.lifted();
-      return;
-    }
-    this.letGo();
-    if (this.press === 'hold') this.driver.pressed('tap');
+    this.lifted();
   }
 
   letGo() {
