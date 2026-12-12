@@ -1,8 +1,8 @@
 # Roadmap — iOS
 
-Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, and section 14, a roadmap opened
-from many places, which are 🔨 In dev. The owner
-approved every board on 2026-11-21, and the boards redrawn to what the room reads on 2026-11-23; 01.7, the quests, is
+Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, which is 🔨 In dev. The owner
+approved every board on 2026-11-21, the boards redrawn to what the room reads on 2026-11-23, and section 14, a roadmap
+opened from many places, on 2026-12-12; 01.7, the quests, is
 set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
 row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
 *Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
