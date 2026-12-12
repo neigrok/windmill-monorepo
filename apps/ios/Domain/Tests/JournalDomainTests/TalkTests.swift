@@ -83,8 +83,15 @@ struct TalkTests {
         out = ["phase": stepped.phase.map { .string($0.rawValue) } ?? .null, "do": .array(stepped.do.map(\.form)),
                "send": .array(stepped.send.map(\.form)), "page": stepped.page.map(\.form) ?? .null, "saved": store.page,
                "mark": store.mark, "wakeAt": stepped.wakeAt.map { JSON($0) } ?? .null]
-        if case .press = given, talk.take?.pressedAt != pressedBefore {
-          let bytesBefore = stepped.phase == .connecting ? try Self.reading(place) { Int(try store.mark.member("bytesBefore").asInteger()) } : nil
+        // A press or a listen that began a take, and a quick open's check that opened its first door: the take finds the page as the step's saves left it.
+        let firstDoor = stepped.do.contains { if case .open = $0 { true } else { false } } && (try? store.mark.member("sessions").asArray().count) == 1
+        let began = switch given {
+        case .press, .listen: talk.take?.pressedAt != pressedBefore
+        case .checked: firstDoor
+        default: false
+        }
+        if began {
+          let bytesBefore = firstDoor ? try Self.reading(place) { Int(try store.mark.member("bytesBefore").asInteger()) } : nil
           witness.opened(bytesBefore: bytesBefore, store)
         }
         let told = witness.passage(shown: stepped.page?.text ?? "", phase: stepped.phase, store, offered: talk.offersUndo)
@@ -123,6 +130,19 @@ struct TalkTests {
     _ = unopened.step(.press, at: 1_790_856_000_000, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
     _ = unopened.step(.end, at: 1_790_856_000_200, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "" }
     #expect(unopened.take?.phase == .ended && unopened.take?.microphoneClosedAt == nil)
+  }
+
+  // D-7: what the driver reads of a quick open: its microphone is open from the touch, through its check, until the take ends.
+  @Test func aQuickOpenSaysItsMicrophoneIsOpenFromTheTouch() {
+    var talk = Talk()
+    var open: [Bool?] = []
+    for (input, at) in [(TakeInput.listen, 1_790_856_000_000), (.checked(passed: true), 1_790_856_000_600),
+                        (.end, 1_790_856_000_900)] as [(TakeInput, Int64)] {
+      _ = talk.step(input, at: at, offsetSeconds: 0, held: HeldPage(page: nil, mark: nil)) { "AAAAAAAAAAAAAAAAAAAAAA" }
+      open.append(talk.take?.microphoneOpen)
+    }
+    #expect(open == [true, true, false])
+    #expect(talk.take?.quick == true && talk.take?.microphoneClosedAt == 1_790_856_000_900)
   }
 
   // The store's word on the step before is read before the day: an Undo whose save did not land is offered again before midnight, and not after it.
@@ -180,6 +200,10 @@ struct TalkTests {
     }
     switch name {
     case "press": return .press
+    case "listen": return .listen
+    case "checked":
+      guard case .bool(let passed) = value else { throw ContractError("a check passed or not") }
+      return .checked(passed: passed)
     case "end": return .end
     case "undo": return .undo
     case "frames": return .frames(try expand(value))

@@ -18,8 +18,14 @@ public struct PauseRule: Sendable, LengthsOnly {
   // A frame's energy: the sum of its samples' squares divided by 2,400, rounded down.
   public static func energy(of samples: [Int16]) -> Int { samples.reduce(0) { $0 + Int($1) * Int($1) } / Self.samples }
 
-  // Whether a commit follows this frame: the seventh in a row that is not speech, once ten speech frames have come since the last commit.
-  public mutating func commits(after energy: Int) -> Bool {
+  // §5.1: whether frames a quick open kept hold a speech frame, judged as a session's first frames would be.
+  public static func holdsSpeech(_ energies: [Int]) -> Bool {
+    var rule = PauseRule()
+    return energies.contains { rule.speaks($0) }
+  }
+
+  // Takes one frame into the blocks, and answers whether it is speech: ten times the floor and SPEECH_MIN at least.
+  mutating func speaks(_ energy: Int) -> Bool {
     let floor = blocks.min() ?? 0
     block.append(energy)
     if block.count == 10 {
@@ -27,7 +33,12 @@ public struct PauseRule: Sendable, LengthsOnly {
       block = []
       if blocks.count > 10 { blocks.removeFirst() }
     }
-    if energy >= 10 * floor && energy >= Self.speechMin {
+    return energy >= 10 * floor && energy >= Self.speechMin
+  }
+
+  // Whether a commit follows this frame: the seventh in a row that is not speech, once ten speech frames have come since the last commit.
+  public mutating func commits(after energy: Int) -> Bool {
+    if speaks(energy) {
       speech += 1
       quiet = 0
     } else {
@@ -58,7 +69,8 @@ struct TakeUndo: Sendable {
   }
 }
 
-// One use of Talk, from the press until it ends (§5.1 to §5.5).
+// One use of Talk, from the press until it ends (§5.1 to §5.5). A quick open (D-7) opens the microphone at the press and keeps
+// what it captures until §4's check has passed and its first session says `started`.
 public struct Take: Sendable, LengthsOnly {
   public static let takeMax: Int64 = 600_000
   public static let frame: Int64 = 100
@@ -114,12 +126,16 @@ public struct Take: Sendable, LengthsOnly {
     let pageSaved: Bool
   }
 
-  // A connection lost and the new session not yet started: its wait, a retry of a refused opening, the frames kept meanwhile, and an end owed.
+  // A connection lost and the new session not yet started: its wait, and a retry of a refused opening.
   struct Bridge: Sendable {
     let endsAt: Int64
     var retryAt: Int64?
     var refusal: String?
-    var kept: [(number: Int, energy: Int)] = []
+  }
+
+  // Frames captured while no session can take them, a quick open's before its first `started` or a bridge's, and whether `end` follows them.
+  struct Kept: Sendable {
+    var frames: [(number: Int, energy: Int)] = []
     var endOwed = false
   }
 
@@ -136,6 +152,9 @@ public struct Take: Sendable, LengthsOnly {
   // Frames captured while the microphone was open, numbered from 1.
   public private(set) var captured = 0
   public let pressedAt: Int64
+  // Opened quick (D-7): the microphone opened at the press, before §4's check.
+  public let quick: Bool
+  public private(set) var microphoneOpen = false
   // When the microphone closed for good; nil while it is open or before it opened.
   public private(set) var microphoneClosedAt: Int64?
   // The local day of its press, which its mark keeps, and the phone's offset at the latest step, by which its day's end is worked out.
@@ -143,10 +162,11 @@ public struct Take: Sendable, LengthsOnly {
   var offsetSeconds: Int
   // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
   var found: PageDocument?
-  var before: String
+  var before = ""
   var sessions: [Session] = []
   var reading = TakeRecovery.Reading()
   var bridge: Bridge?
+  var kept = Kept()
   var endSentAt: Int64?
   var cause: TakeEnd.Cause?
   var code: String?
@@ -158,31 +178,59 @@ public struct Take: Sendable, LengthsOnly {
   // The Undo it offers once it has ended, which the room takes.
   var offer: TakeUndo?
   // The page's text as the take last saved it, or found it before any save.
-  var written: String
+  var written = ""
   // The page's text as the take last wrote it, shown once it has ended.
-  var shownAfter: String
+  var shownAfter = ""
 
-  // The press reads the page once; within END_WAIT of the day's end, or on a page with no room for the blank line and one byte, nothing opens and nothing is written.
-  init(at: Int64, offsetSeconds: Int, minting mint: () -> String, _ effects: inout Effects) {
+  // The press reads the page; refused by its day's end or the page's room, nothing opens and nothing is written. A slow open's door
+  // opens with its mark; a quick open's microphone opens and its door waits for §4's check.
+  init(at: Int64, offsetSeconds: Int, quick: Bool, minting mint: () -> String, _ effects: inout Effects) {
     pressedAt = at
     day = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
     self.offsetSeconds = offsetSeconds
-    found = effects.held.page
-    before = effects.held.text
-    written = before
-    shownAfter = before
-    let head = Passage(after: before).head
-    if at >= dayEndsAt - Self.endWait {
-      stop(.dayEnd)
-      return
+    self.quick = quick
+    reads(effects.held)
+    if let refusal = refusal(at: at) {
+      stop(refusal)
+    } else if quick {
+      openMicrophone(&effects)
+    } else {
+      open(at, minting: mint, &effects)
+      effects.save(SaveSpoken(day: day, body: nil, mark: mark))
     }
-    if !head.isEmpty && head.utf8.count + 3 > JournalRules.body.max {
-      stop(.pageFull)
-      return
-    }
+  }
+
+  // §4's check of a quick open. Passed, the take reads the page only now, as a slow press does, writes its mark and opens its door;
+  // refused, or with its day's end near or no room on the page, it drops what it kept.
+  mutating func checked(_ passed: Bool, at: Int64, minting mint: () -> String, _ effects: inout Effects) {
+    guard passed else { return drop(at, because: .refused, &effects) }
+    reads(effects.held)
+    if let refusal = refusal(at: at) { return drop(at, because: refusal, &effects) }
     open(at, minting: mint, &effects)
     effects.save(SaveSpoken(day: day, body: nil, mark: mark))
   }
+
+  // The page the take is written after, read at its press and again while no save of its own has written the page.
+  mutating func reads(_ held: HeldPage) {
+    found = held.page
+    before = held.text
+    written = before
+    shownAfter = before
+  }
+
+  // A press's own refusals: within END_WAIT of its day's end, or on a page with no room for the blank line and one byte.
+  func refusal(at: Int64) -> TakeEnd.Cause? {
+    if at >= dayEndsAt - Self.endWait { return .dayEnd }
+    let head = Passage(after: before).head
+    if !head.isEmpty && head.utf8.count + 3 > JournalRules.body.max { return .pageFull }
+    return nil
+  }
+
+  // A quick open that §4's check has not answered.
+  public var awaitsCheck: Bool { quick && sessions.isEmpty && phase != .ended }
+
+  // Whether its first session has said `started`: until then nothing it captured has reached the service.
+  public var hasStarted: Bool { sessions.first?.started == true }
 
   // The instant the take must end by: TAKE_MAX after the press, or END_WAIT before its day's end where that comes first.
   public var mustEndBy: Int64 { min(pressedAt + Self.takeMax, dayEndsAt - Self.endWait) }
@@ -201,8 +249,6 @@ public struct Take: Sendable, LengthsOnly {
     return TakeEnd(cause: cause, code: code, heard: heard, turns: turns, commits: sessions.map(\.commits).reduce(0, +), bridges: bridges)
   }
 
-  var microphoneOpen: Bool { phase == .listening || phase == .bridging }
-
   var current: Session {
     get { sessions[sessions.count - 1] }
     set { sessions[sessions.count - 1] = newValue }
@@ -220,8 +266,10 @@ public struct Take: Sendable, LengthsOnly {
              sessions: sessions.map { TalkMark.Session(callId: $0.callId, bytesSaved: $0.saved.utf8.count, heardAt: $0.heardAt) })
   }
 
-  // Once it has ended, or the page is full, it shows a page, whose passage it lights only while that page is its own as it last saved it.
-  var shown: ShownPage {
+  // A quick open that has opened no session shows the page as held. Once it has ended, or the page is full, a take shows a page,
+  // whose passage it lights only while that page is its own as it last saved it.
+  func shown(_ held: HeldPage) -> ShownPage {
+    if quick && sessions.isEmpty { return ShownPage(text: held.text) }
     let passage = Passage(after: before, parts: sessions.map(\.shownWords))
     guard phase == .ended || full else { return passage.shown }
     return ShownPage(text: shownAfter, passage: shownAfter.utf8.elementsEqual(written.utf8) ? passage.range(in: shownAfter) : nil)
@@ -233,7 +281,8 @@ public struct Take: Sendable, LengthsOnly {
     if phase != .ending {
       due += [Deadline(at: dayEndsAt - Self.endWait, kind: .dayEnd), Deadline(at: pressedAt + Self.takeMax, kind: .limit)]
     }
-    if phase == .connecting { due.append(Deadline(at: pressedAt + Self.openWait, kind: .openWait)) }
+    // A quick open waits BRIDGE_WAIT, no more audio than the service reads ahead of `started` (LIVE_BURST).
+    if !hasStarted { due.append(Deadline(at: pressedAt + (quick ? Self.bridgeWait : Self.openWait), kind: .openWait)) }
     if let bridge { due.append(Deadline(at: bridge.endsAt, kind: .bridgeWait)) }
     if let retryAt = bridge?.retryAt { due.append(Deadline(at: retryAt, kind: .retry)) }
     if let endSentAt { due.append(Deadline(at: min(endSentAt + Self.endWait, dayEndsAt), kind: .endWait)) }
@@ -249,6 +298,33 @@ public struct Take: Sendable, LengthsOnly {
   mutating func open(_ at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     sessions.append(Session(callId: mint(), heardAt: at))
     effects.orders.append(.open(callId: current.callId))
+  }
+
+  mutating func openMicrophone(_ effects: inout Effects) {
+    effects.orders.append(.microphone(.open))
+    microphoneOpen = true
+  }
+
+  mutating func closeMicrophone(_ at: Int64, _ effects: inout Effects) {
+    guard microphoneOpen else { return }
+    effects.orders.append(.microphone(.closed))
+    microphoneOpen = false
+    microphoneClosedAt = at
+  }
+
+  // A take that ends before its first `started` recorded nothing that reaches the page: the microphone closes, what it kept is
+  // dropped unsent, an opening door closes and the mark it wrote is cleared. An end the person owed after the speech kept
+  // is lost with it, so the drop speaks for the take.
+  mutating func drop(_ at: Int64, because cause: TakeEnd.Cause, code: String? = nil, _ effects: inout Effects) {
+    closeMicrophone(at, &effects)
+    if kept.endOwed { self.cause = nil }
+    kept = Kept()
+    if !sessions.isEmpty {
+      closeDoor(&effects)
+      current.door = false
+      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
+    }
+    stop(cause, code: code)
   }
 
   mutating func stop(_ cause: TakeEnd.Cause, code: String? = nil) {
@@ -283,7 +359,7 @@ public struct Take: Sendable, LengthsOnly {
     guard microphoneOpen else { return }
     captured += 1
     if phase == .listening { return send(captured, energy, &effects) }
-    bridge?.kept.append((captured, energy))
+    kept.frames.append((captured, energy))
   }
 
   mutating func send(_ number: Int, _ energy: Int, _ effects: inout Effects) {
@@ -308,18 +384,20 @@ public struct Take: Sendable, LengthsOnly {
     }
   }
 
+  // A slow open's microphone opens at its first `started`; a quick open's, and a bridge's, send what they kept, then `end` where one is owed.
   mutating func started(_ at: Int64, _ effects: inout Effects) {
     guard !current.started else { return defect(at, &effects) }
     current.started = true
-    let held = bridge
     bridge = nil
-    if sessions.count == 1 {
-      effects.orders.append(.microphone(.open))
+    if sessions.count == 1 && !quick {
+      openMicrophone(&effects)
       phase = .listening
       return
     }
-    for frame in held?.kept ?? [] { send(frame.number, frame.energy, &effects) }
-    if held?.endOwed == true { return sendEnd(at, &effects) }
+    let held = kept
+    kept = Kept()
+    for frame in held.frames { send(frame.number, frame.energy, &effects) }
+    if held.endOwed { return sendEnd(at, &effects) }
     phase = .listening
   }
 
@@ -362,12 +440,9 @@ public struct Take: Sendable, LengthsOnly {
     bridge?.retryAt = at + Self.bridgeRetry
   }
 
-  // A first session refused clears the mark, since nothing was recorded; a bridge's ends the take with its words.
+  // A first session refused is dropped, since nothing was recorded; a bridge's ends the take with its words.
   mutating func giveUp(_ code: String?, at: Int64, _ effects: inout Effects) {
-    guard sessions.count > 1 else {
-      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
-      return stop(.refused, code: code)
-    }
+    guard sessions.count > 1 else { return drop(at, because: .refused, code: code, &effects) }
     current.answered = true
     because(.bridge, code: code)
     finish(at: at, &effects)
@@ -384,13 +459,10 @@ public struct Take: Sendable, LengthsOnly {
     defect(at, &effects)
   }
 
-  // A defect closes the connection; before `started` it clears the mark, after it the words shown are saved and the mark stays.
+  // A defect closes the connection; before `started` the take is dropped, after it the words shown are saved and the mark stays.
   mutating func defect(_ at: Int64, _ effects: inout Effects) {
+    guard hasStarted else { return drop(at, because: .defect, &effects) }
     effects.orders.append(.close(callId: current.callId))
-    if phase == .connecting {
-      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
-      return stop(.defect)
-    }
     current.lost = true
     because(.defect)
     finish(at: at, &effects)
@@ -400,10 +472,7 @@ public struct Take: Sendable, LengthsOnly {
     guard hears(callId) else { return }
     current.lost = true
     current.door = false
-    if phase == .connecting {
-      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
-      return stop(.refused)
-    }
+    guard hasStarted else { return drop(at, because: .refused, &effects) }
     if endSentAt != nil { return finish(at: at, &effects) }
     bridge(afterLossAt: at, minting: mint, &effects)
   }
@@ -434,26 +503,23 @@ public struct Take: Sendable, LengthsOnly {
     }
     bridges += 1
     open(at, minting: mint, &effects)
-    bridge = Bridge(endsAt: bridge?.endsAt ?? at + Self.bridgeWait, kept: bridge?.kept ?? [], endOwed: bridge?.endOwed ?? false)
+    bridge = Bridge(endsAt: bridge?.endsAt ?? at + Self.bridgeWait)
     if phase == .listening { phase = .bridging }
     return true
   }
 
-  // An end: the microphone closes and `end` is sent, after the kept frames where a bridge is under way; before `started` the connection closes and the mark clears.
+  // An end: the microphone closes and `end` is sent, after what was kept where a bridge or a quick open waits for `started`. Before
+  // the first `started` a take is dropped unless it kept speech; leaving the foreground drops what it kept (INV-3, R-8).
   mutating func end(_ at: Int64, because cause: TakeEnd.Cause, _ effects: inout Effects) {
     if cause == .background && bridge != nil { return leaveBridge(at, &effects) }
+    if cause == .background && !hasStarted && phase != .ended { return drop(at, because: cause, &effects) }
     guard phase != .ending && phase != .ended else { return }
-    if phase == .connecting {
-      effects.orders.append(.close(callId: current.callId))
-      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
-      return stop(cause)
-    }
+    if phase == .connecting && !PauseRule.holdsSpeech(kept.frames.map(\.energy)) { return drop(at, because: cause, &effects) }
     because(cause)
-    effects.orders.append(.microphone(.closed))
-    microphoneClosedAt = at
+    closeMicrophone(at, &effects)
     phase = .ending
-    guard bridge == nil else {
-      bridge?.endOwed = true
+    guard bridge == nil && hasStarted else {
+      kept.endOwed = true
       return
     }
     sendEnd(at, &effects)
@@ -475,13 +541,11 @@ public struct Take: Sendable, LengthsOnly {
 
   // The take ends: every word shown is saved as it arrived, the mark clears once all have answered or stays for the recovery, and its Undo is offered.
   mutating func finish(at: Int64, _ effects: inout Effects) {
-    if microphoneOpen {
-      effects.orders.append(.microphone(.closed))
-      microphoneClosedAt = at
-    }
+    closeMicrophone(at, &effects)
     for index in sessions.indices { sessions[index].arrived = true }
     phase = .ended
     bridge = nil
+    kept = Kept()
     endSentAt = nil
     reading = TakeRecovery.Reading()
     let unanswered = sessions.contains { !$0.answered }
@@ -519,10 +583,7 @@ public struct Take: Sendable, LengthsOnly {
       bridge?.refusal = nil
       current.door = true
       effects.orders.append(.open(callId: current.callId))
-    case .openWait:
-      closeDoor(&effects)
-      effects.save(SaveSpoken(day: day, body: nil, mark: nil))
-      stop(.refused)
+    case .openWait: drop(deadline.at, because: .refused, &effects)
     case .bridgeWait:
       closeDoor(&effects)
       current.answered = true
@@ -543,16 +604,15 @@ public struct Take: Sendable, LengthsOnly {
   // A step outside its day writes no page: a running or ending take ends there, `dayEnd`, waits for nothing, shows the page as stored, and clears its mark.
   mutating func leaveDay(_ at: Int64, in today: LocalDay, showing page: String, _ effects: inout Effects) {
     guard phase != .ended else { return }
+    guard !sessions.isEmpty else { return drop(at, because: .dayEnd, &effects) }
     because(.dayEnd)
-    if microphoneOpen {
-      effects.orders.append(.microphone(.closed))
-      microphoneClosedAt = at
-    }
+    closeMicrophone(at, &effects)
     if phase == .listening { effects.sent.append(.end) }
     closeDoor(&effects)
     for index in sessions.indices { sessions[index].arrived = true }
     phase = .ended
     bridge = nil
+    kept = Kept()
     endSentAt = nil
     reading = TakeRecovery.Reading()
     effects.save(SaveSpoken(day: today, body: nil, mark: nil))
@@ -577,11 +637,7 @@ public struct Take: Sendable, LengthsOnly {
       pageSaved = stash.pageSaved
     }
     // A take that has saved no page of its own reads its head again from the page the store holds, as at its press.
-    if !pageSaved {
-      found = held.page
-      before = held.text
-      written = before
-    }
+    if !pageSaved { reads(held) }
     if stash != nil, phase == .ended { offer = undo }
     shownAfter = held.text
   }

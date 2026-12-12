@@ -8,7 +8,7 @@ import SyncCore
 // over an earlier take's end; signed out, the press opens the sign-in door and the band says nothing. An Undo that wrote
 // takes the band with it; one that wrote nothing and is no longer offered met a page changed elsewhere, and says so. A
 // take the person ended before it wrote a word says nothing; any other take that wrote nothing says why with the dismiss,
-// and one that wrote offers Undo.
+// and one that wrote offers Undo. A take that ended before its first `started` is answered as at the press.
 nonisolated struct TalkBand: Equatable, Sendable {
   enum Control: Equatable {
     case undo, dismiss, update, openSettings
@@ -23,15 +23,15 @@ nonisolated struct TalkBand: Equatable, Sendable {
     }
   }
 
-  // How the last take ended, as the band reads it: its cause and code, and whether it ever opened the microphone.
+  // How the last take ended, as the band reads it: its cause and code, and whether its first session said `started`.
   struct Ending: Equatable {
     let cause: TakeEnd.Cause
     let code: String?
-    let opened: Bool
+    let started: Bool
 
-    init(_ cause: TakeEnd.Cause, code: String? = nil, opened: Bool = true) { self.cause = cause; self.code = code; self.opened = opened }
+    init(_ cause: TakeEnd.Cause, code: String? = nil, started: Bool = true) { self.cause = cause; self.code = code; self.started = started }
 
-    @MainActor init(_ ended: TalkDriver.Ended) { self.init(ended.end.cause, code: ended.end.code, opened: ended.opened) }
+    @MainActor init(_ ended: TalkDriver.Ended) { self.init(ended.end.cause, code: ended.end.code, started: ended.started) }
   }
 
   let sentence: String
@@ -51,12 +51,14 @@ nonisolated struct TalkBand: Equatable, Sendable {
       return
     }
     guard let ending else { return nil }
-    if !ending.opened, let band = Self.atThePress(ending.cause) {
+    if !ending.started, let band = Self.atThePress(ending.cause) {
       self = band
       return
     }
-    if ending.cause == .person && !offersUndo { return nil }
-    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), offersUndo ? .undo : .dismiss)
+    // An Undo still offered over a take that never started is the take's before it, which this band does not speak for.
+    let undoes = offersUndo && ending.started
+    if ending.cause == .person && !undoes { return nil }
+    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), undoes ? .undo : .dismiss)
   }
 
   // Why Talk cannot start, by the row of §4 that held.
@@ -76,7 +78,8 @@ nonisolated struct TalkBand: Equatable, Sendable {
     }
   }
 
-  // A take that ended at the press, before the microphone: the page already full, or the day's last seconds.
+  // A take that ended at the press or at a quick open's check, before anything it heard reached the service: the page
+  // already full, or the day's last seconds.
   static func atThePress(_ cause: TakeEnd.Cause) -> TalkBand? {
     switch cause {
     case .pageFull: TalkBand(String(localized: "Today’s page is full."), .dismiss)
@@ -123,19 +126,19 @@ nonisolated struct TalkBand: Equatable, Sendable {
   }
 }
 
-// The take's time in the capsule (03.14P, 03.19P), on the take's own clock: elapsed since the press, and in the last minute
-// before the take must end, the time left.
+// The take's time in the Talk line (03T.12, 03T.15), on the take's own clock: elapsed since its microphone opened, the press
+// on a quick open, and in the last minute before the take must end, the time left.
 nonisolated struct TakeTime: Equatable, Sendable {
   let seconds: Int
   let left: Bool
 
-  init(now: Int64, pressedAt: Int64, mustEndBy: Int64) {
+  init(now: Int64, since openedAt: Int64, mustEndBy: Int64) {
     let remaining = mustEndBy - now
     if remaining <= 60_000 {
       (seconds, left) = (Int((max(0, remaining) + 999) / 1_000), true)
       return
     }
-    (seconds, left) = (Int(max(0, now - pressedAt) / 1_000), false)
+    (seconds, left) = (Int(max(0, now - openedAt) / 1_000), false)
   }
 
   var shown: String {

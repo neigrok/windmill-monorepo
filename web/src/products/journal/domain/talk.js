@@ -20,10 +20,11 @@ import { SaveSpoken, TalkMark } from './talkWriting.js';
  */
 /**
  * One input of a step, by the stories' names: the person's, the device's, the service's, the connection's, a result read's, the room's or the clock's.
+ * `press` is a slow open's, once §4's check has passed and the room has saved the page; `listen` is a quick open's touch (D-7), and `checked` its check.
  * `frames` are captured frames as their energies, each its own input 100 ms after the one before; `unsaved` is the store's word that a save the step
  * before ordered did not commit, the step being given the page and the mark as the store now holds them.
- * @typedef {{ kind: 'press' | 'end' | 'undo' | 'background' | 'microphoneTaken' | 'captureFailed' | 'recover' | 'clock' | 'unsaved' }
- *   | { kind: 'frames', energies: number[] } | { kind: 'heard', callId: string, message: TalkMessage } | { kind: 'lost' | 'unreadable', callId: string }
+ * @typedef {{ kind: 'press' | 'listen' | 'end' | 'undo' | 'background' | 'microphoneTaken' | 'captureFailed' | 'recover' | 'clock' | 'unsaved' }
+ *   | { kind: 'checked', passed: boolean } | { kind: 'frames', energies: number[] } | { kind: 'heard', callId: string, message: TalkMessage } | { kind: 'lost' | 'unreadable', callId: string }
  *   | { kind: 'unopened', callId: string, code: string } | { kind: 'result', callId: string, answer: ResultAnswer }} TakeInput
  */
 /** @typedef {{ kind: 'microphone', state: 'open' | 'closed' } | { kind: 'close' | 'open' | 'read', callId: string }} TakeOrder the driver's orders, listed in this order of kinds */
@@ -146,28 +147,37 @@ export class Talk {
     this.keepToDay(at, effects);
     this.advance(at, effects);
     this.hand(input, at, mint, effects);
+    this.handBack();
     this.takeUndo();
     this.ledger = effects.ledger;
-    const step = { orders: effects.listed, frames: effects.sent, saves: effects.saves };
-    if (this.acting === 'take' && this.take !== null) return { ...step, phase: this.take.phase, page: this.take.shown, wakeAt: this.take.wakeAt };
+    const wakes = [this.take?.wakeAt ?? null, this.recovery?.wakeAt ?? null].filter((at) => at !== null);
+    const step = { orders: effects.listed, frames: effects.sent, saves: effects.saves, wakeAt: wakes.length === 0 ? null : Math.min(...wakes) };
+    if (this.acting === 'take' && this.take !== null) return { ...step, phase: this.take.phase, page: this.take.shown(effects.held) };
     if (this.acting === 'recovery' && this.recovery !== null) {
-      return { ...step, phase: this.recovery.phase, page: this.recovery.shown(effects.held, this.lightsPassage(effects.held)), wakeAt: this.recovery.wakeAt };
+      return { ...step, phase: this.recovery.phase, page: this.recovery.shown(effects.held, this.lightsPassage(effects.held)) };
     }
-    return { ...step, phase: null, page: null, wakeAt: null };
+    return { ...step, phase: null, page: null };
   }
 
+  // Every part's deadlines take effect, the take's before the recovery's at one instant: a quick open keeps while a recovery still reads.
   /** @param {number} at @param {Effects} effects */
   advance(at, effects) {
-    const take = this.take;
-    const recovery = this.recovery;
-    if (this.acting === 'take' && take !== null) {
-      for (let due = Deadline.first(take.deadlines, at); due !== null; due = Deadline.first(take.deadlines, at)) take.fire(due, effects);
-    }
-    if (this.acting === 'recovery' && recovery !== null) {
-      recovery.checkDay(at, effects);
-      for (let due = Deadline.first(recovery.deadlines, at); due !== null; due = Deadline.first(recovery.deadlines, at)) recovery.fire(due, effects);
-    }
+    this.recovery?.checkDay(at, effects);
+    for (let due = this.due(at); due !== null; due = this.due(at)) due.part.fire(due.deadline, effects);
     this.takeUndo();
+    this.handBack();
+  }
+
+  // The first deadline due by an instant, of the take's and the recovery's, the take's first at one instant.
+  /** @param {number} at */
+  due(at) {
+    /** @type {{ part: Take | TakeRecovery, deadline: Deadline } | null} */
+    let first = null;
+    for (const part of [this.take, this.recovery]) {
+      const deadline = part === null ? null : Deadline.first(part.deadlines, at);
+      if (part !== null && deadline !== null && (first === null || Deadline.compare(deadline, first.deadline) < 0)) first = { part, deadline };
+    }
+    return first;
   }
 
   // A save of the step before did not land: what each save that did not land changed is taken back, the latest first; then a recovery reads by the stored mark.
@@ -224,11 +234,23 @@ export class Talk {
     this.take.offer = null;
   }
 
+  // A take that ended having opened no session hands the room back to a recovery that still reads.
+  handBack() {
+    const take = this.take;
+    if (take === null || take.phase !== 'ended' || take.sessions.length > 0 || this.recovery?.phase !== 'recovering') return;
+    this.acting = 'recovery';
+  }
+
   /** @param {TakeInput} input @param {number} at @param {() => string} mint @param {Effects} effects */
   hand(input, at, mint, effects) {
     const take = this.take;
     switch (input.kind) {
-      case 'press': return this.press(at, mint, effects);
+      case 'press': return this.press(at, false, mint, effects);
+      case 'listen': return this.press(at, true, mint, effects);
+      case 'checked':
+        if (!take?.awaitsCheck) return;
+        take.checked(input.passed, at, mint, effects);
+        return this.takeOver();
       case 'recover': return this.recover(at, effects);
       case 'undo': return this.undo(effects);
       case 'frames':
@@ -237,7 +259,7 @@ export class Talk {
           this.take?.capture(energy, effects);
         });
         return;
-      case 'result': return this.acting === 'recovery' ? this.answer(input.callId, input.answer, at, effects) : take?.result(input.answer, input.callId, at, effects);
+      case 'result': return this.recovery?.phase === 'recovering' ? this.answer(input.callId, input.answer, at, effects) : take?.result(input.answer, input.callId, at, effects);
       case 'end': return take?.end(at, 'person', effects);
       case 'background': return take?.end(at, 'background', effects);
       case 'microphoneTaken': return take?.end(at, 'microphone', effects);
@@ -265,19 +287,25 @@ export class Talk {
     effects.ledger.note({ kind: 'answer', callId, before, guarded }, save);
   }
 
-  // A press during a take is none; one that opens a take withdraws Undo and ends a recovery, and one that opens none changes nothing else but what acts.
-  /** @param {number} at @param {() => string} mint @param {Effects} effects */
-  press(at, mint, effects) {
+  // A press during a take is none, and one that opens no take changes nothing else but what acts; a take that opens acts, and takes over once its door opens.
+  /** @param {number} at @param {boolean} quick @param {() => string} mint @param {Effects} effects */
+  press(at, quick, mint, effects) {
     if (this.take !== null && this.take.phase !== 'ended') return;
-    const pressed = new Take(at, this.offsetSeconds, mint, effects);
+    const pressed = new Take(at, this.offsetSeconds, quick, mint, effects);
     this.take = pressed;
     if (pressed.phase === 'ended') {
       if (this.acting !== 'recovery') this.acting = 'take';
       return;
     }
+    this.acting = 'take';
+    this.takeOver();
+  }
+
+  // §5.1 step 2: a take whose door opens withdraws Undo and ends a recovery under way; a quick open's opens once its check has passed.
+  takeOver() {
+    if (this.take === null || this.take.sessions.length === 0) return;
     this.undoOffer = null;
     if (this.recovery?.phase === 'recovering') this.recovery.end('press');
-    this.acting = 'take';
   }
 
   // A recovery never starts while a take runs or a recovery reads, and a `recover` with no mark standing changes nothing once a part acts.

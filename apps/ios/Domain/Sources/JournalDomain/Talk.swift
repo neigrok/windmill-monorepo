@@ -11,7 +11,10 @@ extension LengthsOnly {
 
 // One input of a step, by the stories' names: the person's, the device's, the service's, the connection's, a result read's, the room's or the clock's.
 public enum TakeInput: Sendable, LengthsOnly {
-  case press, end, undo
+  // A slow open's press, once §4's check has passed and the room has saved the page; a quick open's touch (D-7), and its check.
+  case press, listen
+  case checked(passed: Bool)
+  case end, undo
   // Captured frames as their energies, each its own input 100 ms after the one before.
   case frames([Int])
   case background, microphoneTaken, captureFailed
@@ -28,6 +31,8 @@ public enum TakeInput: Sendable, LengthsOnly {
   public var description: String {
     switch self {
     case .press: "press"
+    case .listen: "listen"
+    case .checked(let passed): passed ? "checked" : "checked(refused)"
     case .end: "end"
     case .undo: "undo"
     case .frames(let energies): "frames(\(energies.count))"
@@ -284,26 +289,34 @@ public struct Talk: Sendable, LengthsOnly {
     keepToDay(at: at, &effects)
     advance(to: at, &effects)
     hand(input, at: at, minting: mint, &effects)
+    handBack()
     takeUndo()
     ledger = effects.ledger
-    let (phase, page, wakeAt): (TakePhase?, ShownPage?, Int64?) = switch acting {
-    case .take?: (take?.phase, take?.shown, take?.wakeAt)
-    case .recovery?: (recovery?.phase, recovery?.shown(effects.held, lit: lightsPassage(on: effects.held)), recovery?.wakeAt)
-    case nil: (nil, nil, nil)
+    let (phase, page): (TakePhase?, ShownPage?) = switch acting {
+    case .take?: (take?.phase, take?.shown(effects.held))
+    case .recovery?: (recovery?.phase, recovery?.shown(effects.held, lit: lightsPassage(on: effects.held)))
+    case nil: (nil, nil)
     }
+    let wakeAt = [take?.wakeAt, recovery?.wakeAt].compactMap { $0 }.min()
     return TakeStep(phase: phase, do: effects.listed, send: effects.sent, page: page, saves: effects.saves, wakeAt: wakeAt)
   }
 
+  // Every part's deadlines take effect, the take's before the recovery's at one instant: a quick open keeps while a recovery still reads.
   mutating func advance(to at: Int64, _ effects: inout Effects) {
-    switch acting {
-    case .take?:
-      while let due = take?.deadlines.filter({ $0.at <= at }).min() { take?.fire(due, &effects) }
-    case .recovery?:
-      recovery?.checkDay(at, &effects)
-      while let due = recovery?.deadlines.filter({ $0.at <= at }).min() { recovery?.fire(due, &effects) }
-    case nil: break
+    recovery?.checkDay(at, &effects)
+    while let (part, due) = due(at: at) {
+      switch part {
+      case .take: take?.fire(due, &effects)
+      case .recovery: recovery?.fire(due, &effects)
+      }
     }
     takeUndo()
+    handBack()
+  }
+
+  func due(at: Int64) -> (Acting, Deadline)? {
+    let standing = (take?.deadlines ?? []).map { (Acting.take, $0) } + (recovery?.deadlines ?? []).map { (Acting.recovery, $0) }
+    return standing.filter { $0.1.at <= at }.min { $0.1 < $1.1 }
   }
 
   // A save of the step before did not land: what each save that did not land changed is taken back, the latest first; then a recovery reads by the stored mark.
@@ -356,9 +369,20 @@ public struct Talk: Sendable, LengthsOnly {
     take?.offer = nil
   }
 
+  // A take that ended having opened no session hands the room back to a recovery that still reads.
+  mutating func handBack() {
+    guard let take, take.phase == .ended, take.sessions.isEmpty, recovery?.phase == .recovering else { return }
+    acting = .recovery
+  }
+
   mutating func hand(_ input: TakeInput, at: Int64, minting mint: () -> String, _ effects: inout Effects) {
     switch input {
-    case .press: press(at, minting: mint, &effects)
+    case .press: press(at, quick: false, minting: mint, &effects)
+    case .listen: press(at, quick: true, minting: mint, &effects)
+    case .checked(let passed):
+      guard take?.awaitsCheck == true else { break }
+      take?.checked(passed, at: at, minting: mint, &effects)
+      takeOver()
     case .recover: recover(at, &effects)
     case .undo: undo(&effects)
     case .frames(let energies):
@@ -366,7 +390,7 @@ public struct Talk: Sendable, LengthsOnly {
         if index > 0 { advance(to: at + Take.frame * Int64(index), &effects) }
         take?.capture(energy, &effects)
       }
-    case .result(let callId, let answer) where acting == .recovery:
+    case .result(let callId, let answer) where recovery?.phase == .recovering:
       guard let before = recovery else { break }
       let save = effects.saves.count, guarded = undoOffer?.saved
       guard let page = recovery?.result(answer, of: callId, at: at, &effects) else { break }
@@ -385,18 +409,24 @@ public struct Talk: Sendable, LengthsOnly {
     }
   }
 
-  // A press during a take is none; one that opens a take withdraws Undo and ends a recovery, and one that opens none changes nothing else but what acts.
-  mutating func press(_ at: Int64, minting mint: () -> String, _ effects: inout Effects) {
+  // A press during a take is none, and one that opens no take changes nothing else but what acts; a take that opens acts, and takes over once its door opens.
+  mutating func press(_ at: Int64, quick: Bool, minting mint: () -> String, _ effects: inout Effects) {
     if let take, take.phase != .ended { return }
-    let pressed = Take(at: at, offsetSeconds: offsetSeconds, minting: mint, &effects)
+    let pressed = Take(at: at, offsetSeconds: offsetSeconds, quick: quick, minting: mint, &effects)
     take = pressed
     guard pressed.phase != .ended else {
       if acting != .recovery { acting = .take }
       return
     }
+    acting = .take
+    takeOver()
+  }
+
+  // §5.1 step 2: a take whose door opens withdraws Undo and ends a recovery under way; a quick open's opens once its check has passed.
+  mutating func takeOver() {
+    guard take?.sessions.isEmpty == false else { return }
     undoOffer = nil
     if recovery?.phase == .recovering { recovery?.end(.press) }
-    acting = .take
   }
 
   // A recovery never starts while a take runs or a recovery reads, and a `recover` with no mark standing changes nothing once a part acts.

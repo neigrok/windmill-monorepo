@@ -1,7 +1,9 @@
 # Windmill · Roadmap, Journal and Gym
 
 The product app uses `works.windmill.app`, the previous TestFlight bundle identifier. iOS 18 is the
-minimum. Generate the project with `python3 Tools/generate_project.py`, then open `Windmill.xcodeproj`.
+minimum. Generate the project with `python3 Tools/generate_project.py`, then open `Windmill.xcodeproj`. Generate it
+again after a file is added or removed, before any build or test run: the project is not tracked, and one generated
+before a file existed builds and tests without that file, every test still passing.
 
 The default build connects to `https://windmill.works` and saves on the phone without an account.
 Configure `WM_SERVER_BASE_URL` with a local server origin, such as `http://127.0.0.1:8089`, or launch
@@ -1213,8 +1215,8 @@ capture ends. The microphone is asked for through `AVAudioApplication`, with the
 kept in `project.yml` and `Resources/InfoPlist.xcstrings` like the app's name. Only the driver below starts a capture.
 The app declares no audio background mode, and a unit test holds that.
 
-`TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs before the microphone opens
-(§4). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it reads Windmill One from
+`TalkAccess` (`Sources/Journal/Talk/TalkAccess.swift`) is the check a press of Talk runs (§4): before the microphone
+opens on a slow press, and while it keeps what it hears on a quick one (D-7). Signed out, with a session the server refused, or offline, it reads nothing. Otherwise it reads Windmill One from
 `GET /v1/subscription` through `SubscriptionREST` (`Sources/Subscription.swift`, which names no product and refuses
 redirects) and the allowance under Talk's use `journal.talk` from the AI service, both at once; the subscription's read
 ends by its 10-second deadline and the allowance's, its pass included, is given up after 10 seconds. It answers nil, a
@@ -1224,12 +1226,28 @@ purchase. With both answers in and the connection gone, it is offline. A cancell
 is the last row, and the microphone is asked for only once no row has held. Answers read while the account or seat
 changed, or the session changed during the system's prompt, start it over once, and a second time it is busy; a check
 under another account than the last one's first tells the client its seat changed. Presses made while a check runs share
-it. Its pass is fetched with the session of the account signed in and no installation credential.
-`TalkAccess.make(runtime:telemetry:microphone:transport:)` composes it from the runtime, and `TalkRefusal(firstFailure:allowance:)`
-reads a take refused as it opens; the driver calls both.
+it. Its pass is fetched with the session of the account signed in and no installation credential. A check whose two
+reads both answered for the session's account keeps what they found (`TalkAccess.Standing`): the account, and whether it
+holds Windmill One with Talk funded and the allowance not used up. Talk keeps it through a port, `TalkStandings`, which
+the app implements over its preferences outside `Journal/Talk` (`TalkStandingPreferences`, key `journalTalkStanding`, in
+`Sources/Journal/JournalModel.swift`), so no file of Talk names a store; the app forgets it at a change of seat
+(`AppModel.beforeAccountChange`) and when the account leaves the phone (`forgetAccount`). The next press opens quick
+(`opensQuick()`) only where that standing is the signed-in account's and found Talk funded, the session is not paused,
+the microphone is already allowed and the app is connected; a check that finds otherwise, a take the live door ends with
+`funding_required` or `subject_exhausted`, or another account signed in, makes the next press slow. The standing names no
+amount, date or code, and every `journal_talk_refused` says whether the microphone had opened at the touch (`open`).
+While the system asks for the microphone, `asksForMicrophone` is true, which tells the room the question took the finger.
+`TalkAccess.make(runtime:telemetry:standings:microphone:transport:)` composes it from the runtime, and
+`TalkRefusal(firstFailure:allowance:)` reads a take refused as it opens; the driver calls both.
 
 `TalkDriver` (`Sources/Journal/Talk/TalkDriver.swift`) runs a take (§5) for the room's screen to draw. A press has the
-room hand its page over, its typing saved, and runs the check, and answers its task for whoever waits on it; a second press during it joins it, a
+room hand its page over, its typing saved, and runs the check, and answers its task for whoever waits on it. A slow
+press opens its take once the check passes; a quick one steps `listen` at the touch, so its microphone opens at once
+and the frames it hears are kept, and its take hears the check's answer as `checked`: a pass opens the live door and
+the kept frames are sent first once it says `started`, a refusal drops them unsent. A quick take ended before its check
+answered lets the check go, and a quick press whose microphone does not open ends as a capture failure, reading no
+check. A slow press let go by Stop or a lift while its check runs opens nothing and is told as `journal_talk_cancelled`.
+A second press during a check joins it, a
 press while a take runs or still ends does nothing, one whose session went once its check passed is signed out, and one
 whose read of the store fails is busy. The app leaving, a change of seat and a driver let go each let the press in flight
 go, so it opens nothing and the next press runs its own check; the check holds no driver, so a screen that taps and lets
@@ -1246,27 +1264,29 @@ stretch a take, and one stepped on ends it inside the store's day. Each step is 
 at its instant, the runtime's `DeviceZone` (`TimeZone.autoupdatingCurrent`), so a take keeps to the day the journal dates
 its saves by. `timeChanged()`, which `make` subscribes to the system's zone and significant time changes for as long as
 the driver is held, steps a running take or an offered Undo at once: a take that left its day ends there, and the
-offer goes. It holds a frame's bytes from capture until sent, a
-bridge's wait of them at most, keeps the screen awake while a take runs (R-11), holds background time while a take that
+offer goes. It holds a frame's bytes from capture until sent, `BRIDGE_WAIT` of them at most, a quick open's before
+the first `started` and a bridge's after it, keeps the screen awake while a take runs (R-11), holds background time while a take that
 left the foreground ends (R-5), and forgets the take at a change of seat; let go, it closes everything it holds and lets
 the screen sleep.
 
 What it publishes, for the screen: `phase` and `page`, the acting part's, the page with the words not yet saved as
-`unsettled` and the take's own words as `passage`, which the screen lights; `level`, the last frame's energy while the
-take listens or bridges; `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take
-ended and whether it ever opened its microphone; `endedWhy`, the row of §4 its code reads as, with the date its allowance
+`unsettled` and the take's own words as `passage`, which the screen lights; `microphoneOpen`, since when
+(`listeningSince`, which the take's time counts from) and `trace`, the energies of the frames it heard last, newest last;
+`refusal`, why the last press opened no take or the door refused one; `ended`, how the last take ended and whether its
+first session said `started`; `endedWhy`, the row of §4 its code reads as, with the date its allowance
 gives, none for a code no row names, and for a take the door refused the refusal it published; `stop`, the capture's stop
 where the microphone or the capture ended it; `offersUndo` and `undone`, the offer and what the last Undo that was offered
-did; `pressedAt` and `mustEndBy`; `checking`; and `now()`, the take's clock while one runs and the store's otherwise. A
+did; `mustEndBy`; `checking`; `pressed`, tap, hold or lock as the room's finger made the press (D-6), which the
+take's end tells; `felt`, each step the screen plays as a haptic (`TalkFeel`); and `now()`, the take's clock while one runs and the store's otherwise. A
 `refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
 `refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
 read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
 forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
-`TalkDriver.make(runtime:telemetry:room:transport:)` composes it from the runtime in its room (`TalkRoom`, which the
+`TalkDriver.make(runtime:telemetry:standings:room:transport:)` composes it from the runtime in its room (`TalkRoom`, which the
 journal room is), its `transport` the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's
 doors for tests.
 
-The journal room runs Talk from Journal · iOS 03.11P–03.34P ([the design](../../../docs/design/ios/journal-talk.md)).
+The journal room runs Talk from Journal · iOS 03T, "Talk you can see" ([the design](../../../docs/design/ios/journal-talk.md)).
 `AppModel` builds one driver where the build has a server, files `journal-talk-access` unexpected where it cannot compose
 one (that build has no Talk button), tells it when the app leaves the foreground, and tells the room before every account
 change and again once that change has finished, failed or been called off (`JournalModel.talkSeatSettled`): in between
@@ -1285,11 +1305,20 @@ arrival in the room's place, or the account sheet or one of the room's own sheet
 and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
 its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
 press (`talkPressable`), which Magic Tap asks too. Write tonight, the home screen's action, opens the keyboard only where
-the room is `writable`. The bar holds Talk beside Write; while a
-take runs, Stop alone (`TakeStop`), then with the take's time on the take's own clock in a timeline of its own, the time
-left in the last minute; while it ends, Talk and Write, disabled. The Talk line (`TalkLine`) stands under today's words
-while a take runs as its icon alone: the spinner or the waveform symbol's own variable value, held whole under Reduce
-Motion and ink-dim during a bridge; its state is VoiceOver's label and is never drawn. The band (`TalkBand`,
+the room is `writable`. The bar (`JournalBar`, in `JournalScreen.swift`) holds Talk beside Write (`TalkKey`); from the
+press until the last words settle the Talk line (`TakeState`) opens at its leading edge, a `ToolbarItem` as wide as the
+row allows, and once no finger holds Talk, or its hold locked, the trailing end holds Stop alone (`TakeStop`,
+`stopShown`); while a take ends, Talk and Write, disabled. Before iOS 26 the bar is the classic one, and at the
+accessibility sizes the line stands in a glass pill above the bar and Talk takes a tap alone. The Talk line holds
+`mic.fill` in the lamp, the level (`TakeLevel`, a trace of `trace`, still under Reduce Motion and ink-dim during a
+bridge) and the time from the microphone's opening on a timeline of its own, the time left in the last minute; while the
+microphone is closed, the spinner alone. Its state is VoiceOver's label and is never drawn (R-19). Talk's finger
+(`TalkFinger`, `Sources/Journal/Talk/TalkPress.swift`) presses at the touch, a `DragGesture` from zero distance: a finger
+still down at `holdMin` makes the press a hold and raises the lock (`TalkLock`, over the room, placed by Talk's frame),
+a rise of `lockTravel` locks it, and a lift ends an unlocked hold as Stop does (`JournalModel.liftTalkFinger`). Stop
+takes Talk's place once a hold locks, so the key lets its finger go as it leaves. A touch the system takes ends the take
+as a lift would (`talkFingerTaken`), but for the system's question on the microphone, after which a hold goes on as a
+tapped take, told as a tap. VoiceOver, Switch Control and Magic Tap press as a tap. The band (`TalkBand`,
 `Sources/Journal/Talk/TalkWords.swift`, which holds every
 sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
 take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
@@ -1298,7 +1327,9 @@ Write, leaving the room or a new day, which keeps only the band of a take the da
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One the band says
 *Talk is part of Windmill One.* with the dismiss until the store door exists (`TalkBand.refused`). Magic Tap starts and
-ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design names them. The
+ends a take, the band's sentence is announced once it stands, and the take's haptics play as the design's table names
+them: an impact for the press, the microphone opening, the lock and the person's end, a warning for a take that ended
+by itself and an error for a refusal. The
 screen is kept awake through `ScreenAwake.app`, the app's one hold on it, which the workout screen holds too.
 
 A mark a take left standing, by an app ended during it or a take that ended with a lost session's result still to come,

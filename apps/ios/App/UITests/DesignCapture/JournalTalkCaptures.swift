@@ -1,7 +1,8 @@
 import XCTest
 
-// Journal · iOS 03 · Talk is live (03.11P–03.33P, 03.1Pb, 03.2Pb, 03.7Pb): each board's state through the played service a
-// `journal-talk-<script>` board gives the room's driver, and each band its tables say.
+// Journal · iOS 03T · Talk you can see (03T.01–03T.53), and the bands 03 · Talk is live draws (03.20P–03.34P, 03.2Pb,
+// 03.7Pb): each board's state through the played service a `journal-talk-<script>` board gives the room's driver, and
+// each band its tables say.
 final class JournalTalkCaptures: DesignCapture {
   static let settled = "Short walk, then an early night. The rain had stopped by six and I finally finished the book.\n\n"
     + "Walked the long way round the park. The light was low and gold,"
@@ -14,33 +15,33 @@ final class JournalTalkCaptures: DesignCapture {
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
-  // 03.11P at rest, 03.14P listening, 03.15P with words arriving, 03.17P finishing and 03.18P ended with Undo.
+  // 03T.01 at rest, 03T.12 listening after a tap, 03T.13 the words catching up, 03T.16 ending and 03T.17 ended with Undo.
   func testATake() {
     for look in Look.both {
       let app = board("listening", look)
-      capture("journal-03.11P-talk-at-rest", look, app, settle: 1.5)
+      capture("journal-03T.01-talk-at-rest", look, app, settle: 1.5)
       app.buttons["talk"].tap()
       let listening = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", "Listening"),
                                                 object: app.descendants(matching: .any)["talk-line"])
       XCTAssertEqual(XCTWaiter.wait(for: [listening], timeout: 15), .completed)
-      capture("journal-03.14P-talk-listening", look, app, settle: 1.2)
+      capture("journal-03T.12-talk-listening", look, app, settle: 1.2)
       app.terminate()
       let words = board("words", look)
       words.buttons["talk"].tap()
       XCTAssertTrue(words.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
-      capture("journal-03.15P-talk-words-arriving", look, words, settle: 1.6)
+      capture("journal-03T.13-talk-words-arriving", look, words, settle: 1.6)
       words.buttons["talk-stop"].tap()
       XCTAssertTrue(words.buttons["write-today"].waitForExistence(timeout: 5))
-      capture("journal-03.17P-talk-finishing", look, words, settle: 0.3)
+      capture("journal-03T.16-talk-ending", look, words, settle: 0.3)
       XCTAssertTrue(band(words).waitForExistence(timeout: 20))
-      capture("journal-03.18P-talk-ended", look, words, settle: 1.0)
+      capture("journal-03T.17-talk-ended", look, words, settle: 1.0)
       words.terminate()
     }
   }
 
-  // 03.13P connecting, the microphone still closed.
+  // 03T.53 a slow open connecting, the microphone still closed.
   func testConnecting() {
-    captureBoard("journal-03.13P-talk-connecting") { look in
+    captureBoard("journal-03T.53-talk-connecting") { look in
       let app = board("connecting", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
@@ -48,9 +49,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.16P with Differentiate Without Colour and Reduce Motion.
+  // 03T.41 with Differentiate Without Colour and Reduce Motion.
   func testWithoutColourOrMotion() {
-    captureBoard("journal-03.16P-talk-without-colour", settle: 1.6) { look in
+    captureBoard("journal-03T.41-talk-without-colour", settle: 1.6) { look in
       let app = board("words-DWC-RM", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
@@ -58,9 +59,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.19P the last minute, read as the time left.
+  // 03T.15 the last minute, read as the time left.
   func testTheLastMinute() {
-    captureBoard("journal-03.19P-talk-last-minute", settle: 1.4) { look in
+    captureBoard("journal-03T.15-talk-last-minute", settle: 1.4) { look in
       let app = board("last-minute", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled + " and for once I didn't reach for my phone. Then soup, and the radio on low.",
@@ -69,9 +70,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.23P a bridge, quiet.
+  // 03T.14 a bridge, quiet.
   func testABridge() {
-    captureBoard("journal-03.23P-talk-bridge", settle: 1.6) { look in
+    captureBoard("journal-03T.14-talk-bridge", settle: 1.6) { look in
       let app = board("bridge", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
@@ -145,9 +146,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.12P signed out: the Shell's sign-in door with Talk's reason.
+  // 03T.02 signed out: the Shell's sign-in door with Talk's reason.
   func testSignedOut() {
-    captureBoard("journal-03.12P-talk-signed-out", settle: 1.2) { look in
+    captureBoard("journal-03T.02-talk-signed-out", settle: 1.2) { look in
       let app = board("signed-out", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.staticTexts["Talk is part of Windmill One."].waitForExistence(timeout: 10))
@@ -155,7 +156,7 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // 03.1Pb the system asking for the microphone the first time, with Talk's purpose. The system's question outlives the
+  // 03T.52 the system asking for the microphone the first time, with Talk's purpose. The system's question outlives the
   // app, so each look answers it before the next launch.
   func testTheMicrophoneAsked() {
     let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
@@ -167,30 +168,30 @@ final class JournalTalkCaptures: DesignCapture {
       app.buttons["talk"].tap()
       let question = springboard.alerts.firstMatch
       XCTAssertTrue(question.waitForExistence(timeout: 20))
-      capture("journal-03.1Pb-microphone-asked", look, app, settle: 1.0)
+      capture("journal-03T.52-microphone-asked", look, app, settle: 1.0)
       question.buttons.element(boundBy: 0).tap()
       XCTAssertTrue(question.waitForNonExistence(timeout: 10))
       app.terminate()
     }
   }
 
-  // 03.28P–03.31P at AX3: connecting, listening, ended with Undo, and a refusal with its way out.
+  // At AX3: 03T.42 connecting, 03T.43 listening, 03T.44 ended with Undo, and 03.31P a refusal with its way out.
   func testAtAX3() {
     for look in Look.bothAtAX3 {
       let connecting = board("connecting", look)
       connecting.buttons["talk"].tap()
       XCTAssertTrue(connecting.descendants(matching: .any)["talk-line"].waitForExistence(timeout: 10))
-      capture("journal-03.28P-talk-connecting", look, connecting, settle: 1.0)
+      capture("journal-03T.42-talk-connecting", look, connecting, settle: 1.0)
       connecting.terminate()
       let words = board("words", look)
       words.buttons["talk"].tap()
       XCTAssertTrue(words.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
-      capture("journal-03.29P-talk-words-arriving", look, words, settle: 1.6)
+      capture("journal-03T.43-talk-listening", look, words, settle: 1.6)
       words.terminate()
       let ended = board("idle", look)
       ended.buttons["talk"].tap()
       XCTAssertTrue(band(ended).waitForExistence(timeout: 20))
-      capture("journal-03.30P-talk-ended", look, ended, settle: 1.0)
+      capture("journal-03T.44-talk-ended", look, ended, settle: 1.0)
       ended.terminate()
       let refused = board("microphone-off", look)
       refused.buttons["talk"].tap()

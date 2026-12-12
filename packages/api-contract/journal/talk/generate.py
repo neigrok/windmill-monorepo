@@ -311,6 +311,23 @@ def opening(name, body='Up early.\n', calls=(A,), at=NOON, **given):
     return story
 
 
+# A quick open (D-7): the microphone opens at the press, ahead of §4's check, and keeps what it captures, BRIDGE_WAIT of
+# it at most: the service reads no more than LIVE_BURST ahead of `started`, so a quick open with no `started` within
+# BRIDGE_WAIT of the press is dropped as OPEN_WAIT drops a slow one.
+QUICK_WAIT = BRIDGE_WAIT
+
+
+def listening(name, body='Up early.\n', calls=(A,), at=NOON, wake=None, **given):
+    story = Story(name, body, calls=calls, **given)
+    story.step(at, {'listen': True}, phase='connecting', do=[MIC_OPEN], wake=wake or at + QUICK_WAIT)
+    return story
+
+
+# §4's check of a quick open passed: the door opens and the mark is written, and its wait still counts from the press.
+def checked(story, at, call=A, wake=KEEP):
+    story.step(at, {'checked': True}, do=[door(call)], heard=[at], marked=True, wake=wake)
+
+
 # A quiet second, twelve frames of speech and a pause, then the turn's words and its final text.
 def first_turn(story, at=NOON + 500):
     story.step(at, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]}, send=[audio(1, 29), COMMIT])
@@ -386,6 +403,179 @@ def open_stories():
     s.step(T + 60500, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]}, send=[audio(1, 29), COMMIT])
     s.step(T + 63900, heard(B, turn(1, 'Tea first.')), shown=[['Tea first.']], saved=['Tea first.'], heard=[T + 63900])
     out.append(s)
+    return out
+
+
+def quick_stories():
+    T, R, out = NOON, NOON + 60000, []
+    before, water, expiry = 'Up early.\n', FIRST + ' Cold water.', NOON + 5800 + RECOVER_FOR
+    s = listening('quick-open-and-end')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 3]]})
+    checked(s, T + 1400)
+    s.step(T + 1500, {'frames': [[SPEECH, 2]]})
+    s.step(T + 2000, heard(A, started(A)), phase='listening', send=[audio(1, 15)], wake=T + TAKE_MAX)
+    s.step(T + 2100, {'frames': [[SPEECH, 7], [QUIET, 7]]}, send=[audio(16, 29), COMMIT])
+    s.step(T + 5000, heard(A, turn(1, FIRST)), shown=[[FIRST]], saved=[FIRST], source='spoken', heard=[T + 5000])
+    s.step(T + 5200, {'end': True}, phase='ending', do=[MIC_CLOSED], send=[END], wake=T + 5200 + END_WAIT)
+    s.step(T + 5900, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
+    s.ends('person', turns=1, commits=1); out.append(s)
+
+    s = listening('quick-refused-by-the-check', calls=())
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12]]})
+    s.step(T + 2300, {'checked': False}, phase='ended', do=[MIC_CLOSED], wake=None)
+    s.ends('refused', heard=False); out.append(s)
+
+    s = listening('quick-first-failed')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 3]]})
+    checked(s, T + 1400)
+    s.step(T + 1700, heard(A, refusal('funding_required')), phase='ended', do=[MIC_CLOSED], marked=False, wake=None)
+    s.ends('refused', 'funding_required', heard=False); out.append(s)
+
+    s = listening('quick-lost-before-started')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 3]]})
+    checked(s, T + 1400)
+    s.step(T + 3000, lost(A), phase='ended', do=[MIC_CLOSED], marked=False, wake=None)
+    s.ends('refused', heard=False); out.append(s)
+
+    # What a quick open keeps is bounded by BRIDGE_WAIT from the press: the wait's end drops it with the door.
+    s = listening('quick-no-started')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 3]]})
+    checked(s, T + 1400)
+    s.step(T + 1500, {'frames': [[SPEECH, 85]]})
+    s.step(T + QUICK_WAIT, {'clock': True}, phase='ended', do=[MIC_CLOSED, shut(A)], marked=False, wake=None)
+    s.ends('refused', heard=False); out.append(s)
+
+    # A hold lifted with speech kept, whose session never said `started`: the speech is dropped unsent, and the take ends
+    # as the drop's refusal ends one, not as the person's end, so the band says why their words are not on the page.
+    def lifted(name):
+        story = listening(name)
+        story.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]})
+        checked(story, T + 3000)
+        story.step(T + 3100, {'end': True}, phase='ending', do=[MIC_CLOSED])
+        return story
+
+    s = lifted('quick-lift-then-failed')
+    s.step(T + 3600, heard(A, refusal('funding_required')), phase='ended', marked=False, wake=None)
+    s.ends('refused', 'funding_required', heard=False); out.append(s)
+
+    s = lifted('quick-lift-then-unopened')
+    s.step(T + 3600, {'unopened': {'callId': A, 'code': 'busy'}}, phase='ended', marked=False, wake=None)
+    s.ends('refused', 'busy', heard=False); out.append(s)
+
+    s = lifted('quick-lift-then-lost')
+    s.step(T + 3600, lost(A), phase='ended', marked=False, wake=None)
+    s.ends('refused', heard=False); out.append(s)
+
+    s = lifted('quick-lift-then-no-started')
+    s.step(T + QUICK_WAIT, {'clock': True}, phase='ended', do=[shut(A)], marked=False, wake=None)
+    s.ends('refused', heard=False); out.append(s)
+
+    # A hold lifted before §4's check answers (D-6): the speech it kept is sent at `started`, then `end`.
+    s = listening('quick-hold-lifted-before-the-check')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]})
+    s.step(T + 3000, {'end': True}, phase='ending', do=[MIC_CLOSED])
+    checked(s, T + 3200)
+    s.step(T + 3600, heard(A, started(A)), send=[audio(1, 29), COMMIT, END], wake=T + 3600 + END_WAIT)
+    s.step(T + 5000, heard(A, turn(1, FIRST)), shown=[[FIRST]], saved=[FIRST], source='spoken', heard=[T + 5000])
+    s.step(T + 5400, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
+    s.ends('person', turns=1, commits=1); out.append(s)
+
+    s = listening('quick-hold-lifted-before-started')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12], [QUIET, 7]]})
+    checked(s, T + 3000)
+    s.step(T + 3100, {'end': True}, phase='ending', do=[MIC_CLOSED])
+    s.step(T + 3600, heard(A, started(A)), send=[audio(1, 29), COMMIT, END], wake=T + 3600 + END_WAIT)
+    s.step(T + 4400, heard(A, last('completed', FIRST)), phase='ended', shown=[[FIRST]], saved=[FIRST], source='spoken', marked=False, wake=None)
+    s.ends('person', commits=1); out.append(s)
+
+    # Kept audio with no speech frame opens no session; a check that answers after the end opens none either.
+    s = listening('quick-ended-before-the-check-without-speech', calls=())
+    s.step(T + 100, {'frames': [[QUIET, 8]]})
+    s.step(T + 900, {'end': True}, phase='ended', do=[MIC_CLOSED], wake=None)
+    s.step(T + 1200, {'checked': True})
+    s.ends('person', heard=False); out.append(s)
+
+    s = listening('quick-ended-before-started-without-speech')
+    s.step(T + 100, {'frames': [[QUIET, 12]]})
+    checked(s, T + 1400)
+    s.step(T + 1500, {'end': True}, phase='ended', do=[MIC_CLOSED, shut(A)], marked=False, wake=None)
+    s.ends('person', heard=False); out.append(s)
+
+    s = listening('quick-background-drops-what-it-kept')
+    s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12]]})
+    checked(s, T + 2300)
+    s.step(T + 2400, {'background': True}, phase='ended', do=[MIC_CLOSED, shut(A)], marked=False, wake=None)
+    s.ends('background', heard=False); out.append(s)
+
+    # A microphone that will not open at the press ends the take before §4's check is read.
+    s = listening('quick-microphone-not-opened', calls=())
+    s.step(T + 50, {'captureFailed': True}, phase='ended', do=[MIC_CLOSED], wake=None)
+    s.step(T + 600, {'checked': True})
+    s.ends('capture', heard=False); out.append(s)
+
+    s = Story('quick-near-day-end', 'Up early.\n', calls=())
+    s.step(T + 43200000 - END_WAIT, {'listen': True}, phase='ended')
+    s.ends('dayEnd', heard=False); out.append(s)
+
+    s = Story('quick-page-full', 'a' * 131070, calls=())
+    s.step(T, {'listen': True}, phase='ended')
+    s.ends('pageFull', heard=False); out.append(s)
+
+    # The take's day's end comes while the check runs: the speech it kept waits for `started`, and then the check
+    # answers within END_WAIT of the day's end, which refuses the take there.
+    late = T + 43200000 - DAY_MARGIN - END_WAIT - 1000
+    s = listening('quick-day-end-before-the-check', calls=(), at=late, wake=late + 1000)
+    s.step(late + 100, {'frames': [[SPEECH, 5]]})
+    s.step(late + 1000, {'clock': True}, phase='ending', do=[MIC_CLOSED], wake=late + QUICK_WAIT)
+    s.step(late + 1500, {'checked': True}, phase='ended', wake=None)
+    s.ends('dayEnd', heard=False); out.append(s)
+
+    # A hold lifted with speech kept, and the check answers within END_WAIT of the day's end: the day's end ends it.
+    s = listening('quick-lift-then-the-day-ends-at-the-check', calls=(), at=late, wake=late + 1000)
+    s.step(late + 100, {'frames': [[SPEECH, 5]]})
+    s.step(late + 600, {'end': True}, phase='ending', do=[MIC_CLOSED], wake=late + QUICK_WAIT)
+    s.step(late + 1500, {'checked': True}, phase='ended', wake=None)
+    s.ends('dayEnd', heard=False); out.append(s)
+
+    # A recovery reads on while a quick open waits for its check, and the check's door ends it as a press does.
+    s = Story.found('quick-open-over-a-recovery', before, [FIRST], [T + 5800])
+    s.given['callIds'] = [B]
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.begins((B,))
+    s.step(R + 1000, {'listen': True}, phase='connecting', do=[MIC_OPEN], wake=R + 1000 + QUICK_WAIT)
+    s.step(R + 1100, {'frames': [[QUIET, 10], [SPEECH, 5]]})
+    s.step(R + 2600, result(A, code='conflict'), wake=R + 2600 + RESULT_POLL)
+    checked(s, R + 2800, B, wake=R + 1000 + QUICK_WAIT)
+    s.recovers('press')
+    s.step(R + 3200, heard(B, started(B)), phase='listening', send=[audio(1, 15)], wake=R + 1000 + TAKE_MAX)
+    s.step(R + 5200, result(A, message=last('went_away', water)))
+    out.append(s)
+
+    s = Story.found('quick-refused-over-a-recovery', before, [FIRST], [T + 5800])
+    s.step(R, {'recover': True}, phase='recovering', do=[read(A)], wake=expiry)
+    s.begins(())
+    s.step(R + 1000, {'listen': True}, phase='connecting', do=[MIC_OPEN], wake=R + 1000 + QUICK_WAIT)
+    s.step(R + 1100, {'frames': [[QUIET, 10], [SPEECH, 5]]})
+    s.step(R + 2600, {'checked': False}, phase='recovering', do=[MIC_CLOSED], wake=expiry)
+    s.ends('refused', heard=False)
+    s.step(R + 2800, result(A, message=last('went_away', water)), phase='recovered', stored=placed(before, [water]), marked=False, wake=None)
+    s.recovers(answered=1); out.append(s)
+
+    s = ended_take('quick-open-withdraws-undo-once-checked')
+    s.given['callIds'] = [A, B]
+    s.begins((B,))
+    s.step(T + 6000, {'listen': True}, phase='connecting', do=[MIC_OPEN], wake=T + 6000 + QUICK_WAIT)
+    checked(s, T + 6400, B)
+    s.step(T + 6500, {'end': True}, phase='ended', do=[MIC_CLOSED, shut(B)], marked=False, wake=None)
+    s.step(T + 7000, {'undo': True})
+    s.ends('person', heard=False); out.append(s)
+
+    s = ended_take('undo-after-a-quick-open-that-opened-nothing')
+    s.step(T + 6000, {'listen': True}, phase='connecting', do=[MIC_OPEN], wake=T + 6000 + QUICK_WAIT)
+    s.step(T + 6100, {'frames': [[QUIET, 6]]})
+    s.step(T + 6700, {'end': True}, phase='ended', do=[MIC_CLOSED], wake=None)
+    s.step(T + 7000, {'undo': True}, shown=[[]], saved=[], source='typed')
+    s.ends('person', heard=False); out.append(s)
     return out
 
 
@@ -1459,7 +1649,7 @@ def story_text(story):
 
 
 def documents():
-    stories = [story.document() for story in open_stories() + word_stories() + end_stories() + bridge_stories() + recovery_stories()]
+    stories = [story.document() for story in open_stories() + quick_stories() + word_stories() + end_stories() + bridge_stories() + recovery_stories()]
     if len({story['name'] for story in stories}) != len(stories): raise ValueError('story names repeat')
     return {'pauses.json': vectors(pause_cases()), 'saves.json': vectors(save_scenes()),
             **{'takes/' + story['name'] + '.json': story_text(story) for story in stories}}

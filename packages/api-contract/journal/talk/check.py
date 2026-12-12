@@ -84,6 +84,22 @@ PINS = {
         '§5.1 step 5, a press that opens no take': ['press-refused-with-mark-standing', 'press-while-ending'],
         '§5.1 step 5, the day\'s end': ['open-near-day-end', 'open-near-day-end-full-page', 'open-within-end-wait-of-the-takes-days-end'],
         '§5.1 step 5, a late message after a press that opens no take': ['late-message-after-refused-press'],
+        '§5.1 a quick open keeps what it captures and sends it at `started`, then the live audio': ['quick-open-and-end'],
+        '§5.1 a quick open ended before `started`, a hold lifted (D-6)': ['quick-hold-lifted-before-the-check', 'quick-hold-lifted-before-started'],
+        '§5.1 a quick open ended before `started` with no speech kept': ['quick-ended-before-the-check-without-speech',
+                                                                          'quick-ended-before-started-without-speech'],
+        '§5.1 a quick open refused by §4, a first `failed`, a loss or no `started` within BRIDGE_WAIT': [
+            'quick-refused-by-the-check', 'quick-first-failed', 'quick-lost-before-started', 'quick-no-started'],
+        '§5.1 a quick open a hold lifted with speech kept, then dropped before `started`, ends as the drop does': [
+            'quick-lift-then-failed', 'quick-lift-then-unopened', 'quick-lift-then-lost', 'quick-lift-then-no-started',
+            'quick-lift-then-the-day-ends-at-the-check'],
+        '§5.1 a quick open leaving the foreground': ['quick-background-drops-what-it-kept'],
+        '§5.1 a quick open whose microphone does not open': ['quick-microphone-not-opened'],
+        '§5.1 a quick open\'s step 5 and page refusals, before the microphone opens': ['quick-near-day-end', 'quick-page-full',
+                                                                                       'quick-day-end-before-the-check'],
+        '§5.1 step 2, a quick open over a standing mark': ['quick-open-over-a-recovery', 'quick-refused-over-a-recovery'],
+        '§5.4 step 4, a quick open withdraws Undo once its check passes': ['quick-open-withdraws-undo-once-checked',
+                                                                         'undo-after-a-quick-open-that-opened-nothing'],
         '§5.3 words, a turn and its number': ['delta-after-settled', 'turn-unseen', 'multibyte', 'turn-combining'],
         '§5.3 a part in turn order': ['turn-out-of-order'],
         '§5.3 a turn that holds no text': ['turn-empty', 'turn-whitespace-alone'],
@@ -152,7 +168,7 @@ PINS = {
         'INV-2 another device meanwhile': ['other-device-meanwhile'],
     },
 }
-ACTS = {'press', 'end', 'undo', 'background', 'microphoneTaken', 'captureFailed', 'clock', 'recover'}
+ACTS = {'press', 'listen', 'end', 'undo', 'background', 'microphoneTaken', 'captureFailed', 'clock', 'recover'}
 
 
 def require(condition, reason):
@@ -311,7 +327,7 @@ def check_take(story, shape, fixtures, played):
     given, steps = story['given'], story['steps']
     wire.fields(given, 'offsetSeconds page mark callIds')
     require(all(re.fullmatch(r'([A-Z])\1{21}', call) for call in given['callIds']), 'a made-up callId is one letter 22 times')
-    require(steps and next(iter(steps[0]['in'])) in {'press', 'recover'}, 'a story begins with a press or a recovery')
+    require(steps and next(iter(steps[0]['in'])) in {'press', 'listen', 'recover'}, 'a story begins with a press or a recovery')
     refusals = {entry['body']['code'] for entry in fixtures['refusals']}
     require({'conflict', 'result_gone', 'call_unknown'} <= refusals, 'the wire no longer refuses a result so')
     started, clock, mark = set(), steps[0]['at'], given['mark']
@@ -336,6 +352,8 @@ def check_take(story, shape, fixtures, played):
             else:
                 played.add(last_message(message, call not in started, fixtures))
             started |= {call} if message['type'] == 'started' else set()
+        elif name == 'checked':
+            require(type(value) is bool, 'a check of a quick open passed or not')
         elif name in {'lost', 'unreadable'}:
             wire.fields(value, 'callId')
         elif name == 'unopened':
@@ -362,7 +380,8 @@ def check_take(story, shape, fixtures, played):
             # The page as the device reads it: one that holds no text is no page.
             body = step['out']['saved']['body'] if step['out']['saved'] else ''
             located(body if body.strip(WHITESPACE) else '', mark, shape)
-    outs, end, recovered = reference.play(copy.deepcopy(story))
+    outs, end, recovered, unminted = reference.play(copy.deepcopy(story))
+    require(not unminted, 'a story gives a callId no take mints')
     for index, (step, out) in enumerate(zip(steps, outs)):
         differing = [key for key in out if step['out'][key] != out[key]]
         require(not differing, f'step {index}: {", ".join(differing)} differ from the reference')
@@ -575,6 +594,24 @@ def negative_probes(documents, reasons=None):
             phase='ending', do=[{'microphone': 'closed'}]),
         'an Undo in the next day that writes': lambda docs: out(docs, 'undo-not-offered-in-the-next-day', -1).update(
             saved={'body': 'Up early.\n', 'source': 'typed'}),
+        # A quick open keeps what it captures until `started`.
+        'kept audio sent before `started`': lambda docs: out(docs, 'quick-open-and-end', 1).update(send=[{'audio': [1, 13]}]),
+        'kept audio dropped at `started`': lambda docs: out(docs, 'quick-open-and-end', 4).update(send=[]),
+        'a quick open that opens the microphone again at `started`': lambda docs: out(docs, 'quick-open-and-end', 4).update(do=[{'microphone': 'open'}]),
+        'a quick open\'s wait counted from its check': lambda docs: out(docs, 'quick-no-started', 2).update(wakeAt=story(docs, 'quick-no-started')['steps'][2]['at'] + reference.BRIDGE_WAIT),
+        'a quick open that waits OPEN_WAIT, past what the service reads ahead': lambda docs: out(docs, 'quick-no-started', 0).update(
+            wakeAt=story(docs, 'quick-no-started')['steps'][0]['at'] + reference.OPEN_WAIT),
+        'a lifted take\'s dropped speech told as the person\'s end': lambda docs: story(docs, 'quick-lift-then-failed')['end'].update(cause='person'),
+        'kept audio sent after a refusal': lambda docs: out(docs, 'quick-refused-by-the-check', 2).update(send=[{'audio': [1, 22]}]),
+        'kept speech dropped at a lift': lambda docs: out(docs, 'quick-hold-lifted-before-the-check', 4).update(send=[{'type': 'end'}]),
+        'a session opened for kept audio with no speech': lambda docs: out(docs, 'quick-ended-before-the-check-without-speech', 3).update(
+            phase='connecting', do=[{'open': 'A' * 22}]),
+        'a callId given that no take mints': lambda docs: story(docs, 'quick-refused-by-the-check')['given'].update(callIds=['A' * 22]),
+        'a check answered after the take ended': lambda docs: out(docs, 'quick-microphone-not-opened', 2).update(phase='connecting'),
+        'a quick open that ends a recovery before its check': lambda docs: out(docs, 'quick-refused-over-a-recovery', -1).update(
+            {key: copy.deepcopy(out(docs, 'quick-refused-over-a-recovery', -2)[key]) for key in ('saved', 'mark', 'page')}),
+        'a quick open that withdraws Undo before its check': lambda docs: out(docs, 'undo-after-a-quick-open-that-opened-nothing', -1).update(
+            {key: copy.deepcopy(out(docs, 'undo-after-a-quick-open-that-opened-nothing', -2)[key]) for key in ('saved', 'page')}),
     }
     for name, mutate in probes.items():
         invalid = copy.deepcopy(documents)

@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 116 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 127 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -22,7 +22,7 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
 | `saves.json` | 14 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 152 stories, 1,070 steps | `Talk`, `Take`, `TakeRecovery` |
+| `takes/<name>.json` | 170 stories, 1,163 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -159,15 +159,17 @@ journal corpus's scenes do: a repeated retirement is a difference the corpus per
   why here too.
 - `recovered`: how the recovery finished, or null while it runs or where the story has none.
 
-A `press` begins a `Take`. A `recover` begins a `TakeRecovery` from the mark and the page as stored then. A story
+A `press` or a `listen` begins a `Take`. A `recover` begins a `TakeRecovery` from the mark and the page as stored then. A story
 has one take at most and one recovery at most, in either order.
 
 ### Inputs
 
 | Input | Whose | Meaning |
 |---|---|---|
-| `{press: true}` | the person | Talk was pressed, §4's reads let a take open, and the room has saved the page. While a take is running or still ending it changes nothing. |
-| `{end: true}` | the person | The person ends the take. |
+| `{press: true}` | the person | Talk was pressed for a slow open (D-7), §4's reads let a take open, and the room has saved the page. While a take is running or still ending it changes nothing. |
+| `{listen: true}` | the person | Talk was pressed for a quick open (D-7): the instant the finger touched it. While a take is running or still ending it changes nothing. |
+| `{checked: true \| false}` | the device | §4's check of a quick open, after the room saved the page and the pull: `true` when a take may open, `false` when a row of §4 holds or the wait for the pull ran out. It acts only on a quick open no check has answered. |
+| `{end: true}` | the person | The person ends the take: Stop, or a hold lifted that is not locked (D-6). |
 | `{undo: true}` | the person | Undo of an ended take. |
 | `{frames: [...]}` | the device | Captured frames, as energies in `pauses.json`'s list form. Each is its own input at its own instant: the i-th, from 0, at `at + 100·i`. The next step is no earlier than the last of them. |
 | `{background: true}` | the device | The app left the foreground. |
@@ -190,13 +192,13 @@ has one take at most and one recovery at most, in either order.
 
 | Output | Meaning |
 |---|---|
-| `phase` | Of the part acting, the take a press began or the recovery a `recover` began: `connecting`, `listening`, `bridging`, `ending` or `ended` for a take; `recovering` or `recovered` for a recovery. A press that opens no take leaves a recovery acting. |
+| `phase` | Of the part acting, the take a press began or the recovery a `recover` began: `connecting`, `listening`, `bridging`, `ending` or `ended` for a take; `recovering` or `recovered` for a recovery. A press that opens no take leaves a recovery acting; a quick open acts while its check runs, and leaves the recovery acting again if it ends with no session. |
 | `do` | The driver's orders of this step: `{microphone: "open" \| "closed"}`, `{close: callId}`, `{open: callId}` (open the live door for it), `{read: callId}` (read its result). They are listed in that order of kinds, each once; an order to open a `callId` and one to close it in the same step cancel, and neither is listed. |
 | `send` | The frames sent in this step on the current session's connection, in order: `{audio: [first, last]}`, captured frames by their number in the take from 1; `{type: "commit"}`; `{type: "end"}`. |
 | `page` | What that part shows: `{text, unsettled}`. `unsettled` holds one half-open range of UTF-16 offsets into `text` for each turn whose words are shown and not saved, in order. |
 | `saved` | The day's page as stored, `{body, source}`, or null where the day has none. |
 | `mark` | The mark as stored, or null. |
-| `wakeAt` | The earliest deadline standing for that part, or null. |
+| `wakeAt` | The earliest deadline standing for the take and the recovery, or null. |
 
 Each write of a step, other than a `changed` step's, is one `SaveSpoken`, and a step's writes run in order: a
 deadline's and an input's of one instant are two. A step's frames are sent before its orders are carried out, so an
@@ -242,12 +244,15 @@ being none, its day passed or no session in it; `press` for a recovery a press e
 - `wakeAt` is the earliest of the deadlines standing:
   - `TAKE_MAX` after the press, and `END_WAIT` before the take's day's end, while the take is `connecting`, `listening`
     or `bridging`;
-  - `OPEN_WAIT` after the press, while the take is `connecting`;
+  - `OPEN_WAIT` after the press, until the first session says `started`;
   - `BRIDGE_WAIT` after the loss that began a bridge, until a session says `started`;
   - `BRIDGE_RETRY` after a `concurrency_exhausted`;
   - `END_WAIT` after `end` was sent, or the take's day's end itself when that comes first;
   - `RESULT_POLL` after a result answered `conflict`, a first `result_gone` or `unread`;
   - in a recovery, `RECOVER_FOR` after each session still being read was last heard.
+- A press is the instant the finger touched Talk: for a quick open the `listen`, so `TAKE_MAX` and `OPEN_WAIT` count
+  from it, and `OPEN_WAIT` bounds the audio a quick open keeps.
+- The deadlines of a quick open and of a recovery it reads beside both take effect, the take's first.
 - The day and its end are the phone's. A take's day is the local day of its press, as its mark keeps it; every step
   reads the phone's offset, `offsetSeconds` and then each `zone` input, and the take's day's end is that offset's
   midnight less `DAY_MARGIN`, 5 s, so a save ordered at its last deadline commits inside the day when its wake is late.
@@ -270,10 +275,20 @@ empty, for the take, its recovery, Undo and `SaveSpoken`'s guard, while `saved` 
   Otherwise the take writes its mark over any mark still standing, orders the door opened and is `connecting`; a
   recovery under way ends, and writes nothing after. A take reads the page once, here: the words it finds, an
   earlier take's among them, are the page's text before it.
+- **A quick open.** A `listen` refuses the take as a press does, within `END_WAIT` of its day's end and on a page
+  with no room, and then orders the microphone open and nothing else: no `callId`, no mark, no save. The take is
+  `connecting`, keeps every frame it captures and sends none. A recovery under way reads on and the Undo an earlier
+  take offers stays offered. `checked: true` is the press of a slow open from there: the take reads the page, refuses
+  as a press does, and otherwise writes its mark, orders the door opened, withdraws Undo and ends a recovery.
+  `checked: false` ends it `refused`. At `started` the kept frames are sent through the session's `PauseRule`, then
+  the live ones; the microphone is already open. An end before the first `started` closes the microphone; where the
+  kept frames hold a speech frame by a `PauseRule` of their own (§5.2), the take is `ending` and sends them at
+  `started`, then `end`, as a bridge does; otherwise it ends at once, as below. Leaving the foreground drops them.
 - **Before the first `started`.** A first message `failed`, an `unopened`, a `lost` and `OPEN_WAIT` with no
   `started` each end the take `refused` and clear the mark; the wait's end closes the connection. An end of any
-  cause closes the connection and clears the mark: nothing was recorded.
-- **`started`.** The microphone opens and the take is `listening`. A second `started`, and an `unreadable`, end
+  cause closes the connection and clears the mark: nothing was recorded. A quick open's microphone closes with it
+  and what it kept is dropped unsent.
+- **`started`.** The microphone opens, or a quick open's sends what it kept, and the take is `listening`. A second `started`, and an `unreadable`, end
   the take `defect`: the connection is closed, the words shown are saved and the mark stays.
 - **Frames.** A frame captured while `listening` is sent as it is captured, and a commit follows it where the
   session's `PauseRule` says. A frame captured while the microphone is closed is dropped and takes no number.
@@ -398,6 +413,15 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `open-no-started` | §5.1 step 3: `OPEN_WAIT` |
 | `press-with-mark-standing`, `press-during-recovery` | §5.1 step 2: a press over a standing mark, and a result after it |
 | `press-refused-with-mark-standing`, `press-while-ending` | §5.1 step 5: a press that opens no take |
+| `quick-open-and-end` | §5.1 a quick open keeps what it captures and sends it at `started`, then the live audio |
+| `quick-hold-lifted-before-the-check`, `quick-hold-lifted-before-started` | §5.1 a quick open ended before `started`, by a hold lifted (D-6, §5.4) |
+| `quick-ended-before-the-check-without-speech`, `quick-ended-before-started-without-speech` | §5.1 a quick open ended before `started` with no speech kept |
+| `quick-refused-by-the-check`, `quick-first-failed`, `quick-lost-before-started`, `quick-no-started` | §5.1 a quick open refused by §4, a first `failed`, a loss or `OPEN_WAIT` |
+| `quick-background-drops-what-it-kept` | §5.1 a quick open leaving the foreground (INV-3, R-8) |
+| `quick-microphone-not-opened` | §5.1 a quick open whose microphone does not open |
+| `quick-near-day-end`, `quick-page-full`, `quick-day-end-before-the-check` | §5.1 a quick open's step 5 and page refusals, before the microphone opens |
+| `quick-open-over-a-recovery`, `quick-refused-over-a-recovery` | §5.1 step 2: a quick open over a standing mark |
+| `quick-open-withdraws-undo-once-checked`, `undo-after-a-quick-open-that-opened-nothing` | §5.4 step 4: a quick open withdraws Undo once its check passes |
 | `open-near-day-end`, `open-near-day-end-full-page`, `open-within-end-wait-of-the-takes-days-end` | §5.1 step 5, and the take's day's end before a full page |
 | `open-lost` | §5.5: a first session lost before `started` |
 | `end-while-connecting` | §5.4: an end before the first `started` |
@@ -526,6 +550,11 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | At a take's end every word shown is saved as it arrived, a lost session's too. | `end-no-ended`, `bridge-no-started` |
 | A recovery reads every marked session within `RECOVER_FOR`, those that answered during the take too, and reads on when the page has lost the digest. | `bridge-ended-meanwhile`, `recover-page-changed` |
 | `TAKE_MAX` counts from the press. | `end-at-take-max` |
+| A quick open's `TAKE_MAX` and `OPEN_WAIT` count from the touch, its `listen`, not from its check. | `quick-no-started` |
+| Every cause of an end before a quick open's `started`, but leaving the foreground, is answered as the person's: speech kept is sent at `started`, then `end`. | `quick-hold-lifted-before-the-check`, `quick-day-end-before-the-check` |
+| Kept frames hold speech when a `PauseRule` that starts with them finds a speech frame among them. | `quick-ended-before-the-check-without-speech`, `quick-hold-lifted-before-the-check` |
+| A quick open withdraws Undo and ends a recovery only when its check passes and its door opens. | `quick-refused-over-a-recovery`, `undo-after-a-quick-open-that-opened-nothing` |
+| A check that answers after the take ended changes nothing. | `quick-ended-before-the-check-without-speech`, `quick-microphone-not-opened` |
 
 ### What has no story
 
@@ -533,6 +562,8 @@ Where the specification leaves a choice, this is the one the stories take, and t
 |---|---|
 | §4: what Talk says for a state or a code | What a person is told, drawn on boards. `end.cause` and `end.code` are what it is chosen from. |
 | §5.1 step 1: typing not yet saved at the press | The room's: it saves the page before the press reaches the take. |
+| D-6: a tap, a hold and its lock | The screen's: a lift of a hold not locked is `end`; a tap and a locked hold are no input. |
+| D-7: which open a press takes | The driver's: it holds the last read of §4 for the account and sends `listen` or waits for the check and sends `press`. |
 | §5.2: the capture's settings and format | The microphone's. A device test. |
 | §5.3: the page takes no typing while a take runs | The editor's. A UI test. |
 | §5.5: `LIVENESS` | The connection's own check. A take sees `lost`. |
@@ -565,7 +596,8 @@ runner claims.
 - `pauses.json`: every answer equals the reference's `PauseRule`. The cases above are stated by hand, so two
   derivations agree on each.
 - `takes/`: every `out` of every step, `end` and `recovered` equal what the reference's take and recovery give
-  for the story's `given` and inputs. A failure names the step and the outputs that differ.
+  for the story's `given` and inputs, and the takes mint every `callId` given. A failure names the step and the
+  outputs that differ.
 - Each script against the AI wire: every `heard` message passes the wire's own check; a `started` equals
   `liveEvents`' but for its `callId`; a last message equals an entry of `liveTerminals` in every field but `text`,
   or of `liveFirstFailures` whole; a result's code is one the wire's `refusals` hold. The stories between them
@@ -578,5 +610,5 @@ runner claims.
   day or over 131,072 bytes is refused; every other decision writes the mark last among its device writes, and
   the mark alone writes nothing else.
 - Every clause the files pin has a story, and every story is named by a clause: the table `PINS`.
-- The self-test changes the files 96 ways, each a mistake an implementation or an author could make, and requires
+- The self-test changes the files 127 ways, each a mistake an implementation or an author could make, and requires
   every one refused: 39 of them are a reviewer's, written without reading this folder's generator or checker.

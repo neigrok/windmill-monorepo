@@ -19,7 +19,8 @@ room draws the rail's Talk and Stop, the Talk line and the band from the web's d
 `POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
 ([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
 The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
-opening at the press (R-22); neither is built yet (§12). The build order lives in the Journal Talk
+opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone runs both; the web's
+screens do not yet (§12). The build order lives in the Journal Talk
 roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `journal-talk`.
 
 **Scope:** Talk as live speech to text: a person speaks and the words appear on today's page while
@@ -83,7 +84,8 @@ person is told. Then the retirement of the backend's transcription route.
 - **D-7 Quick and slow open.** A press opens *quick* when the microphone is allowed already, the
   last read of §4 this device made for the account found Windmill One, `capabilities.transcription`
   true and the allowance not used, and the device has a connection. That read is kept on the device
-  until the account changes. Any other press opens *slow*. (R-22)
+  until the account changes; a take the live door ends with `funding_required` or
+  `subject_exhausted` keeps what that code says instead. Any other press opens *slow*. (R-22)
 
 ## §3 Where things live
 
@@ -178,17 +180,21 @@ it starts both together and reads the rows once both have answered. It stops at 
 
 **A quick open** (D-7) opens the microphone at the press, before step 1, and Talk shows that it
 listens. Steps 1 to 5 run as written while the device keeps what it captures in memory, at most
-`OPEN_WAIT` of it, and sends none of it until `started`. (R-22)
+`BRIDGE_WAIT` of it, and sends none of it until `started`. (R-22)
 
 - At `started` the device sends what it kept, then the live audio, as §5.5 step 3 sends a bridge's.
-  Kept audio longer than the service's `LIVE_BURST` reaches it at the service's pace, and the words
-  run that much behind until the take ends.
+  The service forwards no more audio than the time since `started` plus its `LIVE_BURST`, which is
+  `BRIDGE_WAIT` ([AI service](ai-service.md)): kept audio any longer would stay unread for the whole
+  take and back the session up until it is cut.
 - A take the person ends before `started` is answered the same way: at `started` the kept audio is
   sent, then `end`. When the kept audio holds no speech frame (§5.2), no session is opened or the
   one opening is closed, and the take ends as one that wrote nothing.
 - A row of §4 that holds, a first message `failed`, a first session lost, or no `started` within
-  `OPEN_WAIT` closes the microphone, drops what it kept unsent, and ends the take as step 3 ends a
-  refused one. Leaving the foreground drops it too (INV-3, R-8).
+  `BRIDGE_WAIT` of the press closes the microphone, drops what it kept unsent, and ends the take as
+  step 3 ends a refused one, a take the person had already ended among them: its kept speech is
+  dropped, so the drop, not the person's end, says why nothing was written. The day's end or a full
+  page found at the check ends it the same way, as step 5 refuses a press. Leaving the foreground
+  drops it too (INV-3, R-8).
 - A microphone allowed but not opened at the press, none found or held by another app, ends the take
   as capture failing ends one (§5.4), before any check is read.
 - Step 5's refusals, and that of a page with no room (§5.3), are made before the microphone opens.
@@ -456,19 +462,22 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 ## §10 Observability
 
 - Events, with no word of the person's:
-  - `journal_talk_refused`, with the row of §4 that held, its code, whether it came before or
-    during a take, and whether the microphone had opened at the press;
-  - `journal_talk_started`, with whether the press opened quick or slow (D-7), and the time from the
-    press to `started` as a bucket;
-  - `journal_talk_ended`, with how it was pressed (tap, hold or lock, D-6), how it ended (or that a
-    change of account forgot it), its code, its length in seconds as a bucket, its turns, the
-    commits it sent, its bridges and its failed reads of the page as counts, and
-    what began each bridge;
+  - `journal_talk_refused`, with the row of §4 that held, its code, whether it came `before` the
+    take (no live door had opened, a quick open whose `BRIDGE_WAIT` ran out during its check among
+    them) or `during` it, and `open`: `quick` where the microphone had opened at the press (D-7),
+    `slow` where it had not;
+  - `journal_talk_started`, with `open`, and `wait`, the time from the touch to `started`, the check
+    included, as `0-0.5`, `0.5-1`, `1-2`, `2-5`, `5-10` or `10+` seconds;
+  - `journal_talk_ended`, with `pressed` (`tap`, `hold` or `lock`, D-6; assistive tech's presses are
+    taps), `open`, how it ended (or that a change of account forgot it), its code, its length in
+    seconds as a bucket where the microphone ever opened, its turns, the commits it sent, its bridges
+    and its failed reads of the page as counts, and what began each bridge;
   - `journal_talk_undone`, with what the Undo did: took the take's words off the page, or not, and why; on the web, `busy`
     where another tab's take held today's page;
-  - `journal_talk_cancelled`, the web's, for a press the person lets go with Stop or Escape before its take opens, with
-    the step it was at: waiting for the journal's copy, the check of the account, or the browser's question on the
-    microphone; a press the tab's hiding, the room's leaving or a change of seat lets go tells nothing;
+  - `journal_talk_cancelled`, for a press the person lets go before its take opens, with the step it was at: on the
+    web, with Stop or Escape, waiting for the journal's copy, the check of the account, or the browser's question on the
+    microphone; on the iPhone, with Stop or the lift of a hold, the check of the account. A press the app's or the tab's
+    leaving, the room's leaving or a change of seat lets go tells nothing;
   - `journal_talk_band`, for the band's action: the iPhone's Update and Open Settings, the web's Reload and Start (the
     press a browser that wants one more asks for); a band dismissed tells nothing;
   - `journal_talk_recovered`, once the store has said whether it took the last step's saves, with how the recovery
@@ -508,8 +517,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
 | `MIN_TURN` | 10 speech frames, the service's 1 s | the pause rule's |
 | `SPEECH_MIN` | an energy of 10,737, which is −50 dBFS | the pause rule's |
 | `LIVENESS` | 2 s, under half the service's `LIVE_QUIET`: the phone gives a stalled session up, within twice `LIVENESS`, before the service cuts it | Talk's |
-| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN`; also the most audio a quick open keeps | Talk's |
-| `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST` | Talk's |
+| `OPEN_WAIT` | 15 s, over the service's `LIVE_OPEN` | Talk's |
+| `BRIDGE_WAIT` | 10 s, the service's `LIVE_BURST`; also the most audio a quick open keeps, and its wait for `started`, since the service reads no further ahead of `started` | Talk's |
 | `MAX_BRIDGES` | 3 | Talk's |
 | `BRIDGE_RETRY` | 2 s | Talk's |
 | `END_WAIT` | 15 s, over the service's `LIVE_CLOSE_WAIT` | Talk's |
@@ -526,9 +535,10 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   the launch leaves standing: neither meets §5.1 step 1 or §5.6 yet (roadmap node
   `iphone-talk-never-writes-over-an-unsynced-page`).
 
-- Neither the iPhone nor the web takes a hold or a lock (D-6, R-21) or opens quick (D-7, R-22). Both
-  are drawn in the Journal file's "Talk you can see" boards, approved by the owner on 2026-12-12
-  (roadmap node `talk-redesign-clear-start`).
+- The web takes no hold or lock (D-6, R-21) and opens no press quick (D-7, R-22): its journal domain
+  steps a quick open, and its driver and screens do not yet. The iPhone runs both, as the Journal
+  file's "Talk you can see" boards draw them, approved by the owner on 2026-12-12 (roadmap node
+  `talk-redesign-clear-start`).
 
 ## §13 Rulings
 

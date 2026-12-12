@@ -39,8 +39,13 @@ final class JournalModel {
   private(set) var bandLeft = false
   // A press opened the sign-in door; a sign-in from it presses again (R-4).
   @ObservationIgnored var signingInForTalk = false
-  // How many of the room's presses of Talk have had their answer, so the same refusal twice is felt twice.
+  // How many of the room's presses of Talk have had their answer.
   private(set) var talkAnswers = 0
+  // The finger on Talk, from its touch until it lifts or the system takes it (D-6); none while no finger holds Talk.
+  private(set) var finger: TalkFinger?
+  @ObservationIgnored private var holding: Task<Void, Never>?
+  // A press signed out answered while its finger was still down: the sign-in door opens when it lifts.
+  @ObservationIgnored private var signInOnLift = false
 
   init(runner: ActionRunner, preferences: UserDefaults, runtime: AppRuntime? = nil, telemetry: any Telemetry = NoopTelemetry(), echoService: (any JournalEchoServing)? = nil) throws {
     self.telemetry = telemetry
@@ -85,6 +90,9 @@ final class JournalModel {
     firstOpenEligible = false
     preferences.set(true, forKey: "inkShown"); inkVisible = true; screenViewed("ink_notes")
   }
+
+  // A board drawn past the first run: the ink notes count as shown, so they open over nothing.
+  func markInkShown() { preferences.set(true, forKey: "inkShown") }
 
   func liftInk() {
     firstOpenEligible = false
@@ -234,18 +242,66 @@ final class JournalModel {
 
   func keep() { app?.keep() }
 
-  // A press of Talk, by its button or Magic Tap, where Talk takes one; one while a press is being checked joins nothing.
-  // Signed out, its answer opens the Shell's sign-in door with Talk's reason.
+  // A press of Talk, by its finger, its activation or Magic Tap, where Talk takes one; one while a press is being checked
+  // joins nothing. Signed out, its answer opens the Shell's sign-in door with Talk's reason, once the finger has lifted.
   func pressTalk() {
     guard let talk, talkPressable, !talk.checking, let press = talk.press() else { return }
     Task { [weak self] in
       await press.value
       guard let self else { return }
       talkAnswers += 1
-      guard talk.refusal == .signedOut, app?.sheet == nil else { return }
-      signingInForTalk = true
-      app?.signIn(for: .talk)
+      guard talk.refusal == .signedOut else { return }
+      if finger != nil { signInOnLift = true } else { signInForTalk() }
     }
+  }
+
+  func signInForTalk() {
+    guard app?.sheet == nil else { return }
+    signingInForTalk = true
+    app?.signIn(for: .talk)
+  }
+
+  // The finger touched Talk (D-6): the press begins at once, and a finger still down at HOLD_MIN makes it a hold.
+  func touchTalk() {
+    guard finger == nil else { return }
+    finger = TalkFinger()
+    pressTalk()
+    holding = Task { [weak self] in
+      do { try await Task.sleep(for: TalkFinger.holdMin) } catch { return }
+      guard let self, finger?.held() == true else { return }
+      talk?.pressed(as: .hold)
+    }
+  }
+
+  // The finger at `rise` points above its touch: a hold that rises LOCK_TRAVEL locks, and its take runs hands-free.
+  func moveTalkFinger(rising rise: CGFloat) {
+    guard finger?.moved(rising: rise) == true else { return }
+    talk?.pressed(as: .lock)
+  }
+
+  // The finger lifted: a hold that has not locked ends its take as Stop does, and a press signed out opens the sign-in door.
+  func liftTalkFinger() {
+    guard let lifted = letFingerGo() else { return }
+    if signInOnLift {
+      signInOnLift = false
+      signInForTalk()
+    }
+    if lifted.liftEnds { stopTalk() }
+  }
+
+  // The system took the touch: it ends the take as a lift would, but for the system's question on the microphone, after
+  // which a hold goes on as a tapped take, hands-free until Stop.
+  func talkFingerTaken() {
+    guard talk?.access.asksForMicrophone == true else { return liftTalkFinger() }
+    guard letFingerGo()?.press == .hold else { return }
+    talk?.pressed(as: .tap)
+  }
+
+  private func letFingerGo() -> TalkFinger? {
+    holding?.cancel()
+    holding = nil
+    defer { finger = nil }
+    return finger
   }
 
   // The sign-in door Talk opened has closed: signed in now with a session the server takes, Talk goes on to the checks.
@@ -255,7 +311,13 @@ final class JournalModel {
     if account != nil && !authPaused { pressTalk() }
   }
 
-  func stopTalk() { talk?.end() }
+  // Stop, or the lift of a hold: a press let go before its take opened says nothing, so the band of an earlier take stays
+  // away too.
+  func stopTalk() {
+    guard let talk else { return }
+    if talk.checking && !talk.running { bandLeft = true }
+    talk.end()
+  }
 
   // The room opened, came back to the foreground or found its scope pulled: a take's mark standing on today's page is
   // recovered (§5.6), never while a press is being checked or a take runs or still ends, nor while the room is held
@@ -333,19 +395,26 @@ final class JournalModel {
   var talkRuns: Bool { talk?.checking == true || takeUnderStop != nil || talk?.phase == .ending }
 
   // Talk's button takes a press over a page the person may write, in the room on screen with nothing over it, and not
-  // while a take still ends (03.17P). Magic Tap asks the same.
+  // while a take still ends (03T.16). Magic Tap asks the same.
   var talkPressable: Bool { talk != nil && !editorReadOnly && uncovered && talk?.phase != .ending }
 
-  // The take the Talk line under today's words stands for, by its phase: while Talk holds the page and the take has not
-  // ended (03.13P–03.17P).
+  // The take the Talk line in the bar's row stands for, by its phase, from the press until the last words have settled
+  // (03T.11–03T.17): a slow press being checked is connecting.
   var talkLine: TakePhase? {
-    guard talkHolds, let phase = talk?.phase, phase != .ended else { return nil }
-    return phase
+    guard talkHolds else { return nil }
+    if let phase = takeUnderStop ?? (talk?.phase == .ending ? .ending : nil) { return phase }
+    return talk?.checking == true ? .connecting : nil
   }
 
-  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03.13P–03.17P);
+  // Stop stands in the bar's trailing end for a take that goes on once no finger holds Talk, or once its hold locked.
+  var stopShown: Bool {
+    guard let line = talkLine, line != .ending else { return false }
+    return finger.map { $0.press == .lock } ?? true
+  }
+
+  // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13);
   // otherwise the room's document, with the take's passage lit while the band offers Undo over the page the take left
-  // (03.18P).
+  // (03T.17).
   var drawnToday: DrawnPage {
     if talkHolds, let shown = talk?.page { return DrawnPage(text: shown.text, unsettled: shown.unsettled.map(NSRange.init), lit: nil) }
     let left = talkBand?.control == .undo ? talk?.page : nil
@@ -361,7 +430,7 @@ final class JournalModel {
   // Whether the band tells of the take the day's end itself ended: its sentence stays true on the new day's page.
   var talkEndedByTheDay: Bool {
     guard let talk, talk.refusal == nil, let ended = talk.ended else { return false }
-    return ended.end.cause == .dayEnd && ended.opened
+    return ended.end.cause == .dayEnd && ended.started
   }
 
   // The journal room on screen: no arrival, welcome or other room in its place.
@@ -377,12 +446,13 @@ final class JournalModel {
   // words kept.
   func keepTakeOnScreen() { if !uncovered && takeUnderStop != nil { stopTalk() } }
 
-  // Each change of whether Talk runs, followed: a take that runs out of sight ends, and once Talk has let go of the page
-  // the room reads it, which gives the editor the page back where the read succeeded. A word arriving reads nothing.
+  // Each press and each change of whether Talk runs, followed: a take that runs out of sight ends, and once Talk has let go
+  // of the page, a quick press's take ended at the press included, the room reads it, which gives the editor the page back
+  // where the read succeeded. A word arriving reads nothing.
   func followTalk() {
     guard let talk else { return }
     withObservationTracking {
-      _ = talkRuns
+      _ = (talkRuns, talk.presses)
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.talk === talk else { return }
@@ -411,6 +481,26 @@ final class JournalModel {
 }
 
 extension JournalModel: TalkRoom {}
+
+// Talk's standing (D-7) in the app's preferences: an account and whether its next press opens quick, nothing else. The
+// app forgets it with the account, at a change of seat and when the account leaves the phone.
+struct TalkStandingPreferences: TalkStandings {
+  static let key = "journalTalkStanding"
+
+  private let preferences: UserDefaults
+
+  init(_ preferences: UserDefaults) { self.preferences = preferences }
+
+  func load() -> TalkAccess.Standing? {
+    guard let kept = preferences.dictionary(forKey: Self.key), let account = kept["account"] as? String,
+          let opensQuick = kept["quick"] as? Bool else { return nil }
+    return TalkAccess.Standing(account: account, opensQuick: opensQuick)
+  }
+
+  func keep(_ standing: TalkAccess.Standing) { preferences.set(["account": standing.account, "quick": standing.opensQuick], forKey: Self.key) }
+
+  func forget() { preferences.removeObject(forKey: Self.key) }
+}
 
 // Today's page as a part draws it: its text, each run of words not yet settled, and the passage lit, as ranges of the
 // text's UTF-16. Printed, it shows its lengths alone.
