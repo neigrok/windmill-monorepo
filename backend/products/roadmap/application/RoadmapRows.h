@@ -25,11 +25,11 @@
 
 namespace wm::roadmap {
 
-// A person's roadmaps as their `self/roadmap` holds them: each `tree` record by id, and each `folder` record.
+// A person's roadmaps as their `self/roadmap` holds them: each `tree` record by id. Their folders are not among them:
+// `RoadmapRows::folders` reads those, for their owner alone.
 struct AccountRows {
   UserId owner;
   std::map<std::string, sync::Row> trees;
-  std::vector<sync::Row> folders;
 
   const sync::Row* tree(const std::string& id) const;
   bool isAlive(const std::string& id) const;
@@ -40,7 +40,8 @@ struct AccountRows {
   std::string rootOf(const std::string& id) const;
 };
 
-// One roadmap's tree scope, its owner's pointers, and one reader's marks.
+// One roadmap's tree scope, its owner's pointers, and one reader's marks; `receivedAt` is the newest receipt among the
+// records its tree scope and its owner's overlay hold, a dead one kept among them, whoever reads it.
 struct TreeRows {
   std::string tree;
   std::optional<sync::ScopeRow> scope;
@@ -50,6 +51,7 @@ struct TreeRows {
   std::vector<sync::Row> kinds;
   std::vector<sync::Row> pointers;
   std::vector<sync::Row> marks;
+  std::optional<sync::Ms> receivedAt;
 
   bool exists() const { return scope && !scope->dead; }
   const UserId& owner() const { return scope->owner; }
@@ -66,6 +68,9 @@ public:
   RoadmapRows(const sync::SyncCatalog& catalog, sync::SyncStore& store) : catalog_(catalog), store_(store) {}
 
   AccountRows account(sync::SyncTxn&, const UserId& owner) const;
+  // The read domain's folders of `owner`, a deleted one among them as not present, read for `reader`: none unless the
+  // reader is the owner, so no folder, nor its id, name or guide, reaches anyone else's read.
+  std::vector<read::Folder> folders(sync::SyncTxn&, const std::optional<UserId>& reader, const UserId& owner) const;
   // A tree scope with its owner's pointers, and `reader`'s marks when one is named.
   TreeRows tree(sync::SyncTxn&, const std::string& tree, const std::optional<UserId>& reader) const;
   std::optional<sync::ScopeRow> scope(sync::SyncTxn&, const sync::ScopeKey&) const;
@@ -80,13 +85,12 @@ private:
   sync::SyncStore& store_;
 };
 
-// The read domain's records of one roadmap, its place, presence and folder as `account` holds them, and its meta, none
-// while its tree scope holds none: the read domain decides what then stands (D-3). It is the person's own when
-// `account` lists it; the server received every row it reads, so `updatedAt` is the newest receipt among them and
-// `stampedAt` is never read.
-read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account);
-// The read domain's folders of `account`, a deleted one among them as not present.
-std::vector<read::Folder> foldersOf(const AccountRows& account);
+// The read domain's records of one roadmap, its place and presence as `account` holds them, and its meta, none while its
+// tree scope holds none: the read domain decides what then stands (D-3). It is `reader`'s own, filed in the folder its
+// record names, only where `reader` is the owner whose `account` lists it; a read for anyone else, or for no one, holds
+// neither. The server received every row it reads, so `updatedAt` is the newest receipt among the roadmap's record, its
+// tree scope's and its owner's overlay's, as a device reads it, and `stampedAt` is never read.
+read::TreeRecords recordsOf(const TreeRows& rows, const AccountRows& account, const std::optional<UserId>& reader);
 // A step's or a kind's present state as a reply reads it.
 TreeData documentOf(const TreeRows& rows, const std::string& title);
 Progress progressOf(const TreeRows& rows);
