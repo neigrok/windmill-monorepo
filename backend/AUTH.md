@@ -244,7 +244,8 @@ with an account-shaped column and fails on unexpected survivors.
 
 Erasure reaches this database only. Events already forwarded to Amplitude, Sentry's issues and
 logs, Resend's delivery records and database backups keep what they hold until their own retention
-ends.
+ends. It revokes nothing at Apple: the server keeps no Apple token, so Windmill stays authorized in
+the person's Apple Account until they stop it there.
 
 ### `POST /v1/auth/apple` — the authorization-code door
 
@@ -552,17 +553,19 @@ flag, plus outbound HTTPS to Apple's key endpoint; it does not need a team key o
 
 ### Apple sign-in activation
 
-Compose defaults the native enable flag to `0` and the bundle identifier to empty. Deployment's
-environment renderer supplies neither input, so both Apple doors stay off in production.
+Compose defaults the native enable flag to `0` and the bundle identifier to empty.
+[deploy.yml](../.github/workflows/deploy.yml) passes both from the repository variables
+`APPLE_NATIVE_ENABLED` and `APPLE_CLIENT_ID`, which mount the native identity-token door wherever
+both are set. It passes no team id, key id or private key, so the authorization-code door stays dark
+in production.
 
 Native identity-token activation requires the Apple Developer app identifier for the app's actual
 bundle id, the team's signing configuration and `com.apple.developer.applesignin` entitlement.
-Configure `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED=1` only on the intended
-server. The owner must bind these inputs into deployment's environment renderer before enabling
-production; Compose already carries them with off defaults. Authorization-code activation additionally requires the Apple team id, key id
-and `.p8` private key. Its transport must preserve PEM newlines; the current renderer writes
-single-line values. Setting GitHub secrets alone is insufficient because
-[deploy.yml](../.github/workflows/deploy.yml) replaces the server environment.
+Set `APPLE_CLIENT_ID` to that identifier and `APPLE_NATIVE_ENABLED` to `1`. Authorization-code
+activation additionally requires the Apple team id, key id and `.p8` private key, bound into
+deployment's environment renderer. Its transport must preserve PEM newlines; the current renderer
+writes single-line values. Setting GitHub secrets alone is insufficient because deploy.yml replaces
+the server environment.
 
 Verify first authorization, an existing account and a relay-email account from a signed app.
 Unsigned simulator launches and unit tests cannot verify Apple's flow. Identity resolution and
