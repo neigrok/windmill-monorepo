@@ -922,4 +922,4 @@ class Driver:
 def play(story):
     driver = Driver(story['given'])
     outs = [driver.step(step['at'], step['in']) for step in story['steps']]
-    return outs, driver.take.ends() if driver.take is not None else None, driver.recovery.outcome if driver.recovery is not None else None
+    return outs, driver.take.ends() if driver.take is not None else None, driver.recovery.outcome if driver.recovery is not None else None, driver.calls

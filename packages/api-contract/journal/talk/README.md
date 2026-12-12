@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 126 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses 127 wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -596,7 +596,8 @@ runner claims.
 - `pauses.json`: every answer equals the reference's `PauseRule`. The cases above are stated by hand, so two
   derivations agree on each.
 - `takes/`: every `out` of every step, `end` and `recovered` equal what the reference's take and recovery give
-  for the story's `given` and inputs. A failure names the step and the outputs that differ.
+  for the story's `given` and inputs, and the takes mint every `callId` given. A failure names the step and the
+  outputs that differ.
 - Each script against the AI wire: every `heard` message passes the wire's own check; a `started` equals
   `liveEvents`' but for its `callId`; a last message equals an entry of `liveTerminals` in every field but `text`,
   or of `liveFirstFailures` whole; a result's code is one the wire's `refusals` hold. The stories between them
@@ -609,5 +610,5 @@ runner claims.
   day or over 131,072 bytes is refused; every other decision writes the mark last among its device writes, and
   the mark alone writes nothing else.
 - Every clause the files pin has a story, and every story is named by a clause: the table `PINS`.
-- The self-test changes the files 126 ways, each a mistake an implementation or an author could make, and requires
+- The self-test changes the files 127 ways, each a mistake an implementation or an author could make, and requires
   every one refused: 39 of them are a reviewer's, written without reading this folder's generator or checker.

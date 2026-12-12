@@ -415,7 +415,7 @@ def quick_stories():
     s.step(T + 5900, heard(A, last('completed', FIRST)), phase='ended', marked=False, wake=None)
     s.ends('person', turns=1, commits=1); out.append(s)
 
-    s = listening('quick-refused-by-the-check')
+    s = listening('quick-refused-by-the-check', calls=())
     s.step(T + 100, {'frames': [[QUIET, 10], [SPEECH, 12]]})
     s.step(T + 2300, {'checked': False}, phase='ended', do=[MIC_CLOSED], wake=None)
     s.ends('refused', heard=False); out.append(s)
@@ -459,7 +459,7 @@ def quick_stories():
     s.ends('person', commits=1); out.append(s)
 
     # Kept audio with no speech frame opens no session; a check that answers after the end opens none either.
-    s = listening('quick-ended-before-the-check-without-speech')
+    s = listening('quick-ended-before-the-check-without-speech', calls=())
     s.step(T + 100, {'frames': [[QUIET, 8]]})
     s.step(T + 900, {'end': True}, phase='ended', do=[MIC_CLOSED], wake=None)
     s.step(T + 1200, {'checked': True})
@@ -478,7 +478,7 @@ def quick_stories():
     s.ends('background', heard=False); out.append(s)
 
     # A microphone that will not open at the press ends the take before §4's check is read.
-    s = listening('quick-microphone-not-opened')
+    s = listening('quick-microphone-not-opened', calls=())
     s.step(T + 50, {'captureFailed': True}, phase='ended', do=[MIC_CLOSED], wake=None)
     s.step(T + 600, {'checked': True})
     s.ends('capture', heard=False); out.append(s)
@@ -494,7 +494,7 @@ def quick_stories():
     # The take's day's end comes while the check runs: the speech it kept waits for `started`, and then the check
     # answers within END_WAIT of the day's end, which refuses the take there.
     late = T + 43200000 - DAY_MARGIN - END_WAIT - 1000
-    s = listening('quick-day-end-before-the-check', at=late, wake=late + 1000)
+    s = listening('quick-day-end-before-the-check', calls=(), at=late, wake=late + 1000)
     s.step(late + 100, {'frames': [[SPEECH, 5]]})
     s.step(late + 1000, {'clock': True}, phase='ending', do=[MIC_CLOSED], wake=late + OPEN_WAIT)
     s.step(late + 1500, {'checked': True}, phase='ended', wake=None)

@@ -377,7 +377,8 @@ def check_take(story, shape, fixtures, played):
             # The page as the device reads it: one that holds no text is no page.
             body = step['out']['saved']['body'] if step['out']['saved'] else ''
             located(body if body.strip(WHITESPACE) else '', mark, shape)
-    outs, end, recovered = reference.play(copy.deepcopy(story))
+    outs, end, recovered, unminted = reference.play(copy.deepcopy(story))
+    require(not unminted, 'a story gives a callId no take mints')
     for index, (step, out) in enumerate(zip(steps, outs)):
         differing = [key for key in out if step['out'][key] != out[key]]
         require(not differing, f'step {index}: {", ".join(differing)} differ from the reference')
@@ -599,6 +600,7 @@ def negative_probes(documents, reasons=None):
         'kept speech dropped at a lift': lambda docs: out(docs, 'quick-hold-lifted-before-the-check', 4).update(send=[{'type': 'end'}]),
         'a session opened for kept audio with no speech': lambda docs: out(docs, 'quick-ended-before-the-check-without-speech', 3).update(
             phase='connecting', do=[{'open': 'A' * 22}]),
+        'a callId given that no take mints': lambda docs: story(docs, 'quick-refused-by-the-check')['given'].update(callIds=['A' * 22]),
         'a check answered after the take ended': lambda docs: out(docs, 'quick-microphone-not-opened', 2).update(phase='connecting'),
         'a quick open that ends a recovery before its check': lambda docs: out(docs, 'quick-refused-over-a-recovery', -1).update(
             {key: copy.deepcopy(out(docs, 'quick-refused-over-a-recovery', -2)[key]) for key in ('saved', 'mark', 'page')}),
