@@ -5,10 +5,12 @@ use crate::errors::{LinksError, TextError};
 use crate::records::Link;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct BoundedText(Box<str>);
+pub(crate) struct BoundedText(Box<str>);
 
 impl BoundedText {
-    fn new(text: &str, max_chars: usize) -> Result<BoundedText, TextError> {
+    const BLANKS: [char; 4] = [' ', '\t', '\r', '\n'];
+
+    pub(crate) fn new(text: &str, max_chars: usize) -> Result<BoundedText, TextError> {
         if text.contains('\0') {
             return Err(TextError::Nul);
         }
@@ -19,6 +21,49 @@ impl BoundedText {
         }
 
         Ok(BoundedText(text.into()))
+    }
+
+    fn is_blank(&self) -> bool {
+        self.0.trim_matches(&BoundedText::BLANKS[..]).is_empty()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeTitle(BoundedText);
+
+impl TreeTitle {
+    pub const MAX_CHARS: usize = 200;
+
+    pub fn new(text: &str) -> Result<TreeTitle, TextError> {
+        BoundedText::new(text, TreeTitle::MAX_CHARS).map(TreeTitle)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+
+    pub fn is_blank(&self) -> bool {
+        self.0.is_blank()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GuideText(BoundedText);
+
+impl GuideText {
+    pub const MAX_CHARS: usize = 5000;
+
+    pub fn new(text: &str) -> Result<GuideText, TextError> {
+        let guide = BoundedText::new(text, GuideText::MAX_CHARS)?;
+        if guide.is_blank() {
+            return BoundedText::new("", GuideText::MAX_CHARS).map(GuideText);
+        }
+
+        Ok(GuideText(guide))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
     }
 }
 
@@ -245,6 +290,58 @@ mod tests {
             StepIcon::new("star").map(|icon| icon.as_str().to_owned()),
             Ok("star".to_owned())
         );
+    }
+
+    #[test]
+    fn a_title_and_a_guide_count_code_points_and_on_blanks_alone_a_title_reads_blank_a_guide_cleared()
+     {
+        let wide_title = "学".repeat(200);
+        let grins = "😀".repeat(5000);
+
+        let titles = [
+            wide_title.clone(),
+            format!("{wide_title}学"),
+            "x".repeat(40000),
+        ]
+        .map(|text| TreeTitle::new(&text).map(|title| title.as_str().chars().count()));
+        let guides = [
+            grins.clone(),
+            format!("{grins}字"),
+            "before\0after".to_owned(),
+        ]
+        .map(|text| GuideText::new(&text).map(|guide| guide.as_str().chars().count()));
+        let blank_titles = [" \t\r\n", "\u{a0}", "", " Sail "]
+            .map(|text| TreeTitle::new(text).map(|title| title.is_blank()));
+        let blank_guides = [" \t\r\n", " Sail "]
+            .map(|text| GuideText::new(text).map(|guide| guide.as_str().to_owned()));
+
+        assert_eq!(
+            titles,
+            [
+                Ok(200),
+                Err(TextError::TooLong {
+                    chars: 201,
+                    max_chars: 200
+                }),
+                Err(TextError::TooLong {
+                    chars: 40000,
+                    max_chars: 200
+                }),
+            ]
+        );
+        assert_eq!(
+            guides,
+            [
+                Ok(5000),
+                Err(TextError::TooLong {
+                    chars: 5001,
+                    max_chars: 5000
+                }),
+                Err(TextError::Nul),
+            ]
+        );
+        assert_eq!(blank_titles, [Ok(true), Ok(false), Ok(true), Ok(false)]);
+        assert_eq!(blank_guides, [Ok("".to_owned()), Ok(" Sail ".to_owned())]);
     }
 
     #[test]

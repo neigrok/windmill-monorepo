@@ -3,6 +3,7 @@
 mod decode;
 mod derive;
 mod encode;
+mod genesis;
 mod link_urls;
 
 use std::fs;

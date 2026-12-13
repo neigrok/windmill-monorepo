@@ -1,9 +1,11 @@
 use std::collections::BTreeMap;
 
-use crate::errors::FolderError;
+use crate::errors::{FolderError, PlanError, TextError};
 use crate::ids::FolderId;
+use crate::intent::RecordWrites;
 use crate::records::Life;
-use crate::time::Stamp;
+use crate::time::RecordStamp;
+use crate::values::BoundedText;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderName {
@@ -46,16 +48,57 @@ impl FolderName {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SentFolderName {
+    name: FolderName,
+}
+
+impl SentFolderName {
+    pub const MAX_CHARS: usize = 200;
+
+    pub fn new(text: &str) -> Result<SentFolderName, TextError> {
+        let trimmed = text.trim_matches(&FolderName::BLANKS[..]);
+        if trimmed.is_empty() {
+            return Err(TextError::Blank);
+        }
+
+        BoundedText::new(trimmed, SentFolderName::MAX_CHARS)?;
+        Ok(SentFolderName {
+            name: FolderName::new(trimmed),
+        })
+    }
+
+    pub fn name(&self) -> &FolderName {
+        &self.name
+    }
+
+    pub fn refuse_taken(
+        &self,
+        folders: &Folders,
+        renamed: Option<FolderId>,
+    ) -> Result<(), PlanError> {
+        let Some(holder) = folders.colliding(&self.name, renamed) else {
+            return Ok(());
+        };
+
+        Err(PlanError::FolderNameTaken {
+            name: self.name.text().to_owned(),
+            holder: holder.id(),
+            holder_name: holder.name().text().to_owned(),
+        })
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folder {
     id: FolderId,
     present: bool,
-    born: Stamp,
+    born: RecordStamp,
     name: FolderName,
     guide: String,
 }
 
 impl Folder {
-    pub fn new(id: FolderId, born: Stamp, name: FolderName) -> Folder {
+    pub fn new(id: FolderId, born: RecordStamp, name: FolderName) -> Folder {
         Folder {
             id,
             present: true,
@@ -81,7 +124,7 @@ impl Folder {
         self.id
     }
 
-    pub fn born(&self) -> &Stamp {
+    pub fn born(&self) -> &RecordStamp {
         &self.born
     }
 
@@ -100,13 +143,15 @@ impl Life for Folder {
     }
 }
 
-#[derive(Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Folders {
-    alive: BTreeMap<FolderId, Folder>,
+    folders: BTreeMap<FolderId, Folder>,
     eldest_twins: BTreeMap<FolderId, FolderId>,
 }
 
 impl Folders {
+    pub const MAX_FOLDERS: usize = 200;
+
     pub fn new(folders: Vec<Folder>) -> Result<Folders, FolderError> {
         let mut known = BTreeMap::new();
         for folder in folders {
@@ -116,10 +161,26 @@ impl Folders {
             }
         }
 
-        let alive: BTreeMap<FolderId, Folder> =
-            known.into_iter().filter(|(_, folder)| folder.present()).collect();
+        Ok(Folders::twinned(known))
+    }
 
-        let mut born_first: Vec<&Folder> = alive.values().collect();
+    pub fn with_writes(self, written: &RecordWrites<Folder>) -> Folders {
+        if written.is_empty() {
+            return self;
+        }
+
+        let mut folders = self.folders;
+        for write in written.writes() {
+            let landed = write.onto(folders.get(&write.record().id()));
+            folders.insert(landed.id(), landed);
+        }
+
+        Folders::twinned(folders)
+    }
+
+    fn twinned(folders: BTreeMap<FolderId, Folder>) -> Folders {
+        let mut born_first: Vec<&Folder> =
+            folders.values().filter(|folder| folder.present()).collect();
         born_first
             .sort_by(|first, second| (first.born(), first.id()).cmp(&(second.born(), second.id())));
 
@@ -130,16 +191,24 @@ impl Folders {
             eldest_twins.insert(folder.id(), eldest);
         }
 
-        Ok(Folders {
-            alive,
+        Folders {
+            folders,
             eldest_twins,
-        })
+        }
+    }
+
+    pub fn folder(&self, id: FolderId) -> Option<&Folder> {
+        self.folders.get(&id)
     }
 
     pub fn read_as(&self, folder: FolderId) -> Option<&Folder> {
         let eldest = self.eldest_twins.get(&folder)?;
 
-        self.alive.get(eldest)
+        self.folders.get(eldest)
+    }
+
+    pub fn alive_count(&self) -> usize {
+        self.eldest_twins.len()
     }
 
     pub fn listed(&self) -> Vec<&Folder> {
@@ -147,7 +216,7 @@ impl Folders {
             .eldest_twins
             .iter()
             .filter(|(folder, eldest)| folder == eldest)
-            .filter_map(|(folder, _)| self.alive.get(folder))
+            .filter_map(|(folder, _)| self.folders.get(folder))
             .collect();
         listed.sort_by(|first, second| {
             (first.name().text(), first.id()).cmp(&(second.name().text(), second.id()))
@@ -167,8 +236,20 @@ impl Folders {
         self.eldest_twins
             .iter()
             .filter(|&(&twin, &eldest)| eldest == folder && twin != folder)
-            .filter_map(|(twin, _)| self.alive.get(twin))
+            .filter_map(|(twin, _)| self.folders.get(twin))
             .collect()
+    }
+
+    pub fn group(&self, folder: FolderId) -> Vec<&Folder> {
+        let Some(eldest) = self.read_as(folder) else {
+            return Vec::new();
+        };
+
+        let mut group = self.younger_twins(eldest.id());
+        group.push(eldest);
+        group.sort_by_key(|member| member.id());
+
+        group
     }
 }
 
@@ -179,12 +260,12 @@ mod tests {
     use crate::changes::Changes;
     use crate::coach::Coach;
     use crate::ids::{AccountId, FracKey, StepId, TreeId};
-    use crate::intent::{Origin, TreeWrite};
+    use crate::intent::{FolderRegister, Origin, RecordWrites, TreeRegister, Write};
     use crate::records::{Branch, Parent, Pointer, Step, Tree};
     use crate::roadmap::Roadmap;
     use crate::rules::roadmap_death::RoadmapDeath;
     use crate::rules::writes::{refuse_deletion, refuse_folder};
-    use crate::time::RecordStamp;
+    use crate::time::Stamp;
 
     use super::*;
 
@@ -221,7 +302,7 @@ mod tests {
             .map(|(id, parent, present)| {
                 let tree = Tree::new(TreeId::new(id).unwrap(), parent).with_present(present);
                 if filed.contains(&id) {
-                    return tree.with_folder(FolderId::new(folder).unwrap());
+                    return tree.with_folder(Some(FolderId::new(folder).unwrap()));
                 }
                 tree
             })
@@ -230,7 +311,7 @@ mod tests {
 
     fn work_folder() -> Folder {
         let id = FolderId::new("f_0000000000000001").unwrap();
-        let born = Stamp::new(1800, 0, "r_aaaaaaaaaaaa");
+        let born = RecordStamp::Minted(Stamp::new(1800, 0, "r_aaaaaaaaaaaa"));
 
         Folder::new(id, born, FolderName::new("Work")).with_guide("Weekdays only.".to_owned())
     }
@@ -258,23 +339,23 @@ mod tests {
     fn twins_read_as_the_first_born_which_keeps_its_name_and_guide() {
         let elder = Folder::new(
             FolderId::new("f_0000000000000009").unwrap(),
-            Stamp::new(1000, 0, "r_aaaaaaaaaaaa"),
+            RecordStamp::Minted(Stamp::new(1000, 0, "r_aaaaaaaaaaaa")),
             FolderName::new("Reading"),
         )
         .with_guide("Slowly.".to_owned());
         let twin = Folder::new(
             FolderId::new("f_0000000000000001").unwrap(),
-            Stamp::new(2000, 0, "r_bbbbbbbbbbbb"),
+            RecordStamp::Minted(Stamp::new(2000, 0, "r_bbbbbbbbbbbb")),
             FolderName::new(" reading"),
         );
         let other = Folder::new(
             FolderId::new("f_000000000000000a").unwrap(),
-            Stamp::new(3000, 0, "r_aaaaaaaaaaaa"),
+            RecordStamp::Minted(Stamp::new(3000, 0, "r_aaaaaaaaaaaa")),
             FolderName::new("Big tasks"),
         );
         let dead = Folder::new(
             FolderId::new("f_0000000000000003").unwrap(),
-            Stamp::new(500, 0, "r_aaaaaaaaaaaa"),
+            RecordStamp::Minted(Stamp::new(500, 0, "r_aaaaaaaaaaaa")),
             FolderName::new("READING"),
         )
         .with_present(false);
@@ -299,10 +380,77 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_write_lands_on_the_record_it_names_and_the_twins_regroup_around_the_eldest() {
+        let elder = Folder::new(
+            FolderId::new("f_0000000000000009").unwrap(),
+            RecordStamp::Minted(Stamp::new(1000, 0, "r_aaaaaaaaaaaa")),
+            FolderName::new("Reading"),
+        );
+        let twin = Folder::new(
+            FolderId::new("f_0000000000000001").unwrap(),
+            RecordStamp::Minted(Stamp::new(2000, 0, "r_bbbbbbbbbbbb")),
+            FolderName::new(" reading"),
+        );
+        let other = Folder::new(
+            FolderId::new("f_000000000000000a").unwrap(),
+            RecordStamp::Minted(Stamp::new(3000, 0, "r_aaaaaaaaaaaa")),
+            FolderName::new("Big tasks"),
+        );
+        let folders = Folders::new(vec![elder.clone(), twin.clone(), other.clone()]).unwrap();
+
+        let mut written = RecordWrites::default();
+        written.add(Write::new(
+            other.clone().with_name(FolderName::new("READING")),
+            &[FolderRegister::Name],
+        ));
+        written.add(Write::new(
+            twin.clone().with_present(false),
+            &[FolderRegister::Life],
+        ));
+        let after = folders.with_writes(&written);
+
+        let group: Vec<FolderId> =
+            after.group(other.id()).iter().map(|folder| folder.id()).collect();
+
+        assert_eq!(group, [elder.id(), other.id()]);
+        assert_eq!(after.group(twin.id()), Vec::<&Folder>::new());
+        assert_eq!(after.folder(twin.id()).map(Folder::present), Some(false));
+        assert_eq!(after.alive_count(), 2);
+    }
+
+    #[test]
+    fn a_sent_name_is_trimmed_and_bounded_and_a_blank_one_is_refused() {
+        let names = [" Work\u{3000}", "\u{FEFF} \t", "Big\0tasks"]
+            .map(|name| SentFolderName::new(name).map(|sent| sent.name().text().to_owned()));
+        let longest = SentFolderName::new(&format!(" {} ", "é".repeat(200)));
+        let too_long = SentFolderName::new(&"é".repeat(201));
+
+        assert_eq!(
+            names,
+            [
+                Ok("Work".to_owned()),
+                Err(TextError::Blank),
+                Err(TextError::Nul)
+            ]
+        );
+        assert_eq!(
+            longest.map(|sent| sent.name().text().chars().count()),
+            Ok(200)
+        );
+        assert_eq!(
+            too_long,
+            Err(TextError::TooLong {
+                chars: 201,
+                max_chars: 200
+            })
+        );
+    }
+
+    #[test]
     fn a_dead_or_absent_folder_reads_as_no_folder() {
         let unknown = FolderId::new("f_00000000000000ff").unwrap();
         let elsewhere =
-            Tree::new(TreeId::new("t_0000000000000007").unwrap(), None).with_folder(unknown);
+            Tree::new(TreeId::new("t_0000000000000007").unwrap(), None).with_folder(Some(unknown));
         let trees = corpus_trees(&["t_0000000000000004"], "f_0000000000000001")
             .into_iter()
             .chain([elsewhere])
@@ -328,22 +476,34 @@ mod tests {
     #[test]
     fn a_folder_on_a_subtree_is_refused_not_a_root_and_a_losing_clear_is_admitted() {
         let trees = corpus_trees(&[], "f_0000000000000001");
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
         let root = &trees[0];
         let subtree = &trees[2];
-        let filing = [TreeWrite::Folder(Some(work_folder().id()))];
-        let filed_subtree = subtree.clone().with_folder(work_folder().id());
+        let filing = |tree: &Tree, folder: Option<FolderId>| {
+            Write::new(tree.clone().with_folder(folder), &[TreeRegister::Folder])
+        };
+        let filed_subtree = subtree.clone().with_folder(Some(work_folder().id()));
 
         let admitted = [
-            refuse_folder(&branches, Some(root), root, &filing),
+            refuse_folder(
+                &branches,
+                Some(root),
+                root,
+                &filing(root, Some(work_folder().id())),
+            ),
             refuse_folder(
                 &branches,
                 Some(&filed_subtree),
                 &filed_subtree,
-                &[TreeWrite::Folder(None)],
+                &filing(subtree, None),
             ),
         ];
-        let refused = refuse_folder(&branches, Some(subtree), subtree, &filing);
+        let refused = refuse_folder(
+            &branches,
+            Some(subtree),
+            subtree,
+            &filing(subtree, Some(work_folder().id())),
+        );
 
         assert_eq!(admitted, [Ok(()), Ok(())]);
         assert_eq!(
@@ -371,7 +531,7 @@ mod tests {
                 tree.clone().with_present(present)
             })
             .collect();
-        let branches = Branches::new(&after);
+        let branches = Branches::new(after.iter().collect());
 
         let learn_rust = Roadmap::new(
             moved_in,
@@ -418,9 +578,10 @@ mod tests {
             Origin::Replica,
             Some(&stored[3]),
             &after[3],
-            &[TreeWrite::Death],
+            &Write::new(after[3].clone(), &[TreeRegister::Life]),
         );
-        let consequences = RoadmapDeath::new(&branches, &roadmaps).end(&stored, &Coach::default());
+        let consequences =
+            RoadmapDeath::new(&branches, roadmaps.iter().collect()).end(&stored, &Coach::default());
 
         let account = Account::new(AccountId::new("Ann"), after, roadmaps)
             .unwrap()

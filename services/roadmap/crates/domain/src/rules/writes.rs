@@ -4,7 +4,8 @@ use crate::coach::CoachMessage;
 use crate::errors::{Refusal, RootWrite};
 use crate::ids::{AccountId, StepId, TreeId};
 use crate::intent::{
-    MessageRegister, MetaRegister, Origin, OverlayRecord, RoadmapWrites, TreeWrite, WrittenLife,
+    MessageRegister, MetaRegister, Origin, OverlayRecord, RoadmapWrites, TreeRegister, Write,
+    WrittenLife,
 };
 use crate::records::{Life, Meta, Tree};
 use crate::roadmap::Roadmap;
@@ -14,75 +15,53 @@ pub fn refuse_deletion(
     origin: Origin,
     stored: Option<&Tree>,
     after: &Tree,
-    written: &[TreeWrite],
+    written: &Write<Tree>,
 ) -> Result<(), Refusal> {
-    let Some(place) = stored.unwrap_or(after).parent() else {
-        return Ok(());
-    };
-
     let died = stored.is_some_and(Tree::present) && !after.present();
-    if origin == Origin::Server || !died || !written.contains(&TreeWrite::Death) {
+    if origin == Origin::Server || !died || written.life() != Some(WrittenLife::Dead) {
         return Ok(());
     }
 
-    Err(Refusal::NotARoot {
-        tree: after.id(),
-        place: place.clone(),
-        root: branches.root(place.tree()),
-        write: RootWrite::Deletion,
-    })
+    branches.refuse_subtree(stored.unwrap_or(after), RootWrite::Deletion)
 }
 
 pub fn refuse_folder(
     branches: &Branches,
     stored: Option<&Tree>,
     after: &Tree,
-    written: &[TreeWrite],
+    written: &Write<Tree>,
 ) -> Result<(), Refusal> {
-    let Some(place) = stored.unwrap_or(after).parent() else {
-        return Ok(());
-    };
-
-    if !written.iter().copied().any(TreeWrite::files) {
+    let files = written.writes(TreeRegister::Folder) && written.record().folder().is_some();
+    if !files {
         return Ok(());
     }
 
-    Err(Refusal::NotARoot {
-        tree: after.id(),
-        place: place.clone(),
-        root: branches.root(place.tree()),
-        write: RootWrite::Folder,
-    })
+    branches.refuse_subtree(stored.unwrap_or(after), RootWrite::Folder)
 }
 
 pub fn refuse_visibility(
     branches: &Branches,
     tree: TreeId,
-    written: &[MetaRegister],
+    written: &Write<Meta>,
 ) -> Result<(), Refusal> {
-    if !written.contains(&MetaRegister::Visibility) {
+    if !written.writes(MetaRegister::Visibility) {
         return Ok(());
     }
 
-    let Some(place) = branches.tree(tree).and_then(Tree::parent) else {
+    let Some(tree) = branches.tree(tree) else {
         return Ok(());
     };
 
-    Err(Refusal::NotARoot {
-        tree,
-        place: place.clone(),
-        root: branches.root(place.tree()),
-        write: RootWrite::Visibility,
-    })
+    branches.refuse_subtree(tree, RootWrite::Visibility)
 }
 
 pub fn own_guide(
     tree: TreeId,
     stored: Option<&Meta>,
     after: &Meta,
-    written: &[MetaRegister],
+    written: &Write<Meta>,
 ) -> Changes {
-    let said_inherited = written.contains(&MetaRegister::GuideInherited);
+    let said_inherited = written.writes(MetaRegister::GuideInherited);
     if !after.guide_inherited() || said_inherited || !after.guide_written_since(stored) {
         return Changes::default();
     }
@@ -185,7 +164,7 @@ pub fn refuse_final_turn(
 mod tests {
     use crate::coach::MessageState;
     use crate::ids::{FracKey, KindId, MessageId, ThreadId};
-    use crate::intent::{KindRegister, StepRegister, Write};
+    use crate::intent::{KindRegister, StepRegister};
     use crate::records::{Kind, Parent, Pointer, Step};
     use crate::time::{RecordStamp, Stamp};
 
@@ -206,10 +185,13 @@ mod tests {
     #[test]
     fn only_a_root_is_deleted_by_a_person_and_a_subtree_already_dead_is_admitted() {
         let trees = trees();
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
         let root = &trees[0];
         let subtree = &trees[2];
         let dead = subtree.clone().with_present(false);
+        let death =
+            |tree: &Tree| Write::new(tree.clone().with_present(false), &[TreeRegister::Life]);
+        let parent_only = Write::new(dead.clone(), &[TreeRegister::Parent]);
 
         let admitted = [
             refuse_deletion(
@@ -217,30 +199,36 @@ mod tests {
                 Origin::Replica,
                 Some(root),
                 &root.clone().with_present(false),
-                &[TreeWrite::Death],
+                &death(root),
             ),
             refuse_deletion(
                 &branches,
                 Origin::Server,
                 Some(subtree),
                 &dead,
-                &[TreeWrite::Death],
+                &death(subtree),
             ),
             refuse_deletion(
                 &branches,
                 Origin::Replica,
                 Some(&dead),
                 &dead,
-                &[TreeWrite::Death],
+                &death(&dead),
             ),
-            refuse_deletion(&branches, Origin::Replica, Some(subtree), &dead, &[]),
+            refuse_deletion(
+                &branches,
+                Origin::Replica,
+                Some(subtree),
+                &dead,
+                &parent_only,
+            ),
         ];
         let refused = refuse_deletion(
             &branches,
             Origin::Replica,
             Some(subtree),
             &dead,
-            &[TreeWrite::Death],
+            &death(subtree),
         );
 
         assert_eq!(admitted, [Ok(()), Ok(()), Ok(()), Ok(())]);
@@ -256,15 +244,17 @@ mod tests {
     #[test]
     fn only_a_root_has_a_visibility() {
         let trees = trees();
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
+        let written =
+            |register: MetaRegister| Write::new(Meta::new("Original".to_owned()), &[register]);
 
         let admitted = [
-            refuse_visibility(&branches, root, &[MetaRegister::Visibility]),
-            refuse_visibility(&branches, subtree, &[MetaRegister::Title]),
+            refuse_visibility(&branches, root, &written(MetaRegister::Visibility)),
+            refuse_visibility(&branches, subtree, &written(MetaRegister::Title)),
         ];
-        let refused = refuse_visibility(&branches, subtree, &[MetaRegister::Visibility]);
+        let refused = refuse_visibility(&branches, subtree, &written(MetaRegister::Visibility));
 
         assert_eq!(admitted, [Ok(()), Ok(())]);
         assert_eq!(
@@ -277,24 +267,28 @@ mod tests {
     fn the_owners_guide_replaces_an_inherited_one_unless_the_intent_says_it_is_inherited() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let inherited = Meta::new("Original".to_owned())
-            .with_guide("The source's guide.".to_owned(), true)
-            .with_guide_set_at(Stamp::new(1000, 0, "r_aaaaaaaaaaaa"));
+            .with_guide("The source's guide.".to_owned())
+            .with_guide_inherited(true)
+            .with_guide_set_at(Some(Stamp::new(1000, 0, "r_aaaaaaaaaaaa")));
         let rewritten = inherited
             .clone()
-            .with_guide("My own guide.".to_owned(), true)
-            .with_guide_set_at(Stamp::new(2000, 0, "r_aaaaaaaaaaaa"));
+            .with_guide("My own guide.".to_owned())
+            .with_guide_set_at(Some(Stamp::new(2000, 0, "r_aaaaaaaaaaaa")));
         let retitled = Meta::new("Renamed".to_owned())
-            .with_guide("The source's guide.".to_owned(), true)
-            .with_guide_set_at(Stamp::new(1000, 0, "r_aaaaaaaaaaaa"));
+            .with_guide("The source's guide.".to_owned())
+            .with_guide_inherited(true)
+            .with_guide_set_at(Some(Stamp::new(1000, 0, "r_aaaaaaaaaaaa")));
 
-        let owned = own_guide(tree, Some(&inherited), &rewritten, &[MetaRegister::Guide]);
-        let said_inherited = own_guide(
-            tree,
-            Some(&inherited),
-            &rewritten,
+        let guide_written = Write::new(rewritten.clone(), &[MetaRegister::Guide]);
+        let said_inherited_written = Write::new(
+            rewritten.clone(),
             &[MetaRegister::Guide, MetaRegister::GuideInherited],
         );
-        let untouched = own_guide(tree, Some(&inherited), &retitled, &[MetaRegister::Title]);
+        let title_written = Write::new(retitled.clone(), &[MetaRegister::Title]);
+
+        let owned = own_guide(tree, Some(&inherited), &rewritten, &guide_written);
+        let said_inherited = own_guide(tree, Some(&inherited), &rewritten, &said_inherited_written);
+        let untouched = own_guide(tree, Some(&inherited), &retitled, &title_written);
 
         assert_eq!(owned.changes(), [Change::GuideOwned { tree }]);
         assert_eq!(said_inherited, Changes::default());

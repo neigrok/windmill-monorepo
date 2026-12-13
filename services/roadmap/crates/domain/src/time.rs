@@ -59,7 +59,7 @@ impl EpochMillis {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DatedStamp {
     stamp: Stamp,
     at: Option<EpochMillis>,

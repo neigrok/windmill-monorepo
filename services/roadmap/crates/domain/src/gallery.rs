@@ -423,7 +423,7 @@ mod tests {
         let meta = Meta::new("Big plan".to_owned())
             .with_visibility(Visibility::Public)
             .with_reach(Visibility::Public)
-            .with_forked_from(source);
+            .with_forked_from(Some(source));
         let steps = vec![
             step("Alpha", Hue::Sky),
             step("Bravo", Hue::Sky).with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
@@ -584,7 +584,7 @@ mod tests {
     fn a_fork_comes_with_its_meta_and_goes_with_its_tree_record() {
         let fork = id(2);
         let source = id(1);
-        let forked = Meta::new("Fork of big plan".to_owned()).with_forked_from(source);
+        let forked = Meta::new("Fork of big plan".to_owned()).with_forked_from(Some(source));
         let alive = Tree::new(fork, None);
         let dead = alive.clone().with_present(false);
 

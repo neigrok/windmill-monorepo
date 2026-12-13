@@ -107,11 +107,11 @@ mod tests {
         let folder = FolderId::new("f_0000000000000001").unwrap();
         let owning = StepId::new("Big task").unwrap();
         let trees = vec![
-            Tree::new(root, None).with_folder(folder),
+            Tree::new(root, None).with_folder(Some(folder)),
             Tree::new(subtree, Some(Parent::new(root, owning.clone()))),
         ];
         let guided = |title: &str, guide: &str| {
-            Some(Meta::new(title.to_owned()).with_guide(guide.to_owned(), false))
+            Some(Meta::new(title.to_owned()).with_guide(guide.to_owned()))
         };
         let roadmaps = vec![
             Roadmap::new(
@@ -141,7 +141,7 @@ mod tests {
         ];
         let work = Folder::new(
             folder,
-            Stamp::new(1000, 0, "r_aaaaaaaaaaaa"),
+            RecordStamp::Minted(Stamp::new(1000, 0, "r_aaaaaaaaaaaa")),
             FolderName::new("Work"),
         )
         .with_guide("Weekdays only.".to_owned());

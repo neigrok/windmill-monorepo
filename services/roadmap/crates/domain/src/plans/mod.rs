@@ -1,11 +1,17 @@
 pub mod add_kind;
 pub mod change_edges;
 pub mod create_node;
+pub mod create_subtree;
+pub mod create_tree;
 pub mod delete_node;
+pub mod delete_tree;
+pub mod fork;
 pub mod import_subgraph;
 pub mod marks;
 pub mod planned;
 pub mod pointers;
 pub mod remove_kind;
+pub mod update_folders;
 pub mod update_kind;
 pub mod update_nodes;
+pub mod update_tree;

@@ -87,6 +87,19 @@ impl Roadmap {
         })
     }
 
+    pub fn empty(tree: TreeId) -> Roadmap {
+        Roadmap {
+            tree,
+            meta: None,
+            steps: Vec::new(),
+            step_positions: BTreeMap::new(),
+            edges: Vec::new(),
+            kinds: Vec::new(),
+            marks: BTreeMap::new(),
+            pointers: BTreeMap::new(),
+        }
+    }
+
     pub fn with_changes(self, changes: &Changes) -> Roadmap {
         let tree = self.tree;
         let mut meta = self.meta;
@@ -158,6 +171,7 @@ impl Roadmap {
             return self;
         }
 
+        let mut meta = self.meta;
         let mut steps = self.steps;
         let mut edges = self.edges;
         let mut kinds = self.kinds;
@@ -165,6 +179,10 @@ impl Roadmap {
         let mut pointers = self.pointers;
 
         if let Some(written) = roadmap_writes {
+            if let Some(write) = written.meta() {
+                meta = Some(write.onto(meta.as_ref()));
+            }
+
             for write in written.steps().writes() {
                 match self.step_positions.get(write.record().id()).copied() {
                     Some(position) => steps[position] = write.onto(Some(&steps[position])),
@@ -214,6 +232,7 @@ impl Roadmap {
             .collect();
 
         Roadmap {
+            meta,
             steps,
             step_positions,
             edges,
@@ -373,7 +392,9 @@ mod tests {
         let step = |id: &str| StepId::new(id).unwrap();
         let build = KindId::new("build").unwrap();
         let roadmap = |tree: TreeId| {
-            let meta = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned(), true);
+            let meta = Meta::new("Original".to_owned())
+                .with_guide("Slowly.".to_owned())
+                .with_guide_inherited(true);
             let steps = vec![
                 Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
                     .with_present(false),
@@ -467,6 +488,7 @@ mod tests {
             Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();
 
         let ids: Vec<&str> = roadmap.steps().iter().map(|step| step.id().as_str()).collect();
+
         assert_eq!(
             ids,
             [

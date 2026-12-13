@@ -1,39 +1,63 @@
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::errors::{Refusal, RootWrite};
 use crate::ids::TreeId;
+use crate::intent::RecordWrites;
 use crate::records::{Life, Parent, Tree};
 
-pub struct Branches<'a> {
-    trees: BTreeMap<TreeId, &'a Tree>,
+#[derive(Debug, PartialEq, Eq)]
+pub struct Branches {
+    trees: BTreeMap<TreeId, Tree>,
     alive_children: BTreeMap<TreeId, Vec<TreeId>>,
-    alive_owned: BTreeMap<&'a Parent, Vec<TreeId>>,
+    alive_owned: BTreeMap<Parent, Vec<TreeId>>,
 }
 
-impl<'a> Branches<'a> {
+impl Branches {
     pub const MAX_DEPTH: usize = 8;
 
-    pub fn new(trees: &'a [Tree]) -> Branches<'a> {
-        let trees_by_id: BTreeMap<TreeId, &'a Tree> =
-            trees.iter().map(|tree| (tree.id(), tree)).collect();
+    pub fn new(trees: Vec<&Tree>) -> Branches {
+        let trees_by_id = trees.into_iter().map(|tree| (tree.id(), tree.clone())).collect();
 
+        Branches::indexed(trees_by_id)
+    }
+
+    pub fn with_writes(self, written: &RecordWrites<Tree>) -> Branches {
+        if written.is_empty() {
+            return self;
+        }
+
+        let mut trees = self.trees;
+        for write in written.writes() {
+            let landed = write.onto(trees.get(&write.record().id()));
+            trees.insert(landed.id(), landed);
+        }
+
+        Branches::indexed(trees)
+    }
+
+    fn indexed(trees: BTreeMap<TreeId, Tree>) -> Branches {
         let mut alive_children: BTreeMap<TreeId, Vec<TreeId>> = BTreeMap::new();
-        let mut alive_owned: BTreeMap<&'a Parent, Vec<TreeId>> = BTreeMap::new();
-        for &tree in trees_by_id.values().filter(|tree| tree.present()) {
+        let mut alive_owned: BTreeMap<Parent, Vec<TreeId>> = BTreeMap::new();
+        for tree in trees.values().filter(|tree| tree.present()) {
             if let Some(place) = tree.parent() {
                 alive_children.entry(place.tree()).or_default().push(tree.id());
-                alive_owned.entry(place).or_default().push(tree.id());
+                alive_owned.entry(place.clone()).or_default().push(tree.id());
             }
         }
 
         Branches {
-            trees: trees_by_id,
+            trees,
             alive_children,
             alive_owned,
         }
     }
 
-    pub fn tree(&self, id: TreeId) -> Option<&'a Tree> {
-        self.trees.get(&id).copied()
+    pub fn trees(&self) -> Vec<&Tree> {
+        self.trees.values().collect()
+    }
+
+    pub fn tree(&self, id: TreeId) -> Option<&Tree> {
+        self.trees.get(&id)
     }
 
     pub fn owned_by(&self, place: &Parent) -> Vec<TreeId> {
@@ -76,6 +100,19 @@ impl<'a> Branches<'a> {
         }
 
         depth
+    }
+
+    pub fn refuse_subtree(&self, tree: &Tree, write: RootWrite) -> Result<(), Refusal> {
+        let Some(place) = tree.parent() else {
+            return Ok(());
+        };
+
+        Err(Refusal::NotARoot {
+            tree: tree.id(),
+            place: place.clone(),
+            root: self.root(place.tree()),
+            write,
+        })
     }
 
     pub fn root(&self, tree: TreeId) -> TreeId {

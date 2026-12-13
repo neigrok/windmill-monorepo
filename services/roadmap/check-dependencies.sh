@@ -41,7 +41,7 @@ copy -> sync_core
 copy -> sync_postgres'
 
 # Crates domain may depend on outside its tests, one per line. Each addition is a reviewed decision.
-DOMAIN_ALLOWED_CRATES=''
+DOMAIN_ALLOWED_CRATES='sha2'
 
 # Run from the workspace so rustup picks the pinned toolchain and cargo finds the manifest.
 cd "$(dirname "${BASH_SOURCE[0]}")"

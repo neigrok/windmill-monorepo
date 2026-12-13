@@ -4,8 +4,8 @@ use std::ops::RangeInclusive;
 
 use crate::coach::MessageState;
 use crate::ids::{
-    AccountId, FolderId, GestureId, KindId, MessageId, ProposalId, StepId, ThreadId, TreeId,
-    WriteFateId,
+    AccountId, FolderId, GestureId, KindId, MessageId, ProposalId, RequestId, StepId, ThreadId,
+    TreeId, WriteFateId,
 };
 use crate::intent::{MessageRegister, OverlayRecord};
 use crate::plans::planned::Grant;
@@ -46,6 +46,14 @@ pub enum IdError {
     WriteFate {
         value: String,
         length: RangeInclusive<usize>,
+    },
+    RequestEmpty,
+    RequestLength {
+        value: String,
+        chars: usize,
+    },
+    RequestPartMark {
+        value: String,
     },
 }
 
@@ -101,6 +109,21 @@ impl fmt::Display for IdError {
                 "a write fate id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
                 length.start(),
                 length.end()
+            ),
+            IdError::RequestEmpty => write!(
+                formatter,
+                "argument \"requestId\" must be a non-empty string, got \"\""
+            ),
+            IdError::RequestLength { chars, .. } => write!(
+                formatter,
+                "requestId is {chars} characters, {} over the {} cap",
+                chars - RequestId::MAX_CHARS,
+                RequestId::MAX_CHARS
+            ),
+            IdError::RequestPartMark { .. } => write!(
+                formatter,
+                "requestId must not contain \"{}\" — send any other id of your choosing",
+                RequestId::PART_MARK
             ),
         }
     }
@@ -281,6 +304,7 @@ pub enum RootWrite {
     Deletion,
     Folder,
     Visibility,
+    Fork,
 }
 
 impl RootWrite {
@@ -289,6 +313,7 @@ impl RootWrite {
             RootWrite::Deletion => "is deleted by a person",
             RootWrite::Folder => "takes a folder",
             RootWrite::Visibility => "has a visibility",
+            RootWrite::Fork => "is forked",
         }
     }
 }
@@ -518,12 +543,14 @@ impl Error for Refusal {}
 pub enum TextError {
     Nul,
     TooLong { chars: usize, max_chars: usize },
+    Blank,
 }
 
 impl fmt::Display for TextError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TextError::Nul => write!(formatter, "holds a NUL character"),
+            TextError::Blank => write!(formatter, "holds nothing but white space"),
             TextError::TooLong { chars, max_chars } => write!(
                 formatter,
                 "is {chars} characters, {} over the {max_chars} cap",
@@ -597,6 +624,8 @@ pub enum RowList {
     Marks,
     Tombstones,
     Branches,
+    Kinds,
+    FolderRows,
 }
 
 impl RowList {
@@ -609,6 +638,8 @@ impl RowList {
             RowList::Marks => "marks",
             RowList::Tombstones => "tombstones",
             RowList::Branches => "branches",
+            RowList::Kinds => "kinds",
+            RowList::FolderRows => "folder rows",
         }
     }
 }
@@ -764,6 +795,34 @@ pub enum PlanError {
     },
     NothingToSet {
         kind: KindId,
+    },
+    TreeIdTaken {
+        tree: TreeId,
+    },
+    TreeEditEmpty,
+    BlankTitle,
+    NoSuchFolder {
+        folder: FolderId,
+    },
+    FolderIdTaken {
+        folder: FolderId,
+    },
+    FolderNameTaken {
+        name: String,
+        holder: FolderId,
+        holder_name: String,
+    },
+    FolderCapacity {
+        after: usize,
+        max: usize,
+    },
+    FolderRowSetsNothing {
+        row: usize,
+        folder: FolderId,
+    },
+    NotInFolder {
+        tree: TreeId,
+        folder: FolderId,
     },
 }
 
@@ -949,6 +1008,52 @@ impl fmt::Display for PlanError {
                     kind.as_str()
                 )
             }
+            PlanError::TreeIdTaken { tree } => {
+                write!(
+                    formatter,
+                    "the account holds the tree {} already",
+                    tree.text()
+                )
+            }
+            PlanError::TreeEditEmpty => write!(
+                formatter,
+                "the tree edit sets none of the title, the guide and the folder"
+            ),
+            PlanError::BlankTitle => write!(formatter, "the title holds nothing but white space"),
+            PlanError::NoSuchFolder { folder } => {
+                write!(formatter, "the account holds no folder {}", folder.text())
+            }
+            PlanError::FolderIdTaken { folder } => {
+                write!(
+                    formatter,
+                    "the account holds the folder {} already",
+                    folder.text()
+                )
+            }
+            PlanError::FolderNameTaken {
+                name,
+                holder,
+                holder_name,
+            } => write!(
+                formatter,
+                "{name:?} collides with the folder {} named {holder_name:?}",
+                holder.text()
+            ),
+            PlanError::FolderCapacity { after, max } => write!(
+                formatter,
+                "the account would hold {after} folders, and holds at most {max}"
+            ),
+            PlanError::FolderRowSetsNothing { row, folder } => write!(
+                formatter,
+                "row {row} sets nothing on the folder {}",
+                folder.text()
+            ),
+            PlanError::NotInFolder { tree, folder } => write!(
+                formatter,
+                "{} is no roadmap of the folder {}",
+                tree.text(),
+                folder.text()
+            ),
         }
     }
 }

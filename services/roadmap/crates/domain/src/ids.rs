@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use sha2::{Digest as _, Sha256};
+
 use crate::errors::IdError;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -38,6 +40,10 @@ impl TreeId {
         })
     }
 
+    pub fn derived(digits: u64) -> TreeId {
+        TreeId(HexDigits(digits))
+    }
+
     pub fn text(self) -> String {
         self.0.text(TreeId::PREFIX)
     }
@@ -57,8 +63,109 @@ impl FolderId {
         })
     }
 
+    pub fn derived(digits: u64) -> FolderId {
+        FolderId(HexDigits(digits))
+    }
+
     pub fn text(self) -> String {
         self.0.text(FolderId::PREFIX)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestId(Box<str>);
+
+impl RequestId {
+    pub const MAX_CHARS: usize = 128;
+    pub const PART_MARK: char = '#';
+
+    pub fn new(value: &str) -> Result<RequestId, IdError> {
+        if value.is_empty() {
+            return Err(IdError::RequestEmpty);
+        }
+
+        let chars = value.chars().count();
+        if chars > RequestId::MAX_CHARS {
+            return Err(IdError::RequestLength {
+                value: value.to_owned(),
+                chars,
+            });
+        }
+
+        if value.contains(RequestId::PART_MARK) {
+            return Err(IdError::RequestPartMark {
+                value: value.to_owned(),
+            });
+        }
+
+        Ok(RequestId(value.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Entropy([u8; 16]);
+
+impl Entropy {
+    pub fn new(bytes: [u8; 16]) -> Entropy {
+        Entropy(bytes)
+    }
+
+    pub fn hex(&self) -> String {
+        self.0.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum IdSeed {
+    Request {
+        caller: AccountId,
+        request: RequestId,
+    },
+    Entropy(Entropy),
+}
+
+impl IdSeed {
+    pub fn new(caller: &AccountId, request: Option<&RequestId>, entropy: Entropy) -> IdSeed {
+        let Some(request) = request else {
+            return IdSeed::Entropy(entropy);
+        };
+
+        IdSeed::Request {
+            caller: caller.clone(),
+            request: request.clone(),
+        }
+    }
+
+    pub fn tree(&self) -> TreeId {
+        TreeId::derived(self.digits(None))
+    }
+
+    pub fn copy(&self, source: TreeId) -> TreeId {
+        TreeId::derived(self.digits(Some(&source.text())))
+    }
+
+    pub fn folder(&self, row: usize) -> FolderId {
+        FolderId::derived(self.digits(Some(&row.to_string())))
+    }
+
+    fn digits(&self, part: Option<&str>) -> u64 {
+        let seed = match self {
+            IdSeed::Request { caller, request } => {
+                format!("{}\n{}", caller.as_str(), request.as_str())
+            }
+            IdSeed::Entropy(entropy) => entropy.hex(),
+        };
+        let message = match part {
+            Some(part) => format!("{seed}\n{part}"),
+            None => seed,
+        };
+
+        let hash = Sha256::digest(message.as_bytes());
+        hash.iter().take(8).fold(0, |digits, &byte| digits << 8 | u64::from(byte))
     }
 }
 
@@ -417,6 +524,58 @@ mod tests {
     }
 
     #[test]
+    fn a_request_names_the_ids_it_mints_and_entropy_mints_them_from_its_bytes() {
+        let caller = AccountId::new("John Doe");
+        let request = RequestId::new("req-1").unwrap();
+        let entropy = Entropy::new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        let source = TreeId::new("t_0000000000000001").unwrap();
+        let requested = IdSeed::new(&caller, Some(&request), entropy);
+        let random = IdSeed::new(&caller, None, entropy);
+
+        let minted = [
+            requested.tree().text(),
+            requested.copy(source).text(),
+            random.tree().text(),
+            random.copy(source).text(),
+        ];
+        let folders = [requested.folder(0), requested.folder(1)].map(FolderId::text);
+
+        assert_eq!(
+            minted,
+            [
+                "t_70d118f439e6708f",
+                "t_94ab180749bd289a",
+                "t_d65df89f702eec58",
+                "t_09d5b92bfcb3a117"
+            ]
+        );
+        assert_eq!(folders, ["f_ec71b73708aec3bb", "f_d22d9f390ee6beca"]);
+    }
+
+    #[test]
+    fn a_request_id_holds_1_to_128_characters_and_never_names_a_part() {
+        let too_long = "é".repeat(129);
+        let refused = ["", too_long.as_str(), "req#1"]
+            .map(|value| RequestId::new(value).map_err(|error| error.to_string()));
+
+        assert_eq!(
+            RequestId::new(&"é".repeat(128)).map(|id| id.as_str().chars().count()),
+            Ok(128)
+        );
+        assert_eq!(
+            refused,
+            [
+                Err(r#"argument "requestId" must be a non-empty string, got """#.to_owned()),
+                Err("requestId is 129 characters, 1 over the 128 cap".to_owned()),
+                Err(
+                    r##"requestId must not contain "#" — send any other id of your choosing"##
+                        .to_owned()
+                ),
+            ]
+        );
+    }
+
+    #[test]
     fn step_id_counts_characters_not_bytes() {
         let longest = "é".repeat(128);
         let too_long = "é".repeat(129);
@@ -450,6 +609,7 @@ mod tests {
         ids.sort();
 
         let id_texts: Vec<String> = ids.into_iter().map(TreeId::text).collect();
+
         assert_eq!(
             texts,
             [

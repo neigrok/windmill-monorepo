@@ -7,12 +7,12 @@ use crate::records::{Life, Meta, Parent, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 
 pub struct Reach<'a> {
-    branches: &'a Branches<'a>,
+    branches: &'a Branches,
     roadmaps: BTreeMap<TreeId, &'a Roadmap>,
 }
 
 impl<'a> Reach<'a> {
-    pub fn new(branches: &'a Branches<'a>, roadmaps: &'a [Roadmap]) -> Reach<'a> {
+    pub fn new(branches: &'a Branches, roadmaps: &'a [Roadmap]) -> Reach<'a> {
         Reach {
             branches,
             roadmaps: roadmaps.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
@@ -132,13 +132,13 @@ mod tests {
         let hidden = TreeId::new("t_0000000000000003").unwrap();
         let below = TreeId::new("t_0000000000000004").unwrap();
         let place = |tree: TreeId, step: &str| Some(Parent::new(tree, StepId::new(step).unwrap()));
-        let trees = vec![
+        let trees = [
             Tree::new(root, None),
             Tree::new(standing, place(root, "Big task")),
             Tree::new(hidden, place(root, "Gone task")),
             Tree::new(below, place(standing, "Small task")),
         ];
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
 
         let roadmaps = |root_meta: Meta| {
             vec![
@@ -177,7 +177,7 @@ mod tests {
         let root = TreeId::new("t_0000000000000005").unwrap();
         let middle = TreeId::new("t_0000000000000009").unwrap();
         let deepest = TreeId::new("t_0000000000000002").unwrap();
-        let trees = vec![
+        let trees = [
             Tree::new(root, None),
             Tree::new(
                 middle,
@@ -188,7 +188,7 @@ mod tests {
                 Some(Parent::new(middle, StepId::new("Small task").unwrap())),
             ),
         ];
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
 
         let roadmaps = |root_meta: Meta| {
             vec![
@@ -226,7 +226,7 @@ mod tests {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let below = TreeId::new("t_0000000000000003").unwrap();
-        let trees = vec![
+        let trees = [
             Tree::new(root, None),
             Tree::new(
                 subtree,
@@ -237,7 +237,7 @@ mod tests {
                 Some(Parent::new(subtree, StepId::new("Small task").unwrap())),
             ),
         ];
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
 
         let roadmaps = |owning_step_present: bool, branch_reach: Visibility| {
             let public = Meta::new("Original".to_owned())
@@ -292,11 +292,11 @@ mod tests {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let big_task = StepId::new("Big task").unwrap();
-        let trees = vec![
+        let trees = [
             Tree::new(root, None),
             Tree::new(subtree, Some(Parent::new(root, big_task.clone()))),
         ];
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
 
         let roadmaps = || {
             let public = Meta::new("Original".to_owned())
@@ -431,7 +431,7 @@ mod tests {
                     Tree::new(id, place)
                 })
                 .collect();
-            let branches = Branches::new(&trees);
+            let branches = Branches::new(trees.iter().collect());
 
             let roadmaps = |public: &[bool], steps: &[[bool; 3]]| -> Vec<Roadmap> {
                 ids.iter()
