@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use sync_core::errors::{JsonError, RegistryError};
+use sync_core::errors::{JoinError, JsonError, RecordError, RegistryError};
 
 use crate::names::{CorpusPath, EntryName};
 
@@ -53,6 +53,21 @@ pub enum CorpusError {
         path: CorpusPath,
         vector: EntryName,
         error: RegistryError,
+    },
+    RefusedRecord {
+        path: CorpusPath,
+        vector: EntryName,
+        error: RecordError,
+    },
+    RefusedJoin {
+        path: CorpusPath,
+        vector: EntryName,
+        error: JoinError,
+    },
+    AnswerNotJson {
+        path: CorpusPath,
+        vector: EntryName,
+        error: JsonError,
     },
     ProbeNotJson {
         path: PathBuf,
@@ -131,6 +146,42 @@ impl fmt::Display for CorpusError {
                 write!(
                     formatter,
                     "{}: vector {:?}: its registry is refused: {error}",
+                    path.as_str(),
+                    vector.as_str()
+                )
+            }
+            Self::RefusedRecord {
+                path,
+                vector,
+                error,
+            } => {
+                write!(
+                    formatter,
+                    "{}: vector {:?}: its record is refused: {error}",
+                    path.as_str(),
+                    vector.as_str()
+                )
+            }
+            Self::RefusedJoin {
+                path,
+                vector,
+                error,
+            } => {
+                write!(
+                    formatter,
+                    "{}: vector {:?}: its join is refused: {error}",
+                    path.as_str(),
+                    vector.as_str()
+                )
+            }
+            Self::AnswerNotJson {
+                path,
+                vector,
+                error,
+            } => {
+                write!(
+                    formatter,
+                    "{}: vector {:?}: the answer it encodes reads back as no JSON: {error}",
                     path.as_str(),
                     vector.as_str()
                 )

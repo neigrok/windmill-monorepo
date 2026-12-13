@@ -18,7 +18,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
-  - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`.
+  - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
+    `Canonical::new`, `Canonical::parse` and a top-level `ObjectWriter`'s `finish` make one. The writer
+    takes typed values only (`json`, `canonical`, `count`, `str`, `bool`, `stamp`, and nested `object`
+    and `array` writers), and a nested container closes when its opener writes again or finishes.
     `Canonical::compare_record_ids` is the bytewise order records take by their ids.
   - `limits`: every constant `constants.json` holds, with durations as `std::time::Duration`, sizes as
     `ByteCount` and counts as `usize`, and the library's own bounds. A duration drops the corpus
@@ -56,9 +59,52 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `composition`: `Composition::load` reads a `composition.json` and the registries it lists, checks
     them as the reference's `composition.js` does, and loads them joined under the composition's name.
     It reads no file past `Composition::MAX_FILE_BYTES`.
+  - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0, and
+    `Serial`, a serial field's value, a safe integer from 1. `clock` holds `EpochMs`, a row's `rc` and
+    `ru`.
+  - `record`: engine.md §3's `Record` of one declaration: what joins (`Lattices`, built for one
+    `Arc<TypeDecl>`: its life, its `Born` and its registers), its texts and its serial values, each in
+    a sorted vector (`Fields`) keyed by the declaration's own fields. A record carries its declaration,
+    so nothing pairs a record with a registry again: `Lattices::with_register` refuses a field of
+    another type or another registry's load, and a lookup by a foreign field finds nothing.
+    `Record::decode` reads a row's JSON against its declaration through `ObjectMembers`, which refuses
+    any member the shape does not name, and refuses what the field's kind refuses (a register that is
+    not `[value, stamp]`, a ranked value without a rank, a field in the wrong part, a life on a
+    lifeless type, a born on an unborn one, an empty part); the domain is admission's. Fields the type
+    does not declare are kept as received. `Record::encode()` writes the record's parts, each a sorted
+    list of `PartMember`s, straight into one `String`, so a record re-encodes to the bytes it was read
+    from. `LifeState::new` is the one alive rule: a record without a life is alive.
+  - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
+    reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields.
+  - `row`: §9.1's `Row`, a record in its place (`id`, `seq`, `rc`, `ru`). `Row::decode` is the one
+    place a registry meets a row, to find its declaration by `t`. Its `PageForm` is what a page
+    carries, `Full` for an alive row and `Thin` for a dead one, and only a `Full` form has a hash.
+    `Row::body` is the full form a dead row of a revivable type keeps, and none otherwise.
+  - `join`: §3.2. Each lattice (`LwwLattice`, `FwwLattice`, `RankedLattice`, `LifeLattice`,
+    `BornLattice`) is a total order whose maximum is its join, with absence as bottom;
+    `RegisterLattice::new` chooses a field's by its kind. `Joined::new(before, delta)` is `joinRecord`:
+    it refuses a delta whose declaration is not the record's own (`Arc::ptr_eq`), naming both types,
+    or naming the one type when two registry loads declared it, walks the delta's registers and holds
+    only the parts of the delta that win and change the record, so a delta that loses or ties
+    allocates nothing but the walk of two different container values at a stamp tie. `after()` builds
+    the joined record. `Canonical::compare` orders two values by their canonical bytes without
+    writing either, walking containers in step on an explicit stack. `Canonical::write` and `Json`'s
+    derived clone, equality and drop recurse on depth, which `JSON_MAX_DEPTH` bounds: a join of
+    values that deep runs on a 2 MiB thread, as a test pins.
+  - `text`: §6.11. `tokens` (ECMAScript `\s` runs), `script` (the least shortest edit script, traced
+    on demand, and each side's hunks, built as the trace goes and made nowhere else; `ScriptWork`
+    admits a script within `MERGE_WORK_CELLS` before any work, so no script is computed past it),
+    `diff3` (regions, and `Diff3::WholeConflict` past the bound; a conflict trims ECMAScript
+    whitespace, not Rust's) and `merge` (`MergedText`: the base, the merge and the merged flag,
+    tokenizing head and mine once; the cap and the store are admission's).
+  - `digest`: §6.12. `RowHash` is the SHA-256 of a page form; `Digest` is four `u64` limbs that
+    `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters.
+  - `cursor`: §9.4's `Cursor`. `Cursor::decode` refuses a text that is not unpadded base64url of one
+    cursor or that does not re-encode to itself.
   - `errors`: every error the crate answers, one variant per decision, each worded from the values
     that decided it: `NumberError`, `LiteralError`, `JsonError` and `CanonicalError`; `StampError` and
-    `IdError`; `PatternError`, `RegistryError` and `ValueError`; and `CompositionError`. They are plain
+    `IdError`; `PatternError`, `RegistryError` and `ValueError`; `CompositionError`; `RecordError` and
+    `JoinError`; `ScriptError` and `MergeError`; `DigestError` and `CursorError`. They are plain
     data: the module imports no declaration or stamp, and a bound a refusal names travels in the
     refusal. A value an error found prints through `FoundText`: whole up to 40 bytes of JCS, past that
     by its kind.
@@ -72,7 +118,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
 
   `corpus` reads each file once into a `Document` (vectors, constants, or a `.jsonl` script).
   `names` holds `CorpusPath` and `EntryName`, the name of a file's entry: a vector, or a constant of
-  `constants.json`. `roles` reads the README's role table. `runner` holds the runners and their runs,
+  `constants.json`. `probe` loads the probe registry the identity, join and digest vectors name.
+  `roles` reads the README's role table. `runner` holds the runners and their runs,
   each of which judges its own answers. `ledger` holds the standings and reconciles them with the files
   and roles. `findings` holds `Finding`, `families` holds one runner per claimed family, and `errors`
   holds `CorpusError`.
@@ -81,21 +128,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
   answer with the file's `expect` by JCS. The test fails on a corpus file with no standing, a standing
   for a file that is gone, a file the role table gives no single role, a standing outside its file's
   role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
-  `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/` and
-  `identity/seeded.json`. Its tests also load every `composition.json` under `packages/api-contract`
+  `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
+  `identity/seeded.json`, `join/`, `digest/` and `text/`. Its tests also load every `composition.json` under `packages/api-contract`
   through the registries each lists.
 
 ## Crates
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`; joins, text, digest, rows and cursors to come |
+| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | to come |
 | `sync_postgres` | to come |
 | `sync_http` | to come |
 | `sync_memory` | to come |
 | `sync_probe` | to come |
-| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry` and `identity` runners |
+| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest` and `text` runners |
 
 ## Dependency rule
 
@@ -103,6 +150,11 @@ sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and f
 offence, on a crate outside the table, a crate of the table still listed as to come, an edge between
 the crates outside `ALLOWED_EDGES`, or a normal dependency of `sync_core` outside
 `CORE_ALLOWED_CRATES`. Dev-dependencies count for none of them.
+
+The law tests (join, digest) run a thousand deterministic cases each, through
+`TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two
+ms and two actors and leave an element absent one time in ten, so stamp ties and alive-dead meets
+are a real share of the cases.
 
 ## Checks
 

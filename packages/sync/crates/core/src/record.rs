@@ -1,0 +1,903 @@
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use crate::declarations::fields::{FieldDecl, FieldKind};
+use crate::declarations::types::TypeDecl;
+use crate::errors::{RecordError, RecordFault};
+use crate::id::FieldId;
+use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
+use crate::json::{Json, Object};
+use crate::seq::{Seq, Serial};
+use crate::stamp::Stamp;
+
+// An object's members against the names it may hold: any other name refuses it.
+pub struct ObjectMembers<'j> {
+    object: &'j Object,
+}
+
+impl<'j> ObjectMembers<'j> {
+    pub fn new(value: &'j Json, names: &[&str]) -> Result<Self, RecordError> {
+        let Some(object) = value.as_object() else {
+            return Err(RecordError::new("", RecordFault::NotAnObject(value.kind())));
+        };
+
+        let unknown = object.members().iter().find(|(name, _)| !names.contains(&&**name));
+        if let Some((name, _)) = unknown {
+            return Err(RecordError::new(
+                "",
+                RecordFault::UnknownMember(name.clone()),
+            ));
+        }
+
+        Ok(Self { object })
+    }
+
+    pub fn get(&self, name: &str) -> Option<&'j Json> {
+        self.object.get(name)
+    }
+
+    pub fn required(&self, name: &'static str) -> Result<&'j Json, RecordError> {
+        let missing = || RecordError::new("", RecordFault::MissingMember(name));
+        self.object.get(name).ok_or_else(missing)
+    }
+
+    pub fn object(&self) -> &'j Object {
+        self.object
+    }
+}
+
+// Values in a sorted vector, keyed by the ids of fields of the one declaration that holds them.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Fields<T> {
+    entries: Vec<(FieldId, T)>,
+}
+
+impl<T> Fields<T> {
+    pub fn new() -> Self {
+        Self {
+            entries: Vec::new(),
+        }
+    }
+
+    // The value of a field the declaration declares; none for a field of any other.
+    pub fn get(&self, declared: &TypeDecl, field: &FieldDecl) -> Option<&T> {
+        if !declared.declares(field) {
+            return None;
+        }
+
+        let found = self.entries.binary_search_by_key(&field.id(), |(held, _)| *held).ok()?;
+        self.entries.get(found).map(|(_, value)| value)
+    }
+
+    // The caller has checked that the declaration holding these values declares the field.
+    pub fn insert(&mut self, field: FieldId, value: T) {
+        match self.entries.binary_search_by_key(&field, |(held, _)| *held) {
+            Ok(found) => self.entries[found] = (field, value),
+            Err(at) => self.entries.insert(at, (field, value)),
+        }
+    }
+
+    // Each value with its field, in field id order.
+    pub fn iter<'f>(
+        &'f self,
+        declared: &'f TypeDecl,
+    ) -> impl Iterator<Item = (&'f FieldDecl, &'f T)> {
+        self.entries.iter().map(move |(id, value)| {
+            let Some(field) = declared.field_by_id(*id) else {
+                unreachable!("a value is held only for a field its declaration declares");
+            };
+            (field, value)
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+// The member of a row that carries a field, by the field's kind: f, x or v.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Part {
+    Registers,
+    Texts,
+    Serials,
+}
+
+impl Part {
+    pub const ALL: [Self; 3] = [Self::Registers, Self::Texts, Self::Serials];
+
+    pub fn new(kind: &FieldKind) -> Self {
+        match kind {
+            FieldKind::Lww
+            | FieldKind::Ranked(_)
+            | FieldKind::Fww
+            | FieldKind::Const
+            | FieldKind::Time => Self::Registers,
+            FieldKind::Text => Self::Texts,
+            FieldKind::Serial(_) => Self::Serials,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Registers => "f",
+            Self::Texts => "x",
+            Self::Serials => "v",
+        }
+    }
+
+    // The fields a record or a delta carries in this part, none when the part is absent.
+    pub fn members(self, record: &Object) -> Result<&[(Box<str>, Json)], RecordError> {
+        let Some(part) = record.get(self.name()) else {
+            return Ok(&[]);
+        };
+        let Some(part) = part.as_object() else {
+            return Err(RecordError::new(
+                self.name(),
+                RecordFault::NotAnObject(part.kind()),
+            ));
+        };
+
+        Ok(part.members())
+    }
+
+    // A field this part carries passes; a field of another kind is refused.
+    pub fn check(self, field: &FieldDecl) -> Result<(), RecordError> {
+        if Self::new(field.kind()) != self {
+            let fault = RecordFault::WrongPart {
+                kind: field.kind().name(),
+                part: self.name(),
+            };
+            return Err(RecordError::new("", fault));
+        }
+
+        Ok(())
+    }
+}
+
+// A lattice field's `[value, stamp]`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Register {
+    value: Json,
+    stamp: Stamp,
+}
+
+impl Register {
+    pub fn new(value: Json, stamp: Stamp) -> Self {
+        Self { value, stamp }
+    }
+
+    // The shape only: which field may hold it is Lattices::with_register's to check.
+    pub fn decode(register: &Json) -> Result<Self, RecordError> {
+        let Some([value, stamp]) = register.as_array() else {
+            let fault = RecordFault::NotARegister(register.clone());
+            return Err(RecordError::new("", fault));
+        };
+
+        let stamp = Stamp::decode(stamp)
+            .map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
+
+        Ok(Self::new(value.clone(), stamp))
+    }
+
+    pub fn value(&self) -> &Json {
+        &self.value
+    }
+
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    // Equal values tie, and others order by the bytes of their canonical texts.
+    pub fn compare_values(&self, other: &Self) -> Ordering {
+        if self.value == other.value {
+            return Ordering::Equal;
+        }
+
+        Canonical::compare(&self.value, &other.value)
+    }
+
+    pub fn to_json(&self) -> Json {
+        Json::Array(Box::new([self.value.clone(), self.stamp.to_json()]))
+    }
+
+    // `[value, stamp]`, into the array a part opened for it.
+    pub fn write(&self, mut register: ArrayWriter<'_>) {
+        register.json(&self.value);
+        register.stamp(self.stamp);
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LifeState {
+    Alive,
+    Dead,
+}
+
+impl LifeState {
+    // A record without a life, as every record of a type without life is, is alive.
+    pub fn new(life: Option<&Life>) -> Self {
+        match life {
+            Some(life) => life.state(),
+            None => Self::Alive,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Alive => "alive",
+            Self::Dead => "dead",
+        }
+    }
+}
+
+// A record's `[state, stamp]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Life {
+    state: LifeState,
+    stamp: Stamp,
+}
+
+impl Life {
+    pub fn new(state: LifeState, stamp: Stamp) -> Self {
+        Self { state, stamp }
+    }
+
+    pub fn decode(life: &Json) -> Result<Self, RecordError> {
+        let Some([state, stamp]) = life.as_array() else {
+            return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
+        };
+
+        let state = match state.as_str() {
+            Some("alive") => LifeState::Alive,
+            Some("dead") => LifeState::Dead,
+            Some(_) | None => {
+                let fault = RecordFault::NotALifeState(state.clone());
+                return Err(RecordError::new("", fault));
+            }
+        };
+        let stamp = Stamp::decode(stamp)
+            .map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
+
+        Ok(Self::new(state, stamp))
+    }
+
+    pub fn state(&self) -> LifeState {
+        self.state
+    }
+
+    pub fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+
+    pub fn is_alive(&self) -> bool {
+        self.state == LifeState::Alive
+    }
+
+    pub fn to_json(&self) -> Json {
+        let state = Json::String(self.state.name().into());
+        Json::Array(Box::new([state, self.stamp.to_json()]))
+    }
+
+    // `[state, stamp]`, into the array a record opened for it.
+    pub fn write(&self, mut life: ArrayWriter<'_>) {
+        life.str(self.state.name());
+        life.stamp(self.stamp);
+    }
+}
+
+// A record's born stamp: when its identity was minted or derived.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Born(Stamp);
+
+impl Born {
+    pub fn new(stamp: Stamp) -> Self {
+        Self(stamp)
+    }
+
+    pub fn decode(born: &Json) -> Result<Self, RecordError> {
+        let stamp =
+            Stamp::decode(born).map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
+
+        Ok(Self::new(stamp))
+    }
+
+    pub fn stamp(self) -> Stamp {
+        self.0
+    }
+
+    pub fn to_json(self) -> Json {
+        self.0.to_json()
+    }
+}
+
+// A text field's stored value: the whole text, its head rev and whether a merge marked it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    text: Box<str>,
+    rev: Seq,
+    merged: bool,
+}
+
+impl Text {
+    const MEMBERS: [&str; 3] = ["merged", "rev", "text"];
+
+    pub fn new(text: &str, rev: Seq, merged: bool) -> Self {
+        Self {
+            text: text.into(),
+            rev,
+            merged,
+        }
+    }
+
+    pub fn decode(value: &Json) -> Result<Self, RecordError> {
+        let members = ObjectMembers::new(value, &Self::MEMBERS)?;
+
+        let text = members.required("text")?;
+        let Some(text) = text.as_str() else {
+            return Err(RecordError::new(
+                "text",
+                RecordFault::NotAString(text.clone()),
+            ));
+        };
+
+        let rev = members.required("rev")?;
+        let Some(rev) = Seq::parse(rev) else {
+            return Err(RecordError::new("rev", RecordFault::NotASeq(rev.clone())));
+        };
+
+        let merged = members.required("merged")?;
+        let Some(merged) = merged.as_bool() else {
+            return Err(RecordError::new(
+                "merged",
+                RecordFault::NotABool(merged.clone()),
+            ));
+        };
+
+        Ok(Self::new(text, rev, merged))
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn rev(&self) -> Seq {
+        self.rev
+    }
+
+    pub fn merged(&self) -> bool {
+        self.merged
+    }
+
+    // `{merged, rev, text}`, into the object a part opened for it.
+    pub fn write(&self, mut text: ObjectWriter<&mut OpenText>) {
+        text.bool("merged", self.merged);
+        text.count("rev", self.rev.get());
+        text.str("text", &self.text);
+    }
+}
+
+// What joins in a record or a delta of one declaration: its life, its born and its registers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Lattices {
+    type_decl: Arc<TypeDecl>,
+    life: Option<Life>,
+    born: Option<Born>,
+    registers: Fields<Register>,
+}
+
+impl Lattices {
+    pub fn new(type_decl: &Arc<TypeDecl>) -> Self {
+        Self {
+            type_decl: Arc::clone(type_decl),
+            life: None,
+            born: None,
+            registers: Fields::new(),
+        }
+    }
+
+    // Life, born and f of a record or a delta; a field the type does not declare is the caller's.
+    pub fn decode(
+        type_decl: &Arc<TypeDecl>,
+        members: &ObjectMembers<'_>,
+    ) -> Result<Self, RecordError> {
+        let mut lattices = Self::new(type_decl);
+
+        if let Some(life) = members.get("life") {
+            let life = Life::decode(life).and_then(|life| lattices.with_life(life));
+            lattices = life.map_err(|error| error.within("life"))?;
+        }
+
+        if let Some(born) = members.get("born") {
+            let born = Born::decode(born).and_then(|born| lattices.with_born(born));
+            lattices = born.map_err(|error| error.within("born"))?;
+        }
+
+        for (name, register) in Part::Registers.members(members.object())? {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+
+            let register = Register::decode(register)
+                .and_then(|register| lattices.with_register(field, register));
+            lattices = register.map_err(|error| error.within(&format!("f.{name}")))?;
+        }
+
+        Ok(lattices)
+    }
+
+    pub fn with_life(self, life: Life) -> Result<Self, RecordError> {
+        if !self.type_decl.life() {
+            let fault = RecordFault::LifeOnLifelessType(self.type_decl.name().into());
+            return Err(RecordError::new("", fault));
+        }
+
+        Ok(Self {
+            life: Some(life),
+            ..self
+        })
+    }
+
+    pub fn with_born(self, born: Born) -> Result<Self, RecordError> {
+        if !self.type_decl.identity().is_born() {
+            let fault = RecordFault::BornOnUnbornType(self.type_decl.name().into());
+            return Err(RecordError::new("", fault));
+        }
+
+        Ok(Self {
+            born: Some(born),
+            ..self
+        })
+    }
+
+    // A register of this declaration's own lattice field; a ranked field's holds a ranked value.
+    pub fn with_register(
+        mut self,
+        field: &FieldDecl,
+        register: Register,
+    ) -> Result<Self, RecordError> {
+        if !self.type_decl.declares(field) {
+            let fault = RecordFault::ForeignField {
+                type_name: self.type_decl.name().into(),
+                field: field.name().into(),
+            };
+            return Err(RecordError::new("", fault));
+        }
+
+        Part::Registers.check(field)?;
+
+        match field.kind() {
+            FieldKind::Ranked(ranks) => {
+                let ranked =
+                    register.value().as_str().is_some_and(|value| ranks.contains_key(value));
+                if !ranked {
+                    let fault = RecordFault::NotRanked(register.value().clone());
+                    return Err(RecordError::new("", fault));
+                }
+            }
+            FieldKind::Lww
+            | FieldKind::Fww
+            | FieldKind::Const
+            | FieldKind::Time
+            | FieldKind::Serial(_)
+            | FieldKind::Text => {}
+        }
+
+        self.registers.insert(field.id(), register);
+        Ok(self)
+    }
+
+    // The parts a join won over these lattices, which came from lattices of this same declaration.
+    pub(crate) fn with_joined(
+        mut self,
+        life: Option<&Life>,
+        born: Option<&Born>,
+        registers: &Fields<&Register>,
+    ) -> Self {
+        if let Some(life) = life {
+            self.life = Some(*life);
+        }
+
+        if let Some(born) = born {
+            self.born = Some(*born);
+        }
+
+        for (field, register) in registers.iter(&self.type_decl) {
+            self.registers.insert(field.id(), (*register).clone());
+        }
+
+        self
+    }
+
+    pub fn type_decl(&self) -> &Arc<TypeDecl> {
+        &self.type_decl
+    }
+
+    pub fn life(&self) -> Option<&Life> {
+        self.life.as_ref()
+    }
+
+    pub fn born(&self) -> Option<&Born> {
+        self.born.as_ref()
+    }
+
+    pub fn register(&self, field: &FieldDecl) -> Option<&Register> {
+        self.registers.get(&self.type_decl, field)
+    }
+
+    pub fn registers(&self) -> impl Iterator<Item = (&FieldDecl, &Register)> {
+        self.registers.iter(&self.type_decl)
+    }
+}
+
+// What a part member holds: a declared field's value, or one kept as received.
+pub enum PartValue<'r> {
+    Register(&'r Register),
+    Text(&'r Text),
+    Serial(Serial),
+    Kept(&'r Json),
+}
+
+// One member of a record's part as it is written: its name and its value.
+pub struct PartMember<'r> {
+    name: &'r str,
+    value: PartValue<'r>,
+}
+
+impl<'r> PartMember<'r> {
+    pub fn new(name: &'r str, value: PartValue<'r>) -> Self {
+        Self { name, value }
+    }
+
+    pub fn name(&self) -> &'r str {
+        self.name
+    }
+
+    pub fn value(&self) -> &PartValue<'r> {
+        &self.value
+    }
+
+    pub fn write(&self, part: &mut ObjectWriter<&mut OpenText>) {
+        match &self.value {
+            PartValue::Register(register) => register.write(part.array(self.name)),
+            PartValue::Text(text) => text.write(part.object(self.name)),
+            PartValue::Serial(serial) => part.count(self.name, serial.get()),
+            PartValue::Kept(value) => part.json(self.name, value),
+        }
+    }
+}
+
+// A record of one declaration: what joins, its texts and serials, and its undeclared fields.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Record {
+    lattices: Lattices,
+    texts: Fields<Text>,
+    serials: Fields<Serial>,
+    undeclared: BTreeMap<Part, Vec<(Box<str>, Json)>>,
+}
+
+impl Record {
+    // A record decodes from a row's JSON. t, id, seq, rc and ru are the row's place, read by Row.
+    pub const MEMBERS: [&str; 10] = ["t", "id", "life", "born", "f", "x", "v", "seq", "rc", "ru"];
+
+    // A record of what joins alone, its declaration the lattices'.
+    pub fn new(lattices: Lattices) -> Self {
+        Self {
+            lattices,
+            texts: Fields::new(),
+            serials: Fields::new(),
+            undeclared: BTreeMap::new(),
+        }
+    }
+
+    pub fn decode(type_decl: &Arc<TypeDecl>, record: &Json) -> Result<Self, RecordError> {
+        let members = ObjectMembers::new(record, &Self::MEMBERS)?;
+        let empty = Part::ALL.into_iter().find(|part| {
+            let values = members.get(part.name()).and_then(Json::as_object);
+            values.is_some_and(|values| values.members().is_empty())
+        });
+        if let Some(part) = empty {
+            return Err(RecordError::new("", RecordFault::EmptyPart(part.name())));
+        }
+
+        let lattices = Lattices::decode(type_decl, &members)?;
+
+        let mut texts = Fields::new();
+        for (name, text) in Part::Texts.members(members.object())? {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+
+            let text = Part::Texts.check(field).and_then(|()| Text::decode(text));
+            let text = text.map_err(|error| error.within(&format!("x.{name}")))?;
+            texts.insert(field.id(), text);
+        }
+
+        let mut serials = Fields::new();
+        for (name, serial) in Part::Serials.members(members.object())? {
+            let Some(field) = type_decl.field(name) else {
+                continue;
+            };
+
+            let place = format!("v.{name}");
+            Part::Serials.check(field).map_err(|error| error.within(&place))?;
+            let Some(serial) = Serial::parse(serial) else {
+                let fault = RecordFault::NotASerial(serial.clone());
+                return Err(RecordError::new(&place, fault));
+            };
+            serials.insert(field.id(), serial);
+        }
+
+        let mut undeclared = BTreeMap::new();
+        for part in Part::ALL {
+            let values = part.members(members.object())?;
+            let kept: Vec<(Box<str>, Json)> = values
+                .iter()
+                .filter(|(name, _)| type_decl.field(name).is_none())
+                .cloned()
+                .collect();
+            if !kept.is_empty() {
+                undeclared.insert(part, kept);
+            }
+        }
+
+        Ok(Self {
+            lattices,
+            texts,
+            serials,
+            undeclared,
+        })
+    }
+
+    // The parts a join won over this record's lattices, from a delta of this same declaration.
+    pub(crate) fn with_joined(
+        self,
+        life: Option<&Life>,
+        born: Option<&Born>,
+        registers: &Fields<&Register>,
+    ) -> Self {
+        Self {
+            lattices: self.lattices.with_joined(life, born, registers),
+            ..self
+        }
+    }
+
+    pub fn type_decl(&self) -> &Arc<TypeDecl> {
+        self.lattices.type_decl()
+    }
+
+    pub fn lattices(&self) -> &Lattices {
+        &self.lattices
+    }
+
+    pub fn text(&self, field: &FieldDecl) -> Option<&Text> {
+        self.texts.get(self.type_decl(), field)
+    }
+
+    pub fn serial(&self, field: &FieldDecl) -> Option<Serial> {
+        self.serials.get(self.type_decl(), field).copied()
+    }
+
+    pub fn is_alive(&self) -> bool {
+        LifeState::new(self.lattices.life()) == LifeState::Alive
+    }
+
+    // A part's members in jcs key order, declared fields and kept ones alike.
+    pub fn part_members(&self, part: Part) -> Vec<PartMember<'_>> {
+        let type_decl = self.type_decl();
+        let mut members: Vec<PartMember<'_>> = match part {
+            Part::Registers => self
+                .lattices
+                .registers()
+                .map(|(field, register)| {
+                    PartMember::new(field.name(), PartValue::Register(register))
+                })
+                .collect(),
+            Part::Texts => self
+                .texts
+                .iter(type_decl)
+                .map(|(field, text)| PartMember::new(field.name(), PartValue::Text(text)))
+                .collect(),
+            Part::Serials => self
+                .serials
+                .iter(type_decl)
+                .map(|(field, serial)| PartMember::new(field.name(), PartValue::Serial(*serial)))
+                .collect(),
+        };
+
+        let kept = self.undeclared.get(&part).map_or(&[][..], Vec::as_slice);
+        members
+            .extend(kept.iter().map(|(name, value)| PartMember::new(name, PartValue::Kept(value))));
+        members.sort_by(|a, b| Object::compare_keys(a.name(), b.name()));
+        members
+    }
+
+    pub fn write_life(&self, object: &mut ObjectWriter<OpenText>) {
+        if let Some(life) = self.lattices.life() {
+            life.write(object.array("life"));
+        }
+    }
+
+    pub fn write_born(&self, object: &mut ObjectWriter<OpenText>) {
+        if let Some(born) = self.lattices.born() {
+            object.stamp("born", born.stamp());
+        }
+    }
+
+    // A part that holds no member is left out.
+    pub fn write_part(&self, part: Part, object: &mut ObjectWriter<OpenText>) {
+        let members = self.part_members(part);
+        if members.is_empty() {
+            return;
+        }
+
+        let mut values = object.object(part.name());
+        for member in &members {
+            member.write(&mut values);
+        }
+    }
+
+    // `{born?, f?, life?, v?, x?}`, each part when it holds a value.
+    pub fn encode(&self) -> Canonical {
+        let mut record = ObjectWriter::new();
+        self.write_born(&mut record);
+        self.write_part(Part::Registers, &mut record);
+        self.write_life(&mut record);
+        self.write_part(Part::Serials, &mut record);
+        self.write_part(Part::Texts, &mut record);
+
+        record.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::declarations::registry::Registry;
+
+    fn task_registry() -> Registry {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "task", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^[a-z0-9]{8}$", "mint": {"prefix": "", "alphabet": "abcdefgh", "length": 8},
+                     "life": true, "revivable": false, "deadRows": "spent", "origins": ["replica"],
+                     "fields": {
+                        "title": {"kind": "lww", "writer": "client"},
+                        "stage": {"kind": "ranked", "writer": "client", "rank": {"draft": 0, "done": 1}},
+                        "notes": {"kind": "text", "writer": "client", "unit": "bytes", "max": 100},
+                        "number": {"kind": "serial", "writer": "server", "serialNext": ["title"]}
+                     }},
+                    {"type": "pin", "scope": "product:p", "identity": "keyed", "idPattern": "^p[0-9]$",
+                     "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}}
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        Registry::load(&document).unwrap()
+    }
+
+    #[test]
+    fn a_record_re_encodes_to_the_bytes_it_was_read_from_keeping_fields_its_type_does_not_declare()
+    {
+        let registry = task_registry();
+        let task = registry.type_decl("task").unwrap();
+        let read = concat!(
+            r#"{"born":"5:0:r_aaaaaaaaaaaa","#,
+            r#""f":{"shine":["gold","4:0:r_aaaaaaaaaaaa"],"stage":["draft","5:0:r_aaaaaaaaaaaa"],"#,
+            r#""title":[{"a":"x","b":[1,10]},"5:0:r_aaaaaaaaaaaa"],"zest":[1,"4:0:r_aaaaaaaaaaaa"]},"#,
+            r#""life":["alive","5:0:r_aaaaaaaaaaaa"],"v":{"number":7},"#,
+            r#""x":{"notes":{"merged":true,"rev":3,"text":"First \"draft\""},"été":{"merged":true}}}"#,
+        );
+        let read = Canonical::parse(read.as_bytes()).unwrap();
+
+        let record = Record::decode(task, &Json::parse(read.as_str().as_bytes()).unwrap()).unwrap();
+
+        assert_eq!(record.encode(), read);
+    }
+
+    #[test]
+    fn a_record_refuses_what_its_type_cannot_hold_naming_where() {
+        let registry = task_registry();
+        let task = registry.type_decl("task").unwrap();
+        let pin = registry.type_decl("pin").unwrap();
+        let records = [
+            (task, r#"{"z":1}"#),
+            (task, r#"{"f":{}}"#),
+            (task, r#"{"life":"alive"}"#),
+            (task, r#"{"life":["gone","5:0:r_aaaaaaaaaaaa"]}"#),
+            (task, r#"{"born":5}"#),
+            (task, r#"{"born":"5:0"}"#),
+            (task, r#"{"f":{"title":"Big task"}}"#),
+            (task, r#"{"f":{"stage":["started","5:0:r_aaaaaaaaaaaa"]}}"#),
+            (task, r#"{"x":{"title":["Big task","5:0:r_aaaaaaaaaaaa"]}}"#),
+            (task, r#"{"x":{"notes":{"text":"First draft","rev":3}}}"#),
+            (
+                task,
+                r#"{"x":{"notes":{"text":"First draft","rev":3,"merged":false,"foo":1}}}"#,
+            ),
+            (
+                task,
+                r#"{"x":{"notes":{"text":"First draft","rev":-1,"merged":false}}}"#,
+            ),
+            (task, r#"{"x":{"notes":{"text":7,"rev":3,"merged":false}}}"#),
+            (task, r#"{"v":{"number":0}}"#),
+            (pin, r#"{"life":["alive","5:0:r_aaaaaaaaaaaa"]}"#),
+            (pin, r#"{"born":"5:0:r_aaaaaaaaaaaa"}"#),
+        ];
+
+        let refusals: Vec<String> = records
+            .iter()
+            .map(|(declared, record)| {
+                Record::decode(declared, &Json::parse(record.as_bytes()).unwrap())
+            })
+            .map(|decoded| decoded.unwrap_err().to_string())
+            .collect();
+
+        assert_eq!(
+            refusals,
+            [
+                "unknown member z",
+                "the part f holds no field, where a record leaves an empty part out",
+                r#"life: "alive" is not a life [state, stamp]"#,
+                r#"life: the state "gone" is neither alive nor dead"#,
+                "born: 5 is not a stamp string",
+                r#"born: the stamp "5:0" lacks the two colons of ms:counter:actor"#,
+                r#"f.title: "Big task" is not a register [value, stamp]"#,
+                r#"f.stage: "started" is not a ranked value"#,
+                "x.title: a lww field is not carried in x",
+                "x.notes: missing member merged",
+                "x.notes: unknown member foo",
+                "x.notes.rev: -1 is not a seq from 0 to 2^53 - 1",
+                "x.notes.text: 7 is not a string",
+                "v.number: 0 is not a serial from 1 to 2^53 - 1",
+                "life: the type pin declares no life",
+                "born: the type pin has no born identity",
+            ]
+        );
+    }
+
+    #[test]
+    fn lattices_hold_registers_only_of_their_own_declarations_lattice_fields() {
+        let registry = task_registry();
+        let other_registry = task_registry();
+        let task = registry.type_decl("task").unwrap();
+        let pin = registry.type_decl("pin").unwrap();
+        let other_task = other_registry.type_decl("task").unwrap();
+        let stamp = Stamp::parse("5:0:r_aaaaaaaaaaaa").unwrap();
+        let register = Register::new(Json::String("Big task".into()), stamp);
+
+        let title = task.field("title").unwrap();
+        let held = Lattices::new(task).with_register(title, register.clone()).unwrap();
+        let lookups = [
+            held.register(title),
+            held.register(other_task.field("title").unwrap()),
+        ];
+        assert_eq!(lookups, [Some(&register), None]);
+
+        let fields = [
+            pin.field("done").unwrap(),
+            other_task.field("title").unwrap(),
+            task.field("notes").unwrap(),
+            task.field("stage").unwrap(),
+        ];
+        let refusals: Vec<String> = fields
+            .iter()
+            .map(|field| Lattices::new(task).with_register(field, register.clone()))
+            .map(|refused| refused.unwrap_err().to_string())
+            .collect();
+
+        assert_eq!(
+            refusals,
+            [
+                "the field done is not the type task's own but another type's or registry's",
+                "the field title is not the type task's own but another type's or registry's",
+                "a text field is not carried in f",
+                r#""Big task" is not a ranked value"#,
+            ]
+        );
+    }
+}

@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
+use std::ptr;
+use std::sync::Arc;
 
 use crate::declarations::commands::{CommandDecl, EngineCommand};
 use crate::declarations::fields::FieldDecl;
@@ -11,14 +13,14 @@ use crate::errors::{RegistryError, Violation};
 use crate::id::{CommandId, FieldId, ProductId, TypeId};
 use crate::json::Json;
 
-// A deployment's registry (§2.4), loaded once: every name interned, every declaration typed and checked.
+// A deployment's registry, loaded once: every name interned, every declaration typed and checked.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Registry {
     name: Box<str>,
     version: u64,
     min_version: u64,
     products: Box<[ProductDecl]>,
-    types: Box<[TypeDecl]>,
+    types: Box<[Arc<TypeDecl>]>,
     commands: Box<[CommandDecl]>,
     governor: Option<TypeId>,
     opener: Option<FieldId>,
@@ -121,7 +123,7 @@ impl Registry {
         let mut compiled_types = Vec::with_capacity(types.len());
         for declared in types {
             let leaves = type_leaves.remove(&declared.id()).unwrap_or_default();
-            compiled_types.push(declared.with_leaves(leaves));
+            compiled_types.push(Arc::new(declared.with_leaves(leaves)));
         }
 
         let mut before_pull: HashMap<ScopeKind, Vec<CommandId>> = HashMap::new();
@@ -344,21 +346,34 @@ impl Registry {
         &self.products[id.index()]
     }
 
-    pub fn types(&self) -> &[TypeDecl] {
+    pub fn types(&self) -> &[Arc<TypeDecl>] {
         &self.types
     }
 
     pub fn type_id(&self, name: &str) -> Option<TypeId> {
-        let index = self.types.binary_search_by(|declared| declared.name().cmp(name)).ok()?;
-        Some(self.types[index].id())
+        self.type_decl(name).map(|declared| declared.id())
     }
 
-    pub fn type_decl(&self, id: TypeId) -> &TypeDecl {
+    pub fn type_decl(&self, name: &str) -> Option<&Arc<TypeDecl>> {
+        let index = self.types.binary_search_by(|declared| declared.name().cmp(name)).ok()?;
+        self.types.get(index)
+    }
+
+    // An id this registry interned and its declarations hold; never an id a value carries.
+    pub(in crate::declarations) fn type_decl_by_id(&self, id: TypeId) -> &TypeDecl {
         &self.types[id.index()]
     }
 
-    pub fn field(&self, type_id: TypeId, name: &str) -> Option<&FieldDecl> {
-        self.type_decl(type_id).field(name)
+    // Whether the declaration is this registry's own, not an equal one another load made.
+    pub fn declares(&self, declared: &TypeDecl) -> bool {
+        let own = self.types.get(declared.id().index());
+        own.is_some_and(|own| ptr::eq(&**own, declared))
+    }
+
+    // The declaration that declares the field, when the field is this registry's own.
+    pub fn owner(&self, field: &FieldDecl) -> Option<&Arc<TypeDecl>> {
+        let owner = self.types.get(field.owner().index());
+        owner.filter(|owner| owner.declares(field))
     }
 
     pub fn commands(&self) -> &[CommandDecl] {
@@ -382,7 +397,7 @@ impl Registry {
         self.opener
     }
 
-    // §6.7: the server-internal commands that run before every pull of a scope of this kind.
+    // The server-internal commands that run before every pull of a scope of this kind.
     pub fn before_pull(&self, scope: ScopeKind) -> &[CommandId] {
         self.before_pull.get(&scope).map_or(&[], |commands| commands)
     }
@@ -413,22 +428,26 @@ mod tests {
         .unwrap();
 
         let registry = Registry::load(&document).unwrap();
-        let card = registry.type_id("card").unwrap();
+        let card = registry.type_decl("card").unwrap();
 
         let type_ids = [
             registry.type_id("board"),
-            Some(card),
+            registry.type_id("card"),
             registry.type_id("lane"),
         ];
         assert_eq!(type_ids, [Some(TypeId::new(0)), Some(TypeId::new(1)), None]);
 
         let field_ids = [
-            registry.field(card, "body").map(FieldDecl::id),
-            registry.field(card, "title").map(FieldDecl::id),
-            registry.field(card, "size").map(FieldDecl::id),
+            card.field("body").map(FieldDecl::id),
+            card.field("title").map(FieldDecl::id),
+            card.field("size").map(FieldDecl::id),
         ];
-        let field_names: Vec<&str> =
-            registry.types().iter().flat_map(TypeDecl::fields).map(FieldDecl::name).collect();
+        let field_names: Vec<&str> = registry
+            .types()
+            .iter()
+            .flat_map(|declared| declared.fields())
+            .map(FieldDecl::name)
+            .collect();
         assert_eq!(
             field_ids,
             [Some(FieldId::new(1)), Some(FieldId::new(2)), None]

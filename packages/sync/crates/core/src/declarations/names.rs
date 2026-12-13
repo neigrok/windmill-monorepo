@@ -4,7 +4,7 @@ use crate::errors::{RegistryError, Violation};
 use crate::id::{CommandId, FieldId, ProductId, ProductName, TypeId};
 use crate::json::Json;
 
-// The grammars of §2.4's names: what a registry, product, member, command, code or derive fallback may be called.
+// The grammars of a registry's names: what a registry, product, member, command, code or derive fallback may be called.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Name {
     Registry,

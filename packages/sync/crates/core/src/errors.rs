@@ -168,6 +168,7 @@ impl Error for DecimalError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StampError {
+    NotText(Box<str>),
     Colons(Box<str>),
     MsNotDecimal(Box<str>),
     MsBeyondSafe { ms: Box<str> },
@@ -181,6 +182,7 @@ pub enum StampError {
 impl fmt::Display for StampError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NotText(found) => write!(formatter, "{found} is not a stamp string"),
             Self::Colons(text) => {
                 write!(
                     formatter,
@@ -1097,6 +1099,8 @@ pub enum ValueFault {
     MissingArgument(Box<str>),
     UnderNonObject,
     NamesNoTree(Box<str>),
+    ForeignType(Box<str>),
+    ForeignField(Box<str>),
 }
 
 impl ValueError {
@@ -1209,6 +1213,15 @@ impl fmt::Display for ValueError {
             }
             ValueFault::NamesNoTree(source) => {
                 write!(formatter, "names no tree: {source} is absent")
+            }
+            ValueFault::ForeignType(name) => {
+                write!(formatter, "the type {name} is declared by another registry")
+            }
+            ValueFault::ForeignField(name) => {
+                write!(
+                    formatter,
+                    "the field {name} is declared by another registry"
+                )
             }
         }
     }
@@ -1323,3 +1336,319 @@ impl fmt::Display for CompositionError {
 }
 
 impl Error for CompositionError {}
+
+// A record, row or delta refused at decode: where it sits ("f.title", "x.notes.rev", "t") and why.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RecordError {
+    place: Box<str>,
+    fault: RecordFault,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RecordFault {
+    NotAnObject(&'static str),
+    UnknownMember(Box<str>),
+    MissingMember(&'static str),
+    EmptyPart(&'static str),
+    NotATypeName(Json),
+    UndeclaredType(Box<str>),
+    Id(IdError),
+    NotASeq(Json),
+    NotEpochMs(Json),
+    NotASerial(Json),
+    NotAString(Json),
+    NotABool(Json),
+    LifeOnLifelessType(Box<str>),
+    BornOnUnbornType(Box<str>),
+    NotALife(Json),
+    NotALifeState(Json),
+    Stamp(StampError),
+    WrongPart {
+        kind: &'static str,
+        part: &'static str,
+    },
+    UndeclaredField {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    ForeignField {
+        type_name: Box<str>,
+        field: Box<str>,
+    },
+    NotARegister(Json),
+    NotRanked(Json),
+    BothBases,
+}
+
+impl RecordError {
+    pub fn new(place: &str, fault: RecordFault) -> Self {
+        Self {
+            place: place.into(),
+            fault,
+        }
+    }
+
+    // The same refusal, placed inside `outer`: "rev" within "x.notes" sits at "x.notes.rev".
+    pub fn within(self, outer: &str) -> Self {
+        if self.place.is_empty() {
+            return Self::new(outer, self.fault);
+        }
+
+        let place = format!("{outer}.{}", self.place);
+        Self::new(&place, self.fault)
+    }
+
+    pub fn place(&self) -> &str {
+        &self.place
+    }
+
+    pub fn fault(&self) -> &RecordFault {
+        &self.fault
+    }
+}
+
+impl fmt::Display for RecordError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if !self.place.is_empty() {
+            write!(formatter, "{}: ", self.place)?;
+        }
+
+        match &self.fault {
+            RecordFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
+            RecordFault::UnknownMember(name) => write!(formatter, "unknown member {name}"),
+            RecordFault::MissingMember(name) => write!(formatter, "missing member {name}"),
+            RecordFault::EmptyPart(part) => write!(
+                formatter,
+                "the part {part} holds no field, where a record leaves an empty part out"
+            ),
+            RecordFault::NotATypeName(found) => {
+                write!(formatter, "{} is not a type name", FoundText::new(found))
+            }
+            RecordFault::UndeclaredType(name) => {
+                write!(formatter, "the registry declares no type {name}")
+            }
+            RecordFault::Id(error) => write!(formatter, "{error}"),
+            RecordFault::NotASeq(found) => write!(
+                formatter,
+                "{} is not a seq from 0 to 2^53 - 1",
+                FoundText::new(found)
+            ),
+            RecordFault::NotEpochMs(found) => write!(
+                formatter,
+                "{} is not an epoch ms from 0 to 2^53 - 1",
+                FoundText::new(found)
+            ),
+            RecordFault::NotASerial(found) => write!(
+                formatter,
+                "{} is not a serial from 1 to 2^53 - 1",
+                FoundText::new(found)
+            ),
+            RecordFault::NotAString(found) => {
+                write!(formatter, "{} is not a string", FoundText::new(found))
+            }
+            RecordFault::NotABool(found) => {
+                write!(
+                    formatter,
+                    "{} is neither true nor false",
+                    FoundText::new(found)
+                )
+            }
+            RecordFault::LifeOnLifelessType(name) => {
+                write!(formatter, "the type {name} declares no life")
+            }
+            RecordFault::BornOnUnbornType(name) => {
+                write!(formatter, "the type {name} has no born identity")
+            }
+            RecordFault::NotALife(found) => write!(
+                formatter,
+                "{} is not a life [state, stamp]",
+                FoundText::new(found)
+            ),
+            RecordFault::NotALifeState(found) => write!(
+                formatter,
+                "the state {} is neither alive nor dead",
+                FoundText::new(found)
+            ),
+            RecordFault::Stamp(error) => write!(formatter, "{error}"),
+            RecordFault::WrongPart { kind, part } => {
+                write!(formatter, "a {kind} field is not carried in {part}")
+            }
+            RecordFault::UndeclaredField { type_name, field } => {
+                write!(formatter, "the type {type_name} declares no field {field}")
+            }
+            RecordFault::ForeignField { type_name, field } => write!(
+                formatter,
+                "the field {field} is not the type {type_name}'s own but another type's or registry's"
+            ),
+            RecordFault::NotARegister(found) => write!(
+                formatter,
+                "{} is not a register [value, stamp]",
+                FoundText::new(found)
+            ),
+            RecordFault::NotRanked(found) => {
+                write!(formatter, "{} is not a ranked value", FoundText::new(found))
+            }
+            RecordFault::BothBases => {
+                formatter.write_str("a base is {rev} or {text}, and this one holds both")
+            }
+        }
+    }
+}
+
+impl Error for RecordError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum JoinError {
+    OtherType { record: Box<str>, delta: Box<str> },
+    OtherRegistry { type_name: Box<str> },
+}
+
+impl fmt::Display for JoinError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OtherType { record, delta } => write!(
+                formatter,
+                "a delta of the type {delta} joins no record of the type {record}"
+            ),
+            Self::OtherRegistry { type_name } => write!(
+                formatter,
+                "the record and the delta of the type {type_name} were read against two registries"
+            ),
+        }
+    }
+}
+
+impl Error for JoinError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScriptError {
+    OverWorkBound { cells: u64, max: u64 },
+}
+
+impl fmt::Display for ScriptError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OverWorkBound { cells, max } => write!(
+                formatter,
+                "an edit script of {cells} cells is over the bound of {max}"
+            ),
+        }
+    }
+}
+
+impl Error for ScriptError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeError {
+    BaseUnknown { rev: u64, head_rev: u64 },
+}
+
+impl fmt::Display for MergeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::BaseUnknown { rev, head_rev } => write!(
+                formatter,
+                "the base rev {rev} is neither the head rev {head_rev} nor a kept revision"
+            ),
+        }
+    }
+}
+
+impl Error for MergeError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DigestError {
+    Length(usize),
+    NotLowercaseHex { at: usize, found: char },
+}
+
+impl fmt::Display for DigestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Length(length) => write!(
+                formatter,
+                "a digest is 64 hexadecimal characters, not {length} bytes"
+            ),
+            Self::NotLowercaseHex { at, found } => write!(
+                formatter,
+                "{found:?} at {at} is not a lowercase hexadecimal digit"
+            ),
+        }
+    }
+}
+
+impl Error for DigestError {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum CursorError {
+    NotBase64Url(base64::DecodeError),
+    NotJson(JsonError),
+    NotAnObject(&'static str),
+    UnknownMember(Box<str>),
+    MissingMember(&'static str),
+    NotAnEpoch(Json),
+    NotAMode(Json),
+    NotASeq { member: &'static str, found: Json },
+    NotAKeyPair(Json),
+    NotAKeyType(Json),
+    NotAKeyId(Json),
+    LiveWithAsOf,
+    BootWithoutAsOf,
+    AsOfBelowSeq { as_of: u64, seq: u64 },
+    NotCanonical { at: usize },
+}
+
+impl fmt::Display for CursorError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotBase64Url(error) => write!(formatter, "not unpadded base64url: {error}"),
+            Self::NotJson(error) => write!(formatter, "not JSON: {error}"),
+            Self::NotAnObject(found) => write!(formatter, "a cursor is an object, not {found}"),
+            Self::UnknownMember(name) => write!(formatter, "a cursor holds no member {name}"),
+            Self::MissingMember(name) => write!(formatter, "a cursor lacks its member {name}"),
+            Self::NotAnEpoch(found) => {
+                write!(
+                    formatter,
+                    "the epoch {} is not a string",
+                    FoundText::new(found)
+                )
+            }
+            Self::NotAMode(found) => write!(
+                formatter,
+                "the mode {} is neither boot nor live",
+                FoundText::new(found)
+            ),
+            Self::NotASeq { member, found } => write!(
+                formatter,
+                "{member}: {} is not a seq from 0 to 2^53 - 1",
+                FoundText::new(found)
+            ),
+            Self::NotAKeyPair(found) => write!(
+                formatter,
+                "the key {} is not [type, id]",
+                FoundText::new(found)
+            ),
+            Self::NotAKeyType(found) => write!(
+                formatter,
+                "the key's type {} is not a string",
+                FoundText::new(found)
+            ),
+            Self::NotAKeyId(found) => write!(
+                formatter,
+                "the key's id {} is neither a string nor a nonempty array of strings",
+                FoundText::new(found)
+            ),
+            Self::LiveWithAsOf => formatter.write_str("a live cursor carries no asOf"),
+            Self::BootWithoutAsOf => formatter.write_str("a boot cursor carries its asOf"),
+            Self::AsOfBelowSeq { as_of, seq } => {
+                write!(formatter, "the asOf {as_of} is below the seq {seq}")
+            }
+            Self::NotCanonical { at } => write!(
+                formatter,
+                "not canonical: the cursor re-encodes differently from byte {at}"
+            ),
+        }
+    }
+}
+
+impl Error for CursorError {}

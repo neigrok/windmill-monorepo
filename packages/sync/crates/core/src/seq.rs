@@ -1,0 +1,65 @@
+use crate::json::Json;
+use crate::number::Number;
+
+// A scope's sequence number, a row's seq and a text's rev: a safe integer from zero on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Seq(u64);
+
+impl Seq {
+    pub const ZERO: Self = Self(0);
+
+    pub fn new(value: u64) -> Option<Self> {
+        if value > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(value))
+    }
+
+    pub fn parse(value: &Json) -> Option<Self> {
+        value.as_number().and_then(Number::safe_count).map(Self)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+// A serial field's value, which the server numbers within a scope: a safe integer from one on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Serial(u64);
+
+impl Serial {
+    pub fn new(value: u64) -> Option<Self> {
+        if value == 0 || value > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(value))
+    }
+
+    pub fn parse(value: &Json) -> Option<Self> {
+        value.as_number().and_then(Number::safe_count).and_then(Self::new)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_seq_runs_from_zero_and_a_serial_from_one_both_to_two_to_the_53_minus_one() {
+        let seqs = [0, Number::MAX_SAFE_COUNT, Number::MAX_SAFE_COUNT + 1].map(Seq::new);
+        let serials = [0, 1, Number::MAX_SAFE_COUNT, Number::MAX_SAFE_COUNT + 1].map(Serial::new);
+
+        let seqs = seqs.map(|seq| seq.map(Seq::get));
+        let serials = serials.map(|serial| serial.map(Serial::get));
+
+        assert_eq!(seqs, [Some(0), Some(Number::MAX_SAFE_COUNT), None]);
+        assert_eq!(serials, [None, Some(1), Some(Number::MAX_SAFE_COUNT), None]);
+    }
+}

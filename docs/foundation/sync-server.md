@@ -99,8 +99,11 @@ product service's domain crate depends on none of these: only its binding crate 
 ```text
 packages/sync/
   crates/
-    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs registry.rs composition.rs
-                     register.rs join.rs text.rs digest.rs row.rs cursor.rs limits.rs errors.rs
+    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs composition.rs
+                     record.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
+                     declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
+                                    commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
+                     text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs principal.rs refusal.rs
                      ports/       store.rs clock.rs product.rs publisher.rs
                      admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs
@@ -151,12 +154,20 @@ packages/sync/
 
 ### §4.3 Registers, joins, text and the digest
 
-- `Record` holds a row's life, born, lattice registers, text values and serial values, keyed by
-  `FieldId` in a small sorted vector. `join(before, delta) -> after` is engine.md's `joinRecord`. It is
-  pure, it allocates only for the fields it changes, and property tests prove it associative,
-  commutative and idempotent.
+- `Record` is a record of one declaration, which it carries as an `Arc<TypeDecl>`: its life, born and
+  lattice registers, its text values and its serial values, keyed by the declaration's own fields in
+  small sorted vectors. A field of another type or of another registry load is refused, so no record
+  is read by a registry that did not load its declaration. `Delta` is a partial record of one
+  declaration, and `Row` a record in its place (`id`, `seq`, `rc`, `ru`) with its page form and, for a
+  dead row of a revivable type, its `body`. `Joined::new(before, delta)` is engine.md's `joinRecord`.
+  It is pure, refuses a delta whose declaration is not the record's own, allocates nothing for a
+  delta that loses or ties (but for comparing two different container values at a stamp tie) and
+  only for the fields it changes otherwise, and property tests prove it associative, commutative and
+  idempotent. `Record::encode()` writes a record by its own declaration. Nothing recurses on a
+  value's depth past what `JSON_MAX_DEPTH` keeps within a 2 MiB thread.
 - Text merge implements engine.md §6.11 (token diff3 bounded by `MERGE_WORK_CELLS`).
-- `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add` and `sub` modulo 2^256.
+- `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add_hash` and `sub_hash`
+  modulo 2^256.
   `RowHash` is the SHA-256 of a row's `Canonical` page form (engine.md §6.12). A digest changes only by
   `digest - h(before) + h(after)`, and `h(before)` is read from storage, never recomputed (§5.1).
 - `Cursor` is engine.md §9.4's cursor. It decodes strictly and re-encodes to itself, or it is

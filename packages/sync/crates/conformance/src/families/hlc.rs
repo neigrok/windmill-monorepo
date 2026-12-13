@@ -46,7 +46,7 @@ pub fn operations(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusErr
                     let Ok(stamp) = clock.tick(phys_now) else {
                         return Err(file.malformed(vector, "a tick passes 2^53 ms"));
                     };
-                    stamps.push(Json::String(stamp.to_string().into()));
+                    stamps.push(stamp.to_json());
                 }
                 Operation::Observe(stamp) => clock.observe(&stamp),
             }
@@ -104,7 +104,6 @@ impl Operation {
     }
 
     pub fn natural(value: &Json) -> Option<u64> {
-        let integer = value.as_number().and_then(Number::safe_integer)?;
-        u64::try_from(integer).ok()
+        value.as_number().and_then(Number::safe_count)
     }
 }

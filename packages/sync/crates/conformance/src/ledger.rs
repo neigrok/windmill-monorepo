@@ -26,7 +26,6 @@ impl Standing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
-    JoinDigest,
     Admission,
     CommandsCalls,
     PushPullHello,
@@ -34,7 +33,7 @@ pub enum Node {
 }
 
 pub const LEDGER: Ledger = {
-    use Node::{Admission, CommandsCalls, DoorsLive, JoinDigest, PushPullHello};
+    use Node::{Admission, CommandsCalls, DoorsLive, PushPullHello};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
@@ -66,8 +65,8 @@ pub const LEDGER: Ledger = {
         ("constants.json", Claimed(Runner::Constants)),
         ("derive/bounded.json", Claimed(Runner::DeriveIds)),
         ("derive/slug.json", Claimed(Runner::DeriveIds)),
-        ("digest/row.json", Pending(JoinDigest)),
-        ("digest/scope.json", Pending(JoinDigest)),
+        ("digest/row.json", Claimed(Runner::DigestRow)),
+        ("digest/scope.json", Claimed(Runner::DigestScope)),
         ("envelope/credentials.json", Pending(DoorsLive)),
         ("fracindex/between.json", Client),
         ("fracindex/drop.json", Client),
@@ -81,12 +80,12 @@ pub const LEDGER: Ledger = {
         ("identity/seeded.json", Claimed(Runner::IdentitySeeded)),
         ("identity/table.json", Pending(Admission)),
         ("jcs/values.json", Claimed(Runner::Jcs)),
-        ("join/born.json", Pending(JoinDigest)),
-        ("join/fww.json", Pending(JoinDigest)),
-        ("join/life.json", Pending(JoinDigest)),
-        ("join/lww.json", Pending(JoinDigest)),
-        ("join/ranked.json", Pending(JoinDigest)),
-        ("join/record.json", Pending(JoinDigest)),
+        ("join/born.json", Claimed(Runner::JoinBorn)),
+        ("join/fww.json", Claimed(Runner::JoinFww)),
+        ("join/life.json", Claimed(Runner::JoinLife)),
+        ("join/lww.json", Claimed(Runner::JoinLww)),
+        ("join/ranked.json", Claimed(Runner::JoinRanked)),
+        ("join/record.json", Claimed(Runner::JoinRecord)),
         ("journal/admit.json", Product),
         ("journal/claim-edit.json", Client),
         ("journal/client.json", Client),
@@ -127,10 +126,10 @@ pub const LEDGER: Ledger = {
         ("roadmap/client.json", Client),
         ("stamp/codec.json", Claimed(Runner::StampCodec)),
         ("stamp/order.json", Claimed(Runner::StampOrder)),
-        ("text/diff3.json", Pending(JoinDigest)),
-        ("text/merge.json", Pending(JoinDigest)),
-        ("text/script.json", Pending(JoinDigest)),
-        ("text/tokens.json", Pending(JoinDigest)),
+        ("text/diff3.json", Claimed(Runner::TextDiff3)),
+        ("text/merge.json", Claimed(Runner::TextMerge)),
+        ("text/script.json", Claimed(Runner::TextScript)),
+        ("text/tokens.json", Claimed(Runner::TextTokens)),
         ("undo/journal.json", Client),
         ("undo/restore.json", Client),
         ("view/drawn.json", Client),
@@ -242,9 +241,9 @@ mod tests {
 
         let ledger = Ledger::new(&[
             ("shared/one.json", Standing::Claimed(Runner::Jcs)),
-            ("shared/two.json", Standing::Pending(Node::JoinDigest)),
+            ("shared/two.json", Standing::Pending(Node::Admission)),
             ("shared/two.json", Standing::Client),
-            ("shared/gone.json", Standing::Pending(Node::JoinDigest)),
+            ("shared/gone.json", Standing::Pending(Node::Admission)),
             ("devices/one.json", Standing::Pending(Node::Admission)),
             ("served/one.json", Standing::Client),
             ("loose/one.json", Standing::Client),

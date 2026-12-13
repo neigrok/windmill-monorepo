@@ -4,5 +4,6 @@ pub mod families;
 pub mod findings;
 pub mod ledger;
 pub mod names;
+pub mod probe;
 pub mod roles;
 pub mod runner;

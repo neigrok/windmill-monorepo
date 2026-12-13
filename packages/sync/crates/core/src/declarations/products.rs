@@ -16,7 +16,7 @@ pub struct ProductDecl {
     codes: Box<[Box<str>]>,
 }
 
-// A device row (§2.4): keys its pattern admits, kept on the device or synced, holding values of its domain.
+// A device row: keys its pattern admits, kept on the device or synced, holding values of its domain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeviceRow {
     name: Box<str>,
@@ -26,7 +26,7 @@ pub struct DeviceRow {
 }
 
 impl ProductDecl {
-    // §9.6's engine codes, which no product's `codes` may declare again.
+    // The engine's own codes, which no product's `codes` may declare again.
     const ENGINE_CODES: &[&str] = &[
         "not-found",
         "scope-dead",
