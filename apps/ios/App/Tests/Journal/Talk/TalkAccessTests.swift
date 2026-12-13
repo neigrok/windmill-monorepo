@@ -110,8 +110,8 @@ extension Contract {
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", origin ?? "https://" + host]), store: store, engine: engine,
-                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, tokens: tokens, revocations: InMemoryTokenStore())
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", origin ?? "https://" + host]), engine: engine,
+                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
     if signedIn {
       let identity = server.identity(email: "talk-access@example.com")
       _ = try await engine.signIn(account: identity.account, token: identity.token)
@@ -181,26 +181,26 @@ extension Contract {
 
   func pause(_ rig: Rig) async throws {
     let account = try #require(try rig.runtime.account())
-    try rig.server.revoke(try #require(rig.runtime.tokens.token(for: account)))
-    await rig.runtime.engine.start()
-    for _ in 0..<200 where !rig.runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(rig.runtime.engine.status.authPaused)
+    try rig.server.revoke(try #require(rig.runtime.journalEngine.tokens.token(for: account)))
+    await rig.runtime.journalEngine.start()
+    for _ in 0..<200 where !rig.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(rig.runtime.journalEngine.status.authPaused)
   }
 
   func goOffline(_ rig: Rig) async throws {
     rig.network.set(online: false)
-    for _ in 0..<200 where rig.runtime.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(!rig.runtime.engine.status.online)
+    for _ in 0..<200 where rig.runtime.journalEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!rig.runtime.journalEngine.status.online)
   }
 
   func signOut(_ rig: Rig) async throws {
-    let signOut = try await rig.runtime.engine.signOut()
+    let signOut = try await rig.runtime.journalEngine.signOut()
     _ = try await signOut.finish(.keep)
   }
 
   func signIn(_ rig: Rig, as email: String) async throws {
     let identity = rig.server.identity(email: email)
-    _ = try await rig.runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await rig.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
   }
 
   // MARK: - Steps 1 and 2: no read is made
@@ -284,7 +284,7 @@ extension Contract {
     #expect(try await pressed.value == nil)
     let pass = try #require(rig.door.requests.first)
     let account = try #require(try rig.runtime.account())
-    let token = try #require(rig.runtime.tokens.token(for: account))
+    let token = try #require(rig.runtime.journalEngine.tokens.token(for: account))
     let session = pass.headers["Authorization"] == "Bearer \(token.value)"
     #expect(session && pass.headers["X-Windmill-Installation"] == nil)
     #expect(pass.body.map { String(decoding: $0, as: UTF8.self) } == #"{"client":"ios","use":"journal.talk","version":1}"#)
@@ -570,7 +570,7 @@ extension Contract {
   @Test func aSignOutWhileTheMicrophoneIsAskedStartsTheCheckOver() async throws {
     let rig = try await rig(try active(), try Contract.allowance("one_subscription"), permission: .undetermined)
     rig.microphone.prompt = { [runtime = rig.runtime] in
-      let signOut = try? await runtime.engine.signOut()
+      let signOut = try? await runtime.journalEngine.signOut()
       _ = try? await signOut?.finish(.keep)
     }
     #expect(try await press(rig) == Outcome(answer: .signedOut, asked: 1, telemetry: [refused("signedOut")]))
@@ -604,7 +604,7 @@ extension Contract {
     try await goOffline(rig)
     #expect(!rig.access.opensQuick(), "no connection")
     rig.network.set(online: true)
-    for _ in 0..<200 where !rig.runtime.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<200 where !rig.runtime.journalEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
     #expect(rig.access.opensQuick())
     try await signOut(rig)
     try await signIn(rig, as: "another-talk-access@example.com")
@@ -685,10 +685,10 @@ extension Contract {
       guard request.path == "/v1/allowance", changes == 0 else { return }
       changes += 1
       let held = try await PlayedSubscriptionRoute.holding(on: host)
-      let signOut = try await runtime.engine.signOut()
+      let signOut = try await runtime.journalEngine.signOut()
       _ = try await signOut.finish(.keep)
       let identity = server.identity(email: "other-talk-access@example.com")
-      _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
       held.answer(200, try Contract.subscription("active"))
     }
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read, asked: 1))
@@ -705,10 +705,10 @@ extension Contract {
       guard request.path == "/v1/allowance", changes == 0 else { return }
       changes += 1
       for _ in 0..<400 where telemetry.all.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
-      let signOut = try await runtime.engine.signOut()
+      let signOut = try await runtime.journalEngine.signOut()
       _ = try await signOut.finish(.keep)
       let identity = server.identity(email: "other-talk-access@example.com")
-      _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
     }
     #expect(try await press(rig) == Outcome(answer: nil, reads: 2, ai: Self.read + Self.read,
                                             telemetry: [subscriptionFailed("http", status: 404)]))
@@ -717,7 +717,7 @@ extension Contract {
   // Row 1's other half: the app's own connection flag gone off by the time both reads have answered.
   @Test func theConnectionGoesDuringTheAiRead() async throws {
     let rig = try await rig(try active(), .offline)
-    rig.door.arrived = { [network = rig.network, engine = rig.runtime.engine, host = rig.host] request in
+    rig.door.arrived = { [network = rig.network, engine = rig.runtime.journalEngine, host = rig.host] request in
       guard request.path == "/v1/allowance" else { return }
       for _ in 0..<400 where PlayedSubscriptionRoute.requests(on: host).isEmpty { try await Task.sleep(for: .milliseconds(5)) }
       network.set(online: false)
@@ -739,7 +739,7 @@ extension Contract {
     rig.door.arrived = { [runtime = rig.runtime, host = rig.host] request in
       guard request.path == "/v1/allowance" else { return }
       let held = try await PlayedSubscriptionRoute.holding(on: host)
-      let signOut = try await runtime.engine.signOut()
+      let signOut = try await runtime.journalEngine.signOut()
       _ = try await signOut.finish(.keep)
       held.answer(200, try Contract.subscription("active"))
     }

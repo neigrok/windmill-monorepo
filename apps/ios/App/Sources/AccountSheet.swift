@@ -30,7 +30,7 @@ struct AccountSheet: View {
   var dim: Color { ShellPalette.inkDim }
   var faint: Color { ShellPalette.inkFaint }
   var brand: Color { ShellPalette.brand }
-  var offline: Bool { model.runtime?.engine.status.online == false }
+  var offline: Bool { model.runtime?.replicas.primary.status.online == false }
   // Only the email door says it also creates an account; the address Apple asks for opens one that exists.
   var addressNote: LocalizedStringResource? { model.sheet == .appleAddress ? nil : "New here? This also creates your account." }
   var body: some View {
@@ -145,7 +145,7 @@ struct AccountSheet: View {
         Button("Try again") { model.choose("retry", screen: "auth_pending"); model.performAuthentication { await model.retryAuthenticatedSignIn() } }
           .foregroundStyle(brand).accessibilityIdentifier("auth-retry")
       }
-      Button("Cancel sign-in", role: .destructive) { model.cancelSignIn() }
+      Button("Cancel sign-in", role: .destructive) { Task { await model.cancelSignIn() } }
         .foregroundStyle(ShellPalette.danger).accessibilityIdentifier("auth-cancel")
     } header: { Text("Finish signing in") } footer: {
       if let error = model.error { Text(error).foregroundStyle(ShellPalette.danger).accessibilityIdentifier("auth-error") }

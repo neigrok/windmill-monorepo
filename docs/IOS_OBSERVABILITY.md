@@ -51,7 +51,11 @@ pulled alone whose pulls the server answered 5xx for `JOINED_PULL_FAULT_MS` whil
 reports `sync_refusal` as orphan_origin_gone, with no content, once per orphan refused while the replica holds its origin's
 notice in no form: no notice an orphan names is ever deleted, so a bug or lost storage; the orphan's work goes to a notice of
 its own, and an origin held but undecodable is the reads' count instead (engine §7.7 step 3). A product's push-result hooks cannot throw in Swift. An open whose reindex leaves stored records it cannot decode (an outbox entry or a journaled act,
-in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A
+in any replica) opens anyway and reports `storage_read` as decode with `reads_failed`, the count alone, once per open. A hello that stops a store, a
+`200` naming another composition or none (engine §2.4 Product rails), reports `sync_composition` with failure_kind
+composition-missing or composition-mismatch and, for a mismatch, `served`, the composition the server named (a
+composition's name alone, at most 64 characters, as the web bounds it), once as the stop begins, however many hellos keep
+it, until one that names the composition clears it; the status shows the stop meanwhile. A
 notices view that finds stored notices it cannot decode lists the rest and reports `storage_read` as decode with `reads_failed`,
 their count alone (at most 1,000), once that count changes to a new non-zero value (engine §7.6). Only a notices view's read
 reports it: notices no view reads report nothing. The report stands as sent once queued; one the bounded queue drops at

@@ -202,7 +202,7 @@ extension GymModel {
     else if !ok || !removal {
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": decision.rawValue, "outcome": proposalOutcome(outcome?.refusal, ok: ok)])
     }
-    if ok, let runtime { Task { await runtime.engine.flushOnLeave(); runtime.engine.foreground(); refresh() } }
+    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground(); refresh() } }
     return ok
   }
   func coachRoutine(_ proposal: Proposal) -> Routine? { routines.first { $0.id == proposal.routineId } }
@@ -260,7 +260,7 @@ extension GymModel {
   // Whether the engine says a decision could not reach the log: no network, or a push that got no answer. A wait alone
   // never says so.
   var coachDecisionUnreached: Bool {
-    guard let status = runtime?.engine.status else { return false }
+    guard let status = runtime?.gymEngine.status else { return false }
     return !status.online || status.unansweredPushes.contains(Gym.scope)
   }
   // Try again pushes the queued decision once more, never writing it twice, and records whether the log took it.
@@ -271,14 +271,14 @@ extension GymModel {
     start()
     if coachQueuedDecision(id) == .apply { sentCoachApplies.insert(id) }
     return Task {
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       let taken: Bool
       do { taken = try runner.read(Gym.scope) { try Self.queuedDecision(id, in: $0)?.isAdmitted ?? true } }
       catch { report("gym_read", error); taken = false }
       // Offline when nothing reached the log, no network or no answer; failed when the log answered with a failure.
       let outcome = taken ? "ok" : coachDecisionUnreached ? "offline" : "failed"
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": "retry", "outcome": outcome])
-      runtime.engine.foreground(); refresh()
+      runtime.gymEngine.foreground(); refresh()
     }
   }
 
@@ -302,7 +302,7 @@ extension GymModel {
     } catch { report("gym_read", error); queuedIn = nil }
     if ok, let queuedIn { awaitedWorkoutDecisions[queuedIn, default: [:]][proposal.id] = decision }
     else { telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "workout", "action": decision.rawValue, "outcome": proposalOutcome(outcome?.refusal, ok: ok)]) }
-    if ok, let runtime { Task { await runtime.engine.flushOnLeave(); runtime.engine.foreground(); refresh() } }
+    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground(); refresh() } }
     return ok
   }
   // A decision's outcome label: decided when the phone queued it, refused when the rules refuse it (a target under its

@@ -37,7 +37,7 @@ struct AppLifecycleTests {
       tokens: InMemoryTokenStore(["acct-1": SessionToken("token-1")]), forkGuard: InMemoryForkGuardStore(),
       clock: SimClock(wallMs: 1_700_000_000_000).engineClock, random: SeededRandomSource(seed: 7), connectivity: SwitchedConnectivity())
     lifecycle = AppLifecycle(
-      engine: engine, signals: AppLifecycle.Signals(leaving: Self.leaving, returning: Self.returning), time: time, center: center)
+      replicas: try SyncReplicas([engine]), signals: AppLifecycle.Signals(leaving: Self.leaving, returning: Self.returning), time: time, center: center)
   }
 
   @Test func leavingReleasesEveryHoldAndPushesItInsideBackgroundTime() async throws {

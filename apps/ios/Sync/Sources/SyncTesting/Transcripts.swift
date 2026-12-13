@@ -211,7 +211,7 @@ final class TranscriptDevice {
     var differences: [String] = []
     switch call {
     case "hello":
-      _ = await engine.hello(token: try line["account"]?.nullable { Transcripts.token(for: try $0.asString()) } ?? nil)
+      _ = try await engine.hello(token: try line["account"]?.nullable { Transcripts.token(for: try $0.asString()) } ?? nil)
     case "push":
       guard line["returns"] == nil else { throw VectorError("\(place): a push's return is the sender's own") }
       _ = await engine.sender.step()

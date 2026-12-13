@@ -887,6 +887,8 @@ public enum EngineEvent: Sendable, Hashable {
   // Sign-in's Add made the acts it adopted give up targets the adopting replica holds writes of (§7.10), with how many;
   // the engine reports it as a product event, which the shared contract does not describe.
   case adoptionGaveUp(targets: Int)
+  // A hello named the store's composition after one stopped the store (§2.4 Product rails), which sends again; not durable.
+  case compositionCleared
 
   public var json: JSON {
     switch self {
@@ -902,13 +904,14 @@ public enum EngineEvent: Sendable, Hashable {
     case .inverseSettled(let applied, let skipped, let reason):
       return ["event": "sync-inverse", "outcome": "settled", "applied": JSON(applied), "skipped": JSON(skipped), "reason": .string(reason.rawValue)]
     case .adoptionGaveUp(let targets): return ["event": "sync-inverse", "outcome": "adopted", "givenUp": JSON(targets)]
+    case .compositionCleared: return ["event": "compositionCleared"]
     }
   }
 
   // Whether the shared corpus describes it: every event but the engine's own product reports.
   public var isContract: Bool {
     switch self {
-    case .inverseSettled, .adoptionGaveUp: false
+    case .inverseSettled, .adoptionGaveUp, .compositionCleared: false
     case .ended, .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged: true
     }
   }
@@ -921,7 +924,7 @@ public enum EngineEvent: Sendable, Hashable {
   public var isTelemetry: Bool {
     switch self {
     case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp: true
-    case .ended, .activeReplicaChanged: false
+    case .ended, .activeReplicaChanged, .compositionCleared: false
     }
   }
 }

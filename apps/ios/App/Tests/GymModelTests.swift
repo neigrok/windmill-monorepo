@@ -32,9 +32,8 @@ import SyncTesting
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), store: store, engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-                      tokens: tokens, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: InstallationMemoryStore(), telemetry: telemetry))
+    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+                      auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: InstallationMemoryStore(), telemetry: telemetry))
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {
@@ -106,13 +105,13 @@ import SyncTesting
   @Test func inactiveThenActivePreservesLiveConnectionAndPersistsDraft() async throws {
     let transport = GymLifecycleTransport(), runtime = try runtime(transport: transport, drivesLoops: true)
     let identity = transport.base.identity(email: "gym-inactive@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
     let suite = "gym-inactive-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let gym = model.gym, id = gym.runner.mint(Note.self)
     gym.start()
-    await runtime.engine.start()
+    await runtime.gymEngine.start()
     for _ in 0..<100 where transport.socket.sent.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
     #expect(!transport.socket.sent.isEmpty && !transport.socket.isClosed)
     gym.run(SaveNoteCall(Note(id: id, title: "Deleted note")))
@@ -135,12 +134,12 @@ import SyncTesting
     #expect(!transport.socket.isClosed && transport.opens.withLock { $0 } == 1)
     #expect(gym.rest.generation == restGeneration)
     #expect(gym.notes.isEmpty)
-    #expect(try runtime.store.read { try $0.device().activeReplica.outbox.filter { $0.gestureId == receipt.gestureId }.allSatisfy { $0.state != .held } })
+    #expect(try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox.filter { $0.gestureId == receipt.gestureId }.allSatisfy { $0.state != .held } })
     model.scenePhaseChanged(.active)
     #expect(!transport.socket.isClosed && transport.opens.withLock { $0 } == 1)
     #expect(gym.notes.isEmpty)
     model.scenePhaseChanged(.background)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     #expect(transport.socket.isClosed)
     gym.stop()
   }
@@ -152,7 +151,7 @@ import SyncTesting
     let receipt = try #require(gym.run(DeleteNote(id))?.receipt)
     gym.background()
     #expect(receipt.releaseAt == nil && gym.notes.isEmpty)
-    #expect(try runtime.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
+    #expect(try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
     #expect(GymModel(runner: runtime.runner, runtime: runtime).notes.isEmpty)
   }
 
@@ -216,12 +215,12 @@ import SyncTesting
   @Test func serverRefusalRemainsVisibleUntilDismissed() async throws {
     let transport = JournalModelTransport(), runtime = try runtime(transport: transport)
     let identity = transport.identity(email: "gym-owner@example.com")
-    let signIn = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+    let signIn = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     #expect(signIn.isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     transport.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(Note.type), "cap": 10]) }
     gym.run(SaveNoteCall(Note(id: gym.runner.mint(Note.self), title: "Refused by server")))
-    await runtime.engine.flushOnLeave(); gym.refresh()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh()
     #expect(gym.notices.count == 1 && gym.refusal == .full(type: Note.type, cap: 10, .notice))
     #expect(gym.error == "There is room for 10. Remove one before adding another.")
     #expect(gym.notes.isEmpty)
@@ -232,7 +231,7 @@ import SyncTesting
   func rest(_ reply: GymWireProtocol.Reply, telemetry: TelemetryRecorder) async throws -> (GymRESTClient, AppRuntime) {
     let transport = JournalModelTransport(), runtime = try runtime(telemetry: telemetry, transport: transport)
     let identity = transport.identity(email: "gym-rest@example.com")
-    _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     GymWireProtocol.state.withLock { $0 = GymWireProtocol.State(reply: reply) }
     let config = URLSessionConfiguration.ephemeral
     config.protocolClasses = [GymWireProtocol.self]; config.httpShouldSetCookies = false; config.httpCookieStorage = nil
@@ -249,7 +248,7 @@ import SyncTesting
     } catch let refusal as GymRESTFailure {
       #expect(refusal.status == 404 && refusal.body == Data(body.utf8) && refusal.message == "Private refusal detail")
     }
-    let token = try #require(try runtime.account().flatMap { runtime.tokens.token(for: $0) })
+    let token = try #require(try runtime.account().flatMap { runtime.gymEngine.tokens.token(for: $0) })
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.authorization) } == ["Bearer \(token.value)"])
     #expect(GymWireProtocol.state.withLock { $0.requests.map(\.schema) } == [String(SyncSchema.version)])
     let entries = telemetry.entries.withLock { $0.filter { $0.properties["operation"] == "gym_rest" } }

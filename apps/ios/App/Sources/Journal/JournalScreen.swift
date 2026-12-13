@@ -71,7 +71,7 @@ struct JournalScreen: View {
     // Today is a read of the store's clock: the canvas takes it once per render, never once per page.
     let currentDay = model.today
     let echoAccess = JournalEchoAccess(account: app.account, today: currentDay.text,
-      available: scenePhase == .active && model.runtime?.engine.status.online == true &&
+      available: scenePhase == .active && model.runtime?.journalEngine.status.online == true &&
         !model.authPaused && !model.editorReadOnly && !model.readFailed)
     let echoesVisible = echoAccess.available && model.echoes.access == echoAccess
     return ScrollViewReader { scroll in

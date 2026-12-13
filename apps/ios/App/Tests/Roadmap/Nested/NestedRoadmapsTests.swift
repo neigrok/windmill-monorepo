@@ -297,7 +297,7 @@ import Synchronization
     let skipper = try RoadmapFixture.plant(RoadmapFixture.others[1], opening: sail.tree, by: runner).tree
     let spanish = try spanish(under: sail, by: runner)
     app.preferences.set(skipper.description, forKey: RoadmapModel.lastOpen)
-    await app.runtime?.engine.start()
+    await app.runtime?.roadmapEngine.start()
     model.roomOpened()
     // A read made while a pull lands may hold a roadmap half pulled, which reads as not read yet: the room is read again
     // until it holds every roadmap whole.
@@ -358,7 +358,7 @@ import Synchronization
     let skipper = try RoadmapFixture.plant(RoadmapFixture.others[1], opening: sail.tree, by: runner)
     let spanish = try spanish(under: sail, by: runner)
     app.preferences.set(skipper.tree.description, forKey: RoadmapModel.lastOpen)
-    await app.runtime?.engine.start()
+    await app.runtime?.roadmapEngine.start()
     model.roomOpened()
     try await settle(model) { room in room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil } }
     let (inside, deepest) = try twoDeep(model)
@@ -384,13 +384,13 @@ import Synchronization
     let trees = { (scope: ScopeRef) -> Bool in if case .tree = scope.kind { true } else { false } }
     let overlays = { (scope: ScopeRef) -> Bool in if case .overlay = scope.kind { true } else { false } }
     gate.passes.withLock { $0 = .trees }
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     try await settle(model) { pulled($0, trees) }
     #expect(!pulled(model, overlays))
     #expect(stands(model))
 
     gate.passes.withLock { $0 = .all }
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     try await settle(model) { pulled($0, overlays) }
     #expect(stands(model))
   }
@@ -408,9 +408,9 @@ import Synchronization
     let model = try #require(app.roadmap)
     let runner = try #require(app.runtime).roadmapRunner
     let sail = try RoadmapFixture.plantLearnToSail(runner)
-    await app.runtime?.engine.start()
+    await app.runtime?.roadmapEngine.start()
     model.roomOpened()
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     try await settle(model) { room in room.roadmaps.first?.counts?.done == 3 }
     let made = { (runner: ActionRunner) in try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:").members.count } }
     #expect(try made(runner) == 1)
@@ -420,7 +420,7 @@ import Synchronization
     gate.passes.withLock { $0 = .trees }
     try await app.signIn(server.identity(email: email))
     let again = try #require(app.runtime).roadmapRunner
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     let booted = { (scope: ScopeRef) in (try? again.read(scope) { try $0.firstPullComplete() }) == true }
     try await settle(model) { _ in booted(sail.tree.tree) }
     let read = { (made: Bool) throws -> RoadmapTree.Read in
@@ -448,9 +448,9 @@ import Synchronization
     let model = try #require(app.roadmap)
     let runner = try #require(app.runtime).roadmapRunner
     let sail = try RoadmapFixture.plantLearnToSail(runner)
-    await app.runtime?.engine.start()
+    await app.runtime?.roadmapEngine.start()
     model.roomOpened()
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     let holds = { (room: RoadmapModel) -> Bool in
       !room.views.isEmpty && room.views.allSatisfy { key, view in
         let held = try? runner.read(key.scope) { scope in
@@ -491,12 +491,12 @@ import Synchronization
     #expect(model.newRoadmap === late && model.band == nil)
     #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.allSatisfy { $0.id == sail.tree })
     late.cancel()
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     try await settle(model) { room in (try? runner.read(sail.tree.tree) { try $0.firstPullComplete() }) == true && marks(room) != nil && holds(room) }
     #expect(marks(model) == 0)
 
     gate.passes.withLock { $0 = .all }
-    app.runtime?.engine.foreground()
+    app.runtime?.roadmapEngine.foreground()
     try await settle(model) { $0.roadmaps.first?.counts?.done == 3 && holds($0) }
     #expect(marks(model) == 3)
   }

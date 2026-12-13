@@ -203,12 +203,11 @@ import SyncTesting
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), store: store, engine: engine,
-                             auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-                             tokens: tokens, revocations: InMemoryTokenStore())
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+                             auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
     defer { try? engine.leave() }
     let identity = transport.identity(email: "movement-owner@example.com")
-    _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     let seed = try #require(gym.catalogue.find(ID("back-squat")))
     #expect(gym.renameMovement(seed, to: "My squat"))

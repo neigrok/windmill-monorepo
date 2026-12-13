@@ -44,7 +44,7 @@ import SyncTesting
     let telemetry = TelemetryRecorder(), transport = JournalModelTransport()
     let runtime = try GymModelTests().runtime(telemetry: telemetry, transport: transport, connectivity: connectivity)
     let identity = transport.identity(email: "coach-test@example.com")
-    _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [CoachTestProtocol.self]
     config.timeoutIntervalForRequest = timeout
@@ -139,7 +139,7 @@ import SyncTesting
   @Test func connectedLogReadsGrantsAndKeysAsAuthenticatedGetsAndListsBoth() async throws {
     let (gym, rest, _) = try await authed(.http(200, #"{"keys":[{"id":"k","createdMs":1758888000000,"name":"Laptop"}]}"#))
     CoachTestProtocol.state.withLock { $0.replies["/v1/oauth/grants"] = .http(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read"}]}"#) }
-    let runtime = try #require(rest.runtime), owner = try #require(try runtime.account()), token = try #require(runtime.tokens.token(for: owner))
+    let runtime = try #require(rest.runtime), owner = try #require(try runtime.account()), token = try #require(runtime.gymEngine.tokens.token(for: owner))
     let connections = CoachConnections(gym: gym, rest: rest); await connections.load()
     #expect(!connections.failed && !connections.reading && connections.owner == owner)
     #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, levels: "read", key: false),
@@ -358,15 +358,15 @@ import SyncTesting
     let transport = RemovalDeliveryTransport(), telemetry = TelemetryRecorder(), fault = GymStoreFault()
     let runtime = try GymModelTests().runtime(failing: fault, telemetry: telemetry, transport: transport, drivesLoops: true)
     let owner = transport.model.identity(email: "removal-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let exercise = ID<Exercise>("bench-press")
     var draft = Draft(new: Routine(id: ID("removal-routine"), name: "Push A",
       entries: [RoutineEntry(exerciseId: exercise, sets: [SetTarget(reps: 5, weightKg: 60)])]))
     #expect({ if case .saved = gym.save(&draft) { return true }; return false }())
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     let routine = try #require(gym.routines.first)
     let start = Instant(ms: 1_790_423_000_000), end = Instant(ms: 1_790_424_000_000)
@@ -374,7 +374,7 @@ import SyncTesting
                 ImportedSet(id: ID("removal-working"), exerciseId: exercise, weightKg: 60, reps: 5, completedAt: end)]
     #expect(gym.run(ImportSession(id: ID("removal-session"), startedAt: start, finishedAt: end, sets: sets, routineId: routine.id))?.receipt != nil)
     #expect(gym.run(ProposeRoutine(id: ID("removal-proposal"), routineId: routine.id, name: "", entries: [], summary: "Remove this routine.", removing: true))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let proposal = try #require(gym.proposals.first), logged = gym.sets
     let card = ProposalCard(gym: gym, id: proposal.id.description)
@@ -389,12 +389,12 @@ import SyncTesting
     #expect(try runtime.runner.read(Gym.scope) { try $0.confirmed(Proposal.self, proposal.id).map { try Proposal(Fields($0)).state } } == "pending")
     fault.point.withLock { $0 = .beforeCommit(.results) }
     await transport.delivery.release()
-    try await settle { runtime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
     gym.refresh()
     #expect(gym.coachRemovalReceipts.first?.outcome == .pending && card.pending)
     #expect(try runtime.runner.read(Gym.scope) { try $0.commands().count } == 1)
     fault.point.withLock { $0 = nil }
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return !card.pending && (refused ? !gym.notices.isEmpty : card.proposal?.state == "applied") }
     let answer = try #require(card.proposal)
     #expect(gym.sets == logged && gym.sessions.map(\.id) == [ID<Session>("removal-session")])
@@ -443,29 +443,29 @@ import SyncTesting
     let settings = AppSettings(arguments: ["app", "-server", "https://gym.invalid"])
     let owner = transport.model.identity(email: "durable-removal@example.com")
     var runtime: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
-    #expect(try await runtime!.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime!.engine.start()
+    #expect(try await runtime!.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime!.gymEngine.start()
     var warm: GymModel? = GymModel(runner: runtime!.runner, runtime: runtime!)
     var draft = Draft(new: Routine(id: ID("durable-routine"), name: "Retained plan", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(warm!.save(&draft)))
-    await runtime!.engine.flushOnLeave(); runtime!.engine.foreground()
+    await runtime!.gymEngine.flushOnLeave(); runtime!.gymEngine.foreground()
     try await settle { warm!.refresh(); return warm!.routines.first?.revision != nil }
     #expect(warm!.run(ProposeRoutine(id: ID("durable-proposal"), routineId: draft.id, name: "", entries: [], summary: "Remove", removing: true))?.receipt != nil)
-    await runtime!.engine.flushOnLeave(); runtime!.engine.foreground()
+    await runtime!.gymEngine.flushOnLeave(); runtime!.gymEngine.foreground()
     try await settle { warm!.refresh(); return warm!.proposals.first?.baseRevision != nil }
     let proposal = try #require(warm!.proposals.first)
     transport.failure.withLock { $0 = 503 }
     #expect(warm!.coachDecideProposal(proposal, apply: true))
-    try await settle { runtime!.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
-    await runtime!.engine.flushOnLeave()
+    try await settle { runtime!.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    await runtime!.gymEngine.flushOnLeave()
     if refused { transport.model.state.withLock { $0.server.refuse(code: .invalid) } }
     if resolvedBeforeRelaunch {
       transport.failure.withLock { $0 = nil }
-      await runtime!.engine.flushOnLeave(); runtime!.engine.foreground()
+      await runtime!.gymEngine.flushOnLeave(); runtime!.gymEngine.foreground()
       try await settle { warm!.refresh(); return warm!.coachRemovalReceipts.first?.outcome == (refused ? .refused : .applied) && (try? runtime!.runner.read(Gym.scope) { try $0.commands().isEmpty }) == true }
       #expect(warm!.proposals.first?.state == (refused ? "pending" : "applied"))
     }
-    let closed = { [weak oldRuntime = runtime, weak oldEngine = runtime!.engine, weak oldStore = runtime!.store] in
+    let closed = { [weak oldRuntime = runtime, weak oldEngine = runtime!.gymEngine, weak oldStore = runtime!.gymEngine.store] in
       oldRuntime == nil && oldEngine == nil && oldStore == nil
     }
     warm!.stop(); warm = nil; runtime = nil
@@ -474,20 +474,20 @@ import SyncTesting
     let closedReopened: () -> Bool
     do {
       let reopened = try AppRuntime(settings: settings, directory: directory, service: service, syncTransport: transport)
-      await reopened.engine.start()
+      await reopened.gymEngine.start()
       let gym = GymModel(runner: reopened.runner, runtime: reopened)
       gym.start()
-      closedReopened = { [weak gym, weak runtime = reopened, weak engine = reopened.engine, weak store = reopened.store] in
+      closedReopened = { [weak gym, weak runtime = reopened, weak engine = reopened.gymEngine, weak store = reopened.gymEngine.store] in
         gym == nil && runtime == nil && engine == nil && store == nil
       }
-      defer { gym.stop(); try? reopened.tokens.delete(for: owner.account) }
+      defer { gym.stop(); try? reopened.gymEngine.tokens.delete(for: owner.account) }
       let card = ProposalCard(gym: gym, id: proposal.id.description)
       if !resolvedBeforeRelaunch {
         #expect(card.proposal?.state == "pending" && card.pending)
         #expect(gym.coachDecideProposal(proposal, apply: true))
         #expect(try reopened.runner.read(Gym.scope) { try $0.commands().count } == 1)
         transport.failure.withLock { $0 = nil }
-        await reopened.engine.flushOnLeave(); reopened.engine.foreground()
+        await reopened.gymEngine.flushOnLeave(); reopened.gymEngine.foreground()
       }
       try await settle {
         gym.refresh()
@@ -506,40 +506,40 @@ import SyncTesting
   @Test func failedRemovalDeliveryWaitsForReceiptAndAccountSwitchClearsIt() async throws {
     let transport = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "removal-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("removal-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect({ if case .saved = gym.save(&routine) { return true }; return false }())
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("removal-proposal"), routineId: routine.id, name: "", entries: [], summary: "Remove this routine.", removing: true))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let pending = try #require(gym.proposals.first)
     let card = ProposalCard(gym: gym, id: pending.id.description)
     transport.failure.withLock { $0 = 503 }
     #expect(gym.coachDecideProposal(pending, apply: true))
-    try await settle { runtime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
     gym.refresh()
     try expectProposal(card.proposal, equals: pending)
     #expect(gym.proposals.count == 1 && card.pending && !card.decidable)
     #expect(card.proposal?.settledAt == nil && gym.routines.isEmpty)
 
     transport.failure.withLock { $0 = nil }
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.state == "applied" && !card.pending }
     #expect(gym.proposals.first?.state == "applied" && gym.proposals.first?.settledAt == nil && !card.decidable)
-    _ = try await runtime.engine.signOut().finish(.keep)
+    _ = try await runtime.gymEngine.signOut().finish(.keep)
     gym.refresh()
     #expect(gym.proposals.isEmpty && gym.account == nil)
     let other = transport.model.identity(email: "removal-other@example.com")
-    #expect(try await runtime.engine.signIn(account: other.account, token: other.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: other.account, token: other.token).isComplete)
     gym.refresh()
     #expect(gym.proposals.isEmpty && gym.account == other.account && card.proposal == nil)
-    _ = try await runtime.engine.signOut().finish(.keep)
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    _ = try await runtime.gymEngine.signOut().finish(.keep)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     gym.refresh()
     #expect(gym.proposals.first?.state == "applied" && gym.account == owner.account && gym.routines.isEmpty)
     #expect(gym.coachRemovalReceipts.count == 1)
@@ -714,21 +714,21 @@ import SyncTesting
   func aRetryRecordsWhatItsPushMet(status: Int, outcome: String) async throws {
     let transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder(), runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "retry-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("retry-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("retry-change"), routineId: routine.id, name: "Push B", entries: [RoutineEntry(exerciseId: ID("bench-press"))], summary: "Rename it."))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     transport.failure.withLock { $0 = status }
     #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
-    try await settle { runtime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
-    #expect(runtime.engine.status.online)
+    try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    #expect(runtime.gymEngine.status.online)
     // Only a push that got no answer says *No connection*; the log's own failure states no cause.
     #expect(ProposalCard(gym: gym, id: try #require(gym.proposals.first).id.description).failure == (outcome == "offline" ? "No connection. Not applied." : nil))
     let retries = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" && $0.properties["action"] == "retry" }.map(\.properties) } }
@@ -897,16 +897,16 @@ import SyncTesting
   @Test func aRefusedApplySaysTheCauseItsNoticeNames() async throws {
     let transport = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "refused-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("noticed-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("noticed-change"), routineId: routine.id, name: "Push B", entries: [RoutineEntry(exerciseId: ID("bench-press"))], summary: "Rename it."))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let card = ProposalCard(gym: gym, id: "noticed-change")
     transport.model.state.withLock { $0.server.refuse(code: Gym.Codes.proposalSuperseded, detail: ["reason": "routine-changed"]) }
@@ -933,21 +933,21 @@ import SyncTesting
   @Test func waitingDecisionSaysSoAfterItsWaitAndRetryPushesTheSameCommand() async throws {
     let transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder(), runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "removal-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("waiting-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("waiting-removal"), routineId: routine.id, name: "", entries: [], summary: "Remove this routine.", removing: true))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let proposal = try #require(gym.proposals.first)
     transport.failure.withLock { $0 = 503 }
     #expect(gym.coachDecideProposal(proposal, apply: true))
-    try await settle { runtime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
     let card = ProposalCard(gym: gym, id: proposal.id.description, stallAfter: .milliseconds(200))
     #expect(card.pending && gym.coachQueuedDecision(proposal.id) == .apply)
     let window = UIWindow(frame: UIScreen.main.bounds)
@@ -971,16 +971,16 @@ import SyncTesting
     let transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder()
     let runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "decided-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("decided-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("decided-change"), routineId: routine.id, name: "Push B", entries: [RoutineEntry(exerciseId: ID("bench-press"))], summary: "Rename it."))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let proposal = try #require(gym.proposals.first)
     transport.pullDelay.withLock { $0 = .milliseconds(600) }
@@ -996,23 +996,23 @@ import SyncTesting
     let transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder()
     let runtime = try WorkoutStateTests.faultRuntime(transport, drivesLoops: true)
     let owner = transport.model.identity(email: "workout-proposal-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let bench = RoutineEntry(exerciseId: ID("dumbbell-bench-press"), sets: [SetTarget(reps: 8, weightKg: 16)], restSeconds: 120)
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
     var routine = Draft(new: Routine(id: ID("upper-routine"), name: "Upper A", entries: [bench, row]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     let session = gym.runner.mint(Session.self)
     #expect(gym.run(StartSession(id: session, routineId: routine.id))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.openSession?.plan != nil && gym.openSession?.routineRevision != nil }
     let lighter = [bench, RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 12, weightKg: 40)], restSeconds: 120)]
     #expect(gym.run(ProposeWorkout(id: ID("lighter-row-change"), sessionId: session, entries: lighter, summary: ""))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.workoutProposals.first?.baseRevision == 1 }
     let proposal = try #require(gym.workoutProposals.first)
     #expect(gym.coachWorkoutProposalStance(proposal) == .open && gym.coachWorkoutChangeCount(proposal) == 1)
@@ -1030,7 +1030,7 @@ import SyncTesting
     #expect(gym.routines.first?.entries == [bench, row], "No routine changes")
     let again = [bench, RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 12, weightKg: 35)], restSeconds: 120)]
     #expect(gym.run(ProposeWorkout(id: ID("lighter-again"), sessionId: session, entries: again, summary: ""))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.workoutProposals.first { $0.id == ID("lighter-again") }?.baseRevision == 2 }
     #expect(gym.run(AppendSet(TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: session, exerciseId: ID("seated-cable-row"), weightKg: 40, reps: 12,
                                           completedAt: gym.dates.moment.now)))?.receipt != nil)
@@ -1050,32 +1050,32 @@ import SyncTesting
     let connectivity = SwitchedConnectivity(), transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder()
     let runtime = try WorkoutStateTests.faultRuntime(transport, connectivity: connectivity, drivesLoops: true)
     let owner = transport.model.identity(email: "workout-queued-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
     var routine = Draft(new: Routine(id: ID("queued-routine"), name: "Upper A", entries: [row]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     let session = gym.runner.mint(Session.self)
     #expect(gym.run(StartSession(id: session, routineId: routine.id))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.openSession?.plan != nil && gym.openSession?.routineRevision != nil }
     let lighter = [RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 12, weightKg: 40)])]
     #expect(gym.run(ProposeWorkout(id: ID("queued-change"), sessionId: session, entries: lighter, summary: ""))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.workoutProposals.first?.baseRevision == 1 }
     connectivity.set(online: false)
-    try await settle { runtime.engine.status.online == false }
+    try await settle { runtime.gymEngine.status.online == false }
     let outcomes = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map(\.properties) } }
     #expect(gym.coachDecideWorkoutProposal(try #require(gym.workoutProposals.first), apply: true))
     gym.updateCoachProposals(CoachProposalsRead(replica: "another-replica", receipts: [], proposals: [], queued: [], outOfDate: [:],
                                                 workoutProposals: [], workoutQueued: [], workoutOutOfDate: [:]))
     #expect(outcomes().isEmpty)
     connectivity.set(online: true)
-    try await settle { runtime.engine.foreground(); gym.refresh(); return !outcomes().isEmpty }
+    try await settle { runtime.gymEngine.foreground(); gym.refresh(); return !outcomes().isEmpty }
     #expect(outcomes() == [["screen": "coach", "target": "workout", "action": "apply", "outcome": "decided"]])
     #expect(gym.openSession?.plan?.entries == lighter)
   }
@@ -1099,26 +1099,26 @@ import SyncTesting
     let connectivity = SwitchedConnectivity(), transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder()
     let runtime = try WorkoutStateTests.faultRuntime(transport, connectivity: connectivity, drivesLoops: true)
     let owner = transport.model.identity(email: "workout-edited-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     let bench = RoutineEntry(exerciseId: ID("dumbbell-bench-press"), sets: [SetTarget(reps: 8, weightKg: 16)], restSeconds: 120)
     let row = RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 10, weightKg: 50)])
     var routine = Draft(new: Routine(id: ID("edited-routine"), name: "Upper A", entries: [bench, row]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     let session = gym.runner.mint(Session.self)
     #expect(gym.run(StartSession(id: session, routineId: routine.id))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.openSession?.plan != nil && gym.openSession?.routineRevision != nil }
     let lighter = [bench, RoutineEntry(exerciseId: ID("seated-cable-row"), sets: [SetTarget(reps: 12, weightKg: 40)], restSeconds: 120)]
     #expect(gym.run(ProposeWorkout(id: ID("before-the-edit"), sessionId: session, entries: lighter, summary: ""))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.workoutProposals.first?.baseRevision == 1 }
     connectivity.set(online: false)
-    try await settle { runtime.engine.status.online == false }
+    try await settle { runtime.gymEngine.status.online == false }
     let edited = [RoutineEntry(exerciseId: ID("dumbbell-bench-press"), sets: [SetTarget(reps: 6, weightKg: 20)], restSeconds: 120), row]
     #expect(gym.run(ReviseWorkoutPlan(sessionId: session, base: gym.openSession?.plan, operations: [.retarget(index: 0, set: 0, target: SetTarget(reps: 6, weightKg: 20))]))?.refusal == nil)
     gym.refresh()
@@ -1128,7 +1128,7 @@ import SyncTesting
     #expect(gym.error == "This workout changed after this suggestion. Nothing was applied.")
     #expect(gym.openSession?.plan?.entries == edited)
     connectivity.set(online: true)
-    try await settle { runtime.engine.foreground(); gym.refresh(); return gym.openSession?.planRevision == 2 }
+    try await settle { runtime.gymEngine.foreground(); gym.refresh(); return gym.openSession?.planRevision == 2 }
     #expect(gym.openSession?.plan?.entries == edited)
     #expect(gym.workoutProposals.first.map(gym.coachWorkoutProposalStance) == .outOfDate(.workoutChanged))
     #expect(telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" }.map(\.properties) }
@@ -1140,25 +1140,25 @@ import SyncTesting
     let connectivity = SwitchedConnectivity(), transport = WorkoutFaultTransport(), telemetry = TelemetryRecorder()
     let runtime = try WorkoutStateTests.faultRuntime(transport, connectivity: connectivity, drivesLoops: true)
     let owner = transport.model.identity(email: "retry-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
-    await runtime.engine.start()
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
+    await runtime.gymEngine.start()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: telemetry)
     defer { gym.stop() }
     var routine = Draft(new: Routine(id: ID("retry-routine"), name: "Push A", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     #expect(saved(gym.save(&routine)))
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.routines.first?.revision != nil }
     #expect(gym.run(ProposeRoutine(id: ID("retry-removal"), routineId: routine.id, name: "", entries: [], summary: "Remove this routine.", removing: true))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); runtime.engine.foreground()
+    await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let proposal = try #require(gym.proposals.first)
     transport.failure.withLock { $0 = 503 }
     #expect(gym.coachDecideProposal(proposal, apply: true))
-    try await settle { runtime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+    try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
     if offline {
       transport.failure.withLock { $0 = 0 }
       connectivity.set(online: false)
-      try await settle { runtime.engine.status.online == false }
+      try await settle { runtime.gymEngine.status.online == false }
     }
     #expect(try runtime.runner.read(Gym.scope) { try GymModel.queuedDecision(proposal.id, in: $0)?.isAdmitted } == false)
     let retries = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" && $0.properties["action"] == "retry" }.map(\.properties) } }

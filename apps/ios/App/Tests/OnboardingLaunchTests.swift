@@ -112,7 +112,7 @@ import SyncAPI
     let launch = OnboardingLaunch(); launch.decide(preferences: model.preferences)
     #expect(launch.presenting && preferences.bool(forKey: OnboardingLaunch.presentedKey))
     #expect(try runtime.account() == nil)
-    #expect(runtime.tokens.accounts().isEmpty)
+    #expect(runtime.replicas.primary.tokens.accounts().isEmpty)
     #expect(model.account == nil && model.welcome)
   }
 

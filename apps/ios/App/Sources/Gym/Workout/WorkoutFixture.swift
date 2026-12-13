@@ -19,7 +19,7 @@ enum WorkoutFixture {
     if board == "workout-notice", let runtime = gym.runtime, let server = runtime.auth.fake {
       do {
         let identity = server.identity(email: "workout-notice-fixture@example.com")
-        _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+        _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
         gym.refresh()
       } catch { gym.error = "Workout notice fixture could not sign in."; return true }
     }
@@ -76,10 +76,10 @@ enum WorkoutFixture {
     if !planned { gym.workout.select(ID("back-squat")) }
     if upper { gym.workout.select(other ? ID("pull-up") : ID("dumbbell-bench-press")) }
     if board == "workout-notice", let runtime = gym.runtime, let server = runtime.auth.fake {
-      await runtime.engine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
+      await runtime.gymEngine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
       server.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(TrainingSet.type), "cap": 10]) }
       gym.workout.logSet()
-      await runtime.engine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
+      await runtime.gymEngine.flushOnLeave(); gym.refresh(); gym.workout.reconcile()
       gym.workout.message = "Check the weight and reps before logging."
     }
     // The receipt of a workout that set a record, holding the review the server would answer for it.
@@ -112,7 +112,7 @@ enum WorkoutFixture {
       entry("seated-cable-row", 3, 10, 50, nil),
     ]))
     guard case .saved = gym.save(&draft) else { return true }
-    await runtime.engine.flushOnLeave(); gym.refresh()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh()
     let now = (try? gym.runner.moment().now) ?? Instant(ms: BoardClock().nowMs())
     let id = gym.runner.mint(Session.self)
     guard gym.run(StartSession(id: id, routineId: draft.current.id, startedAt: Instant(ms: now.ms - 1_930_000)))?.refusal == nil else { return true }
@@ -124,7 +124,7 @@ enum WorkoutFixture {
       _ = gym.run(AppendSet(TrainingSet(id: gym.runner.mint(TrainingSet.self), sessionId: id, exerciseId: ID(RecordID(set.movement)),
                                         weightKg: set.kg, reps: set.reps, completedAt: Instant(ms: now.ms - set.agoMs))))
     }
-    await runtime.engine.flushOnLeave(); gym.refresh()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh()
     guard gym.restoreWorkout() else { return true }
     gym.workout.reconcile()
     gym.workout.select(board.hasSuffix("-logged") ? ID("dumbbell-bench-press") : ID("pull-up"))

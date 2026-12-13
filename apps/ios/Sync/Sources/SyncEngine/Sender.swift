@@ -12,8 +12,8 @@ import SyncStore
 package enum SenderStep: Sendable, Hashable {
   // Push again now.
   case again
-  // Nothing to send, offline, no bound replica, a sign-out holds it, or the caller was cancelled before its turn: wait
-  // for a kick.
+  // Nothing to send, offline, no bound replica, a sign-out holds it, the store held for its composition (§2.4 Product
+  // rails), or the caller was cancelled before its turn: wait for a kick.
   case idle
   // An answer handled as a 401 (§9.1), or no token for the account: wait for re-authentication's kick.
   case paused
@@ -102,6 +102,7 @@ package actor Sender {
       wait.kick(at: mono)
     }
     guard !core.upgradeRequired else { return .stopped }
+    guard !core.holdsRequests else { return .idle }
     if let retryAt = helloRetryAt, mono < retryAt { return .wait(ms: retryAt - mono) }
     if let left = wait.pauseLeft(at: mono, leaving: leaving) { return .wait(ms: left) }
     let before = wait
@@ -121,7 +122,7 @@ package actor Sender {
       guard queued else { return .idle }
       let network = core.connectivityGeneration.withLock { $0 }
       let lifecycle = core.lifecycleGeneration.withLock { $0 }
-      let hello = await core.hello(transport: transport, token: token)
+      let answer = try await core.hello(transport: transport, token: token)
       guard !Task.isCancelled, core.connectivity.isOnline, let current = try core.seat(), current.replica == seat.replica,
             current.account == account, current.state == .bound,
             core.tokens.token(for: account) == token, signingOut?.account != account,
@@ -129,8 +130,11 @@ package actor Sender {
       if current.serverEpoch != seat.serverEpoch { return .again }
       if core.lifecycleGeneration.withLock({ $0 }) != lifecycle { return .again }
       if current.authPaused { return .paused }
+      // A hello that required an upgrade or stopped the store left that on the engine, as did any hello since.
       guard !core.upgradeRequired else { return .stopped }
-      guard case .answered(.ok(let ready)) = hello, ready.isServed(to: account), ready.schema >= core.registry.minVersion else {
+      guard !core.holdsRequests else { return .idle }
+
+      guard case .named(let ready) = answer, ready.isServed(to: account), ready.schema >= core.registry.minVersion else {
         let delay = nextBackoff(floorMs: Constants.backoffBaseMs)
         helloRetryAt = core.clock.wall.reading().mono + delay
         return .wait(ms: delay)

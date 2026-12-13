@@ -27,7 +27,7 @@ import SyncTesting
     defer { preferences.removePersistentDomain(forName: suite) }
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                  service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
-    defer { try? runtime.tokens.delete(for: identity.account) }
+    defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let room = try #require(model.roadmap)
     let coach = try #require(room.coach)
@@ -68,12 +68,12 @@ import SyncTesting
 
     let other = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
-    defer { try? other.tokens.delete(for: identity.account) }
-    _ = try await other.engine.signIn(account: identity.account, token: identity.token)
+    defer { try? other.replicas.primary.tokens.delete(for: identity.account) }
+    _ = try await other.replicas.primary.signIn(account: identity.account, token: identity.token)
     let tree = try RoadmapFixture.plantLearnToSail(other.roadmapRunner).tree
-    try other.engine.leave()
-    for _ in 0..<40 where try other.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-      await other.engine.flushOnLeave()
+    try other.replicas.primary.leave()
+    for _ in 0..<40 where try other.replicas.primary.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+      await other.replicas.primary.flushOnLeave()
     }
 
     do {
@@ -95,7 +95,7 @@ import SyncTesting
     let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service, syncTransport: server)
     let model = try AppModel(runner: upgraded.runner, preferences: preferences, runtime: upgraded)
     let roadmap = try #require(model.roadmap)
-    await upgraded.engine.start()
+    await upgraded.replicas.primary.start()
     roadmap.roomOpened()
     var opened: RoadmapModel.OpenRoadmap?
     for _ in 0..<800 where opened == nil {
@@ -116,16 +116,16 @@ import SyncTesting
     defer { preferences.removePersistentDomain(forName: suite) }
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                  service: "works.windmill.roadmap-tests.\(UUID())", syncTransport: server)
-    defer { try? runtime.tokens.delete(for: identity.account) }
+    defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
     let room = try #require(model.roadmap)
     try await model.signIn(identity)
-    await runtime.engine.start()
+    await runtime.replicas.start()
     room.roomOpened()
     let planted = { try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.count }
     let follows = { () async throws in
-      for _ in 0..<500 where room.seat != runtime.engine.activeBinding() { try await Task.sleep(for: .milliseconds(10)) }
-      #expect(room.seat == runtime.engine.activeBinding())
+      for _ in 0..<500 where room.seat != runtime.replicas.primary.activeBinding() { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(room.seat == runtime.replicas.primary.activeBinding())
     }
     let plant = { (title: String) throws in
       let before = try planted()

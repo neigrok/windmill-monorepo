@@ -426,8 +426,8 @@ final class ViewHub {
     let tally = try tx.outboxTally(of: device.active)
     let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
-      upgradeRequired: core.upgradeRequired, online: core.connectivity.isOnline, unreachable: core.unreachable.load(ordering: .relaxed),
-      pendingSignIn: device.meta.pendingSignIn,
+      upgradeRequired: core.upgradeRequired, compositionStop: core.compositionStop, online: core.connectivity.isOnline,
+      unreachable: core.unreachable.load(ordering: .relaxed), pendingSignIn: device.meta.pendingSignIn,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
     return StatusRead(snapshot: snapshot, keptWork: Result {
       try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)
@@ -600,8 +600,8 @@ public final class UndoOffers {
 }
 
 // What the person may need to know about sync: who is signed in, a pause waiting for re-authentication, an upgrade the
-// server requires, the network and whether the server answers, the unsent entries (a sent one may already have landed),
-// and an unfinished sign-in.
+// server requires, a server that serves another composition (§2.4 Product rails), the network and whether the server
+// answers, the unsent entries (a sent one may already have landed), and an unfinished sign-in.
 // `unansweredPushes` are the scopes of `failedPushes` whose last push got no answer the engine could read. `keptWork`
 // says a replica left by a sign-out with Keep (§7.10) still holds an entry or pending device work, which goes when its
 // account signs in here again.
@@ -611,6 +611,7 @@ public final class SyncStatus {
     var account: String?
     var authPaused = false
     var upgradeRequired = false
+    var compositionStop: HelloStop?
     var online = true
     var unreachable = false
     var pendingSignIn: String?
@@ -622,7 +623,8 @@ public final class SyncStatus {
 
     static func == (lhs: Snapshot, rhs: Snapshot) -> Bool {
       lhs.account.map { Array($0.utf8) } == rhs.account.map { Array($0.utf8) } && lhs.authPaused == rhs.authPaused
-        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.online == rhs.online && lhs.unreachable == rhs.unreachable
+        && lhs.upgradeRequired == rhs.upgradeRequired && lhs.compositionStop == rhs.compositionStop && lhs.online == rhs.online
+        && lhs.unreachable == rhs.unreachable
         && lhs.pendingSignIn.map { Array($0.utf8) } == rhs.pendingSignIn.map { Array($0.utf8) } && lhs.ready == rhs.ready
         && lhs.sent == rhs.sent && lhs.failedPushes == rhs.failedPushes && lhs.unansweredPushes == rhs.unansweredPushes
         && lhs.keptWork == rhs.keptWork
@@ -632,6 +634,9 @@ public final class SyncStatus {
   public private(set) var account: String?
   public private(set) var authPaused = false
   public private(set) var upgradeRequired = false
+  // Why a hello stopped the whole store (§2.4 Product rails), until one names its composition: nothing is sent or pulled
+  // meanwhile, and commits queue as they do offline.
+  public private(set) var compositionStop: HelloStop?
   public private(set) var online = true
   // The server answered none of the engine's last requests: each ended with no answer, past its deadline or with a 5xx,
   // until the server is heard again, whatever the network says. The engine asks again on a backoff while it is not.
@@ -652,8 +657,8 @@ public final class SyncStatus {
   public var reachable: Bool { online && !unreachable }
 
   var snapshot: Snapshot {
-    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, online: online, unreachable: unreachable,
-             pendingSignIn: pendingSignIn, ready: ready, sent: sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
+    Snapshot(account: account, authPaused: authPaused, upgradeRequired: upgradeRequired, compositionStop: compositionStop, online: online,
+             unreachable: unreachable, pendingSignIn: pendingSignIn, ready: ready, sent: sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes,
              keptWork: keptWork)
   }
 
@@ -662,6 +667,7 @@ public final class SyncStatus {
     account = next.account
     authPaused = next.authPaused
     upgradeRequired = next.upgradeRequired
+    compositionStop = next.compositionStop
     online = next.online
     unreachable = next.unreachable
     pendingSignIn = next.pendingSignIn

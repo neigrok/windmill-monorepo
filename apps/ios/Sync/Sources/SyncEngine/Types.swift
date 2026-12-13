@@ -39,6 +39,9 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   case unreachable
   // The server requires a newer app (§9.2 `minSchema`, a 426).
   case upgradeRequired
+  // The server serves another composition, or names none (§2.4 Product rails): the sign-in stays pending, and resumes once
+  // a hello names this store's.
+  case compositionStopped(HelloStop)
   // A due signed-out decision has no answer.
   case decisionMissing(product: String)
   // What the decisions counted changed since the person was asked: ask again from `resumeSignIn()`.
@@ -49,6 +52,9 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   case signOutChanged(ready: Int, sent: Int, pending: Int = 0)
   // The sign-out finished, was cancelled, or another sign-out replaced it.
   case signOutEnded
+  // A replica of `composition` was signed in as the account after the sign-out began, so the sign-out does not reach it:
+  // nothing changes, ask again from `signOut()`.
+  case signOutMissed(composition: String)
 
   public var description: String {
     switch self {
@@ -57,24 +63,47 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
     case .unauthenticated: "the server did not accept the sign-in"
     case .unreachable: "the server could not be reached"
     case .upgradeRequired: "the server requires a newer app"
+    case .compositionStopped(let stop): "sync stopped: \(stop)"
     case .decisionMissing(let product): "the signed-out decision for \(product) has no answer"
     case .signInChanged: "the work made signed out changed since the question was asked"
     case .signInEnded: "the sign-in was cancelled, completed or replaced"
     case .signOutChanged(let ready, let sent, let pending): "\(ready + sent + pending) changes are unsent now, not the ones the confirmation counted"
     case .signOutEnded: "the sign-out finished, was cancelled or was replaced"
+    case .signOutMissed(let composition): "\(composition) signed in after the sign-out began; sign out again"
     }
   }
 
   // Accounts and products are the same only byte for byte (§9.1).
   public static func == (lhs: EngineError, rhs: EngineError) -> Bool {
     switch (lhs, rhs) {
-    case (.signedIn(let a), .signedIn(let b)), (.decisionMissing(let a), .decisionMissing(let b)): a.utf8.elementsEqual(b.utf8)
+    case (.signedIn(let a), .signedIn(let b)), (.decisionMissing(let a), .decisionMissing(let b)),
+         (.signOutMissed(let a), .signOutMissed(let b)):
+      a.utf8.elementsEqual(b.utf8)
     case (.signOutChanged(let a, let b, let c), .signOutChanged(let d, let e, let f)): (a, b, c) == (d, e, f)
+    case (.compositionStopped(let a), .compositionStopped(let b)): a == b
     case (.notSignedIn, .notSignedIn), (.unauthenticated, .unauthenticated), (.unreachable, .unreachable),
          (.upgradeRequired, .upgradeRequired), (.signInChanged, .signInChanged), (.signInEnded, .signInEnded),
          (.signOutEnded, .signOutEnded):
       true
     default: false
+    }
+  }
+}
+
+// Why the app's replicas cannot stand as given (`SyncReplicas`).
+public enum ReplicasError: Error, Equatable, CustomStringConvertible {
+  case empty
+  case servedTwice(product: String, first: String, second: String)
+  case unserved(product: String)
+  case servedApart(product: String, by: String, other: String, otherBy: String)
+
+  public var description: String {
+    switch self {
+    case .empty: "the app syncs no replica"
+    case .servedTwice(let product, let first, let second): "\(product) is served by both \(first) and \(second)"
+    case .unserved(let product): "no replica serves \(product)"
+    case .servedApart(let product, let by, let other, let otherBy):
+      "\(product) syncs through \(by) and \(other) through \(otherBy), but the two share one replica"
     }
   }
 }

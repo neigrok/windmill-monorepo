@@ -138,7 +138,7 @@ struct RoutineDetail: View {
         } description: { Text("Your log may still be syncing, or this routine may have been removed. Refresh to check.") }
         actions: {
           Button("Refresh") { Task { await refreshReceipt() } }
-            .disabled(gym.runtime?.engine.status.online == false)
+            .disabled(gym.runtime?.gymEngine.status.online == false)
         }
       } else {
         ContentUnavailableView("That routine is no longer in your program.", systemImage: "list.bullet.rectangle",
@@ -177,7 +177,7 @@ struct RoutineDetail: View {
     let exists = await gym.routineExists(id)
     guard owner == gym.account, !Task.isCancelled else { return }
     confirmedAbsent = exists == false
-    gym.runtime?.engine.foreground(); gym.refresh()
+    gym.runtime?.gymEngine.foreground(); gym.refresh()
   }
 }
 
@@ -192,7 +192,7 @@ struct RoutineSummarySheet: View {
     NavigationStack { RoutineDetail(gym: gym, id: id, start: start, awaitSync: awaitSync) }
       .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
       .presentationDragIndicator(.visible)
-      .onAppear { if awaitSync { gym.runtime?.engine.foreground(); gym.refresh() } }
+      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground(); gym.refresh() } }
   }
 }
 
@@ -312,7 +312,7 @@ extension GymModel {
   }
   func proposeFromAConnectedTool(_ routine: Routine, entries: [RoutineEntry], removing: Bool = false) async -> Bool {
     guard let runtime, let server = runtime.auth.fake, let account else { return false }
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     do {
       let proposal = Proposal(id: runner.mint(Proposal.self), routineId: routine.id, intent: removing ? "remove" : "revise",
                               proposedName: removing ? "" : routine.name, summary: "A change from a connected tool",
@@ -323,7 +323,7 @@ extension GymModel {
       let tool = removing ? "gym.propose_routine_removal" : "gym.propose_routine_change"
       let call = ServerCall(account: account, requestId: nil, tool: tool, args: [:], intents: [intent])
       guard server.state.withLock({ $0.server.call(call, at: server.now) })?["s"] == "ok" else { self.error = "The connected tool's proposal was refused."; return false }
-      runtime.engine.foreground()
+      runtime.gymEngine.foreground()
       for _ in 0..<250 where !proposals.contains(where: { $0.id == proposal.id }) {
         try await Task.sleep(for: .milliseconds(20)); refresh()
       }

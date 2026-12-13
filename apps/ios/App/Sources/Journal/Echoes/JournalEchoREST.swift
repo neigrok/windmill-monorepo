@@ -77,8 +77,8 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
   private func request<Value>(_ path: String, method: String, decode: (Data) throws -> Value) async throws -> Value {
     try Task.checkCancellation()
     guard let runtime, let baseURL = runtime.settings.baseURL,
-          let account = try runtime.account(), !runtime.engine.status.authPaused,
-          let token = runtime.tokens.token(for: account) else { throw JournalEchoFailure.unavailable }
+          let account = try runtime.account(), !runtime.journalEngine.status.authPaused,
+          let token = runtime.journalEngine.tokens.token(for: account) else { throw JournalEchoFailure.unavailable }
     guard let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else {
       throw JournalEchoFailure.unavailable
@@ -92,7 +92,7 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
     var kind = "transport"
     var status: Int?
     do {
-      guard runtime.engine.status.online else { throw URLError(.notConnectedToInternet) }
+      guard runtime.journalEngine.status.online else { throw URLError(.notConnectedToInternet) }
       let (data, response) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
         group.addTask { [session, request] in try await session.data(for: request) }
         group.addTask { [deadline] in
@@ -103,9 +103,9 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
         return try await group.next()!
       }
       try Task.checkCancellation()
-      guard try runtime.account() == account, runtime.tokens.token(for: account) == token,
-            !runtime.engine.status.authPaused else { throw CancellationError() }
-      guard runtime.engine.status.online else { throw URLError(.notConnectedToInternet) }
+      guard try runtime.account() == account, runtime.journalEngine.tokens.token(for: account) == token,
+            !runtime.journalEngine.status.authPaused else { throw CancellationError() }
+      guard runtime.journalEngine.status.online else { throw URLError(.notConnectedToInternet) }
       guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
       status = response.statusCode
       guard (200..<300).contains(response.statusCode) else {
@@ -117,8 +117,8 @@ nonisolated enum JournalEchoFailure: Error, Equatable {
     } catch {
       try Task.checkCancellation()
       if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
-      guard try runtime.account() == account, runtime.tokens.token(for: account) == token,
-            !runtime.engine.status.authPaused else { throw CancellationError() }
+      guard try runtime.account() == account, runtime.journalEngine.tokens.token(for: account) == token,
+            !runtime.journalEngine.status.authPaused else { throw CancellationError() }
       if let failure = error as? URLError {
         if [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .networkConnectionLost].contains(failure.code) { kind = "offline" }
         if failure.code == .timedOut { kind = "timeout" }

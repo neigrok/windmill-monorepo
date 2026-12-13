@@ -81,8 +81,8 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://echoes.invalid"]), store: store,
-                             engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner, tokens: tokens,
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://echoes.invalid"]),
+                             engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner,
                              revocations: InMemoryTokenStore())
     if signedIn {
       let identity = server.identity(email: "echo-rest@example.com")
@@ -105,8 +105,8 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
 
   func goOffline(_ fixture: Fixture) async throws {
     fixture.network.set(online: false)
-    for _ in 0..<100 where fixture.runtime.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(!fixture.runtime.engine.status.online)
+    for _ in 0..<100 where fixture.runtime.journalEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!fixture.runtime.journalEngine.status.online)
   }
 
   @Test func listUsesRESTBearerAndPreservesOnlyTheWireHonestyMetadata() async throws {
@@ -117,7 +117,7 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     ])], pagesWritten: 12, floorWaived: false, firstEchoEver: true))
     let request = try #require(JournalEchoWireProtocol.state.withLock { $0.requests.first })
     let account = try #require(try fixture.runtime.account())
-    let token = try #require(fixture.runtime.tokens.token(for: account))
+    let token = try #require(fixture.runtime.journalEngine.tokens.token(for: account))
     #expect(request.url?.absoluteString == "https://echoes.invalid/v1/journal/echoes?from=0001-01-01&to=2026-10-08")
     #expect(request.httpMethod == "GET" && request.httpBody == nil)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token.value)")
@@ -172,11 +172,11 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let fixture = try await fixture(.http(200, #"{"pages":[]}"#), signedIn: false)
     await #expect(throws: JournalEchoFailure.unavailable) { try await fixture.rest.list(through: "2026-10-08") }
     let identity = fixture.server.identity(email: "echo-rest@example.com")
-    _ = try await fixture.runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await fixture.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
     try fixture.server.revoke(identity.token)
-    await fixture.runtime.engine.start()
-    for _ in 0..<100 where !fixture.runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(fixture.runtime.engine.status.authPaused)
+    await fixture.runtime.journalEngine.start()
+    for _ in 0..<100 where !fixture.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(fixture.runtime.journalEngine.status.authPaused)
     await #expect(throws: JournalEchoFailure.unavailable) { try await fixture.rest.list(through: "2026-10-08") }
     #expect(JournalEchoWireProtocol.state.withLock { $0.requests.isEmpty })
     #expect(fixture.telemetry.entries.withLock { $0.isEmpty })
@@ -260,16 +260,16 @@ nonisolated final class JournalEchoWireProtocol: URLProtocol, @unchecked Sendabl
     let account = try #require(try fixture.runtime.account())
     switch change {
     case "account":
-      let signOut = try await fixture.runtime.engine.signOut()
+      let signOut = try await fixture.runtime.journalEngine.signOut()
       _ = try await signOut.finish(.keep)
       let identity = fixture.server.identity(email: "other-echo-rest@example.com")
-      _ = try await fixture.runtime.engine.signIn(account: identity.account, token: identity.token)
-    case "token": try fixture.runtime.tokens.save(SessionToken("replacement-token"), for: account)
+      _ = try await fixture.runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+    case "token": try fixture.runtime.journalEngine.tokens.save(SessionToken("replacement-token"), for: account)
     case "paused":
-      try fixture.server.revoke(try #require(fixture.runtime.tokens.token(for: account)))
-      await fixture.runtime.engine.start()
-      for _ in 0..<100 where !fixture.runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
-      #expect(fixture.runtime.engine.status.authPaused)
+      try fixture.server.revoke(try #require(fixture.runtime.journalEngine.tokens.token(for: account)))
+      await fixture.runtime.journalEngine.start()
+      for _ in 0..<100 where !fixture.runtime.journalEngine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(fixture.runtime.journalEngine.status.authPaused)
     default: try await goOffline(fixture)
     }
     transport.respond(200, #"{"pages":[{"day":"2026-10-08","matches":[{"day":"2026-09-01","text":"private-marker"}]}]}"#)

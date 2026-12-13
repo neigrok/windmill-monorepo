@@ -4,6 +4,7 @@ import Sentry
 import JournalDomain
 import SyncCore
 import SyncEngine
+import SyncIOS
 import SyncReplica
 import SyncSchema
 import Synchronization
@@ -237,13 +238,15 @@ nonisolated enum TelemetryPrivacy {
                          // The AI client's pass door: a 5xx no service refusal explains, and credentials this phone could not read.
                          "proxy-5xx", "credentials",
                          // The sync engine's refusal of an orphan, a joined scope's pull, and a workout proposal not reissued.
-                         "orphan_origin_gone", "pull_fault", "refused"])
+                         "orphan_origin_gone", "pull_fault", "refused",
+                         // Why a hello stopped a store, as engine §2.4 Product rails words it.
+                         "composition-missing", "composition-mismatch"])
       // What failed in Talk's microphone capture (`journal-talk-capture`).
       .union(CaptureFailure.Kind.allCases.map(\.rawValue)),
     "operation": ["ai_installation", "gym_coach_turn", "gym_activity_request", "gym_activity_update", "gym_control_update", "gym_read", "gym_action", "gym_flush", "gym_rest", "gym_import_fix", "gym_import_keep", "gym_import_retry", "gym_import_discard", "auth_request_code", "auth_verify_code", "auth_apple", "auth_apple_create", "auth_methods", "auth_apple_remove", "auth_logout", "auth_restore", "app_open", "journal_read", "journal_save", "journal_draft", "journal_choice", "journal_echoes", "roadmap_read", "roadmap_write", "roadmap_layout", "roadmap_canvas", "roadmap_progress", "roadmap_fork", "roadmap_export", "roadmap_subscribe", "auth_sign_in", "auth_sign_out", "auth_adopt", "account_delete", "telemetry_storage", "telemetry_delivery", "telemetry_overflow", "telemetry_rejected", "sync_hello", "sync_push", "sync_pull", "sync_live", "sync_live_send", "sync_live_receive", "sync_digest", "sync_admission", "sync_doubt", "storage_open", "storage_read", "storage_write", "storage_prepare", "storage_fork_guard", "keychain_read", "keychain_save", "keychain_delete", "keychain_accounts", "roadmap_plant", "roadmap_file", "roadmap_landing", "roadmap_kept", "agent-host", "ai-call", "ai-pass", "roadmap-coach-turn", "roadmap-coach-apply", "journal-talk-capture", "subscription_read", "journal-talk-access", "ai-live",
                   "journal-talk-save", "journal-talk-read", "journal-talk-send", "journal-talk-recover", "journal-talk-hand-back",
                   "subscription.storekit", "subscription.read", "subscription.claim", "gym_reissue_workout_proposal", "roadmap-coach-photo",
-                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal"],
+                  "roadmap-coach-read", "sync_joined", "sync_kept_work", "sync_refusal", "sync_composition"],
   ]
 
   // The counts a Coach turn carries (Coach §10.2), an Undo of an act's operations, requests, wait and the targets a
@@ -258,6 +261,8 @@ nonisolated enum TelemetryPrivacy {
     for (key, value) in input {
       if labels[key]?.contains(value) == true { result[key] = .label(value) }
       if key == "status", let status = Int(value), (100...599).contains(status) { result[key] = .label(String(status)) }
+      // The composition a hello named as it stopped a store (`sync_composition`): a composition's name alone, bounded.
+      if key == "served", value.utf8.count <= 64, (try? StoreName(rails: value)) != nil { result[key] = .label(value) }
       if counts.contains(key), let count = Int64(value) { result[key] = .number(min(max(0, count), 10_000_000)) }
     }
     if let durationMs { result["duration_ms"] = .number(min(max(0, durationMs), 86_400_000)) }

@@ -102,7 +102,7 @@ import SyncSchema
     #expect(relaunched.notes.isEmpty && relaunched.routines.isEmpty && relaunched.sessions.isEmpty)
     #expect(relaunched.log?.sets(session: session) == [] && relaunched.log?.readout(session: session) == nil)
     #expect(relaunched.bodyweight?.entries.isEmpty == true)
-    #expect(try runtime.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
+    #expect(try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.state != .held } })
   }
 
   @Test func durableNoticeReturnsAfterANewerFailure() throws {

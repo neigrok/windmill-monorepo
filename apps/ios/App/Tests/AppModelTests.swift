@@ -119,7 +119,7 @@ import SyncTesting
   func workoutSettled(_ model: AppModel, _ id: ID<Session>) async throws {
     for _ in 0..<1_000 {
       let settled = try model.runner.read(Gym.scope) { try $0.confirmed(Session.self, id) != nil }
-      let pending = try model.runtime!.store.read { try $0.device().activeReplica.outbox.contains { $0.scope == Gym.scope } }
+      let pending = try model.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.contains { $0.scope == Gym.scope } }
       if settled && !pending { model.refresh(); return }
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -133,7 +133,7 @@ import SyncTesting
     let accountWorkout = ID<Session>("remote-workout-01")
     let now = try remote.runner.moment().now.ms
     _ = try remote.runner.run(StartSession(id: accountWorkout, startedAt: Instant(ms: now - 60_000)))
-    await remote.runtime?.engine.start()
+    await remote.runtime?.replicas.start()
     try await workoutSettled(remote, accountWorkout)
 
     let connectivity = SwitchedConnectivity()
@@ -153,7 +153,7 @@ import SyncTesting
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
     await local.adopt(.add, asked: local.pendingAdoptions)
-    await local.runtime?.engine.start()
+    await local.runtime?.replicas.start()
     try await workoutSettled(local, finished)
     local.refresh()
     #expect(local.account == identity.account)
@@ -161,7 +161,7 @@ import SyncTesting
     #expect(Set(local.gym.sets.filter { $0.sessionId == finished }.map(\.id)) == Set(expected.filter { $0.sessionId == finished }.map(\.id)))
     #expect(local.gym.sets.allSatisfy { $0.sessionId != accountWorkout })
     #expect(local.gym.openSession?.id == accountWorkout)
-    #expect(try local.runtime!.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
+    #expect(try local.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
     #expect(local.gym.adoptionWorkouts.map { $0.session.id } == [open])
     let captured = try #require(local.gym.adoptionWorkouts.first)
     #expect(captured.sets.map(\.fields) == expected.filter { $0.sessionId == open }.map(\.fields))
@@ -170,13 +170,13 @@ import SyncTesting
     let reopened = try AppModel(runner: local.runner, preferences: local.preferences, runtime: local.runtime)
     #expect(reopened.gym.adoptionWorkouts == [captured])
     connectivity.set(online: false)
-    for _ in 0..<100 where reopened.runtime!.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(!reopened.runtime!.engine.status.online)
+    for _ in 0..<100 where reopened.runtime!.replicas.primary.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!reopened.runtime!.replicas.primary.status.online)
     reopened.gym.keepAdoptedWorkout(open)
     reopened.gym.keepAdoptedWorkout(open)
     #expect(try reopened.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == "gym.importSession" && $0.command.args["id"] == open.json }.count } == 1)
     connectivity.set(online: true)
-    reopened.runtime!.engine.foreground()
+    reopened.runtime!.replicas.primary.foreground()
     try await workoutSettled(reopened, open)
     reopened.refresh()
     #expect(reopened.gym.adoptionWorkouts.isEmpty)
@@ -184,14 +184,14 @@ import SyncTesting
     #expect(reopened.gym.sessions.first { $0.id == open }?.finishedAt == captured.sets.last?.completedAt)
     #expect(Set(reopened.gym.sets.map(\.id)) == Set(expected.map(\.id)))
     for set in expected { #expect(reopened.gym.sets.first { $0.id == set.id }?.fields == set.fields) }
-    remote.runtime?.engine.foreground()
+    remote.runtime?.replicas.primary.foreground()
     for _ in 0..<1_000 {
       remote.refresh()
       if Set(remote.gym.sets.map(\.id)) == Set(expected.map(\.id)) { break }
       try await Task.sleep(for: .milliseconds(10))
     }
     #expect(Set(remote.gym.sets.map(\.id)) == Set(expected.map(\.id)))
-    #expect(try reopened.runtime!.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
+    #expect(try reopened.runtime!.replicas.primary.store.read { try $0.device().activeReplica.outbox.allSatisfy { $0.scope != Gym.scope || !$0.isQueued } })
     remote.gym.stop(); reopened.gym.stop()
   }
 
@@ -284,7 +284,7 @@ import SyncTesting
     let runtime = try #require(model.runtime)
     for _ in 0..<1_000 {
       let confirmed = try runtime.roadmapRunner.read(RoadmapEntry.scope) { try $0.confirmed(RoadmapEntry.self, tree) != nil }
-      let pending = try runtime.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
+      let pending = try runtime.replicas.primary.store.read { try $0.device().activeReplica.outbox.contains { $0.state != .acked } }
       if confirmed && !pending { return }
       try await Task.sleep(for: .milliseconds(10))
     }
@@ -304,7 +304,7 @@ import SyncTesting
     let owner = server.identity(email: "roadmap-adoption@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
-    await existing.runtime?.engine.start()
+    await existing.runtime?.replicas.start()
     try await roadmapSettled(existing, sail)
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
 
@@ -324,7 +324,7 @@ import SyncTesting
     }
     await local.adopt(answer, asked: local.pendingAdoptions)
     #expect(local.account == owner.account && local.sheet == nil && local.pendingAdoptions.isEmpty)
-    await local.runtime?.engine.start()
+    await local.runtime?.replicas.start()
     try await roadmapSettled(local, sail)
     if answer == .add { try await roadmapSettled(local, made.tree) }
     #expect(try roadmaps(local) == (answer == .add ? [sail, made.tree] : [sail]))
@@ -342,10 +342,10 @@ import SyncTesting
     try await model.signIn(owner)
     let runner = try #require(model.runtime).roadmapRunner
     let sail = try RoadmapFixture.plantLearnToSail(runner, done: [])
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     try await roadmapSettled(model, sail.tree)
     connectivity.set(online: false)
-    for _ in 0..<100 where model.runtime!.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<100 where model.runtime!.replicas.primary.status.online { try await Task.sleep(for: .milliseconds(5)) }
     for step in ["choose", "parts", "rig"] { try RoadmapFixture.complete(step, of: sail, by: runner) }
     let marks = { try runner.read(sail.tree.overlay) { try $0.repository(StepMark.self).all(in: .drawn).count } }
     #expect(try marks() == 3)
@@ -362,7 +362,7 @@ import SyncTesting
 
     // The sign-out revoked the session, so the account signs in here again with a new one.
     try await model.signIn(server.identity(email: owner.email))
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     try await roadmapSettled(model, sail.tree)
     #expect(try roadmaps(model) == [sail.tree])
     #expect(try marks() == (choice == .keep ? 3 : 0))
@@ -376,9 +376,9 @@ import SyncTesting
     let model = try LineageFlowTests().fixture(server, connectivity: connectivity)
     defer { model.gym.stop() }
     try await model.signIn(server.identity(email: "roadmap-acts@example.com"))
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     connectivity.set(online: false)
-    for _ in 0..<100 where model.runtime!.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<100 where model.runtime!.replicas.primary.status.online { try await Task.sleep(for: .milliseconds(5)) }
     model.journal.type("A page written offline."); model.journal.done()
     _ = try routine(model, name: "Offline routine")
 
@@ -405,7 +405,7 @@ import SyncTesting
     let owner = server.identity(email: "roadmap-deleted@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
-    await existing.runtime?.engine.start()
+    await existing.runtime?.replicas.start()
     try await roadmapSettled(existing, sail)
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
 
@@ -422,7 +422,7 @@ import SyncTesting
     #expect(local.pendingAdoptions.first?.counts[RoadmapEntry.type] == 2 && local.adoptionCounts[.roadmap]?[RoadmapEntry.type] == 1)
     #expect(local.adoptionAlertMessage == "This phone has 1 roadmap from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
     await local.adopt(.add, asked: local.pendingAdoptions)
-    await local.runtime?.engine.start()
+    await local.runtime?.replicas.start()
     try await roadmapSettled(local, kept.tree)
     #expect(try roadmaps(local) == [sail, kept.tree])
   }
@@ -435,7 +435,7 @@ import SyncTesting
     let owner = server.identity(email: "roadmap-conversations@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
-    await existing.runtime?.engine.start()
+    await existing.runtime?.replicas.start()
     try await roadmapSettled(existing, sail)
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
 
@@ -471,7 +471,7 @@ import SyncTesting
     let owner = server.identity(email: "roadmap-none-standing@example.com")
     try await existing.signIn(owner)
     let sail = try RoadmapFixture.plantLearnToSail(try #require(existing.runtime).roadmapRunner).tree
-    await existing.runtime?.engine.start()
+    await existing.runtime?.replicas.start()
     try await roadmapSettled(existing, sail)
     await existing.beginSignOut(); await existing.finishSignOut(.keep)
 
@@ -484,7 +484,7 @@ import SyncTesting
     }
     try await local.signIn(server.identity(email: owner.email))
     #expect(local.account == owner.account && local.sheet == nil && local.signInSession == nil)
-    await local.runtime?.engine.start()
+    await local.runtime?.replicas.start()
     try await roadmapSettled(local, sail)
     #expect(try roadmaps(local) == [sail])
   }
@@ -584,18 +584,18 @@ import SyncTesting
     #expect(model.signInPending && model.updateRequired && model.sheet == .you)
     #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused · update Windmill")
     let pending = try #require(model.pendingSignIn)
-    #expect(try runtime.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
-    #expect(runtime.tokens.token(for: pending.identity.account) == pending.identity.token)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
+    #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == pending.identity.token)
     model.openYou()
     #expect(model.sheet == .you)
-    model.cancelSignIn()
+    await model.cancelSignIn()
     #expect(!model.signInPending && model.sheet == .you && model.error == nil && !model.editorReadOnly)
     #expect(model.identityStatus == nil, "Signed out with nothing finishing, the identity has no status")
     // The engine heard the server's 426 at the sign-in hello and keeps it; only the sign-in's own flag is cleared.
     #expect(!model.updateRequiredAtSignIn && model.updateTrigger == "sync")
     #expect(model.preferences.string(forKey: "pendingAuthMethod") == nil)
-    #expect(try runtime.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
-    #expect(runtime.tokens.token(for: pending.identity.account) == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == nil)
     for _ in 0..<100 where server.state.withLock({ $0.sessions[pending.identity.token.value] != nil }) { try await Task.sleep(for: .milliseconds(20)) }
     #expect(server.state.withLock { $0.sessions[pending.identity.token.value] } == nil, "the verified session is revoked")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "auth_signed_in" }.map(\.properties) } ==
@@ -720,7 +720,7 @@ import SyncTesting
     model.journal.type("Waiting to send"); model.journal.save(); model.journal.done()
     for _ in 0..<100 where model.identityStatus != "Not backed up yet" { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.identityTitle == "Sam" && model.identityStatus == "Not backed up yet")
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.identityStatus == "Backed up")
     let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
@@ -730,7 +730,7 @@ import SyncTesting
     #expect(unnamed.identityTitle == "named@example.com" && unnamed.emailMethodValue == nil, "The address is said once")
     server.state.withLock { $0.sessions[identity.token.value] = nil }
     model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
     #expect(model.identityTitle == "Sam" && model.identityStatus == "Syncing paused · sign in again")
   }
@@ -752,8 +752,8 @@ import SyncTesting
     model.noticeUpdateRequired()
     #expect(!model.updateAlert && !model.updateRequired)
     server.state.withLock { $0.upgradeRequired = true }
-    await model.runtime?.engine.start()
-    for _ in 0..<100 where model.runtime?.engine.status.upgradeRequired != true { try await Task.sleep(for: .milliseconds(20)) }
+    await model.runtime?.replicas.start()
+    for _ in 0..<100 where model.runtime?.replicas.primary.status.upgradeRequired != true { try await Task.sleep(for: .milliseconds(20)) }
     model.noticeUpdateRequired()
     #expect(model.updateAlert && model.updateTrigger == "sync" && model.identityStatus == "Syncing paused · update Windmill")
     #expect(model.updateMessage == "Update Windmill to keep syncing. Your work is saved on this phone.")
@@ -787,7 +787,7 @@ import SyncTesting
     try await model.signIn(server.identity(email: "roadmap-signing-out@example.com"))
     let room = try #require(model.roadmap)
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     room.roomOpened()
     for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
@@ -811,7 +811,7 @@ import SyncTesting
     #expect(model.journal.document.body.isEmpty && model.gym.routines.isEmpty)
     await model.beginSignOut(); await model.finishSignOut(.keep)
     try await model.signIn(server.identity(email: "gym-lineage@example.com"))
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     model.refresh()
     #expect(model.account == owner.account && model.journal.document.body == "Owner page before autosave")
     #expect(model.gym.routines.map(\.id) == [id])

@@ -57,14 +57,14 @@ import GymDomain
     let server = JournalModelTransport(), remote = try LineageFlowTests().fixture(server)
     try await remote.signIn(server.identity(email: "returning@example.com"))
     remote.journal.type("A page in the account."); remote.journal.done()
-    await remote.runtime?.engine.start(); try await AppScenario.backedUp(remote)
+    await remote.runtime?.replicas.start(); try await AppScenario.backedUp(remote)
     try await Task.sleep(for: .milliseconds(20))
     let workout = remote.runner.mint(Session.self)
     _ = try remote.runner.run(StartSession(id: workout, startedAt: Instant(Date())))
     try await AppModelTests().workoutSettled(remote, workout)
     try await Task.sleep(for: .milliseconds(20))
     remote.journal.type("A page in the account, written again after the workout."); remote.journal.done()
-    let remoteStore = try #require(remote.runtime).store
+    let remoteStore = try #require(remote.runtime).replicas.primary.store
     for _ in 0..<200 where try remoteStore.read({ try !$0.device().activeReplica.outbox.isEmpty }) {
       try await Task.sleep(for: .milliseconds(25))
     }
@@ -76,13 +76,13 @@ import GymDomain
     model.welcome = true
     try await model.signIn(server.identity(email: "returning@example.com"))
     #expect(model.restore?.totals == [.journal: 1, .gym: 1] && model.restore?.opening == .journal && model.welcome == false)
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     for _ in 0..<200 where model.restore != nil {
       model.refresh()
       try await Task.sleep(for: .milliseconds(25))
     }
     #expect(model.restore == nil && model.selectedRoom == .journal)
-    let account = try #require(model.account), holdings = try #require(model.runtime).engine.holdings(of: account)
+    let account = try #require(model.account), holdings = try #require(model.runtime).replicas.primary.holdings(of: account)
     #expect(model.restoreLanded(.journal) == holdings["journal"]?.count && model.restoreLanded(.gym) == holdings["gym"]?.count)
     #expect(recorder.entries.withLock { $0.filter { $0.name == "sign_in_restore" }.map(\.properties) } ==
             [["stage": "started"], ["stage": "room_opened"], ["stage": "complete"]])

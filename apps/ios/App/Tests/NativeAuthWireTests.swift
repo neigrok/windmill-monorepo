@@ -169,7 +169,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     await model.authenticateApple { token in try await wire.apple(identityToken: "identity-secret", nonce: "nonce", authorizationCode: nil, name: "Sam", token: token) }
     #expect(model.account == nil && model.pendingSignIn == nil && model.signInSession == nil && model.sheet == .keep)
     #expect(model.appleTicket == nil && model.journal.document.body == "Keep this local page" && model.error != nil)
-    #expect(try model.runtime!.store.read { try $0.device().meta.pendingSignIn } == nil)
+    #expect(try model.runtime!.replicas.primary.store.read { try $0.device().meta.pendingSignIn } == nil)
     #expect(server.state.withLock { $0.server.state == before && $0.sessions.isEmpty && $0.appleDoors.isEmpty })
     #expect(recorder.entries.withLock { !$0.isEmpty && !$0.contains { $0.properties.values.contains { $0.contains("secret") } } })
   }
@@ -207,10 +207,10 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     let original = try LineageFlowTests().fixture(server, auth: wire)
     try await original.signIn(owner); original.journal.type("Account writing"); original.journal.done()
     let runtime = try #require(original.runtime)
-    try server.revoke(owner.token); await runtime.engine.start()
+    try server.revoke(owner.token); await runtime.replicas.start()
     original.preferences.removeObject(forKey: "accountEmail:\(owner.account)")
     let model = try AppModel(runner: runtime.runner, preferences: original.preferences, runtime: runtime)
-    let replica = try runtime.store.read { try $0.device().activeReplica.meta.replica }
+    let replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
     #expect(model.authPaused && model.accountEmail.isEmpty)
     model.sheet = .you
     await model.authenticateApple { token in try await wire.apple(identityToken: "identity", nonce: "nonce", authorizationCode: nil, name: "", token: token) }
@@ -222,7 +222,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     model.sheet = .appleAddress; model.email = "sam@example.com"
     await model.sendCode(); model.code = "482913"; await model.verifyCode()
     #expect(model.account == owner.account && model.sheet == nil && model.appleTicket == nil && model.pendingSignIn == nil)
-    #expect(try runtime.store.read { try $0.device().activeReplica.meta.replica } == replica)
+    #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
     let requests = AuthWireProtocol.state.withLock { $0.requests }
     for index in [2, 5] {
       let body = try #require(try JSONSerialization.jsonObject(with: requests[index].body!) as? [String: String])
