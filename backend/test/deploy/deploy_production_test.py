@@ -2005,6 +2005,37 @@ class DeployWorkflowTest(unittest.TestCase):
                                              "SUBSCRIPTIONS_INTERNAL_TOKEN": value, "ANALYTICS_DB_PASSWORD": ""})
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
+    def test_the_apple_key_renders_whole_or_not_at_all_and_its_seal_only_as_thirty_two_bytes(self):
+        text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
+        start = text.index("          missing=\n")
+        guard = textwrap.dedent(text[start:text.index('          if [ "$AI_INSTALLATIONS_ENABLED"', start)])
+        partial = "Refusing to render — APPLE_TEAM_ID, APPLE_KEY_ID and APPLE_PRIVATE_KEY are set together or not at all.\n"
+        malformed = "Refusing to render — APPLE_TOKEN_SEAL_KEY must be 32 random bytes as unpadded base64url, 43 characters.\n"
+        required = {key: "configured" for key in ("DOMAIN_APP", "DOMAIN_API", "ACME_EMAIL", "POSTGRES_PASSWORD",
+                                                  "RESEND_FROM", "CF_IPS")}
+        required.update({"AI_DB_PASSWORD": "c" * 64, "AI_PASS_KEYS": "{}", "AI_CARRY_KEY": "A" * 43,
+                         "AI_FUNDING_SECRET": "f" * 32, "AI_OPERATOR_SECRET": "o" * 32,
+                         "SUBSCRIPTIONS_DB_PASSWORD": "f" * 64, "SUBSCRIPTIONS_INTERNAL_TOKEN": "",
+                         "ANALYTICS_DB_PASSWORD": ""})
+        unset = {key: "" for key in ("APPLE_TEAM_ID", "APPLE_KEY_ID", "APPLE_PRIVATE_KEY", "APPLE_TOKEN_SEAL_KEY")}
+        key = {"APPLE_TEAM_ID": "TEAMTEAM00", "APPLE_KEY_ID": "KEYKEYKEY0",
+               "APPLE_PRIVATE_KEY": "-----BEGIN PRIVATE KEY-----\nTEST\n-----END PRIVATE KEY-----\n"}
+        seal = "A" * 43
+        for name, apple, outcome in (("none", {}, (0, "")),
+                                     ("whole with its seal", {**key, "APPLE_TOKEN_SEAL_KEY": seal}, (0, "")),
+                                     ("whole without a seal", key, (0, "")),
+                                     ("a seal alone", {"APPLE_TOKEN_SEAL_KEY": seal}, (0, "")),
+                                     ("the team alone", {"APPLE_TEAM_ID": "TEAMTEAM00"}, (1, partial)),
+                                     ("no private key", {**key, "APPLE_PRIVATE_KEY": ""}, (1, partial)),
+                                     ("a short seal", {"APPLE_TOKEN_SEAL_KEY": seal[:-1]}, (1, malformed)),
+                                     ("a padded seal", {"APPLE_TOKEN_SEAL_KEY": seal + "="}, (1, malformed)),
+                                     ("a seal not spelled canonically", {"APPLE_TOKEN_SEAL_KEY": "A" * 42 + "B"},
+                                      (1, malformed))):
+            with self.subTest(name):
+                result = subprocess.run(["bash", "-euo", "pipefail", "-c", guard], capture_output=True, text=True,
+                                        env={**os.environ, **required, **unset, **apple})
+                self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
+
     def test_the_analytics_secrets_render_once_and_only_empty_in_their_shape_or_as_the_word_malformed(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
         start = text.index("          missing=\n")
