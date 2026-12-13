@@ -236,18 +236,27 @@ impl ActivityRow {
 #[cfg(test)]
 mod tests {
     use crate::ids::FracKey;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
     fn step(id: &str, hue: Hue) -> Step {
-        Step::new(StepId::new(id).unwrap(), Stamp::UNSET, FracKey::new("a0"))
-            .with_label(id.to_owned())
-            .with_color(hue)
+        Step::new(
+            StepId::new(id).unwrap(),
+            RecordStamp::Unstamped,
+            FracKey::new("a0"),
+        )
+        .with_label(id.to_owned())
+        .with_color(hue)
     }
 
     fn kind(id: &str, hue: Hue) -> Kind {
-        Kind::new(KindId::new(id).unwrap(), Stamp::UNSET, FracKey::new("a0")).with_hue(hue)
+        Kind::new(
+            KindId::new(id).unwrap(),
+            RecordStamp::Unstamped,
+            FracKey::new("a0"),
+        )
+        .with_hue(hue)
     }
 
     fn edge(from: &str, to: &str) -> Edge {

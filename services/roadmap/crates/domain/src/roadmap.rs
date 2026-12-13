@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::changes::{Change, Changes};
-use crate::errors::RoadmapError;
-use crate::ids::{KindId, StepId, TreeId};
+use crate::errors::{Capacity, PlanError, RoadmapError};
+use crate::ids::{FracKey, KindId, StepId, TreeId};
+use crate::intent::{Record, Writes};
 use crate::records::{Edge, Kind, Life, Mark, Meta, Pointer, Step};
 
 pub struct Roadmap {
@@ -17,6 +18,10 @@ pub struct Roadmap {
 }
 
 impl Roadmap {
+    pub const MAX_STEPS: usize = 10000;
+    pub const MAX_EDGES: usize = 20000;
+    pub const MAX_KINDS: usize = 6;
+
     pub fn new(
         tree: TreeId,
         meta: Option<Meta>,
@@ -26,9 +31,7 @@ impl Roadmap {
         marks: Vec<Mark>,
         pointers: Vec<Pointer>,
     ) -> Result<Roadmap, RoadmapError> {
-        steps.sort_by(|first, second| {
-            (first.ord(), first.born(), first.id()).cmp(&(second.ord(), second.born(), second.id()))
-        });
+        steps.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
         let mut step_positions = BTreeMap::new();
         for (position, step) in steps.iter().enumerate() {
             if step_positions.insert(step.id().clone(), position).is_some() {
@@ -48,9 +51,7 @@ impl Roadmap {
             }
         }
 
-        kinds.sort_by(|first, second| {
-            (first.ord(), first.born(), first.id()).cmp(&(second.ord(), second.born(), second.id()))
-        });
+        kinds.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
         let mut kind_ids = BTreeSet::new();
         for kind in &kinds {
             if !kind_ids.insert(kind.id()) {
@@ -150,6 +151,79 @@ impl Roadmap {
         }
     }
 
+    pub fn with_writes(self, writes: &Writes) -> Roadmap {
+        let roadmap_writes = writes.roadmap(self.tree);
+        let overlay_writes = writes.overlay(self.tree);
+        if roadmap_writes.is_none() && overlay_writes.is_none() {
+            return self;
+        }
+
+        let mut steps = self.steps;
+        let mut edges = self.edges;
+        let mut kinds = self.kinds;
+        let mut marks = self.marks;
+        let mut pointers = self.pointers;
+
+        if let Some(written) = roadmap_writes {
+            for write in written.steps().writes() {
+                match self.step_positions.get(write.record().id()).copied() {
+                    Some(position) => steps[position] = write.onto(Some(&steps[position])),
+                    None => steps.push(write.onto(None)),
+                }
+            }
+            steps.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
+
+            let held_edges = edges.len();
+            for write in written.edges().writes() {
+                let held = edges[..held_edges].binary_search_by(|edge| {
+                    (edge.from(), edge.to()).cmp(&(write.record().from(), write.record().to()))
+                });
+                match held {
+                    Ok(position) => edges[position] = write.onto(Some(&edges[position])),
+                    Err(_) => edges.push(write.onto(None)),
+                }
+            }
+            edges.sort_by(|first, second| {
+                (first.from(), first.to()).cmp(&(second.from(), second.to()))
+            });
+
+            for write in written.kinds().writes() {
+                match kinds.iter().position(|kind| kind.id() == write.record().id()) {
+                    Some(position) => kinds[position] = write.onto(Some(&kinds[position])),
+                    None => kinds.push(write.onto(None)),
+                }
+            }
+            kinds.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
+        }
+
+        if let Some(written) = overlay_writes {
+            for write in written.marks().writes() {
+                let mark = write.onto(marks.get(write.record().step()));
+                marks.insert(mark.key(), mark);
+            }
+            for write in written.pointers().writes() {
+                let pointer = write.onto(pointers.get(write.record().step()));
+                pointers.insert(pointer.key(), pointer);
+            }
+        }
+
+        let step_positions = steps
+            .iter()
+            .enumerate()
+            .map(|(position, step)| (step.id().clone(), position))
+            .collect();
+
+        Roadmap {
+            steps,
+            step_positions,
+            edges,
+            kinds,
+            marks,
+            pointers,
+            ..self
+        }
+    }
+
     pub fn tree(&self) -> TreeId {
         self.tree
     }
@@ -180,6 +254,80 @@ impl Roadmap {
         self.kinds.iter().find(|kind| kind.id() == id)
     }
 
+    pub fn edge(&self, from: &StepId, to: &StepId) -> Option<&Edge> {
+        let position =
+            self.edges.binary_search_by(|edge| (edge.from(), edge.to()).cmp(&(from, to))).ok()?;
+
+        self.edges.get(position)
+    }
+
+    pub fn has_step(&self, id: &StepId) -> bool {
+        self.step(id).is_some_and(Life::present)
+    }
+
+    pub fn has_kind(&self, id: &KindId) -> bool {
+        self.kind(id).is_some_and(Life::present)
+    }
+
+    pub fn has_edge(&self, from: &StepId, to: &StepId) -> bool {
+        self.edge(from, to).is_some_and(Life::present)
+    }
+
+    pub fn present_steps(&self) -> usize {
+        self.steps.iter().filter(|step| step.present()).count()
+    }
+
+    pub fn present_edges(&self) -> usize {
+        self.edges.iter().filter(|edge| edge.present()).count()
+    }
+
+    pub fn present_kinds(&self) -> Vec<&Kind> {
+        self.kinds.iter().filter(|kind| kind.present()).collect()
+    }
+
+    pub fn refuse_growth(&self, capacity: Capacity, after: usize) -> Result<(), PlanError> {
+        let before = match capacity {
+            Capacity::Steps => self.present_steps(),
+            Capacity::Edges => self.present_edges(),
+            Capacity::Kinds => self.present_kinds().len(),
+        };
+        let max = match capacity {
+            Capacity::Steps => Roadmap::MAX_STEPS,
+            Capacity::Edges => Roadmap::MAX_EDGES,
+            Capacity::Kinds => Roadmap::MAX_KINDS,
+        };
+        if after <= max || after <= before {
+            return Ok(());
+        }
+
+        Err(PlanError::OverCapacity {
+            tree: self.tree,
+            capacity,
+            after,
+            max,
+        })
+    }
+
+    pub fn derived_step_id(&self, label: &str) -> StepId {
+        let mut ordinal = 1;
+        loop {
+            let id = StepId::derived(label, ordinal);
+            if self.step(&id).is_none() {
+                return id;
+            }
+
+            ordinal += 1;
+        }
+    }
+
+    pub fn last_step_ord(&self) -> Option<&FracKey> {
+        self.steps.iter().rev().map(Step::ord).find(|ord| ord.integer().is_some())
+    }
+
+    pub fn last_kind_ord(&self) -> Option<&FracKey> {
+        self.kinds.iter().rev().map(Kind::ord).find(|ord| ord.integer().is_some())
+    }
+
     pub fn mark(&self, step: &StepId) -> Option<&Mark> {
         self.marks.get(step)
     }
@@ -208,9 +356,13 @@ impl Roadmap {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+    use proptest::test_runner::TestRunner;
+
     use crate::ids::{FracKey, ThreadId};
+    use crate::intent::{EdgeRegister, OverlayWrites, RoadmapWrites, StepRegister, Write};
     use crate::records::{MarkStatus, Visibility};
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -223,11 +375,17 @@ mod tests {
         let roadmap = |tree: TreeId| {
             let meta = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned(), true);
             let steps = vec![
-                Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0")).with_present(false),
-                Step::new(step("Small task"), Stamp::UNSET, FracKey::new("a1")),
+                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                    .with_present(false),
+                Step::new(
+                    step("Small task"),
+                    RecordStamp::Unstamped,
+                    FracKey::new("a1"),
+                ),
             ];
             let kinds = vec![
-                Kind::new(build.clone(), Stamp::UNSET, FracKey::new("a0")).with_present(false),
+                Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                    .with_present(false),
             ];
             Roadmap::new(tree, Some(meta), steps, vec![], kinds, vec![], vec![]).unwrap()
         };
@@ -284,12 +442,24 @@ mod tests {
     fn steps_take_authored_order_by_ord_then_birth_then_id_bytes() {
         let home = TreeId::new("t_0000000000000001").unwrap();
         let steps = [
-            ("small task", "a1", Stamp::UNSET),
-            ("late task", "a0", Stamp::new(2000, 0, "john")),
-            ("early task", "a0", Stamp::new(1000, 0, "john")),
-            ("unborn task", "a0", Stamp::UNSET),
-            ("Small task", "a1", Stamp::UNSET),
-            ("first task", "", Stamp::new(9000, 0, "john")),
+            ("small task", "a1", RecordStamp::Unstamped),
+            (
+                "late task",
+                "a0",
+                RecordStamp::Minted(Stamp::new(2000, 0, "john")),
+            ),
+            (
+                "early task",
+                "a0",
+                RecordStamp::Minted(Stamp::new(1000, 0, "john")),
+            ),
+            ("unborn task", "a0", RecordStamp::Unstamped),
+            ("Small task", "a1", RecordStamp::Unstamped),
+            (
+                "first task",
+                "",
+                RecordStamp::Minted(Stamp::new(9000, 0, "john")),
+            ),
         ]
         .map(|(id, ord, born)| Step::new(StepId::new(id).unwrap(), born, FracKey::new(ord)));
 
@@ -310,7 +480,7 @@ mod tests {
         );
         assert_eq!(
             roadmap.step(&StepId::new("late task").unwrap()).map(Step::born),
-            Some(&Stamp::new(2000, 0, "john"))
+            Some(&RecordStamp::Minted(Stamp::new(2000, 0, "john")))
         );
     }
 
@@ -320,8 +490,16 @@ mod tests {
         let big_task = StepId::new("big task").unwrap();
 
         let marks = vec![
-            Mark::new(big_task.clone(), MarkStatus::Complete, Stamp::UNSET),
-            Mark::new(big_task.clone(), MarkStatus::Unmarked, Stamp::UNSET),
+            Mark::new(
+                big_task.clone(),
+                MarkStatus::Complete,
+                RecordStamp::Unstamped,
+            ),
+            Mark::new(
+                big_task.clone(),
+                MarkStatus::Unmarked,
+                RecordStamp::Unstamped,
+            ),
         ];
         let edges = vec![
             Edge::new(big_task.clone(), big_task.clone()),
@@ -338,6 +516,117 @@ mod tests {
         assert_eq!(
             doubled_edge.map(|_| ()).map_err(|error| error.to_string()),
             Err(r#"two edge records link "big task" to "big task""#.to_owned())
+        );
+    }
+
+    #[test]
+    fn writes_merged_land_on_a_roadmap_as_the_writes_one_after_another() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let step = |index: usize| StepId::new(&format!("Task {index}")).unwrap();
+        let registers =
+            prop::sample::subsequence(vec![StepRegister::Life, StepRegister::Label], 0..=2);
+        let step_writes =
+            prop::collection::vec((0..6usize, 0..3usize, any::<bool>(), registers), 0..8);
+        let edge_writes = prop::collection::vec((0..6usize, 0..6usize, any::<bool>()), 0..8);
+        let batch = (step_writes, edge_writes).prop_map(move |(steps, edges)| {
+            let mut roadmap_writes = RoadmapWrites::default();
+            for (index, label, present, registers) in steps {
+                let written = Step::new(step(index), RecordStamp::Unstamped, FracKey::new("b0"))
+                    .with_label(format!("Label {label}"))
+                    .with_present(present);
+                roadmap_writes.add_step(Write::new(written, &registers));
+            }
+            for (from, to, present) in edges {
+                let written = Edge::new(step(from), step(to)).with_present(present);
+                roadmap_writes.add_edge(Write::new(written, &[EdgeRegister::Life]));
+            }
+            Writes::new(tree, roadmap_writes, OverlayWrites::default())
+        });
+        let held = prop::collection::vec(any::<bool>(), 0..4);
+        let mut runner = TestRunner::deterministic();
+
+        let outcome = runner.run(&(held, batch.clone(), batch), |(held, first, second)| {
+            let roadmap = || {
+                let steps = held
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &present)| {
+                        let ord = FracKey::new(&format!("a{index}"));
+                        Step::new(step(index), RecordStamp::Unstamped, ord).with_present(present)
+                    })
+                    .collect();
+                Roadmap::new(tree, None, steps, vec![], vec![], vec![], vec![]).unwrap()
+            };
+            let landed = |roadmap: Roadmap| {
+                let steps: Vec<(String, String, bool, String)> = roadmap
+                    .steps()
+                    .iter()
+                    .map(|step| {
+                        let id = step.id().as_str().to_owned();
+                        let ord = step.ord().as_str().to_owned();
+                        (id, step.label().to_owned(), step.present(), ord)
+                    })
+                    .collect();
+                let edges: Vec<(String, String, bool)> = roadmap
+                    .edges()
+                    .iter()
+                    .map(|edge| {
+                        let from = edge.from().as_str().to_owned();
+                        (from, edge.to().as_str().to_owned(), edge.present())
+                    })
+                    .collect();
+                (steps, edges)
+            };
+
+            let merged = landed(roadmap().with_writes(&first.clone().merge(second.clone())));
+            let in_sequence = landed(roadmap().with_writes(&first).with_writes(&second));
+            prop_assert_eq!(merged, in_sequence);
+
+            Ok(())
+        });
+
+        assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn a_roadmap_refuses_only_the_growth_past_its_capacity_and_lets_one_over_it_thin() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let legend = |count: usize| {
+            let kinds = (0..count)
+                .map(|index| {
+                    let id = KindId::new(&format!("kind-{index}")).unwrap();
+                    Kind::new(
+                        id,
+                        RecordStamp::Unstamped,
+                        FracKey::new(&format!("a{index}")),
+                    )
+                })
+                .collect();
+            Roadmap::new(tree, None, vec![], vec![], kinds, vec![], vec![]).unwrap()
+        };
+
+        let full = legend(6);
+        let over = legend(7);
+
+        assert_eq!(full.refuse_growth(Capacity::Kinds, 6), Ok(()));
+        assert_eq!(
+            full.refuse_growth(Capacity::Kinds, 7),
+            Err(PlanError::OverCapacity {
+                tree,
+                capacity: Capacity::Kinds,
+                after: 7,
+                max: 6,
+            })
+        );
+        assert_eq!(over.refuse_growth(Capacity::Kinds, 7), Ok(()));
+        assert_eq!(
+            over.refuse_growth(Capacity::Kinds, 8),
+            Err(PlanError::OverCapacity {
+                tree,
+                capacity: Capacity::Kinds,
+                after: 8,
+                max: 6,
+            })
         );
     }
 }

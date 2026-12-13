@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::errors::AccountError;
 use crate::folders::{Folder, Folders};
 use crate::ids::{AccountId, StepId, TreeId};
+use crate::intent::Writes;
 use crate::reachability::Components;
 use crate::records::{Branch, Life, Mark, Meta, Parent, Step, Tree};
 use crate::roadmap::Roadmap;
@@ -261,6 +262,29 @@ impl Account {
 
     pub fn with_folders(self, folders: Folders) -> Account {
         Account { folders, ..self }
+    }
+
+    pub fn with_writes(self, writes: &Writes) -> Account {
+        let roadmaps: BTreeMap<TreeId, Roadmap> = self
+            .roadmaps
+            .into_iter()
+            .map(|(tree, roadmap)| (tree, roadmap.with_writes(writes)))
+            .collect();
+        if !writes.touches_openings() {
+            return Account { roadmaps, ..self };
+        }
+
+        let standings = Standings::new(&self.trees, &roadmaps);
+        let opened = Opened::new(&self.trees, &roadmaps, &standings);
+        let loops = Loops::new(&opened);
+
+        Account {
+            roadmaps,
+            standings,
+            opened,
+            loops,
+            ..self
+        }
     }
 
     pub fn owner(&self) -> &AccountId {
@@ -620,10 +644,10 @@ impl OpenedRoadmap {
             };
             counts = counts.with_one_more_done();
 
-            if !mark.stamp().is_set() {
+            let Some(stamp) = mark.stamp().minted() else {
                 continue;
-            }
-            let marked = DatedStamp::new(mark.stamp().clone(), mark.at());
+            };
+            let marked = DatedStamp::new(stamp.clone(), mark.at());
             latest_mark = DatedStamp::latest(latest_mark, Some(marked));
         }
 
@@ -714,8 +738,9 @@ impl Loops {
 #[cfg(test)]
 mod tests {
     use crate::ids::FracKey;
+    use crate::intent::{OverlayWrites, RoadmapWrites, StepRegister, Write};
     use crate::records::Pointer;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -730,8 +755,12 @@ mod tests {
         let pointing = |tree: TreeId, label: &str, opens: TreeId| {
             roadmap(
                 tree,
-                vec![Step::new(step(label), Stamp::UNSET, FracKey::new("a0"))],
-                vec![Pointer::new(step(label), opens, Stamp::UNSET)],
+                vec![Step::new(
+                    step(label),
+                    RecordStamp::Unstamped,
+                    FracKey::new("a0"),
+                )],
+                vec![Pointer::new(step(label), opens, RecordStamp::Unstamped)],
             )
         };
 
@@ -746,8 +775,8 @@ mod tests {
         let holder = roadmap(
             id(4),
             vec![
-                Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0"))
-                    .with_branch(Branch::new(id(5), Stamp::UNSET)),
+                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                    .with_branch(Some(Branch::new(id(5), RecordStamp::Unstamped))),
             ],
             vec![],
         );
@@ -755,10 +784,10 @@ mod tests {
             id(6),
             vec![Step::new(
                 step("Old task"),
-                Stamp::UNSET,
+                RecordStamp::Unstamped,
                 FracKey::new("a0"),
             )],
-            vec![Pointer::new(step("Old task"), id(1), Stamp::UNSET).with_present(false)],
+            vec![Pointer::new(step("Old task"), id(1), RecordStamp::Unstamped).with_present(false)],
         );
         let roadmaps = vec![
             roadmap(id(1), vec![], vec![]),
@@ -775,6 +804,97 @@ mod tests {
 
         assert_eq!(goal, BTreeSet::from([id(2), id(3), id(4), id(5)]));
         assert_eq!(plan, BTreeSet::new());
+    }
+
+    #[test]
+    fn an_account_after_a_write_that_ends_a_step_no_longer_counts_what_the_step_opened() {
+        let goal = TreeId::new("t_0000000000000001").unwrap();
+        let plan = TreeId::new("t_0000000000000002").unwrap();
+        let big_task = Step::new(
+            StepId::new("Big task").unwrap(),
+            RecordStamp::Unstamped,
+            FracKey::new("a0"),
+        );
+
+        let trees = vec![Tree::new(goal, None), Tree::new(plan, None)];
+        let meta = Some(Meta::new("Original".to_owned()));
+        let pointers = vec![Pointer::new(
+            big_task.id().clone(),
+            goal,
+            RecordStamp::Unstamped,
+        )];
+        let roadmaps = vec![
+            Roadmap::new(goal, meta.clone(), vec![], vec![], vec![], vec![], vec![]).unwrap(),
+            Roadmap::new(
+                plan,
+                meta,
+                vec![big_task.clone()],
+                vec![],
+                vec![],
+                vec![],
+                pointers,
+            )
+            .unwrap(),
+        ];
+        let account = Account::new(AccountId::new("john-doe"), trees, roadmaps).unwrap();
+
+        let mut ended = RoadmapWrites::default();
+        ended.add_step(Write::new(
+            big_task.with_present(false),
+            &[StepRegister::Life],
+        ));
+        let writes = Writes::new(plan, ended, OverlayWrites::default());
+
+        let openers_before = account.opened_by(goal);
+        let openers_after = account.with_writes(&writes).opened_by(goal);
+
+        assert_eq!(openers_before, BTreeSet::from([plan]));
+        assert_eq!(openers_after, BTreeSet::new());
+    }
+
+    #[test]
+    fn an_account_after_a_write_that_takes_a_step_s_branch_no_longer_counts_the_subtree_under_it() {
+        let holder = TreeId::new("t_0000000000000001").unwrap();
+        let subtree = TreeId::new("t_0000000000000002").unwrap();
+        let big_task = Step::new(
+            StepId::new("Big task").unwrap(),
+            RecordStamp::Unstamped,
+            FracKey::new("a0"),
+        )
+        .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
+
+        let trees = vec![
+            Tree::new(holder, None),
+            Tree::new(subtree, Some(Parent::new(holder, big_task.id().clone()))),
+        ];
+        let meta = Some(Meta::new("Original".to_owned()));
+        let roadmaps = vec![
+            Roadmap::new(
+                holder,
+                meta.clone(),
+                vec![big_task.clone()],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            )
+            .unwrap(),
+            Roadmap::new(subtree, meta, vec![], vec![], vec![], vec![], vec![]).unwrap(),
+        ];
+        let account = Account::new(AccountId::new("john-doe"), trees, roadmaps).unwrap();
+
+        let mut unhung = RoadmapWrites::default();
+        unhung.add_step(Write::new(
+            big_task.with_branch(None),
+            &[StepRegister::Branch],
+        ));
+        let writes = Writes::new(holder, unhung, OverlayWrites::default());
+
+        let openers_before = account.opened_by(subtree);
+        let openers_after = account.with_writes(&writes).opened_by(subtree);
+
+        assert_eq!(openers_before, BTreeSet::from([holder]));
+        assert_eq!(openers_after, BTreeSet::new());
     }
 
     #[test]

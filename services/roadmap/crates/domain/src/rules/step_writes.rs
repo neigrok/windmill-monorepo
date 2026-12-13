@@ -105,7 +105,7 @@ mod tests {
     use crate::ids::FracKey;
     use crate::records::{Branch, Meta, Parent, Tree};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -121,15 +121,27 @@ mod tests {
         ];
 
         let steps = vec![
-            Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0"))
-                .with_branch(Branch::new(subtree, Stamp::UNSET)),
-            Step::new(step("Small task"), Stamp::UNSET, FracKey::new("a1")),
-            Step::new(step("Gone task"), Stamp::UNSET, FracKey::new("a2")).with_present(false),
-            Step::new(step("Opener"), Stamp::UNSET, FracKey::new("a3")),
+            Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
+            Step::new(
+                step("Small task"),
+                RecordStamp::Unstamped,
+                FracKey::new("a1"),
+            ),
+            Step::new(
+                step("Gone task"),
+                RecordStamp::Unstamped,
+                FracKey::new("a2"),
+            )
+            .with_present(false),
+            Step::new(step("Opener"), RecordStamp::Unstamped, FracKey::new("a3")),
         ];
-        let opener = Pointer::new(step("Opener"), opened, Stamp::UNSET);
+        let opener = Pointer::new(step("Opener"), opened, RecordStamp::Unstamped);
         let pointers = match owning_step_pointer {
-            Some(opens) => vec![opener, Pointer::new(step("Big task"), opens, Stamp::UNSET)],
+            Some(opens) => vec![
+                opener,
+                Pointer::new(step("Big task"), opens, RecordStamp::Unstamped),
+            ],
             None => vec![opener],
         };
         let meta = Some(Meta::new("Original".to_owned()));

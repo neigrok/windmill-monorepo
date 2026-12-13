@@ -13,11 +13,23 @@ The workspace and one crate, `domain`. It holds no I/O, no async and no dependen
   life, implemented by every such record here and in `folders.rs` and `coach.rs`; `Touched` is a record before and
   after a commit, read as its `LifeChange`. The ids `TreeId`, `FolderId`, `StepId`, `KindId` and Coach's minted ids
   are built only from values matching their registry patterns, and a refused one names the bounds that refused it;
-  `AccountId::HOUSE` is the house account. `time.rs` holds the hybrid-clock `Stamp`, the wall-clock `EpochMillis`
-  and a stamp dated by one, `DatedStamp`.
-- **Intent** (`intent.rs`): what an intent says, as the rules read it: its `Origin` and what it writes
-  (`TreeWrite`, `RoadmapWrite` with the `WrittenLife` a step or kind write carries, `MetaRegister`,
-  `OverlayRecord`, `MessageRegister`).
+  `AccountId::HOUSE` is the house account. `StepId::derived` is the id a step takes from its label (D-26), and
+  `FracKey::after` the order key after the last valid one, the key a created step or kind takes. `time.rs` holds
+  the hybrid-clock `Stamp`; `RecordStamp`, a record's stamp, `Minted` or `Unstamped` (a record a plan builds, or
+  one read without a stamp, which sorts first as an unset clock does and which the action stamps when it writes
+  it); the wall-clock `EpochMillis`; and a stamp dated by one, `DatedStamp`.
+- **Values** (`values.rs`): what a caller sends, capped at `::new` in code points, each bound an associated
+  constant: `StepLabel`, `StepIcon`, `StepDescription` (with the blank line an appended one follows),
+  `KindLabel`, `KindDescription`, and `Links`, which also says which urls a person is shown and how added links
+  join the held ones.
+- **Intent** (`intent.rs`): what an intent says, as the rules read it: its `Origin` and what it writes. A `Write<R>` is a record and the registers written on it, an equal value included; `merge`
+  folds a later write's registers onto it, `onto` lands it on the held record, `touched` reads it as the rules'
+  `Touched` and `life` as its `WrittenLife`. `Record` is the trait each written record implements once (`Step`,
+  `Edge`, `Kind`, `Mark`, `Pointer`), naming its key and its registers. `RecordWrites` keys one record type's
+  writes by id (an edge by its `EdgeKey`); `RoadmapWrites` and `OverlayWrites` are a tree's scopes and `Writes`
+  every scope of one gesture that writes something, so equal writes are equal values, each merging with a later
+  one. `Writes::touches_openings` says whether a gesture moves what the account's stages read. `TreeWrite`, `MetaRegister`, `OverlayRecord` and `MessageRegister` say the
+  rest.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
 - **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
@@ -26,8 +38,9 @@ The workspace and one crate, `domain`. It holds no I/O, no async and no dependen
   groups them once by what names them: a conversation's messages and proposals, a message's write fates, and the
   conversations and proposals about a roadmap.
 - **Roadmap** (`roadmap.rs`): one tree's records, knowing its tree, with steps and kinds in authored order
-  (`ord`, birth, id). `with_changes` answers the roadmap with the changes said of it applied, so a rule that runs
-  later in a commit reads what earlier ones appended.
+  (`ord`, birth, id), and its capacities. `with_changes` answers the roadmap with the changes said of it applied,
+  so a rule that runs later in a commit reads what earlier ones appended; `with_writes` answers it with the
+  writes said of it landed, touching only the records written.
 - **Account** (`account.rs`): the account model of §5.2, built from its owner, the tree records and the roadmaps
   read, holding the owner's `Folders` beside them.
   `Account::new` runs the stages in order, each an immutable type built from the ones before:
@@ -38,9 +51,12 @@ The workspace and one crate, `domain`. It holds no I/O, no async and no dependen
 
   Ways back up are read on demand, and so are a tree's openers up the chain (`opened_by`): every roadmap whose
   counts its completion moves, since an opening, a subtree's or a pointer's, counts toward its holder.
+  `with_writes` answers the account after a gesture's `Writes`, its stages built again when the writes touch step
+  life, a branch, a mark or a pointer.
 - **Reads** (`reads/`): `graph` (D-5: what a step follows through absent steps, its state and what it unlocks;
   `Debt` is what it owes), `progress`, `guides`, `legend` (with the hue a roadmap wears most), `search` and
-  `diagnostics` (a roadmap's and its pointers'). Their results, caps and orders are those of
+  `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
+  `Diagnostics`, and its pointers'). Their results, caps and orders are those of
   `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds.
 - **Branches** (`branches.rs`): the owner's tree records read as branches: where a subtree hangs, its root, the
   alive subtrees under a roadmap and under a step, and how deep a subtree sits; `MAX_DEPTH` is defined here once.
@@ -58,6 +74,20 @@ The workspace and one crate, `domain`. It holds no I/O, no async and no dependen
     back too.
   - `step_writes.rs`: `StepWrites`, the door's rules on a write to a step, over the stored account:
     `present_step`, `refuse_unconfirmed_branches`, `refuse_pointer` and `refuse_mark`.
+- **Plans** (`plans/`): each MCP write is a plan, a pure function from the account as the caller reads it, the
+  `Caller` (account and grants) and the parsed arguments to a `Planned`: the `Writes` by scope and the tool's
+  receipt. A plan never stamps, mints no seq and checks no `expectedSeq`; the action does, against the store.
+  - `planned.rs`: `Planned`, `Grant` and `Caller` (the grants a plan asks for first, which roadmap it reads and
+    which it writes), `HueChoice` (a sent colour or kind resolved against a legend, and the unnamed-hue refusal),
+    `SentKind`, `GraphProblems` and `Introduced`, the diagnostics a write brings in, with the tree loops named
+    once it sets a pointer.
+  - `marks.rs`: `PlannedMarks`, the caller's marks decided row by row and answered against the account after,
+    and `unchanged`, the one rule of a call that writes nothing new beside its marks.
+  - `pointers.rs`: `SentPointers`, the pointers a batch sends, refused when foreign, refused per row when the step
+    owns a subtree, and written as they differ.
+  - One file per tool: `update_nodes`, `change_edges`, `create_node`, `add_kind`, `update_kind`, `remove_kind`,
+    `delete_node` and `import_subgraph`, each with its input types, refused at `::new` for what the batch alone
+    decides, and its receipt.
 - **Deeds** (`deeds.rs`): the typed `Deed`s one commit tells, declared in feed order and derived from the
   records it touched, and the `ActivityRow` a later intent of the same gesture folds into.
 - **Gallery** (`gallery.rs`): activity and forks are projected in the admitting transaction, and listings are
@@ -78,16 +108,19 @@ The workspace and one crate, `domain`. It holds no I/O, no async and no dependen
 - **Reachability** (`reachability.rs`): the bit sets, strongly connected components and reachability the
   graph and the account's loops read through.
 - **Errors** (`errors.rs`): every refusal of the crate (`IdError`, `RoadmapError`, `AccountError`,
-  `FolderError`, `CoachError`, `ActivityError`), and `Refusal`, one variant per decision a rule answers, each
+  `FolderError`, `CoachError`, `ActivityError`, `TextError`, `LinksError`, and `PlanError`, what a plan refuses),
+  and `Refusal`, one variant per decision a rule answers, each
   with its product code, worded from the values that decided it.
 
 `crates/domain/tests/vectors` claims every case of the shared vectors the
 [corpus README](../../packages/api-contract/roadmap/domain/README.md) marks as the server's, by
-comparing each whole result, and names every other file of the corpus a device's.
+comparing each whole result, and names every other file of the corpus a device's. It also replays the step
+cases of `sync/corpus/derive/slug.json` through `Roadmap::derived_step_id` and every case of
+`roadmap-link-urls.json` through `Links::shown_url`.
 
 ## What is to come
 
-In the order of the design: edit plans (§5.4) in `domain`; then the crates `binding`, `storage`,
+In the order of the design: the tree plans (§5.4) in `domain`; then the crates `binding`, `storage`,
 `actions`, `mcp` and `server`, the `roadmap` schema's migrations, the copy from the C++ database
 (`tools/copy`) and the functional tests (`tests/api`).
 

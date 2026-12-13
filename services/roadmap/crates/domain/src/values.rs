@@ -1,0 +1,378 @@
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
+
+use crate::errors::{LinksError, TextError};
+use crate::records::Link;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct BoundedText(Box<str>);
+
+impl BoundedText {
+    fn new(text: &str, max_chars: usize) -> Result<BoundedText, TextError> {
+        if text.contains('\0') {
+            return Err(TextError::Nul);
+        }
+
+        let chars = text.chars().count();
+        if chars > max_chars {
+            return Err(TextError::TooLong { chars, max_chars });
+        }
+
+        Ok(BoundedText(text.into()))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepLabel(BoundedText);
+
+impl StepLabel {
+    pub const MAX_CHARS: usize = 200;
+
+    pub fn new(text: &str) -> Result<StepLabel, TextError> {
+        BoundedText::new(text, StepLabel::MAX_CHARS).map(StepLabel)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepIcon(BoundedText);
+
+impl StepIcon {
+    pub const MAX_CHARS: usize = 64;
+
+    pub fn new(text: &str) -> Result<StepIcon, TextError> {
+        BoundedText::new(text, StepIcon::MAX_CHARS).map(StepIcon)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepDescription(BoundedText);
+
+impl StepDescription {
+    pub const MAX_CHARS: usize = 16000;
+    pub const PARAGRAPH_BREAK: &str = "\n\n";
+
+    pub fn new(text: &str) -> Result<StepDescription, TextError> {
+        BoundedText::new(text, StepDescription::MAX_CHARS).map(StepDescription)
+    }
+
+    pub fn appended_to(&self, held: &str) -> Result<StepDescription, TextError> {
+        if held.is_empty() {
+            return Ok(self.clone());
+        }
+
+        StepDescription::new(&format!(
+            "{held}{}{}",
+            StepDescription::PARAGRAPH_BREAK,
+            self.as_str()
+        ))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KindLabel(BoundedText);
+
+impl KindLabel {
+    pub const MAX_CHARS: usize = 24;
+
+    pub fn new(text: &str) -> Result<KindLabel, TextError> {
+        BoundedText::new(text, KindLabel::MAX_CHARS).map(KindLabel)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KindDescription(BoundedText);
+
+impl KindDescription {
+    pub const MAX_CHARS: usize = 80;
+
+    pub fn new(text: &str) -> Result<KindDescription, TextError> {
+        BoundedText::new(text, KindDescription::MAX_CHARS).map(KindDescription)
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Links(Vec<Link>);
+
+impl Links {
+    pub const MAX_LINKS: usize = 32;
+    pub const URL_MAX_CHARS: usize = 2048;
+    pub const LABEL_MAX_CHARS: usize = 200;
+    pub const SCHEMES: [&str; 3] = ["http:", "https:", "mailto:"];
+    pub const URL_BLANKS: &[char] = &[' ', '\t', '\n', '\u{c}', '\r'];
+
+    pub fn new(links: Vec<Link>) -> Result<Links, LinksError> {
+        if links.len() > Links::MAX_LINKS {
+            return Err(LinksError::TooMany {
+                links: links.len(),
+                max_links: Links::MAX_LINKS,
+            });
+        }
+
+        for (index, link) in links.iter().enumerate() {
+            BoundedText::new(link.url(), Links::URL_MAX_CHARS)
+                .map_err(|error| LinksError::Url { index, error })?;
+            BoundedText::new(link.label(), Links::LABEL_MAX_CHARS)
+                .map_err(|error| LinksError::Label { index, error })?;
+        }
+
+        Ok(Links(links))
+    }
+
+    pub fn shown_url(url: &str) -> Option<&str> {
+        let trimmed = url.trim_matches(Links::URL_BLANKS);
+        let opens = Links::SCHEMES.iter().any(|scheme| {
+            trimmed.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+        });
+
+        opens.then_some(trimmed)
+    }
+
+    pub fn url_identity(url: &str) -> &str {
+        Links::shown_url(url).unwrap_or(url)
+    }
+
+    pub fn shown(self, held: &[Link]) -> Result<Links, LinksError> {
+        let mut shown = Vec::with_capacity(self.0.len());
+        for (index, link) in self.0.into_iter().enumerate() {
+            if held.iter().any(|kept| kept.url() == link.url()) {
+                shown.push(link);
+                continue;
+            }
+
+            let Some(url) = Links::shown_url(link.url()) else {
+                return Err(LinksError::NotShown { index });
+            };
+            let url = url.to_owned();
+            shown.push(link.with_url(url));
+        }
+
+        Ok(Links(shown))
+    }
+
+    pub fn added_to(self, held: &[Link]) -> Result<Links, LinksError> {
+        let added = self.shown(held)?;
+
+        let mut joined = held.to_vec();
+        let mut sent_at: BTreeMap<String, usize> = BTreeMap::new();
+        for (index, link) in added.0.into_iter().enumerate() {
+            let sent_identity = Links::url_identity(link.url()).to_owned();
+            match sent_at.entry(sent_identity.clone()) {
+                Entry::Occupied(first) => {
+                    return Err(LinksError::Repeated {
+                        index,
+                        first: *first.get(),
+                    });
+                }
+                Entry::Vacant(vacant) => {
+                    vacant.insert(index);
+                }
+            }
+
+            let same = joined.iter().position(|kept| kept.url() == link.url()).or_else(|| {
+                joined.iter().position(|kept| Links::url_identity(kept.url()) == sent_identity)
+            });
+            let Some(position) = same else {
+                joined.push(link);
+                continue;
+            };
+
+            let kept = joined.remove(position).with_url(link.url().to_owned());
+            if link.label().is_empty() {
+                joined.insert(position, kept);
+                continue;
+            }
+
+            joined.insert(position, kept.with_label(link.label().to_owned()));
+        }
+
+        Links::new(joined)
+    }
+
+    pub fn links(&self) -> &[Link] {
+        &self.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cap_counts_code_points_and_refuses_a_nul() {
+        let longest = "é".repeat(200);
+        let too_long = "é".repeat(201);
+
+        assert_eq!(
+            StepLabel::new(&longest).map(|label| label.as_str().chars().count()),
+            Ok(200)
+        );
+        assert_eq!(
+            StepLabel::new(&too_long),
+            Err(TextError::TooLong {
+                chars: 201,
+                max_chars: 200
+            })
+        );
+        assert_eq!(KindLabel::new("Big\0task"), Err(TextError::Nul));
+        assert_eq!(
+            KindDescription::new(&"a".repeat(81)),
+            Err(TextError::TooLong {
+                chars: 81,
+                max_chars: 80
+            })
+        );
+        assert_eq!(
+            StepIcon::new("star").map(|icon| icon.as_str().to_owned()),
+            Ok("star".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_appended_description_joins_after_a_blank_line_and_holds_the_cap_on_the_result() {
+        let appended = StepDescription::new("Then the small task.").unwrap();
+        let long = "a".repeat(15990);
+
+        assert_eq!(
+            appended.appended_to("").map(|description| description.as_str().to_owned()),
+            Ok("Then the small task.".to_owned())
+        );
+        assert_eq!(
+            appended
+                .appended_to("First the big task.")
+                .map(|description| description.as_str().to_owned()),
+            Ok("First the big task.\n\nThen the small task.".to_owned())
+        );
+        assert_eq!(
+            appended.appended_to(&long),
+            Err(TextError::TooLong {
+                chars: 16012,
+                max_chars: 16000
+            })
+        );
+    }
+
+    #[test]
+    fn links_refuse_a_long_url_by_index_and_more_than_the_cap() {
+        let link = |url: &str| Link::new(url.to_owned(), "Docs".to_owned());
+        let long_url = format!("https://example.com/{}", "a".repeat(2048));
+
+        assert_eq!(
+            Links::new(vec![link("https://example.com"), link(&long_url)]),
+            Err(LinksError::Url {
+                index: 1,
+                error: TextError::TooLong {
+                    chars: 2068,
+                    max_chars: 2048
+                }
+            })
+        );
+        assert_eq!(
+            Links::new(vec![link("https://example.com"); 33]),
+            Err(LinksError::TooMany {
+                links: 33,
+                max_links: 32
+            })
+        );
+    }
+
+    #[test]
+    fn a_url_is_shown_when_it_opens_on_the_web_or_in_mail() {
+        let cases = [
+            "https://example.com",
+            "  HTTP://example.com\t",
+            "mailto:john@example.com",
+            "javascript:alert(1)",
+            "example.com",
+            " ",
+            "https:",
+        ];
+
+        let shown = cases.map(Links::shown_url);
+
+        assert_eq!(
+            shown,
+            [
+                Some("https://example.com"),
+                Some("HTTP://example.com"),
+                Some("mailto:john@example.com"),
+                None,
+                None,
+                None,
+                Some("https:"),
+            ]
+        );
+    }
+
+    #[test]
+    fn added_links_join_the_held_ones_by_trimmed_url_judge_only_new_urls_and_hold_the_cap() {
+        let link = |url: &str, label: &str| Link::new(url.to_owned(), label.to_owned());
+        let held = vec![
+            link("https://big.example", "Big"),
+            link("https://small.example", "Small"),
+        ];
+        let added = Links::new(vec![
+            link(" https://small.example ", "Smaller"),
+            link("https://last.example", ""),
+            link("https://big.example", ""),
+        ])
+        .unwrap();
+        let repeated = Links::new(vec![
+            link("https://last.example", ""),
+            link("https://last.example ", ""),
+        ])
+        .unwrap();
+        let unshown = Links::new(vec![link("ftp://big.example", "")]).unwrap();
+        let held_unshown = Links::new(vec![link("ftp://old.example", "Old")]).unwrap();
+        let one_more = Links::new(vec![link("https://new.example", "")]).unwrap();
+        let full = vec![link("https://big.example", ""); 32];
+
+        let joined = added.added_to(&held).map(|links| links.links().to_vec());
+
+        assert_eq!(
+            joined,
+            Ok(vec![
+                link("https://big.example", "Big"),
+                link("https://small.example", "Smaller"),
+                link("https://last.example", ""),
+            ])
+        );
+        assert_eq!(
+            repeated.added_to(&held),
+            Err(LinksError::Repeated { index: 1, first: 0 })
+        );
+        assert_eq!(unshown.shown(&[]), Err(LinksError::NotShown { index: 0 }));
+        assert_eq!(
+            held_unshown
+                .shown(&[link("ftp://old.example", "")])
+                .map(|links| links.links().to_vec()),
+            Ok(vec![link("ftp://old.example", "Old")])
+        );
+        assert_eq!(
+            one_more.added_to(&full),
+            Err(LinksError::TooMany {
+                links: 33,
+                max_links: 32
+            })
+        );
+    }
+}

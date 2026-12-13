@@ -4,7 +4,7 @@ use crate::coach::CoachMessage;
 use crate::errors::{Refusal, RootWrite};
 use crate::ids::{AccountId, StepId, TreeId};
 use crate::intent::{
-    MessageRegister, MetaRegister, Origin, OverlayRecord, RoadmapWrite, TreeWrite, WrittenLife,
+    MessageRegister, MetaRegister, Origin, OverlayRecord, RoadmapWrites, TreeWrite, WrittenLife,
 };
 use crate::records::{Life, Meta, Tree};
 use crate::roadmap::Roadmap;
@@ -90,31 +90,31 @@ pub fn own_guide(
     Changes::new(vec![Change::GuideOwned { tree }])
 }
 
-pub fn revive(after: &Roadmap, written: &[RoadmapWrite]) -> Changes {
+pub fn revive(after: &Roadmap, written: &RoadmapWrites) -> Changes {
     let tree = after.tree();
 
-    let revived = written
-        .iter()
+    let revived_steps = written
+        .steps()
+        .writes()
+        .into_iter()
         .filter(|write| write.life() == Some(WrittenLife::Alive))
-        .filter_map(|write| match write {
-            RoadmapWrite::Step { step, .. } => {
-                let dead = after.step(step).is_some_and(|record| !record.present());
-                dead.then(|| Change::StepRevived {
-                    tree,
-                    step: step.clone(),
-                })
-            }
-            RoadmapWrite::Kind { kind, .. } => {
-                let dead = after.kind(kind).is_some_and(|record| !record.present());
-                dead.then(|| Change::KindRevived {
-                    tree,
-                    kind: kind.clone(),
-                })
-            }
-        })
-        .collect();
+        .filter(|write| after.step(write.record().id()).is_some_and(|step| !step.present()))
+        .map(|write| Change::StepRevived {
+            tree,
+            step: write.record().id().clone(),
+        });
+    let revived_kinds = written
+        .kinds()
+        .writes()
+        .into_iter()
+        .filter(|write| write.life() == Some(WrittenLife::Alive))
+        .filter(|write| after.kind(write.record().id()).is_some_and(|kind| !kind.present()))
+        .map(|write| Change::KindRevived {
+            tree,
+            kind: write.record().id().clone(),
+        });
 
-    Changes::new(revived)
+    Changes::new(revived_steps.chain(revived_kinds).collect())
 }
 
 pub fn subtree_depth(holder: &Roadmap, step: &StepId) -> Result<usize, Refusal> {
@@ -185,8 +185,9 @@ pub fn refuse_final_turn(
 mod tests {
     use crate::coach::MessageState;
     use crate::ids::{FracKey, KindId, MessageId, ThreadId};
+    use crate::intent::{KindRegister, StepRegister, Write};
     use crate::records::{Kind, Parent, Pointer, Step};
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -301,7 +302,8 @@ mod tests {
     }
 
     #[test]
-    fn a_change_written_alive_revives_a_step_or_kind_still_dead_and_a_delete_revives_nothing() {
+    fn a_write_of_a_life_alive_revives_a_step_or_kind_still_dead_and_a_death_or_a_field_revives_nothing()
+     {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let step = |id: &str| StepId::new(id).unwrap();
         let build = KindId::new("build").unwrap();
@@ -309,50 +311,56 @@ mod tests {
             tree,
             None,
             vec![
-                Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0")).with_present(false),
-                Step::new(step("Small task"), Stamp::UNSET, FracKey::new("a1")),
-                Step::new(step("Gone task"), Stamp::UNSET, FracKey::new("a2")).with_present(false),
-                Step::new(step("Old task"), Stamp::UNSET, FracKey::new("a3")).with_present(false),
+                Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                    .with_present(false),
+                Step::new(
+                    step("Small task"),
+                    RecordStamp::Unstamped,
+                    FracKey::new("a1"),
+                ),
+                Step::new(
+                    step("Gone task"),
+                    RecordStamp::Unstamped,
+                    FracKey::new("a2"),
+                )
+                .with_present(false),
+                Step::new(step("Old task"), RecordStamp::Unstamped, FracKey::new("a3"))
+                    .with_present(false),
             ],
             vec![],
-            vec![Kind::new(build.clone(), Stamp::UNSET, FracKey::new("a0")).with_present(false)],
+            vec![
+                Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                    .with_present(false),
+            ],
             vec![],
             vec![],
         )
         .unwrap();
-        let written = [
-            RoadmapWrite::Kind {
-                kind: build.clone(),
-                life: Some(WrittenLife::Alive),
-            },
-            RoadmapWrite::Step {
-                step: step("Big task"),
-                life: Some(WrittenLife::Alive),
-            },
-            RoadmapWrite::Step {
-                step: step("Small task"),
-                life: Some(WrittenLife::Alive),
-            },
-            RoadmapWrite::Step {
-                step: step("Gone task"),
-                life: Some(WrittenLife::Dead),
-            },
-            RoadmapWrite::Step {
-                step: step("Old task"),
-                life: None,
-            },
-        ];
+        let written_step = |id: &str, present: bool, registers: &[StepRegister]| {
+            let step = Step::new(step(id), RecordStamp::Unstamped, FracKey::new("a0"))
+                .with_present(present);
+            Write::new(step, registers)
+        };
+        let mut written = RoadmapWrites::default();
+        written.add_kind(Write::new(
+            Kind::new(build.clone(), RecordStamp::Unstamped, FracKey::new("a0")),
+            &[KindRegister::Life],
+        ));
+        written.add_step(written_step("Big task", true, &[StepRegister::Life]));
+        written.add_step(written_step("Small task", true, &[StepRegister::Life]));
+        written.add_step(written_step("Gone task", false, &[StepRegister::Life]));
+        written.add_step(written_step("Old task", true, &[StepRegister::Label]));
 
         let changes = revive(&roadmap, &written);
 
         assert_eq!(
             changes.changes(),
             [
-                Change::KindRevived { tree, kind: build },
                 Change::StepRevived {
                     tree,
                     step: step("Big task"),
                 },
+                Change::KindRevived { tree, kind: build },
             ]
         );
     }
@@ -365,11 +373,15 @@ mod tests {
         let holder = Roadmap::new(
             tree,
             Some(Meta::new("Original".to_owned())),
-            vec![Step::new(step.clone(), Stamp::UNSET, FracKey::new("a0"))],
+            vec![Step::new(
+                step.clone(),
+                RecordStamp::Unstamped,
+                FracKey::new("a0"),
+            )],
             vec![],
             vec![],
             vec![],
-            vec![Pointer::new(step.clone(), opened, Stamp::UNSET)],
+            vec![Pointer::new(step.clone(), opened, RecordStamp::Unstamped)],
         )
         .unwrap();
 
@@ -389,7 +401,11 @@ mod tests {
         let step = StepId::new("Big task").unwrap();
         let holder = |depth: usize| {
             let meta = Meta::new(String::new()).with_depth(depth);
-            let steps = vec![Step::new(step.clone(), Stamp::UNSET, FracKey::new("a0"))];
+            let steps = vec![Step::new(
+                step.clone(),
+                RecordStamp::Unstamped,
+                FracKey::new("a0"),
+            )];
             let tree = TreeId::new("t_0000000000000001").unwrap();
             Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], vec![]).unwrap()
         };
