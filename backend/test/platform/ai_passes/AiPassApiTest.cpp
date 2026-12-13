@@ -45,7 +45,7 @@ struct PassFixture {
       : entitlements(std::make_shared<Entitlements>(subscriptions, clock, std::move(lists))) {
     clock.now = 1'800'000'000'000;
     accounts.usersById[account.id.str()] = account;
-    accounts.insertSession(authTokens.digestOf("session"), account.id, clock.now + 1'000'000, "", "", clock.now);
+    accounts.insertSession(authTokens.digestOf("session"), account.id, clock.now + 1'000'000, "", clock.now);
     installWriteReporter(failures);
     installWriteSink([this](const auto& completion) { completions.push_back(completion); });
   }

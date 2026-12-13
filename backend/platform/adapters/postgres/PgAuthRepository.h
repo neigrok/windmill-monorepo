@@ -54,8 +54,7 @@ public:
                     const std::string& emailAtLink) override;
   bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) override;
   std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
-      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent,
-      const std::string& ip, UnixMs now) override;
+      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override;
   std::vector<SignInMethod> signInMethods(const UserId& userId) override;
   bool unbindIdentity(Provider provider, const UserId& userId) override;
   std::optional<std::vector<std::string>> takeOverIdentity(
@@ -65,8 +64,7 @@ public:
   void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) override;
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
-      UnixMs expiresAt, const std::string& userAgent, const std::string& ip,
-      const std::string& codeLinkDigest = "") override;
+      UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") override;
   void moveIdentities(const UserId& from, const UserId& to) override;
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
@@ -79,10 +77,10 @@ public:
   bool consumeLink(const std::string& digest, UnixMs at) override;
 
   void insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
-                     const std::string& userAgent, const std::string& ip, UnixMs seenAt) override;
+                     const std::string& userAgent, UnixMs seenAt) override;
   std::optional<StoredSession> findSession(const std::string& digest) override;
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
-                      const std::string& userAgent, const std::string& ip) override;
+                      const std::string& userAgent) override;
   void deleteSession(const std::string& digest) override;
   Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) override;
 

@@ -26,10 +26,10 @@ TEST(pg_mcp_key_is_stored_only_through_a_live_session_of_an_open_account) {
   exec("DELETE FROM users WHERE id IN ('" + account.str() + "','" + other.str() + "')");
   exec("INSERT INTO users(id,email) VALUES('" + account.str() + "','key-insert-pg@example.com'),('" + other.str() +
        "','other-key-insert-pg@example.com')");
-  auth.insertSession("key-session-live", account, now + 1000000, "", "", now);
-  auth.insertSession("key-session-ended", account, now + 1000000, "", "", now);
-  auth.insertSession("key-session-expired", account, now + 10, "", "", now);
-  auth.insertSession("key-session-other", other, now + 1000000, "", "", now);
+  auth.insertSession("key-session-live", account, now + 1000000, "", now);
+  auth.insertSession("key-session-ended", account, now + 1000000, "", now);
+  auth.insertSession("key-session-expired", account, now + 10, "", now);
+  auth.insertSession("key-session-other", other, now + 1000000, "", now);
   auth.deleteSession("key-session-ended");
 
   CHECK(keys.insert("key-live", account, "Laptop", now + 100, "key-session-live").has_value());

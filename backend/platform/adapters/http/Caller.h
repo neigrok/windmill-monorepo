@@ -20,6 +20,9 @@ inline constexpr char kCallerAttribute[] = "wm.caller";
 // as its digest. Every door that reads a session reads it from these, through SentCaller.
 sync::SentCredentials sentCredentialsOf(const drogon::HttpRequestPtr& req, AuthService& auth);
 
+// What `req` tells of the device it came from, which the session it mints or is served through keeps: its user agent.
+SessionContext sessionContext(const drogon::HttpRequestPtr& req);
+
 // Whom sent credentials serve a request as: the credential they make, each digest looked up to its live session's
 // account, and that account, which `user` holds unless the request is anonymous or its credential fails. A door that
 // serves an account alone answers 401 unless `user` holds one; a JSON door that serves anonymous callers too answers 401

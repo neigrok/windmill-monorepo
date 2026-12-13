@@ -1,10 +1,15 @@
+#include "platform/adapters/crypto/OpenSslTokenGenerator.h"
+#include "platform/adapters/http/AuthApi.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/subscriptions/PgOwedUnbinds.h"
 #include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 
+#include "test/DrogonLoopback.h"
 #include "test/PgTestPool.h"
+#include "test/platform/Fakes.h"
 #include "test/testing.h"
 
+#include <json/json.h>
 #include <pqxx/pqxx>
 
 #include <algorithm>
@@ -31,7 +36,8 @@ const std::string kFold = "88888888-8888-4888-8888-888888888888";
 void reset() {
   PgLease c{*pgTestPool()};
   pqxx::work w{*c};
-  w.exec("DELETE FROM sessions WHERE token_hash LIKE 'pgtest-%'");
+  w.exec("DELETE FROM sessions WHERE user_id IN ('" + kSam + "', '" + kEve + "', '" + kFold + "')");
+  w.exec("DELETE FROM magic_links WHERE email = 'sam-pgtest@example.com'");
   w.exec("INSERT INTO users (id, email) VALUES ('" + kSam + "', 'sam-pgtest@example.com'), ('" + kEve + "', 'eve-pgtest@example.com'), ('" +
          kFold + "', 'fold-pgtest@example.com') ON CONFLICT (id) DO NOTHING");
   w.commit();
@@ -47,8 +53,8 @@ TEST(pg_auth_bulk_revocations_answer_every_digest_they_dropped_and_only_the_acco
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
   PgAuthRepository repo{pgTestPool()};
-  for (const std::string digest : {"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3"}) repo.insertSession(digest, UserId{kSam}, 9'000'000'000'000, "", "", 1);
-  repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", "", 1);
+  for (const std::string digest : {"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3"}) repo.insertSession(digest, UserId{kSam}, 9'000'000'000'000, "", 1);
+  repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
 
   CHECK_EQ(sorted(repo.revokeSessionsExcept(UserId{kSam}, "pgtest-sam-2")), (std::vector<std::string>{"pgtest-sam-1", "pgtest-sam-3"}));
   CHECK(repo.findSession("pgtest-sam-2").has_value());
@@ -61,8 +67,8 @@ TEST(pg_auth_deleting_an_account_answers_every_session_its_row_took_with_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
   PgAuthRepository repo{pgTestPool()};
-  for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", "", 1);
-  repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", "", 1);
+  for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", 1);
+  repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
 
   CHECK_EQ(sorted(repo.deleteUser(UserId{kFold})), (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
   CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
@@ -75,19 +81,57 @@ TEST(pg_auth_refresh_answers_whether_the_session_row_was_updated) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
   PgAuthRepository repo{pgTestPool()};
-  repo.insertSession("pgtest-refresh", UserId{kSam}, 9'000'000'000'000, "", "", 1);
-  CHECK(repo.refreshSession("pgtest-refresh", 9'000'000'000'001, 2, "", ""));
-  CHECK_FALSE(repo.refreshSession("pgtest-no-session", 9'000'000'000'001, 2, "", ""));
+  repo.insertSession("pgtest-refresh", UserId{kSam}, 9'000'000'000'000, "", 1);
+  CHECK(repo.refreshSession("pgtest-refresh", 9'000'000'000'001, 2, ""));
+  CHECK_FALSE(repo.refreshSession("pgtest-no-session", 9'000'000'000'001, 2, ""));
   REQUIRE(repo.findSession("pgtest-refresh").has_value());
   CHECK_EQ(repo.findSession("pgtest-refresh")->expiresAt, 9'000'000'000'001ULL);
+}
+
+TEST(pg_auth_a_session_keeps_the_user_agent_its_requests_send_and_never_the_address_they_come_from) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgAuthRepository repo{pgTestPool()};
+  fake::FakeEmail email;
+  OpenSslTokenGenerator tokens;
+  fake::FakeClock clock;
+  fake::FakeAccountFootprint footprint;
+  fake::FakeSessionRevocations revocations;
+  const auto auth =
+      std::make_shared<AuthService>(repo, email, tokens, clock, footprint, revocations, "https://windmill.works");
+  AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
+  const auto storedRow = [](const std::string& digest) {
+    PgLease c{*pgTestPool()};
+    pqxx::work w{*c};
+    return w.exec_params("SELECT format('user_agent=%s ip=%s', user_agent, ip) FROM sessions WHERE token_hash = $1",
+                         digest)[0][0].as<std::string>();
+  };
+
+  auth->requestLink("sam-pgtest@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});
+  const std::string& url = email.sent.back().url;
+  const std::string link = url.substr(url.find("token=") + 6);
+  const drogon::HttpRequestPtr signIn = wm::test::DrogonLoopback::received("POST", "/v1/auth/verify",
+      {"Host: auth", "Content-Type: application/json", "User-Agent: Firefox/128", "CF-Connecting-IP: 203.0.113.7"},
+      R"({"sessionTransport":"bearer","token":")" + link + "\"}");
+  Json::Value signedIn;
+  api.verify(signIn, [&signedIn](const drogon::HttpResponsePtr& response) { signedIn = *response->getJsonObject(); });
+  REQUIRE(signedIn["session"].isString());
+  const std::string session = signedIn["session"].asString();
+  CHECK_EQ(storedRow(tokens.digestOf(session)), std::string("user_agent=Firefox/128 ip="));
+
+  clock.now += 60'000;
+  const drogon::HttpRequestPtr revalidation = wm::test::DrogonLoopback::received("GET", "/v1/me",
+      {"Host: auth", "Authorization: Bearer " + session, "User-Agent: Firefox/129", "X-Forwarded-For: 198.51.100.4"});
+  api.me(revalidation, [](const drogon::HttpResponsePtr&) {});
+  CHECK_EQ(storedRow(tokens.digestOf(session)), std::string("user_agent=Firefox/129 ip="));
 }
 
 TEST(pg_auth_a_session_keeps_the_replica_it_last_pushed_for_until_it_goes_and_only_its_account_records_one) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
   PgAuthRepository repo{pgTestPool()};
-  repo.insertSession("pgtest-browser", UserId{kSam}, 9'000'000'000'000, "", "", 1);
-  repo.insertSession("pgtest-phone", UserId{kSam}, 9'000'000'000'000, "", "", 1);
+  repo.insertSession("pgtest-browser", UserId{kSam}, 9'000'000'000'000, "", 1);
+  repo.insertSession("pgtest-phone", UserId{kSam}, 9'000'000'000'000, "", 1);
   const auto replicaOf = [&repo](const std::string& digest) -> std::optional<std::string> {
     const std::optional<StoredSession> session = repo.findSession(digest);
     if (!session) return "(no session)";

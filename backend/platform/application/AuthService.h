@@ -16,10 +16,9 @@
 
 namespace wm {
 
-// Empty fields leave the stored values untouched.
+// What a request tells of the device it came from. An empty user agent leaves the stored one untouched.
 struct SessionContext {
   std::string userAgent;
-  std::string ip;
 };
 
 // The API shape: no digest; lastSeenMs already coalesced.
@@ -28,7 +27,6 @@ struct SessionView {
   std::string userAgent;
   UnixMs lastSeenMs = 0;
   UnixMs createdMs = 0;
-  std::string ip;
   bool current = false;
 };
 

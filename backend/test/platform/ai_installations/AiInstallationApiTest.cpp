@@ -76,7 +76,7 @@ struct InstallationHarness {
   InstallationHarness() {
     clock.now = 1'796'844'902'960;
     accounts.usersById[account.id.str()] = account;
-    accounts.insertSession(authTokens.digestOf("valid-account"), account.id, clock.now + 1'000'000, "", "", clock.now);
+    accounts.insertSession(authTokens.digestOf("valid-account"), account.id, clock.now + 1'000'000, "", clock.now);
   }
 
   drogon::HttpRequestPtr request(const std::string& headers, const std::string& path = "/v1/ai/installations") {
@@ -132,7 +132,7 @@ TEST(ai_installation_headers_never_downgrade_invalid_accounts_or_mint_over_exist
   CHECK_EQ(installations->admitPass(*principal, "127.0.0.1"), AiInstallationCode::DeviceBound);
   const User other{UserId{"55555555-5555-5555-5555-555555555555"}, Email{"other@example.test"}, "Other", {}};
   harness.accounts.usersById[other.id.str()] = other;
-  harness.accounts.insertSession(harness.authTokens.digestOf("other-account"), other.id, harness.clock.now + 1'000'000, "", "",
+  harness.accounts.insertSession(harness.authTokens.digestOf("other-account"), other.id, harness.clock.now + 1'000'000, "",
                                  harness.clock.now);
   api.bind(harness.request(installation + "Authorization: Bearer other-account\r\n"), [&](const auto& value) { response = value; });
   CHECK_EQ(response->getStatusCode(), drogon::k409Conflict);

@@ -149,10 +149,10 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
   struct RefreshRepo : FakeAuthRepository {
     enum class Result { none, updated, failed } result = Result::none;
     bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
-                        const std::string& userAgent, const std::string& ip) override {
+                        const std::string& userAgent) override {
       if (result == Result::failed) throw std::runtime_error("PRIVATE_AUTH_TOKEN user@example.com");
       if (result == Result::none) return false;
-      return FakeAuthRepository::refreshSession(digest, expiresAt, seenAt, userAgent, ip);
+      return FakeAuthRepository::refreshSession(digest, expiresAt, seenAt, userAgent);
     }
   } repo;
   struct Reporter : FailureReporter {
@@ -177,7 +177,7 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
   FakeSessionRevocations revocations;
   AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   const User user = repo.createUser(*parseEmail("private@example.com"), "PRIVATE_ACCOUNT_NAME");
-  repo.insertSession("d1", user.id, sessionExpiry(clock.now), "", "", clock.now);
+  repo.insertSession("d1", user.id, sessionExpiry(clock.now), "", clock.now);
 
   auto reporter = std::make_shared<Reporter>();
   std::vector<WriteCompletion> completions;
@@ -676,12 +676,11 @@ TEST(revalidate_heals_a_pre_migration_rows_user_agent_and_last_seen) {
 
   h.clock.now += 60'000;
   const UnixMs seenAt = h.clock.now;
-  CHECK(h.service.revalidate(h.service.digestOf(current), SessionContext{"Firefox/128", "203.0.113.7"}).has_value());
+  CHECK(h.service.revalidate(h.service.digestOf(current), SessionContext{"Firefox/128"}).has_value());
 
   std::vector<SessionView> list = h.service.listSessions(account, h.service.digestOf(current));
   REQUIRE_EQ(list.size(), 1u);
   CHECK_EQ(list[0].userAgent, std::string("Firefox/128"));
-  CHECK_EQ(list[0].ip, std::string("203.0.113.7"));
   CHECK_EQ(list[0].lastSeenMs, seenAt);
 }
 
@@ -1182,7 +1181,7 @@ struct LiveHarness {
   // The session `secret` of `account`, with a live connection opened on it.
   void connect(const UserId& account, const std::string& secret) {
     const std::string digest = tokens.digestOf(secret);
-    repo.insertSession(digest, account, clock.now + 1'000'000, "", "", clock.now);
+    repo.insertSession(digest, account, clock.now + 1'000'000, "", clock.now);
     live.enter({digest}, clock.now, [this, digest] { closed.push_back(digest); });
   }
 };
@@ -1234,7 +1233,7 @@ TEST(folding_an_account_closes_every_live_connection_its_sessions_opened_a_sessi
   struct SignInMidFold : FakeAuthRepository {
     std::vector<std::string> revokeAllSessions(const UserId& userId) override {
       std::vector<std::string> revoked = FakeAuthRepository::revokeAllSessions(userId);
-      insertSession("d-late", userId, 9'000'000'000'000, "", "", 0);
+      insertSession("d-late", userId, 9'000'000'000'000, "", 0);
       return revoked;
     }
   };

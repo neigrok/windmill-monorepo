@@ -35,14 +35,13 @@ struct StoredSession {
 };
 
 // `id` is the public handle the revoke endpoint addresses; `tokenHash` never leaves this layer.
-// userAgent/ip are raw. lastSeenMs 0 means unset — the service coalesces it to createdAtMs.
+// userAgent is raw. lastSeenMs 0 means unset — the service coalesces it to createdAtMs.
 struct SessionRow {
   std::string id;
   std::string tokenHash;
   std::string userAgent;
   UnixMs lastSeenMs = 0;
   UnixMs createdAtMs = 0;
-  std::string ip;
 };
 
 struct StoredAppleTicket {
@@ -116,8 +115,7 @@ struct AuthRepository : SessionReplicas {
                             const std::string& emailAtLink) = 0;
   virtual bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) = 0;
   virtual std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
-      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent,
-      const std::string& ip, UnixMs now) = 0;
+      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) = 0;
   virtual std::vector<SignInMethod> signInMethods(const UserId& userId) = 0;
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
   // Rechecks emptiness and ownership while moving the door and deleting its old account atomically.
@@ -131,8 +129,7 @@ struct AuthRepository : SessionReplicas {
   // Ticket spend, account creation/revival, conditional binding and session insertion commit together.
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
-      UnixMs expiresAt, const std::string& userAgent, const std::string& ip,
-      const std::string& codeLinkDigest = "") = 0;
+      UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;
   // Every door of `from` opens `to` afterwards. Only once `from` is provably empty.
   virtual void moveIdentities(const UserId& from, const UserId& to) = 0;
 
@@ -153,13 +150,12 @@ struct AuthRepository : SessionReplicas {
   virtual bool consumeLink(const std::string& digest, UnixMs at) = 0;
 
   virtual void insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
-                             const std::string& userAgent, const std::string& ip, UnixMs seenAt) = 0;
+                             const std::string& userAgent, UnixMs seenAt) = 0;
   virtual std::optional<StoredSession> findSession(const std::string& digest) = 0;
-  // Rolls the window forward, stamps last_seen, and heals user_agent/ip when non-empty
-  // (empty leaves the stored value).
+  // Rolls the window forward, stamps last_seen, and heals user_agent when non-empty (empty leaves the stored value).
   // True only when a session row was updated.
   virtual bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
-                              const std::string& userAgent, const std::string& ip) = 0;
+                              const std::string& userAgent) = 0;
   virtual void deleteSession(const std::string& digest) = 0;
 
   // Most-recent first.

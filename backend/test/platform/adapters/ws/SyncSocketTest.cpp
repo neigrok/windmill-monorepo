@@ -51,7 +51,7 @@ TEST(sync_live_upgrade_reports_a_credential_it_cannot_resolve_and_answers_503) {
   AuthService auth{accounts, email, tokens, clock, footprint, revocations, "https://windmill.works"};
   const User account{UserId{"44444444-4444-4444-4444-444444444444"}, Email{"test@example.test"}, "Test", {}};
   accounts.usersById[account.id.str()] = account;
-  accounts.insertSession("digest-valid", account.id, clock.now + 1'000'000, "", "", clock.now);
+  accounts.insertSession("digest-valid", account.id, clock.now + 1'000'000, "", clock.now);
   auto reports = std::make_shared<Reports>();
   std::vector<WriteCompletion> lines;
   installWriteSink([&lines](const WriteCompletion& completion) { lines.push_back(completion); });
@@ -104,8 +104,8 @@ TEST(sync_live_upgrade_gate_refuses_with_one_warn_line_and_leaves_its_caller_for
   auto auth = std::make_shared<AuthService>(accounts, email, tokens, *clock, footprint, revocations, "https://windmill.works");
   const User ann = accounts.createUser(Email{"ann@example.com"}, "Ann");
   const User bob = accounts.createUser(Email{"bob@example.com"}, "Bob");
-  accounts.insertSession(tokens.digestOf("s-ann"), ann.id, clock->now + 1'000'000, "", "", clock->now);
-  accounts.insertSession(tokens.digestOf("s-bob"), bob.id, clock->now + 1'000'000, "", "", clock->now);
+  accounts.insertSession(tokens.digestOf("s-ann"), ann.id, clock->now + 1'000'000, "", clock->now);
+  accounts.insertSession(tokens.digestOf("s-bob"), bob.id, clock->now + 1'000'000, "", clock->now);
   const sync::SyncSocketDeps deps{.workers = std::make_shared<WorkerPool>("sync-gate-test", 1, 8), .auth = auth, .clock = clock,
                                   .allowedOrigins = {"https://windmill.works"}, .minSchema = 2, .epoch = "ep-1"};
   std::vector<WriteCompletion> lines;

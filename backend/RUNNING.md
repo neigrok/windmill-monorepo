@@ -531,7 +531,7 @@ two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_tes
 `db/schema.sql` alone, where `WM_E2E_CATALOG=products` runs the same direct and edge suite over the product
 composition's catalog and its three product scopes. On that runner itself, `test/deploy/schema_reapplication_test.py` checks that re-applying `db/schema.sql`, as
 every deploy does, changes nothing, and that repeated application removes retired cutover storage and the retired tree
-columns while preserving live rows. Its `period-grants-on-windmill-ai` job builds `windmill-ai` from the commit's
+columns, and blanks every address a session row stored, while preserving the rest of the live rows. Its `period-grants-on-windmill-ai` job builds `windmill-ai` from the commit's
 `services/ai` and runs the stage's `period_grants` suite against it through `with_windmill_ai.py`, the service on a
 database of its own beside the backend's.
 

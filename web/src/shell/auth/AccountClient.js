@@ -21,7 +21,7 @@ export async function listSignInMethods() {
   throw await errorFrom(response);
 }
 
-// GET /v1/sessions → { id, userAgent, lastSeenMs, createdMs, ip, current }[].
+// GET /v1/sessions → { id, userAgent, lastSeenMs, createdMs, current }[].
 export async function listSessions() {
   const response = await get('/v1/sessions');
   if (response.ok) return (await response.json()).sessions ?? [];

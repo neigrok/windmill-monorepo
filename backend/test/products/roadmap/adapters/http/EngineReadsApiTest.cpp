@@ -115,7 +115,7 @@ struct Engine {
       const User user{account, Email{account == ann ? "engine-reads-ann@example.com" : "engine-reads-bea@example.com"}, "", std::nullopt, std::nullopt};
       authRepo.usersById[account.str()] = user;
       authRepo.usersByEmail[user.email.value] = user;
-      authRepo.insertSession(tokens.digestOf(session), account, clock.now + 1'000'000'000'000, "", "", clock.now);
+      authRepo.insertSession(tokens.digestOf(session), account, clock.now + 1'000'000'000'000, "", clock.now);
     }
   }
 

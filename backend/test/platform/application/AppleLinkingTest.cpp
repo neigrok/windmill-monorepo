@@ -22,7 +22,7 @@ TEST(apple_ticket_is_the_only_write_before_the_answer_for_relay_and_real_address
     REQUIRE(stored);
     CHECK_EQ(stored->identity.name, std::string("Sam Gold"));
     CHECK_EQ(stored->identity.relayEmail, relay);
-    const auto created = f.auth->createApple(start.ticket, {"phone", "ip"});
+    const auto created = f.auth->createApple(start.ticket, {"phone"});
     REQUIRE(created.signIn);
     CHECK(created.signIn->created);
     CHECK_EQ(created.signIn->privateEmail, relay);

@@ -34,9 +34,9 @@ TEST(pg_oauth_code_exchanges_only_while_the_session_it_was_issued_through_is_liv
             "ON CONFLICT DO NOTHING");
     tx.commit();
   }
-  auth.insertSession("code-session-live", account, now + 1000000, "", "", now);
-  auth.insertSession("code-session-ended", account, now + 1000000, "", "", now);
-  auth.insertSession("code-session-expiring", account, now + 10, "", "", now);
+  auth.insertSession("code-session-live", account, now + 1000000, "", now);
+  auth.insertSession("code-session-ended", account, now + 1000000, "", now);
+  auth.insertSession("code-session-expiring", account, now + 10, "", now);
   const StoredCode code{"code-session-client", account, "https://client.example/cb", "challenge", "resource", "", now + 1000000};
   REQUIRE(oauth->insertCode("code-live", code, "code-session-live", now));
   REQUIRE(oauth->insertCode("code-ended", code, "code-session-ended", now));
