@@ -129,7 +129,7 @@ One status per node is structural. "Complete only when every prerequisite is com
 recorded either way and the outcome reports `prerequisitesMet` so a surface can warn. `outOfOrder` is the marker's
 word that the inversion was meant. A step that opens a tree of the writer's, or owns a subtree, takes no mark of its
 own: MCP answers such a mark refused under `opens-a-tree` and records the call's other marks
-(`ToolErrorContractTest`, `WireCorpusTest`).
+(the MCP transcript, `packages/api-contract/roadmap/mcp/transcript.jsonl`).
 
 ## Convergence
 
@@ -213,7 +213,8 @@ and one `import_subgraph` call carries at most 6 MB of description text, under t
 
 A title past its cap is refused wherever one is planted or copied on the server: MCP `create_tree` and
 `update_tree`, and the `title` a fork is asked to carry. A roadmap that already holds a longer title keeps it
-through every other write and reads as it is (`ToolErrorContractTest`).
+through every other write and reads as it is (the MCP transcript; `ToolErrorContractTest` for a title held from
+before the cap).
 
 `validate()` judges a single command; `admit()` judges an MCP graft, which mints no command. `admit` returns
 `Admission{verdict ∈ {tooLarge, malformed}, reason}`. Caps are asked against what the graph would **hold** once

@@ -20,6 +20,7 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/roadmap/mcp/**'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
@@ -36,6 +37,7 @@ on:
       - '!services/ai/**/*.md'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
+      - '!packages/api-contract/roadmap/mcp/**/*.md'
   # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or a contract
   # file the backend's tests read.
   pull_request:
@@ -53,6 +55,7 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/roadmap/domain/**'
+      - 'packages/api-contract/roadmap/mcp/**'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
@@ -72,6 +75,7 @@ on:
       - '!services/ai/**/*.md'
       - '!services/analytics/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
+      - '!packages/api-contract/roadmap/mcp/**/*.md'
   workflow_dispatch:
 
 concurrency:

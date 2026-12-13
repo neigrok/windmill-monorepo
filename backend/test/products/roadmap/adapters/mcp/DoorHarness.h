@@ -44,8 +44,9 @@ struct DoorOver {
   World world{sync::test::WorldProduct::roadmap};
   StepClock clock;
   HexTokens tokens;
+  std::string appOrigin = "https://app.example";
   roadmap::RoadmapDoor door{world.catalog(), world.store(), world.feed, world.clock(), clock, world.failures};
-  RoadmapDoorTools tools{door, tokens, clock, "https://app.example"};
+  RoadmapDoorTools tools{door, tokens, clock, appOrigin};
   UserId caller;
   UserId reader;
   ToolCaller actor;

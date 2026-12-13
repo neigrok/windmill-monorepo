@@ -1,11 +1,19 @@
+#include "platform/adapters/mcp/CompositeToolHost.h"
+#include "platform/adapters/mcp/McpServer.h"
+#include "products/roadmap/adapters/mcp/RoadmapResources.h"
+#include "test/platform/adapters/mcp/OutputSchema.h"
 #include "test/products/roadmap/adapters/mcp/DoorHarness.h"
 
 #include "test/testing.h"
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <fstream>
-#include <memory>
+#include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -14,206 +22,191 @@ using namespace wm::test;
 
 namespace {
 
-// The corpus schema version, written into the golden. Bump it by convention when the wire changes on purpose; nothing enforces it.
-constexpr int kWireCorpusVersion = 30;
-
+// A step as its author wrote it: the account that calls, with its grants, and the JSON-RPC method and params it sends.
 struct Step {
-  const char* tool;
-  Json::Value args;
+  Json::Value caller;
+  std::string method;
+  Json::Value params;
+  std::string written;  // `"caller":…,"method":…,"params":…`, spelled as the line spells them
+
+  std::string tool() const { return method == "tools/call" ? params["name"].asString() : method; }
 };
 
-Json::Value obj(std::vector<std::pair<const char*, Json::Value>> fields) {
-  Json::Value value(Json::objectValue);
-  for (auto& field : fields) value[field.first] = field.second;
-  return value;
-}
+// packages/api-contract/roadmap/mcp/transcript.jsonl: the fixture's line, then one line per step (README.md there). A
+// replay writes the fixture, each step's number and each answer, and keeps what the author wrote of every step.
+class Transcript {
+public:
+  explicit Transcript(const std::string& text) {
+    std::istringstream lines(text);
+    std::string line;
+    std::getline(lines, line);
+    for (int number = 2; std::getline(lines, line); ++number) {
+      const std::string where = "transcript line " + std::to_string(number);
+      const std::optional<Json::Value> parsed = parseWhole(line);
+      if (!parsed || !parsed->isObject()) throw std::runtime_error(where + " is not one JSON object");
+      const Json::Value& step = *parsed;
+      if (!step["caller"].isObject()) throw std::runtime_error(where + " holds no \"caller\" object");
+      if (!step["method"].isString()) throw std::runtime_error(where + " holds no \"method\" string");
+      if (!step["params"].isObject()) throw std::runtime_error(where + " holds no \"params\" object");
 
-Json::Value strings(std::vector<const char*> values) {
-  Json::Value array(Json::arrayValue);
-  for (const char* value : values) array.append(value);
-  return array;
-}
-
-// A single authoring-then-reading session covering every wire shape an agent meets, on the roadmap `tree`. Client-supplied node ids + the harness StepClock keep the transcript reproducible.
-// The golden is byte-compared and is generated on a dev machine but re-run in CI's toolchain: do NOT add a step whose wire carries a FRACTIONAL float, since double formatting can differ across the two.
-std::vector<Step> plan(const char* tree) {
-  return {
-      {"get_tree", kNoArgs},
-      {"update_tree", with("guide", "Ship the root first; render and sync follow it.")},
-      {"add_kind", obj({{"id", "infra"}, {"hue", "plum"}, {"label", "Infra"},
-                        {"description", "the plumbing under the product"}})},
-      {"create_node", obj({{"id", "root"}, {"label", "Ship v1"}, {"color", "gold"}})},
-      {"create_node", obj({{"id", "render"}, {"label", "Renderer"}, {"color", "sky"},
-                           {"prerequisites", strings({"root"})}})},
-      {"create_node", obj({{"id", "sync"}, {"label", "Sync"}, {"color", "brick"}})},
-      {"change_edges", parse(R"({"add":[{"from":"root","to":"sync"}]})")},
-      {"update_nodes", obj({{"updates", [] {
-                               Json::Value link(Json::objectValue);
-                               link["url"] = "https://windmill.works";
-                               link["label"] = "home";
-                               Json::Value links(Json::arrayValue);
-                               links.append(link);
-                               Json::Value array(Json::arrayValue);
-                               array.append(obj({{"nodeId", "sync"}, {"color", "plum"}}));
-                               array.append(obj({{"nodeId", "render"}, {"label", "Renderer Core"}}));
-                               array.append(obj({{"nodeId", "root"}, {"description", "the crown of the tree"},
-                                                 {"links", links}}));
-                               return array;
-                             }()}})},
-      {"update_nodes", obj({{"updates", [] {
-                               Json::Value array(Json::arrayValue);
-                               array.append(obj({{"nodeId", "root"}, {"icon", "crown"},
-                                                 {"appendDescription", "shipped when render and sync are done"}}));
-                               return array;
-                             }()}})},
-      {"update_nodes", obj({{"updates", [] {
-                               Json::Value array(Json::arrayValue);
-                               array.append(mark("root", "complete"));
-                               array.append(mark("render", "active"));
-                               array.append(mark("sync", "complete"));
-                               return array;
-                             }()}})},
-      {"import_subgraph", obj({{"nodes", [] {
-                                  Json::Value array(Json::arrayValue);
-                                  array.append(obj({{"id", "docs"}, {"label", "Docs"},
-                                                    {"color", "olive"},
-                                                    {"prerequisites", strings({"render"})}}));
-                                  array.append(obj({{"id", "launch"}, {"label", "Launch"}, {"color", "terracotta"},
-                                                    {"prerequisites", strings({"docs", "sync"})}}));
-                                  return array;
-                                }()}})},
-      {"import_subgraph", obj({{"nodes", [] {
-                                  Json::Value array(Json::arrayValue);
-                                  array.append(obj({{"id", "root"}, {"label", "collision"}}));
-                                  return array;
-                                }()},
-                               {"dryRun", true}})},
-      // A progress-only import (nodes: []) whose progress names one node in the tree and one that isn't: the first lands, the second is reported in progressSkipped.
-      {"import_subgraph", obj({{"nodes", Json::Value(Json::arrayValue)},
-                               {"progress", [] {
-                                  Json::Value array(Json::arrayValue);
-                                  array.append(mark("root", "complete"));
-                                  array.append(mark("ghost", "active"));
-                                  return array;
-                                }()}})},
-      // The harness holds one tree, so the tree a node opens is the tree it is in: a loop of trees the receipt and get_diagnostics name.
-      {"update_nodes", obj({{"updates", [tree] {
-                               Json::Value array(Json::arrayValue);
-                               array.append(obj({{"nodeId", "docs"}, {"opens", tree}}));
-                               return array;
-                             }()}})},
-      {"find_nodes", with("query", "render")},
-      {"find_nodes", with("state", "locked")},
-      {"get_tree", obj({{"fields", strings({"id", "label", "icon", "color", "order", "prerequisites",
-                                            "status", "seedStatus", "state", "summary",
-                                            "description", "links", "opens"})}})},
-      {"get_diagnostics", kNoArgs},
-      {"get_progress", kNoArgs},
-      // `docs` opens a tree, so it takes no mark: a call of marks answers its row refused beside the marks it records, an
-      // out-of-order completion of `launch` (behind `docs`, which never completes) acknowledged among them, and an import
-      // lists it in progressRefused beside its rows, `launch` sent back as get_progress answers it.
-      {"update_nodes", obj({{"updates", [] {
-                              Json::Value array(Json::arrayValue);
-                              array.append(mark("docs", "complete"));
-                              array.append(obj({{"nodeId", "launch"}, {"status", "complete"}, {"outOfOrder", true}}));
-                              array.append(mark("render", "complete"));
-                              return array;
-                            }()}})},
-      {"import_subgraph", obj({{"nodes", Json::Value(Json::arrayValue)},
-                               {"progress", [] {
-                                  Json::Value array(Json::arrayValue);
-                                  array.append(mark("docs", "complete"));
-                                  array.append(obj({{"nodeId", "launch"}, {"status", "complete"}, {"outOfOrder", true}}));
-                                  array.append(mark("sync", "none"));
-                                  return array;
-                                }()}})},
-      // update_nodes edits a node and marks two beside it: the mark on `docs` is refused there too, and the receipt lists
-      // it in progressRefused as an import does.
-      {"update_nodes", obj({{"updates", [] {
-                              Json::Value array(Json::arrayValue);
-                              array.append(obj({{"nodeId", "render"}, {"label", "Renderer v2"}}));
-                              array.append(mark("docs", "complete"));
-                              array.append(mark("sync", "complete"));
-                              return array;
-                            }()}})},
-      // A call whose every mark is refused writes nothing and is no error.
-      {"update_nodes", obj({{"updates", [] {
-                              Json::Value array(Json::arrayValue);
-                              array.append(mark("docs", "complete"));
-                              return array;
-                            }()}})},
-      // `sync` is given a subtree, and the same call sent again answers it as made; a read of the owning steps carries it.
-      {"create_subtree", with("nodeId", "sync")},
-      {"create_subtree", with("nodeId", "sync")},
-      {"find_nodes", obj({{"owns", true}, {"fields", strings({"id", "subtree"})}})},
-      // Five deterministic FAILURES, so the error wire is pinned too. Errors mutate nothing, so they ride at the end. A
-      // step that opens a tree takes no subtree, and the last is a node that names neither kind nor colour in a legend
-      // whose one kind is plum.
-      {"create_subtree", with("nodeId", "docs")},
-      {"update_nodes", obj({{"updates", [] {
-                               Json::Value array(Json::arrayValue);
-                               array.append(mark("no-such-node", "active"));
-                               return array;
-                             }()}})},
-      {"update_nodes", obj({{"updates", [] {
-                               Json::Value array(Json::arrayValue);
-                               array.append(with("nodeId", "root"));
-                               return array;
-                             }()}})},
-      {"create_node", obj({{"label", "Elsewhere"}, {"color", "gold"}, {"opens", "t_0000000000000000"}})},
-      {"create_node", with("label", "Unfiled")},
-  };
-}
-
-// Keep a valid `null` distinct from bytes that don't parse. A success wire is JSON; an error's is a plain message, kept verbatim.
-Json::Value asWire(const std::string& text) {
-  Json::CharReaderBuilder builder;
-  const std::unique_ptr<Json::CharReader> reader(builder.newCharReader());
-  Json::Value value;
-  std::string errors;
-  const bool ok = reader->parse(text.data(), text.data() + text.size(), &value, &errors);
-  return ok ? value : Json::Value(text);
-}
-
-// The whole tools/call envelope, not just content[0].text: every content block plus structuredContent, so a tool shipping its payload twice is caught.
-Json::Value envelope(const ToolResult& result) {
-  Json::Value content(Json::arrayValue);
-  for (const Json::Value& block : result.content) {
-    Json::Value entry(Json::objectValue);
-    entry["type"] = block.get("type", Json::Value());
-    entry["text"] = asWire(block.get("text", "").asString());
-    content.append(entry);
+      const auto written = [&](const char* key) {
+        const Json::Value& value = step[key];
+        return line.substr(value.getOffsetStart(), value.getOffsetLimit() - value.getOffsetStart());
+      };
+      steps_.push_back(Step{step["caller"], step["method"].asString(), step["params"],
+                            "\"caller\":" + written("caller") + ",\"method\":" + written("method") +
+                                ",\"params\":" + written("params")});
+    }
   }
-  Json::Value out(Json::objectValue);
-  out["content"] = content;
-  out["structuredContent"] = result.structured;
-  out["isError"] = result.isError;
-  return out;
+
+  const std::vector<Step>& steps() const { return steps_; }
+
+  // The transcript holding this fixture and these answers, one per step.
+  std::string text(const Json::Value& fixture, const std::vector<std::string>& answers) const {
+    std::string text = "{\"fixture\":" + dump(fixture) + "}\n";
+    for (std::size_t index = 0; index < steps_.size(); ++index)
+      text += "{\"step\":" + std::to_string(index) + "," + steps_[index].written +
+              ",\"answer\":" + dump(Json::Value(answers[index])) + "}\n";
+    return text;
+  }
+
+  // Where two texts of this transcript first part: the line, the step and its tool, and each text around the first byte
+  // they differ at.
+  std::string firstDifference(const char* oneName, const std::string& one, const char* otherName,
+                              const std::string& other) const {
+    std::istringstream oneLines(one);
+    std::istringstream otherLines(other);
+    std::string oneLine;
+    std::string otherLine;
+    for (std::size_t line = 0;; ++line) {
+      const bool hasOne = static_cast<bool>(std::getline(oneLines, oneLine));
+      const bool hasOther = static_cast<bool>(std::getline(otherLines, otherLine));
+      if (!hasOne && !hasOther) return "nowhere";
+      if (hasOne && hasOther && oneLine == otherLine) continue;
+
+      if (!hasOne) oneLine = "<end of transcript>";
+      if (!hasOther) otherLine = "<end of transcript>";
+      const std::size_t at = std::mismatch(oneLine.begin(), oneLine.end(), otherLine.begin(), otherLine.end()).first -
+                             oneLine.begin();
+      const std::size_t from = at > 100 ? at - 100 : 0;
+      std::string where = "line " + std::to_string(line + 1);
+      if (line == 0) where += ", the fixture,";
+      if (line > 0 && line <= steps_.size())
+        where += ", step " + std::to_string(line - 1) + " (" + steps_[line - 1].tool() + "),";
+      return where + " at byte " + std::to_string(at) + "\n    " + oneName + ": " + oneLine.substr(from, 200) +
+             "\n    " + otherName + ": " + otherLine.substr(from, 200);
+    }
+  }
+
+private:
+  std::vector<Step> steps_;
+};
+
+// The world every replay starts from, read off the harness before the first step, in the product's words (README.md,
+// The fixture). Copies of its clock and its token generator tell what they answer next, and leave the originals as
+// they are.
+Json::Value fixtureOf(DoorHarness& harness) {
+  const Json::Value state = harness.world.dump();
+  Json::Value fixture(Json::objectValue);
+
+  fixture["accounts"] = Json::Value(Json::arrayValue);
+  for (const std::string& alias : state["accounts"].getMemberNames()) {
+    Json::Value account(Json::objectValue);
+    account["id"] = harness.world.account(alias).str();
+    account["name"] = state["accounts"][alias]["name"];
+    fixture["accounts"].append(account);
+  }
+
+  fixture["roadmaps"] = Json::Value(Json::arrayValue);
+  for (const std::string& key : state["scopes"].getMemberNames()) {
+    const Json::Value& scope = state["scopes"][key];
+    if (scope["kind"].asString() != "tree") continue;
+    Json::Value roadmap(Json::objectValue);
+    roadmap["id"] = key.substr(key.find(':') + 1);
+    roadmap["owner"] = harness.world.account(scope["owner"].asString()).str();
+    roadmap["seq"] = scope["seq"];
+    roadmap["removedKinds"] = Json::Value(Json::arrayValue);
+    for (const Json::Value& row : state["rows"][key]) {
+      const std::string type = row["t"].asString();
+      if (type == "meta") {
+        roadmap["title"] = row["f"]["title"][0];
+        continue;
+      }
+      if (type == "kind" && row["life"][0].asString() == "dead") {
+        roadmap["removedKinds"].append(row["id"]);
+        continue;
+      }
+      throw std::runtime_error("the fixture states a roadmap's title and removed kinds alone, and " + key +
+                               " holds a " + type + " record it cannot state");
+    }
+    fixture["roadmaps"].append(roadmap);
+  }
+
+  StepClock clock = harness.clock;
+  const std::uint64_t now = clock.nowMs();
+  fixture["clock"]["nowMs"] = Json::UInt64(now);
+  fixture["clock"]["stepMs"] = Json::UInt64(clock.nowMs() - now);
+
+  HexTokens tokens = harness.tokens;
+  fixture["nextRoadmapId"] = "t_" + tokens.mint().digest.substr(0, 16);
+
+  fixture["appOrigin"] = harness.appOrigin;
+  return fixture;
 }
 
-// Record the transcript as { schemaVersion, steps: [ { step, tool, result } ] }. jsoncpp sorts object keys, so the rendering is canonical.
-Json::Value transcribe() {
+// Where a value carries a fractional number, reading a string that holds JSON as the JSON it holds: two toolchains may
+// write a fraction's digits apart, so no answer carries one (README.md, Lines).
+std::optional<std::string> fractionIn(const Json::Value& value, const std::string& path) {
+  if (value.type() == Json::realValue && std::trunc(value.asDouble()) != value.asDouble()) return path + " = " + dump(value);
+  if (value.isString()) {
+    const std::optional<Json::Value> held = parseWhole(value.asString());
+    if (held && (held->isObject() || held->isArray())) return fractionIn(*held, path);
+  }
+  if (value.isObject())
+    for (const std::string& key : value.getMemberNames())
+      if (std::optional<std::string> found = fractionIn(value[key], path + "." + key)) return found;
+  if (value.isArray())
+    for (Json::ArrayIndex index = 0; index < value.size(); ++index)
+      if (std::optional<std::string> found = fractionIn(value[index], path + "[" + std::to_string(index) + "]"))
+        return found;
+  return std::nullopt;
+}
+
+// Every step played in order over a fresh harness, through the server a client reaches: roadmap's tools behind the
+// composite's names and grant gate. Each answer is the JSON-RPC result as the server writes it.
+std::string replay(const Transcript& transcript) {
   DoorHarness harness;
-  Json::Value document(Json::objectValue);
-  document["schemaVersion"] = kWireCorpusVersion;
-  Json::Value steps(Json::arrayValue);
-  int index = 0;
-  const std::string tree = harness.tree;
-  for (const Step& step : plan(tree.c_str())) {
-    Json::Value entry(Json::objectValue);
-    entry["step"] = index++;
-    entry["tool"] = step.tool;
-    entry["result"] = envelope(harness.call(step.tool, step.args));
-    steps.append(entry);
-  }
-  document["steps"] = steps;
-  return document;
-}
+  const Json::Value fixture = fixtureOf(harness);
+  CompositeToolHost tools({{harness.tools, roadmapInstructions()}});
+  McpServer server(tools, windmillServerInfo(tools), roadmapResources());
 
-std::string render(const Json::Value& document) {
-  Json::StreamWriterBuilder builder;
-  builder["indentation"] = "  ";
-  return Json::writeString(builder, document) + "\n";
+  std::vector<std::string> answers;
+  for (const Step& step : transcript.steps()) {
+    Json::Value request(Json::objectValue);
+    request["jsonrpc"] = "2.0";
+    request["id"] = Json::UInt64(answers.size());
+    request["method"] = step.method;
+    request["params"] = step.params;
+    const ToolCaller caller{UserId{step.caller["account"].asString()}, parseToolScope(step.caller["scope"].asString())};
+    const std::optional<Json::Value> reply = server.handle(request, caller);
+    if (!reply || !reply->isMember("result"))
+      throw std::runtime_error("step " + std::to_string(answers.size()) + " (" + step.tool() + ") was answered " +
+                               (reply ? dump(*reply) : "nothing") + ", where a step is answered a result");
+
+    const Json::Value& result = (*reply)["result"];
+    if (const std::optional<std::string> fraction = fractionIn(result, "result"))
+      throw std::runtime_error("step " + std::to_string(answers.size()) + " (" + step.tool() +
+                               ") answers a fractional number, " + *fraction + ", which no answer carries");
+    if (step.method == "tools/call") {
+      ToolResult answered;
+      answered.content = result["content"];
+      answered.structured = result["structuredContent"];
+      answered.isError = result["isError"].asBool();
+      checkStructuredContent(tools, step.tool(), answered, __FILE__, __LINE__);
+    }
+    answers.push_back(dump(result));
+  }
+  return transcript.text(fixture, answers);
 }
 
 std::string readFile(const std::string& path) {
@@ -228,61 +221,41 @@ void writeFile(const std::string& path, const std::string& text) {
   stream << text;
 }
 
-// The 1-based line where two transcripts first differ, with a few lines of context from each side.
-void reportFirstDifference(const std::string& expected, const std::string& actual) {
-  std::istringstream expectedLines(expected);
-  std::istringstream actualLines(actual);
-  std::string expectedLine;
-  std::string actualLine;
-  int line = 0;
-  while (true) {
-    const bool haveExpected = static_cast<bool>(std::getline(expectedLines, expectedLine));
-    const bool haveActual = static_cast<bool>(std::getline(actualLines, actualLine));
-    ++line;
-    if (!haveExpected && !haveActual) return;
-    if (!haveExpected || !haveActual || expectedLine != actualLine) {
-      std::cerr << "  first difference at line " << line << ":\n"
-                << "    golden: " << (haveExpected ? expectedLine : "<end of file>") << "\n"
-                << "    actual: " << (haveActual ? actualLine : "<end of file>") << "\n";
-      return;
-    }
+}
+
+// Roadmap's MCP contract is data both servers replay (packages/api-contract/roadmap/mcp/README.md): two replays answer
+// alike, and every line is the transcript's byte for byte. WM_REGEN_WIRE_CORPUS=1 writes the replay over the transcript,
+// and that run fails on purpose.
+TEST(mcp_the_transcript_replays_through_the_server_byte_for_byte) {
+  const std::string path = WM_ROADMAP_MCP_TRANSCRIPT;
+  const std::string written = readFile(path);
+  if (written.empty()) {
+    ::testing::fail(("no transcript at " + path).c_str(), __FILE__, __LINE__);
+    return;
   }
-}
+  const Transcript transcript(written);
 
-}
-
-// The MCP wire of one session through roadmap's door, byte-pinned: two independent runs must be byte-identical, then the
-// transcript is compared to the committed golden. Regenerate with WM_REGEN_WIRE_CORPUS=1 and bump kWireCorpusVersion.
-TEST(mcp_wire_corpus_through_the_door_is_deterministic_and_matches_its_golden) {
-  const std::string path = WM_WIRE_CORPUS_PATH;
-  const std::string actual = render(transcribe());
-  const std::string again = render(transcribe());
-  if (actual != again) {
-    reportFirstDifference(again, actual);
-    ::testing::fail("MCP wire is non-deterministic across runs (an unordered iteration reached it)",
-                    __FILE__, __LINE__);
+  const std::string replayed = replay(transcript);
+  const std::string again = replay(transcript);
+  if (replayed != again) {
+    const std::string said = "two replays of the transcript answer apart, first at " +
+                             transcript.firstDifference("first ", replayed, "second", again);
+    ::testing::fail(said.c_str(), __FILE__, __LINE__);
     return;
   }
 
   if (std::getenv("WM_REGEN_WIRE_CORPUS")) {
-    // Write the golden, then FAIL on purpose: a regeneration is never a green run.
-    writeFile(path, actual);
-    std::cerr << "  regenerated MCP wire corpus (v" << kWireCorpusVersion << ", " << actual.size()
-              << " bytes) at " << path << " — clear WM_REGEN_WIRE_CORPUS and re-run to verify\n";
-    ::testing::fail("wire corpus regenerated — this run is intentionally not green", __FILE__, __LINE__);
+    writeFile(path, replayed);
+    const std::string said = "wrote the replay over " + path + " (" + std::to_string(replayed.size()) +
+                             " bytes): review the difference, then clear WM_REGEN_WIRE_CORPUS and run again";
+    ::testing::fail(said.c_str(), __FILE__, __LINE__);
     return;
   }
 
-  const std::string golden = readFile(path);
-  if (golden.empty()) {
-    ::testing::fail("MCP wire corpus golden is missing — run with WM_REGEN_WIRE_CORPUS=1 to create it",
-                    __FILE__, __LINE__);
-    return;
-  }
-  if (actual != golden) {
-    reportFirstDifference(golden, actual);
-    ::testing::fail("MCP wire drift — if intentional, bump kWireCorpusVersion and regenerate with "
-                    "WM_REGEN_WIRE_CORPUS=1",
-                    __FILE__, __LINE__);
+  if (replayed != written) {
+    const std::string said = "the MCP wire departs from the transcript at " +
+                             transcript.firstDifference("transcript", written, "replayed  ", replayed) +
+                             "\n  If the change is meant, regenerate with WM_REGEN_WIRE_CORPUS=1 and review the difference.";
+    ::testing::fail(said.c_str(), __FILE__, __LINE__);
   }
 }

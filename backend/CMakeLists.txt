@@ -577,10 +577,10 @@ add_executable(windmill_mcp_tests
 # collides with a roadmap one, which is the difference between a boot failure and a green suite. Its
 # write cases run on the real gym door, which takes the product catalog the server seals.
 target_link_libraries(windmill_mcp_tests PRIVATE windmill_roadmap windmill_product_sync windmill_probe)
-# The golden MCP wire (WireCorpusTest) lives beside the roadmap tools and is byte-compared against
-# a fresh transcript; the source path is handed in so the check finds it from any build tree.
+# Roadmap's MCP transcript (WireCorpusTest) is contract data the server replays byte for byte; its path is handed in so
+# the replay finds it, and a regeneration writes it, from any build tree.
 target_compile_definitions(windmill_mcp_tests PRIVATE
-  WM_WIRE_CORPUS_PATH="${CMAKE_SOURCE_DIR}/products/roadmap/adapters/mcp/golden/wire_corpus.json"
+  WM_ROADMAP_MCP_TRANSCRIPT="${WM_API_CONTRACT_DIR}/roadmap/mcp/transcript.jsonl"
   WM_SCHEMA_SQL="${CMAKE_SOURCE_DIR}/db/schema.sql"
   WM_GYM_ABILITIES_3_DIR="${WM_API_CONTRACT_DIR}/gym/abilities-3")
 add_test(NAME mcp COMMAND windmill_mcp_tests)

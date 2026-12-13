@@ -35,7 +35,6 @@ products/roadmap/adapters/mcp/
   ReadShape                the read projections (`fields`) and paging (`limit`/`cursor`).
   EditReceipt              what an edit answers about diagnostics.
   RoadmapResources         `roadmapInstructions()` and `roadmapResources()`.
-  golden/wire_corpus.json  a byte-compared transcript of one authoring session through the door (WireCorpusTest).
 platform/infra/
   main.cpp                 `windmill_server` — REST + the sync engine + MCP, one process.
 ```
@@ -60,7 +59,8 @@ Every failure is one line naming four things when they apply: the **tool**, the 
 its published spelling (or its JSON path — `nodes[3].label`, `updates[1].status`), the **value
 given** (its type when the type was wrong, its size when a cap was hit, its text when an enum
 missed), and the **limit or legal set** it missed. An obvious next move rides along as a second
-sentence.
+sentence. Every sentence a call through the server reaches is pinned in the MCP transcript
+(`packages/api-contract/roadmap/mcp/transcript.jsonl`).
 
 ```
 update_nodes: no node in this tree is named "ghost". Call get_tree with fields ["id","label"] to list the ids this tree has.
@@ -234,8 +234,8 @@ only what a call cannot be formed without, by four rules that `ToolErrorContract
   bytes, a parameter's to 120, each parameter to one wording, and the 18 entries to 24000 bytes.
 - **A bound** is published only where no refusal names it: the `default` of `limit`
   (`mcp_the_catalog_publishes_a_bound_only_where_no_refusal_names_it`). Every cap is the sentence
-  of its refusal (The error contract), each pinned by a call past it in
-  `mcp_every_bound_the_catalog_leaves_out_is_refused_in_a_sentence_that_names_it`.
+  of its refusal (The error contract), each pinned by a call past it in the MCP transcript
+  (`packages/api-contract/roadmap/mcp/transcript.jsonl`).
 - **Everything else** an agent is told when it matters: by the reply's keys and sentences
   (`progressError`, a refused row's `refused`, `edgesOmitted`, `introducedDiagnostics`),
   by the refusal, and by `windmill://quickstart`. This file holds the rest for people.
@@ -717,7 +717,8 @@ under its requestId makes exactly the writes that had not landed and answers `re
 the first attempt would have answered is not told. A refusal met under a lock abandons its admit whole, so no stored
 part is ever a refusal.
 
-What the door answers, each pinned by `golden/wire_corpus.json` or `DoorToolsTest.cpp`:
+What the door answers, each pinned by the MCP transcript (`packages/api-contract/roadmap/mcp/transcript.jsonl`,
+which `WireCorpusTest.cpp` replays) or `DoorToolsTest.cpp`:
 
 - `seq` and `expectedSeq` are the tree scope's sequence number. A change that only moves a step's `opens` writes the
   owner's overlay and leaves `seq` where it was.
@@ -803,7 +804,7 @@ owner. `WINDMILL_MCP_USER` is the fallback identity only.
   result object. Description-bearing legacy read pages still allow 4 MiB; exact selected reads
   provide the smaller bounded path.
 
-Contract tests and the wire corpus check software behavior, not model tool selection or coaching
+Contract tests and the MCP transcript check software behavior, not model tool selection or coaching
 quality. Actual-model exploration remains manual and local with an explicitly supplied key; useful
 checks include target selection, scope, retries, concurrent edits, read coverage and faithful
 explanations. No model success-rate or token saving has been measured.
