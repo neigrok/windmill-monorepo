@@ -2,7 +2,7 @@ use domain::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
 use domain::ids::StepId;
 use domain::reads::diagnostics::{Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind};
 use domain::reads::graph::{Debt, FollowGraph, StepState};
-use domain::reads::guides::Guides;
+use domain::reads::guides::{GuideSource, Guides};
 use domain::reads::legend::{Legend, LegendEntry};
 use domain::reads::progress::Progress;
 use domain::records::{Edge, Step};
@@ -180,15 +180,21 @@ pub fn progress(progress: Option<Progress<'_>>) -> Value {
 
 pub fn guides(guides: &Guides<'_>, names: &Names) -> Value {
     guides
-        .nearest()
+        .farthest_first()
         .iter()
-        .map(|guide| {
-            json!({
-                "tree": names.name(guide.tree()),
+        .map(|guide| match guide.source() {
+            GuideSource::Roadmap(tree) => json!({
+                "tree": names.name(tree),
                 "title": guide.title(),
                 "text": guide.text(),
                 "own": guide.own(),
-            })
+            }),
+            GuideSource::Folder(folder) => json!({
+                "folder": folder.text(),
+                "title": guide.title(),
+                "text": guide.text(),
+                "own": guide.own(),
+            }),
         })
         .collect()
 }

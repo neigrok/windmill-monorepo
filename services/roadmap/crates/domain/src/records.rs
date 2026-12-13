@@ -1,7 +1,52 @@
 use std::iter;
 
-use crate::ids::{FracKey, KindId, StepId, TreeId};
+use crate::ids::{FolderId, FracKey, KindId, StepId, TreeId};
 use crate::time::{EpochMillis, Stamp};
+
+pub trait Life {
+    fn present(&self) -> bool;
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Touched<R> {
+    before: Option<R>,
+    after: Option<R>,
+}
+
+pub enum LifeChange<'a, R> {
+    Came(&'a R),
+    Went(&'a R),
+    Stayed { before: &'a R, after: &'a R },
+    Absent,
+}
+
+impl<R> Touched<R> {
+    pub fn new(before: Option<R>, after: Option<R>) -> Touched<R> {
+        Touched { before, after }
+    }
+
+    pub fn before(&self) -> Option<&R> {
+        self.before.as_ref()
+    }
+
+    pub fn after(&self) -> Option<&R> {
+        self.after.as_ref()
+    }
+}
+
+impl<R: Life> Touched<R> {
+    pub fn life_change(&self) -> LifeChange<'_, R> {
+        let before = self.before.as_ref().filter(|record| record.present());
+        let after = self.after.as_ref().filter(|record| record.present());
+
+        match (before, after) {
+            (None, Some(after)) => LifeChange::Came(after),
+            (Some(before), None) => LifeChange::Went(before),
+            (Some(before), Some(after)) => LifeChange::Stayed { before, after },
+            (None, None) => LifeChange::Absent,
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Hue {
@@ -41,7 +86,7 @@ impl Hue {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Visibility {
     Private,
     Public,
@@ -53,7 +98,7 @@ pub enum MarkStatus {
     Complete,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Parent {
     tree: TreeId,
     step: StepId,
@@ -78,6 +123,7 @@ pub struct Tree {
     id: TreeId,
     parent: Option<Parent>,
     present: bool,
+    folder: Option<FolderId>,
 }
 
 impl Tree {
@@ -86,11 +132,19 @@ impl Tree {
             id,
             parent,
             present: true,
+            folder: None,
         }
     }
 
     pub fn with_present(self, present: bool) -> Tree {
         Tree { present, ..self }
+    }
+
+    pub fn with_folder(self, folder: FolderId) -> Tree {
+        Tree {
+            folder: Some(folder),
+            ..self
+        }
     }
 
     pub fn id(&self) -> TreeId {
@@ -101,8 +155,8 @@ impl Tree {
         self.parent.as_ref()
     }
 
-    pub fn present(&self) -> bool {
-        self.present
+    pub fn folder(&self) -> Option<FolderId> {
+        self.folder
     }
 
     pub fn sits_at(&self, tree: TreeId, step: &StepId) -> bool {
@@ -114,9 +168,12 @@ impl Tree {
 pub struct Meta {
     title: String,
     guide: String,
+    guide_set_at: Stamp,
     guide_inherited: bool,
     visibility: Visibility,
     reach: Visibility,
+    depth: usize,
+    forked_from: Option<TreeId>,
 }
 
 impl Meta {
@@ -124,9 +181,30 @@ impl Meta {
         Meta {
             title,
             guide: String::new(),
+            guide_set_at: Stamp::UNSET,
             guide_inherited: false,
             visibility: Visibility::Private,
             reach: Visibility::Private,
+            depth: 0,
+            forked_from: None,
+        }
+    }
+
+    pub fn with_guide_set_at(self, guide_set_at: Stamp) -> Meta {
+        Meta {
+            guide_set_at,
+            ..self
+        }
+    }
+
+    pub fn with_depth(self, depth: usize) -> Meta {
+        Meta { depth, ..self }
+    }
+
+    pub fn with_forked_from(self, source: TreeId) -> Meta {
+        Meta {
+            forked_from: Some(source),
+            ..self
         }
     }
 
@@ -134,6 +212,13 @@ impl Meta {
         Meta {
             guide,
             guide_inherited,
+            ..self
+        }
+    }
+
+    pub fn with_guide_owned(self) -> Meta {
+        Meta {
+            guide_inherited: false,
             ..self
         }
     }
@@ -154,8 +239,20 @@ impl Meta {
         &self.guide
     }
 
+    pub fn guide_set_at(&self) -> &Stamp {
+        &self.guide_set_at
+    }
+
     pub fn guide_inherited(&self) -> bool {
         self.guide_inherited
+    }
+
+    pub fn guide_written_since(&self, stored: Option<&Meta>) -> bool {
+        let Some(stored) = stored else {
+            return self.guide_set_at.is_set();
+        };
+
+        stored.guide != self.guide || stored.guide_set_at != self.guide_set_at
     }
 
     pub fn visibility(&self) -> Visibility {
@@ -164,6 +261,14 @@ impl Meta {
 
     pub fn reach(&self) -> Visibility {
         self.reach
+    }
+
+    pub fn depth(&self) -> usize {
+        self.depth
+    }
+
+    pub fn forked_from(&self) -> Option<TreeId> {
+        self.forked_from
     }
 }
 
@@ -249,10 +354,6 @@ impl Step {
         &self.id
     }
 
-    pub fn present(&self) -> bool {
-        self.present
-    }
-
     pub fn born(&self) -> &Stamp {
         &self.born
     }
@@ -309,10 +410,6 @@ impl Edge {
     pub fn to(&self) -> &StepId {
         &self.to
     }
-
-    pub fn present(&self) -> bool {
-        self.present
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -323,6 +420,7 @@ pub struct Kind {
     ord: FracKey,
     hue: Hue,
     label: String,
+    description: String,
 }
 
 impl Kind {
@@ -334,6 +432,7 @@ impl Kind {
             ord,
             hue: Hue::Terracotta,
             label: String::new(),
+            description: String::new(),
         }
     }
 
@@ -349,12 +448,15 @@ impl Kind {
         Kind { label, ..self }
     }
 
-    pub fn id(&self) -> &KindId {
-        &self.id
+    pub fn with_description(self, description: String) -> Kind {
+        Kind {
+            description,
+            ..self
+        }
     }
 
-    pub fn present(&self) -> bool {
-        self.present
+    pub fn id(&self) -> &KindId {
+        &self.id
     }
 
     pub fn born(&self) -> &Stamp {
@@ -371,6 +473,10 @@ impl Kind {
 
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    pub fn description(&self) -> &str {
+        &self.description
     }
 }
 
@@ -466,15 +572,41 @@ impl Pointer {
         &self.step
     }
 
-    pub fn present(&self) -> bool {
-        self.present
-    }
-
     pub fn opens(&self) -> TreeId {
         self.opens
     }
 
     pub fn set_at(&self) -> &Stamp {
         &self.set_at
+    }
+}
+
+impl Life for Tree {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
+impl Life for Step {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
+impl Life for Edge {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
+impl Life for Kind {
+    fn present(&self) -> bool {
+        self.present
+    }
+}
+
+impl Life for Pointer {
+    fn present(&self) -> bool {
+        self.present
     }
 }

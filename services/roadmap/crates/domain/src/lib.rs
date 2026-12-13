@@ -1,8 +1,16 @@
 pub mod account;
+pub mod branches;
+pub mod changes;
+pub mod coach;
+pub mod deeds;
 pub mod errors;
+pub mod folders;
+pub mod gallery;
 pub mod ids;
+pub mod intent;
 mod reachability;
 pub mod reads;
 pub mod records;
 pub mod roadmap;
+pub mod rules;
 pub mod time;

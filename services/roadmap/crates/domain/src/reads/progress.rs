@@ -77,7 +77,7 @@ impl<'a> Progress<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::FracKey;
+    use crate::ids::{AccountId, FracKey};
     use crate::records::{MarkStatus, Meta, Tree};
     use crate::time::Stamp;
 
@@ -108,7 +108,12 @@ mod tests {
         let meta = Meta::new("Home".to_owned());
         let roadmap = Roadmap::new(home, Some(meta), steps, vec![], vec![], marks, vec![]).unwrap();
 
-        let account = Account::new(vec![Tree::new(home, None)], vec![roadmap]).unwrap();
+        let account = Account::new(
+            AccountId::new("John Doe"),
+            vec![Tree::new(home, None)],
+            vec![roadmap],
+        )
+        .unwrap();
 
         let progress = Progress::new(&account, home).unwrap();
 
@@ -171,6 +176,7 @@ mod tests {
         .unwrap();
 
         let account = Account::new(
+            AccountId::new("John Doe"),
             vec![Tree::new(home, None), Tree::new(goal, None)],
             vec![home_roadmap, goal_roadmap],
         )

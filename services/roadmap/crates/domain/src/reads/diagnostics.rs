@@ -302,7 +302,7 @@ impl<'a> PointerDiagnostics<'a> {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::FracKey;
+    use crate::ids::{AccountId, FracKey};
     use crate::records::{Meta, Pointer, Tree};
     use crate::roadmap::Roadmap;
     use crate::time::Stamp;
@@ -347,7 +347,7 @@ mod tests {
             opening_roadmap(quebec, "Quebec", &[("to target", target)]),
             opening_roadmap(target, "Target", &[("back to origin", origin)]),
         ];
-        let account = Account::new(trees.to_vec(), roadmaps).unwrap();
+        let account = Account::new(AccountId::new("John Doe"), trees.to_vec(), roadmaps).unwrap();
 
         let diagnostics = PointerDiagnostics::new(&account, target);
 
