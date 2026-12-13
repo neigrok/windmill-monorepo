@@ -96,6 +96,7 @@ Json::Value refusedResult(const Refused& refused) {
 
 bool isAccountId(std::string_view id) {
   if (id.size() > kAccountIdBytes) return false;
+  if (id.find('/') != std::string_view::npos) return false;
   const std::string text(id);
   try {
     return jcs(Json::Value(text)) == "\"" + text + "\"";

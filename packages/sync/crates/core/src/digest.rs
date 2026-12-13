@@ -111,6 +111,39 @@ impl fmt::Display for Digest {
     }
 }
 
+// The SHA-256 of a payload's canonical text: an intent, or a server call's {tool, args}.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PayloadDigest([u8; 32]);
+
+impl PayloadDigest {
+    pub fn new(payload: &Canonical) -> Self {
+        let hash = Sha256::digest(payload.as_str().as_bytes());
+        Self(hash.into())
+    }
+
+    // 64 lowercase hexadecimal characters, as a scope digest is written.
+    pub fn parse(hex: &str) -> Result<Self, DigestError> {
+        let limbs = Digest::parse(hex)?.limbs;
+
+        let mut bytes = [0; 32];
+        for (chunk, limb) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(limbs) {
+            *chunk = limb.to_be_bytes();
+        }
+
+        Ok(Self(bytes))
+    }
+}
+
+impl fmt::Display for PayloadDigest {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(formatter, "{byte:02x}")?;
+        }
+
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::collection::vec;
@@ -189,6 +222,23 @@ mod tests {
         );
         assert_eq!(carried_back, Digest::ZERO);
         assert_eq!(borrowed_back, largest);
+    }
+
+    #[test]
+    fn a_payload_digest_is_the_sha256_of_its_canonical_text_written_in_lowercase_hex() {
+        let empty = Canonical::new(&Json::parse(b"{}").unwrap());
+        let written = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
+
+        let digest = PayloadDigest::new(&empty);
+        let parsed = PayloadDigest::parse(written);
+        let refused = PayloadDigest::parse(&written.to_uppercase());
+
+        assert_eq!(digest.to_string(), written);
+        assert_eq!(parsed, Ok(digest));
+        assert_eq!(
+            refused,
+            Err(DigestError::NotLowercaseHex { at: 5, found: 'F' })
+        );
     }
 
     #[test]

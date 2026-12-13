@@ -120,10 +120,14 @@ impl Number {
         out.push_str(self.text(&mut buffer));
     }
 
-    // A safe count's text: its digits, as ECMAScript writes an integer within 2^53 - 1.
+    // A safe count, held as ECMAScript holds an integer within 2^53 - 1.
+    pub fn count(count: u64) -> Self {
+        Self(count as f64)
+    }
+
+    // A safe count's text: its digits.
     pub fn write_count(count: u64, out: &mut String) {
-        let mut buffer = ryu_js::Buffer::new();
-        out.push_str(buffer.format_finite(count as f64));
+        Self::count(count).write(out);
     }
 }
 

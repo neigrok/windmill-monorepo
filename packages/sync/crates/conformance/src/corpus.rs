@@ -126,6 +126,10 @@ impl CorpusFile {
         }
     }
 
+    pub fn document(&self) -> &Document {
+        &self.document
+    }
+
     pub fn expectations(&self) -> Result<BTreeMap<EntryName, &Json>, CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => {

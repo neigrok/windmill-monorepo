@@ -3,13 +3,14 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::declarations::fields::{FieldDecl, FieldKind};
+use crate::declarations::registry::Registry;
 use crate::declarations::types::TypeDecl;
 use crate::errors::{RecordError, RecordFault};
 use crate::id::FieldId;
 use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
 use crate::json::{Json, Object};
 use crate::seq::{Seq, Serial};
-use crate::stamp::Stamp;
+use crate::stamp::{ServerStamp, Stamp};
 
 // An object's members against the names it may hold: any other name refuses it.
 pub struct ObjectMembers<'j> {
@@ -457,14 +458,7 @@ impl Lattices {
         field: &FieldDecl,
         register: Register,
     ) -> Result<Self, RecordError> {
-        if !self.type_decl.declares(field) {
-            let fault = RecordFault::ForeignField {
-                type_name: self.type_decl.name().into(),
-                field: field.name().into(),
-            };
-            return Err(RecordError::new("", fault));
-        }
-
+        self.type_decl.check_own(field)?;
         Part::Registers.check(field)?;
 
         match field.kind() {
@@ -683,6 +677,29 @@ impl Record {
         LifeState::new(self.lattices.life()) == LifeState::Alive
     }
 
+    // The greatest stamp the server wrote into the record: its life, its born or a register.
+    pub fn latest_server_stamp(&self) -> Option<ServerStamp> {
+        let life = self.lattices.life().map(Life::stamp);
+        let born = self.lattices.born().map(|born| born.stamp());
+        let registers = self.lattices.registers().map(|(_, register)| register.stamp());
+        let stamps = life.into_iter().chain(born).chain(registers);
+        stamps.filter_map(ServerStamp::new).max()
+    }
+
+    // Whether the record holds its tree's opener field at a value that opens the tree.
+    pub fn opens(&self, registry: &Registry) -> bool {
+        let Some(opener) = registry.opener() else {
+            return false;
+        };
+        let Some(field) = self.type_decl().field_by_id(opener) else {
+            return false;
+        };
+
+        let value = self.lattices.register(field).and_then(|register| register.value().as_str());
+        let opening_values = field.opens().unwrap_or_default();
+        value.is_some_and(|value| opening_values.iter().any(|opening| **opening == *value))
+    }
+
     // A part's members in jcs key order, declared fields and kept ones alike.
     pub fn part_members(&self, part: Part) -> Vec<PartMember<'_>> {
         let type_decl = self.type_decl();
@@ -754,7 +771,6 @@ impl Record {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::declarations::registry::Registry;
 
     fn task_registry() -> Registry {
         let document = Json::parse(

@@ -36,10 +36,12 @@ struct ModelServerTests {
   }
 
   // §9.1: a credential sent that does not resolve, or resolves to an account id outside §9.1's form (over
-  // ACCOUNT_ID_BYTES bytes of UTF-8, or holding a character JCS escapes), is answered 401 on hello, push, pull and the
-  // live upgrade, served as no one, before anything else: nothing is bound or admitted. An id of ACCOUNT_ID_BYTES is in
-  // the form.
-  @Test(arguments: [Credential.unresolved, .account(String(repeating: "a", count: 65)), .account("a\"b"), .account("a\u{1}b")])
+  // ACCOUNT_ID_BYTES bytes of UTF-8, or holding a character JCS escapes or a `/`), is answered 401 on hello, push, pull
+  // and the live upgrade, served as no one, before anything else: nothing is bound or admitted. An id of
+  // ACCOUNT_ID_BYTES is in the form.
+  @Test(arguments: [
+    Credential.unresolved, .account(String(repeating: "a", count: 65)), .account("a\"b"), .account("a\u{1}b"), .account("a/b"),
+  ])
   func aCredentialThatFailsIsAnswered401OnEveryEndpoint_9_1(_ credential: Credential) throws {
     var server = ModelServer(registry: try Corpus.probeRegistry(), rules: ProbeServerRules(), state: ServerState(epoch: "ep-1"))
     let push: JSON = ["replica": "rp_0000000000000000000000000000000a", "account": .string(credential.account ?? "A"), "ackThrough": 0,

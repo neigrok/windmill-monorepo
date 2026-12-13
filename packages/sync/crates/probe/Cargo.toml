@@ -1,0 +1,13 @@
+[package]
+name = "sync_probe"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sync_core = { path = "../core" }
+sync_memory = { path = "../memory" }
+sync_server = { path = "../server" }
+
+[lints]
+workspace = true

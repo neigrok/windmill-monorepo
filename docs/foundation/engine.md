@@ -3373,12 +3373,13 @@ literal that rounds to zero (such as `1e-400`), makes a body malformed. A client
 and a cursor is undecodable (§9.4).
 
 An account id is a string of at most `ACCOUNT_ID_BYTES` bytes of UTF-8 holding no character `jcs`
-escapes (a control character, `"` or `\`). The account service issues only such ids, and a
-credential whose account id is any other does not resolve (`401`), so every account a push names
-fits §7.1 step 8's widest body. Record ids and their key parts, account ids, scope keys and
-references, replica ids, gesture ids, `requestId`s, and type, field and command names compare byte
-for byte, in UTF-8. Every implementation MUST compare them so: no canonical equivalence, case
-folding or other normalization.
+escapes (a control character, `"` or `\`) and no `/`, since a scope key's `/` ends its account:
+`acct:<A>/<product>` and `acct:<A>/overlay/<T>` never spell one key. The account service issues
+only such ids, and a credential whose account id is any other does not resolve (`401`), so every
+account a push names fits §7.1 step 8's widest body. Record ids and their key parts, account ids,
+scope keys and references, replica ids, gesture ids, `requestId`s, and type, field and command names
+compare byte for byte, in UTF-8. Every implementation MUST compare them so: no canonical
+equivalence, case folding or other normalization.
 
 ```ts
 type Life = ['alive'|'dead', Stamp]

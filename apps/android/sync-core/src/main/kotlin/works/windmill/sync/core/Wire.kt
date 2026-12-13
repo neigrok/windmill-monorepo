@@ -23,9 +23,10 @@ data class RecordKey(val type: String, val id: RecordID) : Comparable<RecordKey>
     override fun toString(): String = "$type $id"
 }
 
+// §9.1: at most ACCOUNT_ID_BYTES bytes of UTF-8, holding no character JCS escapes and no `/`, which ends the account in a scope key.
 object AccountID {
     fun isWellFormed(id: String): Boolean = id.encodeToByteArray().size <= Constants.ACCOUNT_ID_BYTES &&
-        Json.of(id).jcs.encodeToByteArray().size == id.encodeToByteArray().size + 2
+        Json.of(id).jcs.encodeToByteArray().size == id.encodeToByteArray().size + 2 && '/' !in id
     val widest: String = "a".repeat(Constants.ACCOUNT_ID_BYTES)
 }
 

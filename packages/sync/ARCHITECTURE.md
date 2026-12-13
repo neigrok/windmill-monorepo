@@ -34,9 +34,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     one 2^53 rule. `Hlc` is a pure value holding the last stamp it issued or observed; `tick` takes the
     physical time as its argument (§10.3), builds the next stamp through `Stamp::new`, and on a refusal
     names the physical time or the clock that would pass 2^53 ms.
-  - `id`: `RecordId`, a string or tuple id held as its JCS and ordered by those bytes; `RecordKey`; the
-    principals and request ids of §9.1 (`AccountId`, `ReplicaId`, `RequestId`); `ScopeRef` and the
-    `ScopeKey` it resolves to for the served account; D-26's `DeriveRule`, D-8's `SeededId` and
+  - `id`: `RecordId`, a string or tuple id held as its JCS and ordered by those bytes; `RecordKey`,
+    ordered by type and then id, which is a scope's row order; the principals and request ids of §9.1
+    (`AccountId`, `ReplicaId`, `RequestId`); `ScopeRef` and the `ScopeKey` it resolves to for the
+    served account. A `ScopeKey` holds its text and the `ScopePlace` it names, orders by the text's
+    bytes, and `ScopeKey::parse` reads a stored key back; D-26's `DeriveRule`, D-8's `SeededId` and
     `MintRecipe`; and the `TypeId`, `FieldId`, `CommandId` and `ProductId` a registry interns, each
     bounded by its `MAX_COUNT`.
   - `declarations`: the registry of §2.4. `Registry::load` reads a registry document strictly: an
@@ -59,9 +61,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `composition`: `Composition::load` reads a `composition.json` and the registries it lists, checks
     them as the reference's `composition.js` does, and loads them joined under the composition's name.
     It reads no file past `Composition::MAX_FILE_BYTES`.
-  - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0, and
-    `Serial`, a serial field's value, a safe integer from 1. `clock` holds `EpochMs`, a row's `rc` and
-    `ru`.
+  - `seq`: `Seq`, a scope's sequence number, a row's seq and a text's rev, a safe integer from 0,
+    `Serial`, a serial field's value, a safe integer from 1, and `IntentNumber`, a replica's `n`.
+    `clock` holds `EpochMs`, a row's `rc` and `ru`.
   - `record`: engine.md §3's `Record` of one declaration: what joins (`Lattices`, built for one
     `Arc<TypeDecl>`: its life, its `Born` and its registers), its texts and its serial values, each in
     a sorted vector (`Fields`) keyed by the declaration's own fields. A record carries its declaration,
@@ -73,7 +75,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     lifeless type, a born on an unborn one, an empty part); the domain is admission's. Fields the type
     does not declare are kept as received. `Record::encode()` writes the record's parts, each a sorted
     list of `PartMember`s, straight into one `String`, so a record re-encodes to the bytes it was read
-    from. `LifeState::new` is the one alive rule: a record without a life is alive.
+    from. `Record::holds_fields` says whether a dead record still keeps any value, and
+    `Record::opens` whether it opens its tree through the registry's opener. `LifeState::new` is the
+    one alive rule: a record without a life is alive.
   - `delta`: D-12's `Delta`, a partial record of one declaration read through the same `Lattices`
     reader, with a text field's `TextWrite {text, base}`. A delta names only declared fields.
   - `row`: §9.1's `Row`, a record in its place (`id`, `seq`, `rc`, `ru`). `Row::decode` is the one
@@ -98,7 +102,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     whitespace, not Rust's) and `merge` (`MergedText`: the base, the merge and the merged flag,
     tokenizing head and mine once; the cap and the store are admission's).
   - `digest`: §6.12. `RowHash` is the SHA-256 of a page form; `Digest` is four `u64` limbs that
-    `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters.
+    `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters. `PayloadDigest`
+    is the SHA-256 of an intent's or a call's canonical text, which results and requests keep.
   - `cursor`: §9.4's `Cursor`. `Cursor::decode` refuses a text that is not unpadded base64url of one
     cursor or that does not re-encode to itself.
   - `errors`: every error the crate answers, one variant per decision, each worded from the values
@@ -108,6 +113,67 @@ links it yet: the C++ server in `backend/platform` serves every product.
     data: the module imports no declaration or stamp, and a bound a refusal names travels in the
     refusal. A value an error found prints through `FoundText`: whole up to 40 bytes of JCS, past that
     by its kind.
+- **`sync_server`** holds the ports and the product binding (sync-server.md §6); admission, the
+  doors' actions and the live hub come with their nodes.
+  - `ports::store`: `Store` opens a `WriteTransaction` or a `ReadTransaction`, each over one snapshot
+    and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
+    engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
+    results, requests), each reading and locking only its own table and taking every key at once;
+    its queries are verbs (`find`, `find_by_type`, `find_holders`, `lock`, `lock_ids`). Two writes
+    happen ahead of the commit, insert-then-lock: `ScopeRepository::lock` inserts a `ScopeLocks`
+    entry's head when its scope is absent, and `ReplicaRepository::bind` inserts a replica and answers
+    `Bound` with whether it did. Every other write goes into the `Batch` `commit` applies: one uniform
+    write per table, a replica's results and their prune as one `ResultWrite`. A read transaction
+    answers the heads, the accounts a page header names, the clock floor, the pages and totals of a
+    pull from a `BootPosition` or a `FeedMark`, and decoded rows by type or id. Its data: `ScopeHead`
+    (one constructor per kind; a tree keeps its governor's `RowAddress`, and every head the greatest
+    ms of a `ServerStamp` it stores, as `clock_ms`, so no replica's stamp raises the clock floor), `StoredRow` (a row as stored: its declaration,
+    its `wire`, and as `RowState` its hash while present, its body while dead and revivable, or
+    nothing when spent; it decodes back to a `Row` through its own declaration, so no registry meets
+    a stored row), `Revision`, `Replica`, `StoredResult`, `Request`, and `FeedPage`, the stored wire
+    bytes of one page in feed order up to a byte budget, with the mark of its last row and the seq
+    the scan stopped at.
+  - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Elsewhere` and `Projection`
+    with its registry. Each is generic over the store's write transaction `T`, which the product
+    bounds by its own storage trait, so the library never names a product table and a product's
+    writes land in admission's commit. `Locked<T>` is what admission gives a rule or a command: the
+    locked scopes' heads, rows, stored records and id states, whether a scope is declared or
+    readable, `lock_ids`, and `storage()`, the
+    transaction as the product's storage. `CommandTable` resolves the registry's command ids into a
+    product's `ProductCommand` enum once, so a dispatch is an exhaustive match. The data they
+    exchange: `IntentView` (scope, caller, `Origin`, server time, epoch, the parsed `IntentDelta`s and
+    `Guard`s), `CommandCall`, `Declared`, `Effects` of `ServerDelta`s, `CommandOutcome` with its
+    D-20 `WriteEntry` list, `Change`, `Committed` (a projection's input) and `IdState`. Every stamp a
+    `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
+    stored, and a command replaces a text head with a `TextReplacement`.
+  - `ports::clock` (`Clock`, `Entropy`, and `ClockFloor`, which seeds a restarted engine's clock
+    above every stored server stamp), `ports::publisher` (`Publisher` and the committed `Frame`),
+    `ports::principal` (`Principal`, `Session` with its expiry, the secret `SessionToken` and the
+    `Credentials` port with its own `CredentialsFault`).
+  - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
+    the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
+    the adapter's `AdapterReport`), `PositionError`, `BindingError`, `ProductCodeError`,
+    `CredentialsFault` and `RuleError`.
+- **`sync_memory`** is the store in memory. `tables` holds one type per table, each behind its own
+  `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each scope's
+  feed by seq, type and id, where each id is held, each tree's overlays, and the clock floor. The
+  product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
+  `CommittedTables`, the tables as last committed, which the store and each `MemoryWrite` share
+  through an `Arc`, so a write transaction is owned. A transaction's snapshot copies the pointers,
+  and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
+  still shares it, and the first of two overlapping writers wins, the other failing transient
+  (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
+  store holds no registry. `state` is the codec with the corpus's server state: `ServerState` holds
+  the registry that reads it, seeds a store and the engine's clock from it and dumps them back,
+  delegating the product section to the product's `ProductSection`; `KeptSection` keeps a section
+  as written. It refuses rows or spent ids of a scope with no head.
+- **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
+  storage trait `ProbeTables` (`receipts`, `copies`, `branches`) in `tables`, which `memory`
+  implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
+  codec, its books named by `ProbeBook`. `rules`, `commands`, `elsewhere` and `projection` each hold
+  one port's implementation; rules and commands refuse `internal` until admission brings them.
+  `binding`'s test runs an admission's port calls over the memory store in a future that must be
+  `Send`.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
   corpus file one standing (sync-server.md §12.1):
   - claimed by a runner of this crate;
@@ -131,25 +197,31 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
   `identity/seeded.json`, `join/`, `digest/` and `text/`. Its tests also load every `composition.json` under `packages/api-contract`
   through the registries each lists.
+  The `state` family seeds every server state the corpus writes (a vector's `input.state` and
+  `expect.state`, a script's `server` and `state`) into the memory store and dumps it back, to equal
+  it by JCS. A product's own vectors (`gym/`, `journal/`, `roadmap/`) read under its registry with its
+  section kept as written: a file's directory names its product when the contract holds that
+  directory's registry. It stands beside the ledger and changes no standing.
 
 ## Crates
 
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | to come |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`), `refusal`, `errors` |
 | `sync_postgres` | to come |
 | `sync_http` | to come |
-| `sync_memory` | to come |
-| `sync_probe` | to come |
-| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest` and `text` runners |
+| `sync_memory` | built: `store`, `tables`, `state`, `errors` |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `rules`, `commands`, `elsewhere`, `projection`, `errors`; rules and commands pending admission |
+| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest` and `text` runners, and the `state` round trip |
 
 ## Dependency rule
 
 sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and fails, naming the
 offence, on a crate outside the table, a crate of the table still listed as to come, an edge between
-the crates outside `ALLOWED_EDGES`, or a normal dependency of `sync_core` outside
-`CORE_ALLOWED_CRATES`. Dev-dependencies count for none of them.
+the crates outside `ALLOWED_EDGES`, a normal dependency of `sync_core` outside
+`CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and `OUTSIDE_ALLOWED_EDGES`
+(empty until `sync_server` first uses `tokio` or `tracing`). Dev-dependencies count for none of them.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two

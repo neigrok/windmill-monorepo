@@ -7,7 +7,8 @@ use crate::json::Json;
 use crate::number::Number;
 use crate::stamp::Stamp;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+// Canonical text, ordered by its bytes: the order records take by their ids.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Canonical(String);
 
 impl Canonical {
@@ -35,10 +36,6 @@ impl Canonical {
 
         let at = encoded.iter().zip(bytes).take_while(|(ours, theirs)| ours == theirs).count();
         Err(CanonicalError::NotCanonical { at })
-    }
-
-    pub fn compare_record_ids(a: &Self, b: &Self) -> Ordering {
-        a.as_str().as_bytes().cmp(b.as_str().as_bytes())
     }
 
     // Orders two values as their canonical bytes order, writing neither: containers walk in step.
@@ -633,7 +630,7 @@ mod tests {
         ));
 
         let mut ids = [emoji.clone(), tuple.clone(), private_use.clone()];
-        ids.sort_by(Canonical::compare_record_ids);
+        ids.sort();
 
         assert_eq!(ids, [private_use, emoji, tuple]);
     }

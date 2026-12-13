@@ -1023,9 +1023,9 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
 - `account` is the account the request is served as: the one a sent credential resolves to, or `null`
   when the request carries none. `credential: 'unresolved'` (with `account: null`) is a credential sent
   that resolves to no account, and an `account` outside §9.1's form (over `ACCOUNT_ID_BYTES` bytes, or
-  holding a character `jcs` escapes) is one whose account id does not resolve: pull, hello and push
-  answer either `401 unauthenticated` before anything else, and a pull runs no `beforePull` (engine.md
-  §9.1). Only a request with no credential is anonymous.
+  holding a character `jcs` escapes or a `/`) is one whose account id does not resolve: pull, hello and
+  push answer either `401 unauthenticated` before anything else, and a pull runs no `beforePull`
+  (engine.md §9.1). Only a request with no credential is anonymous.
 - Every response body carries `serverTime`, `epoch` and `as`: `account`, or `null` on a 401.
 - `version`, when present, is the composition's version for the vector: the probe registry with its `version`
   replaced by that value and every rule kept. Its `minVersion` stays the probe's below version 17

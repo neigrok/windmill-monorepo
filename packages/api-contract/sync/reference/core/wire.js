@@ -15,9 +15,9 @@ export function bodyBytes(request) {
   return utf8(jcs(request)).length;
 }
 
-// §9.1: an account id is at most ACCOUNT_ID_BYTES bytes of UTF-8, holding no character jcs escapes.
+// §9.1: an account id is at most ACCOUNT_ID_BYTES bytes of UTF-8, holding no character jcs escapes and no `/`.
 export function isAccountId(id) {
-  return typeof id === 'string' && utf8(id).length <= CONSTANTS.ACCOUNT_ID_BYTES && jcs(id) === `"${id}"`;
+  return typeof id === 'string' && utf8(id).length <= CONSTANTS.ACCOUNT_ID_BYTES && jcs(id) === `"${id}"` && !id.includes('/');
 }
 
 // §7.1 step 8: the body of `intent` pushed alone by a replica at its widest: `n` and `ackThrough` at

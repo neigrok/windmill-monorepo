@@ -105,10 +105,12 @@ public struct RecordKey: Sendable, Hashable, Comparable, CustomStringConvertible
 // MARK: - Account ids
 
 // §9.1 an account id: at most ACCOUNT_ID_BYTES bytes of UTF-8, holding no character JCS escapes (a control character, `"`
-// or `\`). The server resolves a credential to no other, so every account a push names fits §7.1 step 8's widest body.
+// or `\`) and no `/`, which ends the account in a scope key. The server resolves a credential to no other, so every
+// account a push names fits §7.1 step 8's widest body.
 public enum AccountID {
   public static func isWellFormed(_ id: String) -> Bool {
     id.utf8.count <= Constants.accountIdBytes && JSON.string(id).jcs.count == id.utf8.count + 2
+      && !id.utf8.contains(UInt8(ascii: "/"))
   }
 
   // The widest account a push can name: what an `anon` replica's commit measures an entry with, before it knows its

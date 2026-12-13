@@ -1,4 +1,3 @@
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
 
@@ -68,7 +67,7 @@ impl ProductId {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordId(Canonical);
 
 impl RecordId {
@@ -88,16 +87,12 @@ impl RecordId {
         Ok(Self(Canonical::new(value)))
     }
 
-    pub fn compare(a: &Self, b: &Self) -> Ordering {
-        Canonical::compare_record_ids(&a.0, &b.0)
-    }
-
     pub fn canonical(&self) -> &Canonical {
         &self.0
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordKey {
     type_id: TypeId,
     id: RecordId,
@@ -122,8 +117,8 @@ pub struct AccountId(Box<str>);
 
 impl AccountId {
     pub fn new(text: &str) -> Result<Self, IdError> {
-        let escaped = text.bytes().any(|byte| byte < 0x20 || byte == b'"' || byte == b'\\');
-        if text.is_empty() || text.len() > ACCOUNT_ID_BYTES.get() || escaped {
+        let refused = text.bytes().any(|byte| byte < 0x20 || matches!(byte, b'"' | b'\\' | b'/'));
+        if text.is_empty() || text.len() > ACCOUNT_ID_BYTES.get() || refused {
             return Err(IdError::Account(text.into()));
         }
 
@@ -252,8 +247,12 @@ impl fmt::Display for ScopeRef {
     }
 }
 
+// A scope's server key, held as its text, so its bytes are its order and its equality.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ScopeKey(Box<str>);
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum ScopeKey {
+pub enum ScopePlace {
     Product {
         account: AccountId,
         product: ProductName,
@@ -265,42 +264,103 @@ pub enum ScopeKey {
     },
 }
 
+impl ScopePlace {
+    // `acct:<A>/<product>`, `tree:<T>` or `acct:<A>/overlay/<T>`: an account id holds no `/`.
+    pub fn parse(text: &str) -> Result<Self, IdError> {
+        let refused = || IdError::ScopeKey(text.into());
+
+        if let Some(tree) = text.strip_prefix("tree:") {
+            let tree = TreeId::new(tree).map_err(|_| refused())?;
+            return Ok(Self::Tree(tree));
+        }
+
+        let Some(owned) = text.strip_prefix("acct:") else {
+            return Err(refused());
+        };
+        let Some((account, rest)) = owned.split_once('/') else {
+            return Err(refused());
+        };
+        let account = AccountId::new(account).map_err(|_| refused())?;
+
+        if let Some(tree) = rest.strip_prefix("overlay/") {
+            let tree = TreeId::new(tree).map_err(|_| refused())?;
+            return Ok(Self::Overlay { account, tree });
+        }
+
+        let product = ProductName::new(rest).map_err(|_| refused())?;
+        Ok(Self::Product { account, product })
+    }
+
+    pub fn kind_name(&self) -> &'static str {
+        match self {
+            Self::Product { .. } => "product",
+            Self::Tree(_) => "tree",
+            Self::Overlay { .. } => "overlay",
+        }
+    }
+
+    // The account a product or overlay scope belongs to; a tree belongs to no account by its key.
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Self::Product { account, .. } | Self::Overlay { account, .. } => Some(account),
+            Self::Tree(_) => None,
+        }
+    }
+}
+
 impl ScopeKey {
     pub fn new(scope: &ScopeRef, principal: Option<&AccountId>) -> Result<Self, IdError> {
         match (scope, principal) {
-            (ScopeRef::Tree(tree), _) => Ok(Self::Tree(tree.clone())),
-            (ScopeRef::Product(product), Some(account)) => Ok(Self::Product {
+            (ScopeRef::Tree(tree), _) => Ok(Self::named(&ScopePlace::Tree(tree.clone()))),
+            (ScopeRef::Product(product), Some(account)) => Ok(Self::named(&ScopePlace::Product {
                 account: account.clone(),
                 product: product.clone(),
-            }),
-            (ScopeRef::Overlay(tree), Some(account)) => Ok(Self::Overlay {
+            })),
+            (ScopeRef::Overlay(tree), Some(account)) => Ok(Self::named(&ScopePlace::Overlay {
                 account: account.clone(),
                 tree: tree.clone(),
-            }),
+            })),
             (ScopeRef::Product(_) | ScopeRef::Overlay(_), None) => {
                 Err(IdError::Anonymous(scope.to_string().into()))
             }
             (ScopeRef::Device(_), _) => Err(IdError::Device(scope.to_string().into())),
         }
     }
+
+    pub fn named(place: &ScopePlace) -> Self {
+        let text = match place {
+            ScopePlace::Product { account, product } => {
+                format!("acct:{}/{}", account.as_str(), product.as_str())
+            }
+            ScopePlace::Tree(tree) => format!("tree:{}", tree.as_str()),
+            ScopePlace::Overlay { account, tree } => {
+                format!("acct:{}/overlay/{}", account.as_str(), tree.as_str())
+            }
+        };
+
+        Self(text.into())
+    }
+
+    pub fn parse(text: &str) -> Result<Self, IdError> {
+        ScopePlace::parse(text)?;
+        Ok(Self(text.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn place(&self) -> ScopePlace {
+        let Ok(place) = ScopePlace::parse(&self.0) else {
+            unreachable!("a scope key holds a text it parsed");
+        };
+        place
+    }
 }
 
 impl fmt::Display for ScopeKey {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Product { account, product } => {
-                write!(formatter, "acct:{}/{}", account.as_str(), product.as_str())
-            }
-            Self::Tree(tree) => write!(formatter, "tree:{}", tree.as_str()),
-            Self::Overlay { account, tree } => {
-                write!(
-                    formatter,
-                    "acct:{}/overlay/{}",
-                    account.as_str(),
-                    tree.as_str()
-                )
-            }
-        }
+        formatter.write_str(&self.0)
     }
 }
 
@@ -550,7 +610,7 @@ mod tests {
 
         let ids = values.each_ref().map(RecordId::new);
         let mut admitted: Vec<RecordId> = ids.iter().flatten().cloned().collect();
-        admitted.sort_by(RecordId::compare);
+        admitted.sort();
         let refused: Vec<IdError> = ids.into_iter().filter_map(Result::err).collect();
 
         let ordered: Vec<&str> = admitted.iter().map(|id| id.canonical().as_str()).collect();
@@ -653,6 +713,68 @@ mod tests {
                 Err(IdError::Device("device/probe".into())),
             ]
         );
+    }
+
+    #[test]
+    fn a_scope_key_reads_back_from_its_text_and_orders_by_its_bytes() {
+        let texts = [
+            "tree:b_00000001",
+            "acct:John Doe/probe",
+            "acct:John Doe!/probe",
+            "acct:John Doe/overlay/b_00000001",
+            "acct:John Doe/overlay",
+        ];
+
+        let mut keys: Vec<ScopeKey> = texts.map(|text| ScopeKey::parse(text).unwrap()).to_vec();
+        keys.sort();
+        let refused = [
+            "tree:",
+            "acct:John Doe",
+            "acct:/probe",
+            "acct:John Doe/Probe",
+            "acct:John/Doe/probe",
+            "self/probe",
+        ]
+        .map(|text| ScopeKey::parse(text).err());
+
+        let ordered: Vec<&str> = keys.iter().map(ScopeKey::as_str).collect();
+        let places: Vec<&str> = keys.iter().map(|key| key.place().kind_name()).collect();
+        assert_eq!(
+            ordered,
+            [
+                "acct:John Doe!/probe",
+                "acct:John Doe/overlay",
+                "acct:John Doe/overlay/b_00000001",
+                "acct:John Doe/probe",
+                "tree:b_00000001",
+            ]
+        );
+        assert_eq!(places, ["product", "product", "overlay", "product", "tree"]);
+        assert_eq!(
+            keys[2].place(),
+            ScopePlace::Overlay {
+                account: AccountId::new("John Doe").unwrap(),
+                tree: TreeId::new("b_00000001").unwrap(),
+            }
+        );
+        assert_eq!(
+            refused,
+            [
+                Some(IdError::ScopeKey("tree:".into())),
+                Some(IdError::ScopeKey("acct:John Doe".into())),
+                Some(IdError::ScopeKey("acct:/probe".into())),
+                Some(IdError::ScopeKey("acct:John Doe/Probe".into())),
+                Some(IdError::ScopeKey("acct:John/Doe/probe".into())),
+                Some(IdError::ScopeKey("self/probe".into())),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_account_id_holds_no_slash_so_no_product_key_spells_an_overlay() {
+        let refused = AccountId::new("John Doe/overlay");
+
+        assert_eq!(refused, Err(IdError::Account("John Doe/overlay".into())));
     }
 
     #[test]

@@ -69,11 +69,11 @@ pub enum CorpusError {
         vector: EntryName,
         error: JsonError,
     },
-    ProbeNotJson {
+    RegistryNotJson {
         path: PathBuf,
         error: JsonError,
     },
-    ProbeRefused {
+    RegistryRefused {
         path: PathBuf,
         error: RegistryError,
     },
@@ -186,17 +186,17 @@ impl fmt::Display for CorpusError {
                     vector.as_str()
                 )
             }
-            Self::ProbeNotJson { path, error } => {
+            Self::RegistryNotJson { path, error } => {
                 write!(
                     formatter,
-                    "the probe registry {} is not JSON: {error}",
+                    "the registry {} is not JSON: {error}",
                     path.display()
                 )
             }
-            Self::ProbeRefused { path, error } => {
+            Self::RegistryRefused { path, error } => {
                 write!(
                     formatter,
-                    "the probe registry {} is refused: {error}",
+                    "the registry {} is refused: {error}",
                     path.display()
                 )
             }
