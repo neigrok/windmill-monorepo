@@ -135,6 +135,13 @@ Roadmap's sync rails ([roadmap-service.md](../../docs/foundation/roadmap-service
 composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them.
 [roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has what they add to the shared roadmap vectors.
 
+## `roadmap/mcp/`
+
+Roadmap's MCP contract ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §7.4): `transcript.jsonl`, one
+session of calls through the server and the bytes the server answers each, with the world it starts from. The C++
+backend replays it byte for byte (`WireCorpusTest.cpp`), as the Rust roadmap service's endpoint will.
+[roadmap/mcp/README.md](roadmap/mcp/README.md) has the line format, the fixture and how to regenerate.
+
 ## `roadmap/layout/`
 
 Roadmaps and the picture the web's Graph draws of each — seats, tiers, link bows, framing and caption

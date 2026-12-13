@@ -346,10 +346,9 @@ whose holder C++ reads in a separate snapshot today.
 
 ### §7.4 The transcript
 
-Today's golden (`backend/products/roadmap/adapters/mcp/golden/wire_corpus.json`) keeps its argument
-plan in C++. Before the C++ code goes, the plan is exported to data:
-`packages/api-contract/roadmap/mcp/transcript.jsonl`, with one line per call holding its arguments and
-whole expected envelope. The Rust endpoint replays it byte for byte. Where this design changes an answer
+Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.jsonl` holds the world a session
+starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
+replays it (`WireCorpusTest`), and the Rust endpoint replays it byte for byte. Where this design changes an answer
 (output schemas, the burned `active` status, the protocol fixes), the transcript changes in the same
 landing, and the review reads the difference.
 

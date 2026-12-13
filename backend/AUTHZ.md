@@ -14,7 +14,7 @@ routes beside sync.
 - **Reads** (MCP `get_tree`, `get_nodes`, `find_nodes`, `get_progress`, `get_diagnostics`; `GET …/progress` and
   `…/activity`; the share page, its card and video; the gallery) gate on `canRead`: a `private` tree is its owner's
   alone, a `public` one is readable by anyone holding the id. A denial is byte-identical to an absent tree, so no id
-  can be probed for existence (`TreeApiTest`, `ToolErrorContractTest`). `GET …/progress` serves the **owner's**
+  can be probed for existence (`TreeApiTest`, the MCP transcript). `GET …/progress` serves the **owner's**
   marks to every reader under the same gate: the stored marks to a caller `canWrite` admits, and to every other reader
   the owner's derived completion (`application/EngineReadModels`).
 - **The tree a step opens** goes only to a caller `canWrite` admits, because the tree it opens may be private: MCP's
@@ -30,7 +30,7 @@ routes beside sync.
   else. A roadmap is born owned: it is created in its owner's account. **An unowned tree is nobody's to write**: the
   house account owns every roadmap nobody owned before the move, the public demo among them, and nobody signs in as
   it. Every write path reads first, so a refusal never confirms that a private id names something
-  (`ToolErrorContractTest`, every write tool on a private tree and an absent one alike); a readable tree the caller
+  (the MCP transcript, every write tool on a private tree and an absent one alike); a readable tree the caller
   does not own is refused `not-yours`.
 - **Forks** require read access to the source and create new trees owned by the recipient — the root
   and its standing branch — and do not require write access to the source. A subtree is never forked
@@ -39,7 +39,7 @@ routes beside sync.
   alone, and each caller writes only their own overlay. Any reader may mark any tree they can read, and nobody's
   marks are visible in anyone else's overlay but as the owner's marks above. A mark on a step that opens a tree of
   the writer's, or owns a subtree, is refused `opens-a-tree` with the call's other marks recorded, in a sentence
-  that names the step and no tree (`WireCorpusTest`).
+  that names the step and no tree (the MCP transcript).
 
 A roadmap's owner is the account whose product scope holds its `tree` record (`RoadmapRecords::ownerOf`). No write
 moves a record between accounts, and the house account, which owns every roadmap nobody owned before roadmap's move onto
