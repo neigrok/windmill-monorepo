@@ -77,6 +77,32 @@ impl Json {
     pub fn get(&self, key: &str) -> Option<&Json> {
         self.as_object()?.get(key)
     }
+
+    // Whether a string or a member name anywhere within holds U+0000.
+    pub fn holds_nul(&self) -> bool {
+        let mut unread = vec![self];
+        while let Some(value) = unread.pop() {
+            match value {
+                Self::Null | Self::Bool(_) | Self::Number(_) => {}
+                Self::String(text) => {
+                    if text.contains('\0') {
+                        return true;
+                    }
+                }
+                Self::Array(items) => unread.extend(items.iter()),
+                Self::Object(object) => {
+                    for (name, member) in object.members() {
+                        if name.contains('\0') {
+                            return true;
+                        }
+                        unread.push(member);
+                    }
+                }
+            }
+        }
+
+        false
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

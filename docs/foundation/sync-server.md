@@ -299,16 +299,26 @@ pub trait Store: Send + Sync + 'static {
 - **Write transaction.** It exposes one repository per table: meta, scopes, rows, revisions,
   replicas, results and requests. Each repository reads and locks only its own table, every call
   takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
-  `find_by_type`, `find_by_fields`, `find_holders`, `lock`. Admission writes no account, so a write
+  `find_by_type`, `find_holders`, `find_max_serials`, `lock`. Admission writes no account, so a write
   transaction has no accounts repository: accounts are the platform's (§9.4), and a read transaction
   reads them for a page's header.
-  - **Global ids.** `rows.find_holders(type, ids)` finds a global id in any scope through
-    `rows_global`. `rows.lock_ids(type, ids)` takes transaction advisory locks on global ids in
-    ascending order (engine.md §6.1 step 3.6), so a fresh id stays held while no row holds it yet.
+  - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
+    through `rows_global`, in one statement. `rows.lock_ids(&[RecordKey])` takes transaction advisory
+    locks on them in ascending key order (engine.md §6.1 step 3.6), so a fresh id stays held while no
+    row holds it yet. Step 8 takes the same locks on its targets' governing ids.
+  - **Serials.** `rows.find_max_serials(&[SerialGroup])` answers each group's greatest stored serial:
+    a group is a scope, a type, a serial field and the JCS of its `serialNext` register values
+    (absent registers omitted, null kept). Peers are stored rows whose life is absent or alive. A
+    group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
+  - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
+    Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
+    to its latest n in the commit; no admission loads a history.
   - **Insert, then lock.** Two writes happen ahead of the commit, because a row must exist before it
     can be locked. `scopes.lock(&ScopeLocks)` takes a lock pass in ascending key order, each scope in
     the strongest `LockMode` asked of it, and inserts the head a `ScopeLock` carries when its scope is
-    absent (`insert … on conflict do nothing`, then `select … for <mode>`).
+    absent (`insert … on conflict do nothing`, then `select … for <mode>`). It answers each head as a
+    `HeldScope { head, inserted }`, so the admission knows the scopes it created from the store's
+    answer.
     `replicas.bind(replica, account)` does the same for a replica and answers `Bound { replica,
     inserted }`. Two pushes that bind one new replica both succeed, and neither resets its `last_n`.
   - **Batch.** A `Batch` collects every other engine write of an admission. It holds one uniform
@@ -397,7 +407,7 @@ pub trait Commands<T>: Send + Sync {
 }
 
 pub trait Elsewhere<T>: Send + Sync {
-    fn held<L: Locked<T>>(&self, type_id: TypeId, ids: &[RecordId], locked: &mut L) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send;
+    fn held<L: Locked<T>>(&self, keys: &[RecordKey], locked: &mut L) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
 }
 
 pub trait Projection<T>: Send + Sync {
@@ -490,8 +500,9 @@ port is just as deterministic over `sync_memory`, so the corpus loses nothing (R
 
 Locks follow engine.md §6.1 step 3's order and nothing else:
 
-1. **The owner gate.** A striped set of 4 096 async mutexes keyed by the hash of the scope's owner
-   account, taken with `LOCK_TIMEOUT_MS`.
+1. **The owner gate.** A striped set of 4 096 async mutexes keyed by the hash of the calling account,
+   taken with `LOCK_TIMEOUT_MS`. The caller is known before any read, and every scope an admission
+   writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
 2. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
    taken with `LOCK_TIMEOUT_MS`. Both stay held through commit and publication.
 3. **PostgreSQL locks:**
@@ -509,8 +520,9 @@ argument tree `FOR SHARE`. One SQL statement has one lock strength, so the pass 
 migrations, walks the keys in order and returns the heads. Step 8's target pass is the same function.
 
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
-two admissions that could have run side by side. A target scope is always the caller's own (§6.1 step
-8), so the owner gate also keeps the frames of every scope one admission touches in seq order.
+two admissions that could have run side by side. The origin scope, an overlay and every target are the
+caller's own (§6.1 steps 3.7 and 8), so the owner gate keeps the frames of every scope one admission
+touches in seq order; the scope mutex alone would order only the origin's.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
 and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),

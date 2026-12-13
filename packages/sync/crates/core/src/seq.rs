@@ -7,6 +7,7 @@ pub struct Seq(u64);
 
 impl Seq {
     pub const ZERO: Self = Self(0);
+    pub const FIRST: Self = Self(1);
 
     pub fn new(value: u64) -> Option<Self> {
         if value > Number::MAX_SAFE_COUNT {
@@ -22,6 +23,14 @@ impl Seq {
 
     pub fn get(self) -> u64 {
         self.0
+    }
+
+    // The seq after this one; a scope's seq never reaches the safe bound.
+    pub fn next(self) -> Self {
+        let Some(next) = Self::new(self.0 + 1) else {
+            unreachable!("a seq stays below the safe bound");
+        };
+        next
     }
 }
 

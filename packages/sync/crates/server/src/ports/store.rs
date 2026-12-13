@@ -3,6 +3,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
@@ -15,7 +16,7 @@ use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::record::Record;
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
 use crate::errors::{FaultCause, PositionError, StoreFault};
@@ -80,7 +81,7 @@ pub trait ScopeRepository: Send {
     fn lock(
         &mut self,
         locks: &ScopeLocks,
-    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<HeldScope>, StoreFault>> + Send;
 
     // Every overlay a dying tree governs, locked for its death in ascending key order.
     fn lock_governed(
@@ -96,19 +97,23 @@ pub trait RowRepository: Send {
         rows: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
 
-    // A global id's advisory lock, taken in ascending id order, before any scope holds the id.
+    // Global ids' advisory locks, in one statement in ascending key order, before any scope holds them.
     fn lock_ids(
         &mut self,
-        type_id: TypeId,
-        ids: &[RecordId],
+        keys: &[RecordKey],
     ) -> impl Future<Output = Result<(), StoreFault>> + Send;
 
-    // Where a global id is held, in any scope, spent ids included.
+    // Where global ids are held, in any scope, spent ids included, in one statement.
     fn find_holders(
         &mut self,
-        type_id: TypeId,
-        ids: &[RecordId],
+        keys: &[RecordKey],
     ) -> impl Future<Output = Result<Vec<RowAddress>, StoreFault>> + Send;
+
+    // Each group's greatest serial among its stored alive rows; a group without one is absent.
+    fn find_max_serials(
+        &mut self,
+        groups: &[SerialGroup],
+    ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send;
 
     // Every row of one type in a locked scope, in id order: a serial's peers and a rule's reads.
     fn find_by_type(
@@ -119,10 +124,10 @@ pub trait RowRepository: Send {
 }
 
 pub trait RevisionRepository: Send {
-    // Every kept revision of these text fields: the bases a merge reads, and what a prune keeps.
-    fn find_by_fields(
+    // The kept revisions at these keys: the `{rev}` bases a merge names.
+    fn find(
         &mut self,
-        fields: &[TextField],
+        keys: &[RevisionKey],
     ) -> impl Future<Output = Result<Vec<Revision>, StoreFault>> + Send;
 }
 
@@ -765,6 +770,68 @@ impl Replica {
     }
 }
 
+// A scope as a lock pass holds it: inserted by this pass, or already stored.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldScope {
+    head: ScopeHead,
+    inserted: bool,
+}
+
+impl HeldScope {
+    pub fn new(head: ScopeHead, inserted: bool) -> Self {
+        Self { head, inserted }
+    }
+
+    pub fn head(&self) -> &ScopeHead {
+        &self.head
+    }
+
+    pub fn inserted(&self) -> bool {
+        self.inserted
+    }
+
+    pub fn into_head(self) -> ScopeHead {
+        self.head
+    }
+}
+
+// The rows a serial counts past: one type's alive rows in a scope sharing the serialNext values.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SerialGroup {
+    scope: ScopeKey,
+    type_id: TypeId,
+    field: FieldId,
+    next: Canonical,
+}
+
+impl SerialGroup {
+    // The group a record numbers in: its scope, its type, the serial, and `Record::serial_next`.
+    pub fn new(scope: ScopeKey, record: &Record, serial: &FieldDecl) -> Self {
+        Self {
+            scope,
+            type_id: record.type_decl().id(),
+            field: serial.id(),
+            next: record.serial_next(serial),
+        }
+    }
+
+    pub fn scope(&self) -> &ScopeKey {
+        &self.scope
+    }
+
+    pub fn type_id(&self) -> TypeId {
+        self.type_id
+    }
+
+    pub fn field(&self) -> FieldId {
+        self.field
+    }
+
+    pub fn next(&self) -> &Canonical {
+        &self.next
+    }
+}
+
 // A replica as a push's bind found it: inserted by this bind, or already bound.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Bound {
@@ -1085,6 +1152,7 @@ pub struct Batch {
     scopes: BTreeMap<ScopeKey, ScopeHead>,
     rows: BTreeMap<RowAddress, StoredRow>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
+    revision_prunes: BTreeMap<TextField, usize>,
     replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
     results: BTreeMap<ReplicaId, ResultWrite>,
     requests: BTreeMap<RequestKey, Request>,
@@ -1111,6 +1179,11 @@ impl Batch {
         self.revisions.insert(key, TableWrite::Delete);
     }
 
+    // G6: after this batch's puts, the field keeps only its `latest` newest revisions.
+    pub fn prune_revisions(&mut self, field: TextField, latest: usize) {
+        self.revision_prunes.insert(field, latest);
+    }
+
     pub fn put_replica(&mut self, replica: Replica) {
         self.replicas.insert(*replica.id(), TableWrite::Put(replica));
     }
@@ -1133,7 +1206,9 @@ impl Batch {
 
     pub fn is_empty(&self) -> bool {
         let engine_rows = self.scopes.is_empty() && self.rows.is_empty();
-        let kept = self.revisions.is_empty() && self.replicas.is_empty();
+        let kept = self.revisions.is_empty()
+            && self.revision_prunes.is_empty()
+            && self.replicas.is_empty();
         let answered = self.results.is_empty() && self.requests.is_empty();
         engine_rows && kept && answered
     }
@@ -1148,6 +1223,10 @@ impl Batch {
 
     pub fn revisions(&self) -> &BTreeMap<RevisionKey, TableWrite<Revision>> {
         &self.revisions
+    }
+
+    pub fn revision_prunes(&self) -> &BTreeMap<TextField, usize> {
+        &self.revision_prunes
     }
 
     pub fn replicas(&self) -> &BTreeMap<ReplicaId, TableWrite<Replica>> {

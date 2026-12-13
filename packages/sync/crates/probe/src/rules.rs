@@ -1,12 +1,13 @@
 use std::future::{Future, ready};
 
 use sync_server::errors::RuleError;
-use sync_server::ports::product::{Change, Declared, Effects, IntentView, Locked, Rules};
+use sync_server::ports::product::{
+    Change, Declared, Effects, IntentView, Locked, Rules, ServerDelta,
+};
 
-use crate::binding::ProbeBinding;
 use crate::tables::ProbeTables;
 
-// The probe's rules. An intent's deltas reach no scope beyond their own, and the check is pending.
+// The probe's rules admit everything until admission-rules: no reach, no check effects.
 #[derive(Default)]
 pub struct ProbeRules;
 
@@ -30,7 +31,7 @@ impl<T: ProbeTables> Rules<T> for ProbeRules {
         _intent: &IntentView<'_>,
         _joined: &[Change],
         _locked: &mut L,
-    ) -> impl Future<Output = Result<Effects, RuleError>> + Send {
-        ready(Err(ProbeBinding::pending("rules")))
+    ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send {
+        ready(Ok(Effects::new()))
     }
 }

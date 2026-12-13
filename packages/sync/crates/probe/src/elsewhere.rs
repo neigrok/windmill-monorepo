@@ -1,6 +1,6 @@
 use std::future::{Future, ready};
 
-use sync_core::id::{RecordId, TypeId};
+use sync_core::id::RecordKey;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{Elsewhere, Locked};
 
@@ -19,10 +19,9 @@ impl ProbeElsewhere {
 impl<T: ProbeTables> Elsewhere<T> for ProbeElsewhere {
     fn held<L: Locked<T>>(
         &self,
-        _type_id: TypeId,
-        _ids: &[RecordId],
+        _keys: &[RecordKey],
         _locked: &mut L,
-    ) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send {
+    ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send {
         ready(Ok(Vec::new()))
     }
 }

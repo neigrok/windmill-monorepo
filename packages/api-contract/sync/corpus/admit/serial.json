@@ -2159,5 +2159,1277 @@
         }
       }
     }
+  },
+  {
+    "name": "a lap the same intent deletes still counts with its stored number",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 6,
+            "counters": {},
+            "digest": "5a40511331145b578c92de84f25b21ab3450089c5cc0f29aa566cd801f15f6bd"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00002",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 2
+              },
+              "seq": 4,
+              "rc": 4000,
+              "ru": 4000
+            },
+            {
+              "t": "lap",
+              "id": "lap00005",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00002",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 5,
+              "rc": 5000,
+              "ru": 5000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            },
+            {
+              "t": "run",
+              "id": "run00002",
+              "life": [
+                "alive",
+                "1150:0:srv"
+              ],
+              "born": "1150:0:srv",
+              "f": {
+                "startedAt": [
+                  1150,
+                  "1150:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "spent": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00003",
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "lifeStamp": "1400:0:r_aaaaaaaaaaaa",
+              "seq": 6
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001",
+              "run00002": "run00002"
+            }
+          }
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/probe",
+        "d": [
+          {
+            "t": "lap",
+            "id": "lap00002",
+            "born": "1200:0:r_aaaaaaaaaaaa",
+            "life": [
+              "dead",
+              "5000:0:r_aaaaaaaaaaaa"
+            ]
+          },
+          {
+            "t": "lap",
+            "id": "lap00009",
+            "born": "5000:0:r_aaaaaaaaaaaa",
+            "life": [
+              "alive",
+              "5000:0:r_aaaaaaaaaaaa"
+            ],
+            "f": {
+              "runId": [
+                "run00001",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "at": [
+                5000,
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "weight": [
+                1,
+                "5000:0:r_aaaaaaaaaaaa"
+              ]
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 7
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 7,
+            "counters": {},
+            "digest": "950ad1c6fa6c213168c085aec070b55e499a3e0ae0c65a327220293f99bc6aff"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00005",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00002",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 5,
+              "rc": 5000,
+              "ru": 5000
+            },
+            {
+              "t": "lap",
+              "id": "lap00009",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  5000,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  1,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 3
+              },
+              "seq": 7,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            },
+            {
+              "t": "run",
+              "id": "run00002",
+              "life": [
+                "alive",
+                "1150:0:srv"
+              ],
+              "born": "1150:0:srv",
+              "f": {
+                "startedAt": [
+                  1150,
+                  "1150:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "spent": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00002",
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "lifeStamp": "5000:0:r_aaaaaaaaaaaa",
+              "seq": 7
+            },
+            {
+              "t": "lap",
+              "id": "lap00003",
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "lifeStamp": "1400:0:r_aaaaaaaaaaaa",
+              "seq": 6
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001",
+              "run00002": "run00002"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a stored lap without a runId is no peer of a new lap of a run",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "5de7c0086308f72fbc3c1bbd1cedcc656df1b1258dc76a14bbca0bcb3b5b4d6d"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00007",
+              "life": [
+                "alive",
+                "1300:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1300,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 7
+              },
+              "seq": 4,
+              "rc": 4000,
+              "ru": 4000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/probe",
+        "d": [
+          {
+            "t": "lap",
+            "id": "lap00009",
+            "born": "5000:0:r_aaaaaaaaaaaa",
+            "life": [
+              "alive",
+              "5000:0:r_aaaaaaaaaaaa"
+            ],
+            "f": {
+              "runId": [
+                "run00001",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "at": [
+                5000,
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "weight": [
+                1,
+                "5000:0:r_aaaaaaaaaaaa"
+              ]
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 5
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 5,
+            "counters": {},
+            "digest": "fe94105030acdcc3ca8e5b0603b0c265ec7b44169c3dd54774fed1989828a4a1"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00007",
+              "life": [
+                "alive",
+                "1300:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1300,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 7
+              },
+              "seq": 4,
+              "rc": 4000,
+              "ru": 4000
+            },
+            {
+              "t": "lap",
+              "id": "lap00009",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  5000,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  1,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 2
+              },
+              "seq": 5,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a new lap without a runId is parent-dead before step 11, so absent never meets absent",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "5de7c0086308f72fbc3c1bbd1cedcc656df1b1258dc76a14bbca0bcb3b5b4d6d"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00007",
+              "life": [
+                "alive",
+                "1300:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1300,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 7
+              },
+              "seq": 4,
+              "rc": 4000,
+              "ru": 4000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/probe",
+        "d": [
+          {
+            "t": "lap",
+            "id": "lap00009",
+            "born": "5000:0:r_aaaaaaaaaaaa",
+            "life": [
+              "alive",
+              "5000:0:r_aaaaaaaaaaaa"
+            ],
+            "f": {
+              "at": [
+                5000,
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "weight": [
+                1,
+                "5000:0:r_aaaaaaaaaaaa"
+              ]
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "refused",
+        "code": "parent-dead"
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "5de7c0086308f72fbc3c1bbd1cedcc656df1b1258dc76a14bbca0bcb3b5b4d6d"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00007",
+              "life": [
+                "alive",
+                "1300:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1300:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1300,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 7
+              },
+              "seq": 4,
+              "rc": 4000,
+              "ru": 4000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a lap of another scope holding the same runId is no peer",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 3,
+            "counters": {},
+            "digest": "8996bc55f55576aff555fb35fab540e4891143c4be74c41a286556fce5e8f775"
+          },
+          "acct:B/probe": {
+            "kind": "product",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "33779774fed2e207667123c31ef9a4ca33ff3f282e08daf1109e58f1391e473f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ],
+          "acct:B/probe": [
+            {
+              "t": "lap",
+              "id": "lapbbbb9",
+              "life": [
+                "alive",
+                "1300:0:r_bbbbbbbbbbbb"
+              ],
+              "born": "1300:0:r_bbbbbbbbbbbb",
+              "f": {
+                "at": [
+                  1200,
+                  "1300:0:r_bbbbbbbbbbbb"
+                ],
+                "runId": [
+                  "run00001",
+                  "1300:0:r_bbbbbbbbbbbb"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "v": {
+                "no": 9
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      },
+      "origin": {
+        "kind": "replica",
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
+      },
+      "intent": {
+        "scope": "self/probe",
+        "d": [
+          {
+            "t": "lap",
+            "id": "lap00009",
+            "born": "5000:0:r_aaaaaaaaaaaa",
+            "life": [
+              "alive",
+              "5000:0:r_aaaaaaaaaaaa"
+            ],
+            "f": {
+              "runId": [
+                "run00001",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "at": [
+                5000,
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "weight": [
+                1,
+                "5000:0:r_aaaaaaaaaaaa"
+              ]
+            }
+          }
+        ]
+      },
+      "serverNow": 1000000
+    },
+    "expect": {
+      "result": {
+        "s": "ok",
+        "seq": 4
+      },
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/probe": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 4,
+            "counters": {},
+            "digest": "cd8060fe41253fdf4683e4554817191dd70b6797a6bbc44aacc1e1b94ea4631b"
+          },
+          "acct:B/probe": {
+            "kind": "product",
+            "owner": "B",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "33779774fed2e207667123c31ef9a4ca33ff3f282e08daf1109e58f1391e473f"
+          }
+        },
+        "rows": {
+          "acct:A/probe": [
+            {
+              "t": "lap",
+              "id": "lap00001",
+              "life": [
+                "alive",
+                "1200:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "1200:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  1200,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "1200:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  10,
+                  "1200:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 1
+              },
+              "seq": 3,
+              "rc": 3000,
+              "ru": 3000
+            },
+            {
+              "t": "lap",
+              "id": "lap00009",
+              "life": [
+                "alive",
+                "5000:0:r_aaaaaaaaaaaa"
+              ],
+              "born": "5000:0:r_aaaaaaaaaaaa",
+              "f": {
+                "at": [
+                  5000,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "runId": [
+                  "run00001",
+                  "5000:0:r_aaaaaaaaaaaa"
+                ],
+                "weight": [
+                  1,
+                  "5000:0:r_aaaaaaaaaaaa"
+                ]
+              },
+              "v": {
+                "no": 2
+              },
+              "seq": 4,
+              "rc": 1000000,
+              "ru": 1000000
+            },
+            {
+              "t": "run",
+              "id": "run00001",
+              "life": [
+                "alive",
+                "1100:0:srv"
+              ],
+              "born": "1100:0:srv",
+              "f": {
+                "startedAt": [
+                  1100,
+                  "1100:0:srv"
+                ]
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ],
+          "acct:B/probe": [
+            {
+              "t": "lap",
+              "id": "lapbbbb9",
+              "life": [
+                "alive",
+                "1300:0:r_bbbbbbbbbbbb"
+              ],
+              "born": "1300:0:r_bbbbbbbbbbbb",
+              "f": {
+                "at": [
+                  1200,
+                  "1300:0:r_bbbbbbbbbbbb"
+                ],
+                "runId": [
+                  "run00001",
+                  "1300:0:r_bbbbbbbbbbbb"
+                ],
+                "weight": [
+                  10,
+                  "1300:0:r_bbbbbbbbbbbb"
+                ]
+              },
+              "v": {
+                "no": 9
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        },
+        "product": {
+          "receipts": {
+            "acct:A/probe": {
+              "run00001": "run00001"
+            }
+          }
+        }
+      }
+    }
   }
 ]

@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use crate::corpus::Corpus;
+use crate::corpus::{Corpus, CorpusFile};
 use crate::errors::CorpusError;
 use crate::findings::Finding;
-use crate::names::CorpusPath;
+use crate::names::{CorpusPath, EntryName};
 use crate::roles::{Role, RoleTable};
 use crate::runner::Runner;
 
@@ -27,33 +27,60 @@ impl Standing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
     Admission,
+    AdmissionRules,
     CommandsCalls,
     PushPullHello,
     DoorsLive,
 }
 
+// A vector of a claimed file whose behaviour a later node brings, named so nothing else hides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingVector {
+    path: &'static str,
+    entry: &'static str,
+    node: Node,
+}
+
+impl PendingVector {
+    pub const fn new(path: &'static str, entry: &'static str, node: Node) -> Self {
+        Self { path, entry, node }
+    }
+
+    pub fn path(&self) -> &'static str {
+        self.path
+    }
+
+    pub fn entry(&self) -> &'static str {
+        self.entry
+    }
+
+    pub fn node(&self) -> Node {
+        self.node
+    }
+}
+
 pub const LEDGER: Ledger = {
-    use Node::{Admission, CommandsCalls, DoorsLive, PushPullHello};
+    use Node::{AdmissionRules, CommandsCalls, DoorsLive, PushPullHello};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
-        ("admit/access.json", Pending(Admission)),
-        ("admit/caps.json", Pending(Admission)),
-        ("admit/check.json", Pending(Admission)),
+        ("admit/access.json", Claimed(Runner::Admit)),
+        ("admit/caps.json", Claimed(Runner::Admit)),
+        ("admit/check.json", Pending(AdmissionRules)),
         ("admit/commands.json", Pending(CommandsCalls)),
         ("admit/cross-scope.json", Pending(CommandsCalls)),
-        ("admit/guards.json", Pending(Admission)),
-        ("admit/identity.json", Pending(Admission)),
-        ("admit/lifecycle.json", Pending(Admission)),
-        ("admit/record-bound.json", Pending(Admission)),
+        ("admit/guards.json", Claimed(Runner::Admit)),
+        ("admit/identity.json", Claimed(Runner::Admit)),
+        ("admit/lifecycle.json", Pending(AdmissionRules)),
+        ("admit/record-bound.json", Claimed(Runner::Admit)),
         ("admit/references.json", Pending(CommandsCalls)),
         ("admit/requests.json", Pending(CommandsCalls)),
         ("admit/restore.json", Pending(CommandsCalls)),
         ("admit/scoped-receipts.json", Pending(CommandsCalls)),
-        ("admit/serial.json", Pending(Admission)),
-        ("admit/server-stamps.json", Pending(Admission)),
-        ("admit/shape.json", Pending(Admission)),
-        ("admit/text.json", Pending(Admission)),
+        ("admit/serial.json", Claimed(Runner::Admit)),
+        ("admit/server-stamps.json", Claimed(Runner::Admit)),
+        ("admit/shape.json", Claimed(Runner::Admit)),
+        ("admit/text.json", Claimed(Runner::Admit)),
         ("commit/acts.json", Client),
         ("commit/deltas.json", Client),
         ("commit/grouping.json", Client),
@@ -78,7 +105,7 @@ pub const LEDGER: Ledger = {
         ("hold/release.json", Client),
         ("hold/undo.json", Client),
         ("identity/seeded.json", Claimed(Runner::IdentitySeeded)),
-        ("identity/table.json", Pending(Admission)),
+        ("identity/table.json", Claimed(Runner::IdentityTable)),
         ("jcs/values.json", Claimed(Runner::Jcs)),
         ("join/born.json", Claimed(Runner::JoinBorn)),
         ("join/fww.json", Claimed(Runner::JoinFww)),
@@ -97,7 +124,7 @@ pub const LEDGER: Ledger = {
         ("live/death.json", Pending(DoorsLive)),
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
-        ("machine/scope.json", Pending(Admission)),
+        ("machine/scope.json", Pending(AdmissionRules)),
         ("protocol/hello.jsonl", Pending(PushPullHello)),
         ("protocol/join.jsonl", Pending(PushPullHello)),
         ("protocol/live.jsonl", Pending(DoorsLive)),
@@ -138,15 +165,68 @@ pub const LEDGER: Ledger = {
         ("write/references.json", Client),
         ("write/scoped-predictions.json", Client),
     ])
+    .with_pending(&[
+        PendingVector::new(
+            "admit/guards.json",
+            "a command resolved as a replay skips its guards",
+            CommandsCalls,
+        ),
+        PendingVector::new(
+            "admit/guards.json",
+            "a command that is not a replay checks its guards",
+            CommandsCalls,
+        ),
+        PendingVector::new(
+            "admit/record-bound.json",
+            "a row a command writes into a scope the intent creates is measured too",
+            CommandsCalls,
+        ),
+        PendingVector::new(
+            "admit/serial.json",
+            "a new lap without a runId is parent-dead before step 11, so absent never meets absent",
+            AdmissionRules,
+        ),
+        PendingVector::new(
+            "admit/server-stamps.json",
+            "a server delta observes a same-intent client delta on its register, so the server delta wins",
+            AdmissionRules,
+        ),
+        PendingVector::new(
+            "admit/server-stamps.json",
+            "a consequence stamped after the join observes a stored future (admissible) stamp it overwrites, so the server write wins",
+            AdmissionRules,
+        ),
+        PendingVector::new(
+            "admit/shape.json",
+            "a time argument beyond the bound is clamped to serverNow",
+            CommandsCalls,
+        ),
+        PendingVector::new(
+            "admit/shape.json",
+            "an instant argument at the bound is admitted",
+            CommandsCalls,
+        ),
+    ])
 };
 
 pub struct Ledger {
     entries: &'static [(&'static str, Standing)],
+    pending: &'static [PendingVector],
 }
 
 impl Ledger {
     pub const fn new(entries: &'static [(&'static str, Standing)]) -> Self {
-        Self { entries }
+        Self {
+            entries,
+            pending: &[],
+        }
+    }
+
+    pub const fn with_pending(self, pending: &'static [PendingVector]) -> Self {
+        Self {
+            entries: self.entries,
+            pending,
+        }
     }
 
     pub fn audit(&self, corpus: &Corpus) -> Result<Vec<Finding>, CorpusError> {
@@ -168,10 +248,64 @@ impl Ledger {
             let file = corpus.read(corpus_path)?;
             let run = runner.run(&file)?;
             let run_findings = run.findings(&file)?;
-            findings.extend(run_findings);
+            findings.extend(self.excuse(&file, run_findings)?);
         }
 
         Ok(findings)
+    }
+
+    // A claimed file's findings without its pending vectors'; one passing or absent is a finding.
+    pub fn excuse(
+        &self,
+        file: &CorpusFile,
+        findings: Vec<Finding>,
+    ) -> Result<Vec<Finding>, CorpusError> {
+        let pending: Vec<&PendingVector> =
+            self.pending.iter().filter(|pending| pending.path == file.path().as_str()).collect();
+        let is_pending =
+            |entry: &EntryName| pending.iter().any(|pending| pending.entry == entry.as_str());
+
+        let mut kept = Vec::new();
+        let mut failing = BTreeSet::new();
+        for finding in findings {
+            match &finding {
+                Finding::Mismatch { entry, .. } | Finding::Unanswered { entry, .. }
+                    if is_pending(entry) =>
+                {
+                    failing.insert(entry.clone());
+                }
+                Finding::Unlisted { .. }
+                | Finding::Vanished { .. }
+                | Finding::Repeated { .. }
+                | Finding::UnclearRole { .. }
+                | Finding::OutOfRole { .. }
+                | Finding::Unanswered { .. }
+                | Finding::AnsweredTwice { .. }
+                | Finding::NotInFile { .. }
+                | Finding::Mismatch { .. }
+                | Finding::PendingPasses { .. } => kept.push(finding),
+            }
+        }
+
+        let expectations = file.expectations()?;
+        for pending in pending {
+            let entry = EntryName::new(pending.entry);
+            if !expectations.contains_key(&entry) {
+                kept.push(Finding::NotInFile {
+                    path: file.path().clone(),
+                    entry,
+                });
+                continue;
+            }
+            if !failing.contains(&entry) {
+                kept.push(Finding::PendingPasses {
+                    path: file.path().clone(),
+                    entry,
+                    node: pending.node,
+                });
+            }
+        }
+        Ok(kept)
     }
 
     pub fn reconcile(&self, files: &[CorpusPath], roles: &RoleTable) -> Vec<Finding> {

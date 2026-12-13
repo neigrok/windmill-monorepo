@@ -7,16 +7,16 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::delta::Delta;
+use sync_core::delta::{Delta, TextWrite};
 use sync_core::errors::RecordError;
 use sync_core::id::{
     AccountId, CommandId, FieldId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TypeId,
 };
 use sync_core::json::{Json, Object};
-use sync_core::record::{Born, LifeState, Part};
+use sync_core::record::{Born, Lattices, Life, LifeState, Part, Register};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Serial};
-use sync_core::stamp::Stamp;
+use sync_core::stamp::{ServerStamp, Stamp};
 
 use crate::errors::{BindingError, RuleError, StoreFault};
 use crate::ports::store::{Epoch, ScopeHead, Stored};
@@ -28,6 +28,7 @@ pub struct Binding<R, C, E, P> {
     commands: C,
     elsewhere: E,
     projection: P,
+    revisions_kept: RevisionsKept,
 }
 
 impl<R, C, E, P> Binding<R, C, E, P> {
@@ -37,6 +38,7 @@ impl<R, C, E, P> Binding<R, C, E, P> {
         commands: C,
         elsewhere: E,
         projection: P,
+        revisions_kept: RevisionsKept,
     ) -> Self {
         Self {
             registry,
@@ -44,6 +46,7 @@ impl<R, C, E, P> Binding<R, C, E, P> {
             commands,
             elsewhere,
             projection,
+            revisions_kept,
         }
     }
 
@@ -66,6 +69,17 @@ impl<R, C, E, P> Binding<R, C, E, P> {
     pub fn projection(&self) -> &P {
         &self.projection
     }
+
+    pub fn revisions_kept(&self) -> RevisionsKept {
+        self.revisions_kept
+    }
+}
+
+// How many superseded heads of one text field the revision table keeps: every one, or the latest.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RevisionsKept {
+    All,
+    Latest(usize),
 }
 
 // What admission has locked, as a product reads it; a read past it is a contract failure.
@@ -131,7 +145,7 @@ pub trait Rules<T>: Send + Sync {
         intent: &IntentView<'_>,
         joined: &[Change],
         locked: &mut L,
-    ) -> impl Future<Output = Result<Effects, RuleError>> + Send;
+    ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
 // The commands, dispatched on the product's own enum: their scopes, their replays and their runs.
@@ -159,10 +173,9 @@ pub trait Commands<T>: Send + Sync {
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(
         &self,
-        type_id: TypeId,
-        ids: &[RecordId],
+        keys: &[RecordKey],
         locked: &mut L,
-    ) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send;
+    ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
 }
 
 // The product's read models: a pure projection of the committed admission, written in its commit.
@@ -225,28 +238,60 @@ pub enum Origin {
     Server { request: Option<RequestId> },
 }
 
-// One delta of an intent, parsed once when admission shapes it: the record's id and its writes.
+// One intent delta as shaped: a replica's as stamped, or the server's, whose null stamps step 9 mints.
 #[derive(Clone, Debug, PartialEq)]
-pub struct IntentDelta {
-    id: RecordId,
-    delta: Delta,
+pub enum IntentDelta {
+    Replica { id: RecordId, delta: Delta },
+    Server(ServerDelta),
 }
 
 impl IntentDelta {
-    pub fn new(id: RecordId, delta: Delta) -> Self {
-        Self { id, delta }
-    }
-
     pub fn id(&self) -> &RecordId {
-        &self.id
-    }
-
-    pub fn delta(&self) -> &Delta {
-        &self.delta
+        match self {
+            Self::Replica { id, .. } => id,
+            Self::Server(delta) => delta.id(),
+        }
     }
 
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
-        self.delta.type_decl()
+        match self {
+            Self::Replica { delta, .. } => delta.type_decl(),
+            Self::Server(delta) => delta.type_decl(),
+        }
+    }
+
+    pub fn born(&self) -> Option<WriteStamp> {
+        match self {
+            Self::Replica { delta, .. } => {
+                let born = delta.lattices().born();
+                born.map(|born| WriteStamp::Carried(born.stamp()))
+            }
+            Self::Server(delta) => delta.born(),
+        }
+    }
+
+    pub fn life(&self) -> Option<Stamped<LifeState>> {
+        match self {
+            Self::Replica { delta, .. } => {
+                let life = delta.lattices().life();
+                life.map(|life| Stamped::new(life.state(), WriteStamp::Carried(life.stamp())))
+            }
+            Self::Server(delta) => delta.life().cloned(),
+        }
+    }
+
+    // The stamp the delta writes a register at, none when it leaves the register alone.
+    pub fn register_stamp(&self, field: &FieldDecl) -> Option<WriteStamp> {
+        match self {
+            Self::Replica { delta, .. } => {
+                let register = delta.lattices().register(field);
+                register.map(|register| WriteStamp::Carried(register.stamp()))
+            }
+            Self::Server(delta) => {
+                let register = delta.registers().get(&field.id());
+                register.map(Stamped::stamp)
+            }
+        }
     }
 }
 
@@ -376,6 +421,23 @@ pub enum IdState {
     Foreign,
 }
 
+impl IdState {
+    // §4.2's state of an id its scope stores: alive or dead with its born, dead for good once spent.
+    pub fn new(stored: &Stored) -> Self {
+        match stored {
+            Stored::Row(row) if row.record().is_alive() => Self::Alive {
+                born: row.record().lattices().born().copied(),
+            },
+            Stored::Row(row) => Self::Dead {
+                born: row.record().lattices().born().copied(),
+            },
+            Stored::Spent(spent) => Self::Dead {
+                born: spent.record().lattices().born().copied(),
+            },
+        }
+    }
+}
+
 // Every scope an intent's consequences may touch, declared before admission locks them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Declared {
@@ -452,7 +514,7 @@ impl TextReplacement {
     }
 }
 
-// A delta a product builds: born, life and registers each minted at step 9 or carried as stored.
+// A delta the server builds: stamps minted at step 9 or carried, and texts merged as a replica's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ServerDelta {
     type_decl: Arc<TypeDecl>,
@@ -460,7 +522,7 @@ pub struct ServerDelta {
     born: Option<WriteStamp>,
     life: Option<Stamped<LifeState>>,
     registers: BTreeMap<FieldId, Stamped<Json>>,
-    texts: BTreeMap<FieldId, TextReplacement>,
+    texts: BTreeMap<FieldId, TextWrite>,
     serials: BTreeMap<FieldId, Serial>,
 }
 
@@ -505,16 +567,12 @@ impl ServerDelta {
         Ok(self)
     }
 
-    // A replacement of one of the type's own text fields.
-    pub fn with_text(
-        mut self,
-        field: &FieldDecl,
-        replacement: TextReplacement,
-    ) -> Result<Self, RecordError> {
+    // A write of one of the type's own text fields, merged against its base.
+    pub fn with_text(mut self, field: &FieldDecl, write: TextWrite) -> Result<Self, RecordError> {
         self.type_decl.check_own(field)?;
         Part::Texts.check(field)?;
 
-        self.texts.insert(field.id(), replacement);
+        self.texts.insert(field.id(), write);
         Ok(self)
     }
 
@@ -547,32 +605,124 @@ impl ServerDelta {
         &self.registers
     }
 
-    pub fn texts(&self) -> &BTreeMap<FieldId, TextReplacement> {
+    pub fn texts(&self) -> &BTreeMap<FieldId, TextWrite> {
         &self.texts
     }
 
     pub fn serials(&self) -> &BTreeMap<FieldId, Serial> {
         &self.serials
     }
-}
 
-// Server deltas a product appends, by the scope each lands in.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Effects {
-    deltas: BTreeMap<ScopeKey, Vec<ServerDelta>>,
-}
-
-impl Effects {
-    pub fn new() -> Self {
-        Self::default()
+    // Whether the delta leaves a stamp to step 9.
+    pub fn mints(&self) -> bool {
+        let life = self.life.as_ref().map(Stamped::stamp);
+        let registers = self.registers.values().map(Stamped::stamp);
+        let mut stamps = self.born.into_iter().chain(life).chain(registers);
+        stamps.any(|stamp| stamp == WriteStamp::Minted)
     }
 
-    pub fn push(&mut self, scope: ScopeKey, delta: ServerDelta) {
+    // The delta as it joins, each stamp it leaves to step 9 the one the pass minted.
+    pub fn stamped(&self, minted: Option<&ServerStamp>) -> Result<Delta, RecordError> {
+        let joined_stamp = |stamp: WriteStamp| match (stamp, minted) {
+            (WriteStamp::Minted, Some(minted)) => *minted.stamp(),
+            (WriteStamp::Minted, None) => {
+                unreachable!("a pass that joins a delta leaving a stamp to step 9 mints one")
+            }
+            (WriteStamp::Carried(carried), Some(_) | None) => carried,
+        };
+
+        let mut lattices = Lattices::new(&self.type_decl);
+        if let Some(born) = self.born {
+            lattices = lattices.with_born(Born::new(joined_stamp(born)))?;
+        }
+        if let Some(life) = &self.life {
+            lattices = lattices.with_life(Life::new(*life.value(), joined_stamp(life.stamp())))?;
+        }
+        for (field_id, register) in &self.registers {
+            let Some(field) = self.type_decl.field_by_id(*field_id) else {
+                unreachable!("a server delta holds registers of its own type's fields alone");
+            };
+            let register = Register::new(register.value().clone(), joined_stamp(register.stamp()));
+            lattices = lattices.with_register(field, register)?;
+        }
+
+        let mut delta = Delta::new(lattices);
+        for (field_id, write) in &self.texts {
+            let Some(field) = self.type_decl.field_by_id(*field_id) else {
+                unreachable!("a server delta holds texts of its own type's fields alone");
+            };
+            delta = delta.with_text(field, write.clone())?;
+        }
+        Ok(delta)
+    }
+}
+
+// A command's delta: a server delta, and the text heads it replaces outright, which no rule can.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CommandDelta {
+    delta: ServerDelta,
+    replacements: BTreeMap<FieldId, TextReplacement>,
+}
+
+impl CommandDelta {
+    pub fn new(delta: ServerDelta) -> Self {
+        Self {
+            delta,
+            replacements: BTreeMap::new(),
+        }
+    }
+
+    // A replacement of one of the delta's own text fields.
+    pub fn with_replacement(
+        mut self,
+        field: &FieldDecl,
+        replacement: TextReplacement,
+    ) -> Result<Self, RecordError> {
+        self.delta.type_decl.check_own(field)?;
+        Part::Texts.check(field)?;
+
+        self.replacements.insert(field.id(), replacement);
+        Ok(self)
+    }
+
+    pub fn delta(&self) -> &ServerDelta {
+        &self.delta
+    }
+
+    pub fn replacements(&self) -> &BTreeMap<FieldId, TextReplacement> {
+        &self.replacements
+    }
+}
+
+// Deltas a product appends, by the scope each lands in: a rule's server deltas, a command's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Effects<D> {
+    deltas: BTreeMap<ScopeKey, Vec<D>>,
+}
+
+impl<D> Default for Effects<D> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<D> Effects<D> {
+    pub fn new() -> Self {
+        Self {
+            deltas: BTreeMap::new(),
+        }
+    }
+
+    pub fn push(&mut self, scope: ScopeKey, delta: D) {
         self.deltas.entry(scope).or_default().push(delta);
     }
 
-    pub fn deltas(&self) -> &BTreeMap<ScopeKey, Vec<ServerDelta>> {
+    pub fn deltas(&self) -> &BTreeMap<ScopeKey, Vec<D>> {
         &self.deltas
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.deltas.is_empty()
     }
 }
 
@@ -642,13 +792,17 @@ impl WriteEntry {
 // A command's run: the deltas it writes, its write map, and its detail for the result.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandOutcome {
-    effects: Effects,
+    effects: Effects<CommandDelta>,
     write: Vec<WriteEntry>,
     detail: Option<Json>,
 }
 
 impl CommandOutcome {
-    pub fn new(effects: Effects, write: Vec<WriteEntry>, detail: Option<Json>) -> Self {
+    pub fn new(
+        effects: Effects<CommandDelta>,
+        write: Vec<WriteEntry>,
+        detail: Option<Json>,
+    ) -> Self {
         Self {
             effects,
             write,
@@ -656,7 +810,7 @@ impl CommandOutcome {
         }
     }
 
-    pub fn effects(&self) -> &Effects {
+    pub fn effects(&self) -> &Effects<CommandDelta> {
         &self.effects
     }
 
@@ -749,6 +903,9 @@ impl Committed {
 
 #[cfg(test)]
 mod tests {
+    use sync_core::delta::TextBase;
+    use sync_core::record::Record;
+
     use super::*;
 
     #[test]
@@ -761,29 +918,37 @@ mod tests {
         let title = registry.type_decl("card").unwrap().field("title").unwrap();
         let id = RecordId::new(&Json::String("big-tag".into())).unwrap();
         let carried = WriteStamp::Carried(Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap());
+        let write = TextWrite::new("Big memo", TextBase::Text("".into()));
         let replacement = TextReplacement::new("Big memo", true, Object::default());
 
         let delta = ServerDelta::new(Arc::clone(mark), id)
             .with_register(done, Json::Bool(true), carried)
-            .and_then(|delta| delta.with_text(memo, replacement.clone()))
+            .and_then(|delta| delta.with_text(memo, write.clone()))
             .unwrap();
+        let command_delta =
+            CommandDelta::new(delta.clone()).with_replacement(memo, replacement.clone()).unwrap();
 
         let memo_value = Json::String("Big memo".into());
         let title_value = Json::String("Big task".into());
         let refusals = [
-            delta.clone().with_register(memo, memo_value, WriteStamp::Minted),
-            delta.clone().with_text(done, replacement.clone()),
-            delta.clone().with_register(title, title_value, WriteStamp::Minted),
-            delta.clone().with_text(title, replacement.clone()),
+            delta.clone().with_register(memo, memo_value, WriteStamp::Minted).err(),
+            delta.clone().with_text(done, write.clone()).err(),
+            delta.clone().with_register(title, title_value, WriteStamp::Minted).err(),
+            delta.clone().with_text(title, write.clone()).err(),
+            command_delta.clone().with_replacement(done, replacement.clone()).err(),
         ]
-        .map(|refused| refused.err().map(|error| error.to_string()));
+        .map(|refused| refused.map(|error| error.to_string()));
 
         let foreign = "the field title is not the type mark's own but another type's or registry's";
         assert_eq!(
             delta.registers(),
             &BTreeMap::from([(done.id(), Stamped::new(Json::Bool(true), carried))])
         );
-        assert_eq!(delta.texts(), &BTreeMap::from([(memo.id(), replacement)]));
+        assert_eq!(delta.texts(), &BTreeMap::from([(memo.id(), write)]));
+        assert_eq!(
+            command_delta.replacements(),
+            &BTreeMap::from([(memo.id(), replacement)])
+        );
         assert_eq!(
             refusals,
             [
@@ -791,7 +956,37 @@ mod tests {
                 Some("a lww field is not carried in x".into()),
                 Some(foreign.into()),
                 Some(foreign.into()),
+                Some("a lww field is not carried in x".into()),
             ]
+        );
+    }
+
+    #[test]
+    fn a_server_delta_joins_under_the_stamp_step_nine_minted_where_it_left_one_to_mint() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let card = registry.type_decl("card").unwrap();
+        let title = card.field("title").unwrap();
+        let body = card.field("body").unwrap();
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let carried = Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap();
+        let minted = ServerStamp::new(Stamp::parse("2000:0:srv").unwrap()).unwrap();
+
+        let delta = ServerDelta::new(Arc::clone(card), id)
+            .with_born(WriteStamp::Carried(carried))
+            .with_register(title, Json::String("Big task".into()), WriteStamp::Minted)
+            .and_then(|delta| {
+                let small = Json::String("Small task".into());
+                delta.with_register(body, small, WriteStamp::Carried(carried))
+            })
+            .unwrap();
+
+        let stamped = delta.stamped(Some(&minted)).unwrap();
+        let record = Record::new(stamped.lattices().clone());
+
+        assert_eq!(
+            record.encode().as_str(),
+            r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"body":["Small task","1000:0:r_aaaaaaaaaaaa"],"title":["Big task","2000:0:srv"]}}"#
         );
     }
 }

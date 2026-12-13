@@ -135,6 +135,15 @@ impl Delta {
         Ok(Self { lattices, texts })
     }
 
+    // A text write of one of the delta's own text fields.
+    pub fn with_text(mut self, field: &FieldDecl, write: TextWrite) -> Result<Self, RecordError> {
+        self.type_decl().check_own(field)?;
+        Part::Texts.check(field)?;
+
+        self.texts.insert(field.id(), write);
+        Ok(self)
+    }
+
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
         self.lattices.type_decl()
     }

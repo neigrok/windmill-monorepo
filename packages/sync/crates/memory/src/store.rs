@@ -331,6 +331,7 @@ mod tests {
     use std::task::{Context, Poll, Waker};
     use std::thread;
 
+    use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
     use sync_core::digest::PayloadDigest;
     use sync_core::id::{ProductName, ReplicaId, ScopePlace, TreeId};
@@ -339,7 +340,7 @@ mod tests {
     use sync_core::seq::IntentNumber;
     use sync_server::errors::PositionError;
     use sync_server::ports::store::{
-        LockMode, ReplicaRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+        HeldScope, LockMode, ReplicaRepository, ResultKey, ResultRepository, Revision, RevisionKey,
         RevisionRepository, RowRepository, ScopeLocks, ScopeRepository, StoredResult, StoredRow,
         TextField,
     };
@@ -589,8 +590,12 @@ mod tests {
         let mut read = finished(store.read()).unwrap();
         let committed = finished(read.find_scopes(&keys)).unwrap();
 
+        let held = [
+            HeldScope::new(stored.clone(), false),
+            HeldScope::new(created.clone(), true),
+        ];
         let both = [stored, created];
-        assert_eq!(locked, both);
+        assert_eq!(locked, held);
         assert_eq!(seen, both);
         assert_eq!(committed, both);
     }
@@ -622,10 +627,10 @@ mod tests {
         let mut read = finished(state.store().read()).unwrap();
         let floor = finished(read.find_clock_floor()).unwrap();
         let mut clock = floor.clock().unwrap();
-        let stamp = clock.tick(1000).unwrap();
+        let stamp = clock.tick(EpochMs::new(1000).unwrap()).unwrap();
 
         assert_eq!(floor, ClockFloor::new(6000));
-        assert_eq!(stamp.to_string(), "6001:1:srv");
+        assert_eq!(stamp.stamp().to_string(), "6001:1:srv");
     }
 
     #[test]
@@ -875,7 +880,7 @@ mod tests {
     }
 
     #[test]
-    fn a_text_field_reads_its_own_revisions_and_a_dropped_one_is_gone() {
+    fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_alone() {
         let store = empty_store();
         let registry = probe_registry();
         let card = registry.type_decl("card").unwrap();
@@ -884,9 +889,10 @@ mod tests {
         let row = RowAddress::new(scope, RecordKey::new(card.id(), id));
         let title = TextField::new(row.clone(), card.field("title").unwrap().id());
         let body = TextField::new(row, card.field("body").unwrap().id());
+        let key =
+            |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
-            let key = RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
-            Revision::new(key, text, Object::default())
+            Revision::new(key(field, rev), text, Object::default())
         };
 
         let mut batch = Batch::new();
@@ -897,18 +903,25 @@ mod tests {
         finished(write.commit(batch)).unwrap();
 
         let mut write = finished(store.write()).unwrap();
-        let bodies = finished(write.revisions().find_by_fields(slice::from_ref(&body))).unwrap();
+        let named = finished(write.revisions().find(&[key(&title, 1), key(&body, 9)])).unwrap();
 
         let mut batch = Batch::new();
-        batch.drop_revision(RevisionKey::new(title.clone(), Seq::new(1).unwrap()));
+        batch.keep_revision(revision(&title, 3, "Biggest task"));
+        batch.prune_revisions(title.clone(), 2);
         finished(write.commit(batch)).unwrap();
         let mut write = finished(store.write()).unwrap();
-        let kept = finished(write.revisions().find_by_fields(&[title, body])).unwrap();
+        let every_key = [
+            key(&title, 1),
+            key(&title, 2),
+            key(&title, 3),
+            key(&body, 1),
+        ];
+        let kept = finished(write.revisions().find(&every_key)).unwrap();
 
-        let body_texts: Vec<&str> = bodies.iter().map(Revision::text).collect();
+        let named_texts: Vec<&str> = named.iter().map(Revision::text).collect();
         let kept_texts: Vec<&str> = kept.iter().map(Revision::text).collect();
-        assert_eq!(body_texts, ["Original body"]);
-        assert_eq!(kept_texts, ["Original body", "Bigger task"]);
+        assert_eq!(named_texts, ["Big task"]);
+        assert_eq!(kept_texts, ["Original body", "Bigger task", "Biggest task"]);
     }
 
     #[test]
@@ -935,7 +948,8 @@ mod tests {
         finished(write.commit(batch)).unwrap();
 
         let mut write = finished(store.write()).unwrap();
-        let holders = finished(write.rows().find_holders(card.id(), slice::from_ref(&spent_id)));
+        let spent_key = RecordKey::new(card.id(), spent_id.clone());
+        let holders = finished(write.rows().find_holders(slice::from_ref(&spent_key)));
         let mut read = finished(store.read()).unwrap();
         let rows = finished(read.find_rows_by_ids(&scope, card.id(), &[spent_id])).unwrap();
 

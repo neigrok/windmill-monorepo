@@ -1,6 +1,5 @@
-use sync_core::clock::{EpochMs, Hlc};
+use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::errors::StampError;
-use sync_core::stamp::Actor;
 
 pub trait Clock: Send + Sync {
     fn now(&self) -> EpochMs;
@@ -24,7 +23,7 @@ impl ClockFloor {
     }
 
     // The engine's clock at `(floor + 1, 0)`, so no restart reissues a stored `(ms, n):srv`.
-    pub fn clock(self) -> Result<Hlc, StampError> {
-        Hlc::new(self.0.saturating_add(1), 0, Actor::SERVER)
+    pub fn clock(self) -> Result<ServerClock, StampError> {
+        ServerClock::new(self.0.saturating_add(1), 0)
     }
 }

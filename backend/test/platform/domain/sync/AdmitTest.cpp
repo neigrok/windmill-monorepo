@@ -4,13 +4,17 @@
 #include "products/probe/ProbeRegistry.h"
 #include "test/testing.h"
 
+#include <cstdint>
+#include <map>
 #include <optional>
 #include <set>
 #include <string>
+#include <vector>
 
-// What the golden corpus cannot reach through the probe's product rules about ChangeSet (§6.1 step 10): the parent
-// rule covers every create and update, a check's appended ones included, and reads the reference the join wrote,
-// before G1 drops a dead record's fields.
+// What the golden corpus cannot reach through the probe's product rules about ChangeSet: the parent rule (§6.1 step
+// 10) covers every create and update, a check's appended ones included, and reads the reference the join wrote,
+// before G1 drops a dead record's fields; step 11 numbers a new record above the records numbered before it in its
+// own scope only, though no probe intent creates laps in two scopes.
 
 using namespace wm;
 using namespace wm::sync;
@@ -81,4 +85,27 @@ TEST(the_parent_rule_covers_a_create_a_check_appends) {
 
   CHECK(changes.parentsWanted() == std::set<RecordRef>{runRef});
   CHECK(refusesParentDead(changes, {{runRef, endedRun}}));
+}
+
+TEST(a_serial_counts_the_records_numbered_before_it_in_its_own_scope_only) {
+  const Registry& registry = probe::registry();
+  const TypeDef& lap = *registry.type("lap");
+  const ScopeKey annsScope = ScopeKey::product(UserId{"A"}, "probe");
+  const ScopeKey bobsScope = ScopeKey::product(UserId{"B"}, "probe");
+  const std::string newLap = R"({"life": ["alive", "5000:0:srv"], "born": "5000:0:srv",
+      "f": {"runId": ["run00001", "5000:0:srv"], "at": [5000, "5000:0:srv"], "weight": [1, "5000:0:srv"]}})";
+  ChangeSet changes(registry, annsScope, 5'000, Limits{});
+
+  changes.admit(lap, annsScope, deltaOf("lap", "lap00001", newLap), Source::command, lockedAs(lap, annsScope, "lap00001", std::nullopt));
+  changes.admit(lap, bobsScope, deltaOf("lap", "lap00002", newLap), Source::command, lockedAs(lap, bobsScope, "lap00002", std::nullopt));
+  changes.admit(lap, annsScope, deltaOf("lap", "lap00003", newLap), Source::command, lockedAs(lap, annsScope, "lap00003", std::nullopt));
+  changes.join({}, {{annsScope.text(), 1}, {bobsScope.text(), 1}});
+
+  std::map<std::string, std::optional<std::int64_t>> storedMaxima;
+  for (const SerialWanted& wanted : changes.serialsWanted()) storedMaxima.emplace(wanted.key(), std::nullopt);
+  changes.assignSerials(storedMaxima);
+
+  std::vector<std::string> numbers;
+  for (const Change& change : changes.changes()) numbers.push_back(change.after.id.column() + " " + jcs(change.after.v.at("no")));
+  CHECK_EQ(numbers, (std::vector<std::string>{"lap00001 1", "lap00002 1", "lap00003 2"}));
 }

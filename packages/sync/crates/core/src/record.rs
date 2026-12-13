@@ -657,6 +657,33 @@ impl Record {
         }
     }
 
+    // A text of one of the record's own text fields, in place of the one it held.
+    pub fn with_text(mut self, field: &FieldDecl, text: Text) -> Result<Self, RecordError> {
+        self.type_decl().check_own(field)?;
+        Part::Texts.check(field)?;
+
+        self.texts.insert(field.id(), text);
+        Ok(self)
+    }
+
+    // A serial of one of the record's own serial fields, in place of the one it held.
+    pub fn with_serial(mut self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
+        self.type_decl().check_own(field)?;
+        Part::Serials.check(field)?;
+
+        self.serials.insert(field.id(), serial);
+        Ok(self)
+    }
+
+    // G1: what a dead record of a type that cannot revive keeps, its life and its born alone.
+    pub fn without_fields(self) -> Self {
+        let mut lattices = Lattices::new(self.type_decl());
+        lattices.life = self.lattices.life;
+        lattices.born = self.lattices.born;
+
+        Self::new(lattices)
+    }
+
     pub fn type_decl(&self) -> &Arc<TypeDecl> {
         self.lattices.type_decl()
     }
@@ -677,6 +704,31 @@ impl Record {
         LifeState::new(self.lattices.life()) == LifeState::Alive
     }
 
+    // A serial's peer group: the JCS of `{serialNext field: value}`, an absent register left out.
+    pub fn serial_next(&self, serial: &FieldDecl) -> Canonical {
+        let next: &[FieldId] = match serial.kind() {
+            FieldKind::Serial(next) => next,
+            FieldKind::Lww
+            | FieldKind::Ranked(_)
+            | FieldKind::Fww
+            | FieldKind::Const
+            | FieldKind::Time
+            | FieldKind::Text => &[],
+        };
+
+        let mut values = BTreeMap::new();
+        for field_id in next {
+            let Some(field) = self.type_decl().field_by_id(*field_id) else {
+                unreachable!("a serialNext field is a field of the serial's type");
+            };
+            let Some(register) = self.lattices.register(field) else {
+                continue;
+            };
+            values.insert(Box::from(field.name()), register.value().clone());
+        }
+        Canonical::new(&Json::Object(Object::new(values)))
+    }
+
     // The greatest stamp the server wrote into the record: its life, its born or a register.
     pub fn latest_server_stamp(&self) -> Option<ServerStamp> {
         let life = self.lattices.life().map(Life::stamp);
@@ -686,18 +738,16 @@ impl Record {
         stamps.filter_map(ServerStamp::new).max()
     }
 
-    // Whether the record holds its tree's opener field at a value that opens the tree.
-    pub fn opens(&self, registry: &Registry) -> bool {
-        let Some(opener) = registry.opener() else {
-            return false;
-        };
-        let Some(field) = self.type_decl().field_by_id(opener) else {
-            return false;
-        };
+    // Whether the record opens its tree: none when its type holds no opener field.
+    pub fn opens(&self, registry: &Registry) -> Option<bool> {
+        let opener = registry.opener()?;
+        let field = self.type_decl().field_by_id(opener)?;
 
         let value = self.lattices.register(field).and_then(|register| register.value().as_str());
         let opening_values = field.opens().unwrap_or_default();
-        value.is_some_and(|value| opening_values.iter().any(|opening| **opening == *value))
+        let opens =
+            value.is_some_and(|value| opening_values.iter().any(|opening| **opening == *value));
+        Some(opens)
     }
 
     // A part's members in jcs key order, declared fields and kept ones alike.

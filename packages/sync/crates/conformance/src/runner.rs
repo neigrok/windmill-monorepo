@@ -34,6 +34,8 @@ pub enum Runner {
     TextScript,
     TextDiff3,
     TextMerge,
+    IdentityTable,
+    Admit,
 }
 
 impl Runner {
@@ -61,6 +63,8 @@ impl Runner {
             Self::TextScript => families::text::scripts(file)?,
             Self::TextDiff3 => families::text::diff3(file)?,
             Self::TextMerge => families::text::merges(file)?,
+            Self::IdentityTable => families::identity::table(file)?,
+            Self::Admit => families::admit::admissions(file)?,
         };
 
         Ok(Run::new(answers))

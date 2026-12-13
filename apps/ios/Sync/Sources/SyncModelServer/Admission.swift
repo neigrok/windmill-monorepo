@@ -620,14 +620,14 @@ struct AdmissionRun {
       }, ruleProducts: Set(registry.products.map(\.name)))
   }
 
-  // Every create or update, a command's or an appended one's included, whose parent is not alive among the joined
-  // records is `parent-dead`. The reference is read as the join wrote it, before G1 drops a dead record's fields.
+  // Every create or update, a command's or an appended one's included, whose parent reference is absent or not alive
+  // among the joined records is `parent-dead`. The reference is read as the join wrote it, before G1 drops a dead record's fields.
   mutating func checkParents() throws(Refusal) {
     for place in order {
       guard let record = touched[place], !record.ops.isDisjoint(with: [.create, .update]),
-            let parent = registry.type(place.key.type)?.fields.first(where: \.parent), let target = parent.ref,
-            case .string(let id)? = record.joinedFields[parent.name]?.value
+            let parent = registry.type(place.key.type)?.fields.first(where: \.parent), let target = parent.ref
       else { continue }
+      guard case .string(let id)? = record.joinedFields[parent.name]?.value else { throw Refusal(.parentDead) }
       guard let parentScope = registry.scope(ofType: target, from: place.scope.ref)
         .flatMap({ ScopeKey($0, account: state.scopes[scope]!.owner) }) else { throw Refusal(.parentDead) }
       let parentPlace = Place(scope: parentScope, key: RecordKey(target, RecordID(id)))

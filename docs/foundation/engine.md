@@ -1239,7 +1239,7 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     - Appendix A rules may refuse with their codes, or append server deltas, which pass steps 5, 6
       and 9. `check` runs once: the deltas it appends are not checked again.
     - Then every create or update of the intent, a command's or an appended one's included, whose
-      `parent` reference is not alive among the joined records → `parent-dead`. A parent created in
+      `parent` reference is absent or not alive among the joined records → `parent-dead`. A parent created in
       the same intent counts as alive. The reference is read from the join, before G1 (§6.10)
       drops a dead record's fields.
 11. **Serial.** A new alive record without a serial value gets 1 plus the maximum over alive records

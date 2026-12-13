@@ -1,0 +1,626 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::mem;
+use std::sync::Arc;
+
+use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldKind;
+use sync_core::declarations::types::DeadRows;
+use sync_core::delta::{TextBase, TextWrite};
+use sync_core::digest::RowHash;
+use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey};
+use sync_core::json::Json;
+use sync_core::record::Record;
+use sync_core::row::Row;
+use sync_core::seq::{Seq, Serial};
+use sync_core::stamp::ServerStamp;
+
+use crate::admission::identity::Identified;
+use crate::admission::result;
+use crate::admission::shape::Intent;
+use crate::errors::StoreFault;
+use crate::ports::product::{
+    Change, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView, Origin,
+    ServerDelta,
+};
+use crate::ports::store::{
+    Epoch, HeldScope, Revision, RevisionKey, RowAddress, ScopeHead, Stored, StoredRow, TextField,
+};
+
+// One admission's working set: the intent, what its locks loaded and what its stages decided.
+#[derive(Debug)]
+pub struct Working {
+    intent: Intent,
+    server_now: EpochMs,
+    heads: BTreeMap<ScopeKey, ScopeHead>,
+    created: BTreeSet<ScopeKey>,
+    rows: BTreeMap<RowAddress, HeldRow>,
+    holders: BTreeSet<RowAddress>,
+    elsewhere: BTreeSet<RecordKey>,
+    trees: BTreeMap<ScopeKey, ScopeHead>,
+    revisions: BTreeMap<RevisionKey, Revision>,
+    identified: BTreeMap<RecordKey, Identified>,
+    command: Option<CommandOutcome>,
+    appended: Vec<Appended>,
+    records: Records,
+    intent_joined: bool,
+    write_stamp: Option<ServerStamp>,
+}
+
+impl Working {
+    pub fn new(intent: Intent, server_now: EpochMs) -> Self {
+        Self {
+            intent,
+            server_now,
+            heads: BTreeMap::new(),
+            created: BTreeSet::new(),
+            rows: BTreeMap::new(),
+            holders: BTreeSet::new(),
+            elsewhere: BTreeSet::new(),
+            trees: BTreeMap::new(),
+            revisions: BTreeMap::new(),
+            identified: BTreeMap::new(),
+            command: None,
+            appended: Vec::new(),
+            records: Records::new(),
+            intent_joined: false,
+            write_stamp: None,
+        }
+    }
+
+    // The scopes a lock pass held; those it inserted are created by this admission.
+    pub fn with_locked(mut self, held: Vec<HeldScope>) -> Self {
+        for scope in held {
+            if scope.inserted() {
+                self.created.insert(scope.head().key().clone());
+            }
+            let head = scope.into_head();
+            self.heads.insert(head.key().clone(), head);
+        }
+        self
+    }
+
+    // Step 14: a governing create's tree, inserted alive at seq 0 before the rows it receives.
+    pub fn with_created_tree(mut self, tree: ScopeHead) -> Self {
+        self.created.insert(tree.key().clone());
+        self.heads.insert(tree.key().clone(), tree);
+        self
+    }
+
+    pub fn with_rows(mut self, rows: Vec<StoredRow>) -> Result<Self, StoreFault> {
+        for row in rows {
+            let held = HeldRow::new(&row)?;
+            self.rows.insert(row.address().clone(), held);
+        }
+        Ok(self)
+    }
+
+    pub fn with_holders(mut self, holders: Vec<RowAddress>) -> Self {
+        self.holders.extend(holders);
+        self
+    }
+
+    // Global ids the product holds outside every scope (§2.3), each foreign wherever it is fresh.
+    pub fn with_elsewhere(mut self, keys: Vec<RecordKey>) -> Self {
+        self.elsewhere.extend(keys);
+        self
+    }
+
+    pub fn with_trees(mut self, trees: Vec<ScopeHead>) -> Self {
+        let trees = trees.into_iter().map(|tree| (tree.key().clone(), tree));
+        self.trees.extend(trees);
+        self
+    }
+
+    pub fn with_revisions(mut self, revisions: Vec<Revision>) -> Self {
+        let revisions = revisions.into_iter().map(|revision| (revision.key().clone(), revision));
+        self.revisions.extend(revisions);
+        self
+    }
+
+    pub fn with_identified(self, identified: BTreeMap<RecordKey, Identified>) -> Self {
+        Self { identified, ..self }
+    }
+
+    // Step 8's command run: its write map and detail for the result, its deltas for the join.
+    pub fn with_command(self, command: CommandOutcome) -> Self {
+        Self {
+            command: Some(command),
+            ..self
+        }
+    }
+
+    pub fn with_appended(mut self, appended: Vec<Appended>) -> Self {
+        self.appended.extend(appended);
+        self
+    }
+
+    // A join pass's records. The first pass's stamp is the one the write map carries.
+    pub fn with_joined(mut self, records: Records, minted: Option<ServerStamp>) -> Self {
+        if !self.intent_joined {
+            self.write_stamp = minted;
+        }
+        self.records = records;
+        self.intent_joined = true;
+        self.appended.clear();
+        self
+    }
+
+    pub fn with_numbered(mut self, numbered: &[Numbered]) -> Self {
+        let records = self.take_records();
+        self.records = numbered.iter().fold(records, Records::with_serial);
+        self
+    }
+
+    pub fn take_records(&mut self) -> Records {
+        mem::take(&mut self.records)
+    }
+
+    pub fn intent(&self) -> &Intent {
+        &self.intent
+    }
+
+    pub fn server_now(&self) -> EpochMs {
+        self.server_now
+    }
+
+    pub fn head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
+        self.heads.get(scope)
+    }
+
+    pub fn created(&self) -> &BTreeSet<ScopeKey> {
+        &self.created
+    }
+
+    pub fn row(&self, address: &RowAddress) -> Option<&HeldRow> {
+        self.rows.get(address)
+    }
+
+    // Whether a global id is held in another scope, or by the product outside every scope.
+    pub fn is_held_elsewhere(&self, address: &RowAddress) -> bool {
+        let mut same_key = self.holders.iter().filter(|holder| holder.key() == address.key());
+        let other_scope = same_key.any(|holder| holder.scope() != address.scope());
+        other_scope || self.elsewhere.contains(address.key())
+    }
+
+    pub fn tree(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
+        self.trees.get(scope)
+    }
+
+    // The kept revisions of one text field, as the store returned them.
+    pub fn revision(&self, key: &RevisionKey) -> Option<&Revision> {
+        self.revisions.get(key)
+    }
+
+    pub fn identified(&self) -> &BTreeMap<RecordKey, Identified> {
+        &self.identified
+    }
+
+    pub fn command(&self) -> Option<&CommandOutcome> {
+        self.command.as_ref()
+    }
+
+    pub fn appended(&self) -> &[Appended] {
+        &self.appended
+    }
+
+    pub fn records(&self) -> &Records {
+        &self.records
+    }
+
+    // Whether the intent's own deltas have joined: the first pass, which also stamps the write map.
+    pub fn intent_joined(&self) -> bool {
+        self.intent_joined
+    }
+
+    // The deltas the next join pass takes: the intent's own on the first, then every appended one.
+    pub fn pending(&self) -> impl Iterator<Item = Pending<'_>> {
+        let first_pass = !self.intent_joined;
+        let identified = self.intent.deltas().iter().filter(move |delta| {
+            let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
+            first_pass && self.identified.contains_key(&key)
+        });
+        let intent = identified.map(Pending::Intent);
+        intent.chain(self.appended.iter().map(Pending::Effect))
+    }
+
+    // The `{rev}` bases the next join pass's text writes name, read by key before it merges.
+    pub fn pending_revision_bases(&self) -> Vec<RevisionKey> {
+        let pending = self.pending();
+        let bases = pending.flat_map(|pending| pending.revision_bases(self.intent.scope()));
+        let bases: BTreeSet<RevisionKey> = bases.collect();
+        bases.into_iter().collect()
+    }
+
+    // The write map an `ok` carries for a command, its stamps the ones the first pass minted.
+    pub fn write_map(&self) -> Option<Json> {
+        let command = self.command.as_ref()?;
+        Some(result::write_map(
+            command.write(),
+            self.write_stamp.as_ref(),
+        ))
+    }
+
+    // The intent as a product's rule or command reads it.
+    pub fn view<'w>(
+        &'w self,
+        caller: &'w AccountId,
+        origin: &'w Origin,
+        epoch: &'w Epoch,
+    ) -> IntentView<'w> {
+        let intent = &self.intent;
+        IntentView::new(
+            intent.scope(),
+            caller,
+            origin,
+            self.server_now,
+            epoch,
+            intent.deltas(),
+            intent.guards(),
+        )
+    }
+
+    pub fn detail(&self) -> Option<&Json> {
+        self.command.as_ref().and_then(CommandOutcome::detail)
+    }
+
+    // The seq a scope's change takes: one past its head.
+    pub fn next_seq(&self, scope: &ScopeKey) -> Seq {
+        match self.heads.get(scope) {
+            Some(head) => head.seq().next(),
+            None => Seq::FIRST,
+        }
+    }
+
+    // A joined record as step 13 stores it: at its scope's next seq, `rc` kept, `ru` now.
+    pub fn staged_row(&self, record: &JoinedRecord) -> Row {
+        let held = self.rows.get(record.address()).and_then(HeldRow::row);
+        let rc = held.map_or(self.server_now, Row::rc);
+        let seq = self.next_seq(record.address().scope());
+        let id = record.address().key().id().clone();
+        Row::new(id, record.after().clone(), seq, rc, self.server_now)
+    }
+
+    // A joined record as step 13 stores it: its row, or under `deadRows: spent` the thin form it died in.
+    pub fn stored_row(&self, record: &JoinedRecord, after: &Row) -> StoredRow {
+        let type_decl = after.type_decl();
+        let spent = !after.record().is_alive()
+            && !type_decl.revivable()
+            && type_decl.dead_rows() == Some(DeadRows::Spent);
+        let scope = record.address().scope().clone();
+        if !spent {
+            return StoredRow::new(scope, after);
+        }
+
+        let thin = after.page_form().canonical().clone();
+        let id = record.address().key().id().clone();
+        StoredRow::spent(scope, Arc::clone(type_decl), id, after.seq(), thin)
+    }
+
+    // Every record joined so far, as step 10's check reads them.
+    pub fn staged_changes(&self) -> Vec<Change> {
+        let staged = self.records.in_order().map(|record| {
+            let before = self.rows.get(record.address()).and_then(HeldRow::row).cloned();
+            let scope = record.address().scope().clone();
+            Change::new(scope, before, self.staged_row(record))
+        });
+        staged.collect()
+    }
+}
+
+// A row as step 5 locked it: the record as stored, and the share its page form adds to the digest.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HeldRow {
+    stored: Stored,
+    hash: Option<RowHash>,
+}
+
+impl HeldRow {
+    pub fn new(row: &StoredRow) -> Result<Self, StoreFault> {
+        Ok(Self {
+            stored: row.stored()?,
+            hash: row.hash(),
+        })
+    }
+
+    pub fn stored(&self) -> &Stored {
+        &self.stored
+    }
+
+    pub fn hash(&self) -> Option<RowHash> {
+        self.hash
+    }
+
+    // The record in its place, or the thin record a spent id died in.
+    pub fn record(&self) -> &Record {
+        match &self.stored {
+            Stored::Row(row) => row.record(),
+            Stored::Spent(spent) => spent.record(),
+        }
+    }
+
+    pub fn row(&self) -> Option<&Row> {
+        match &self.stored {
+            Stored::Row(row) => Some(row),
+            Stored::Spent(_) => None,
+        }
+    }
+
+    pub fn id_state(&self) -> IdState {
+        IdState::new(&self.stored)
+    }
+}
+
+// A delta a command or a rule appended, as identity admitted it into its scope.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Appended {
+    scope: ScopeKey,
+    identified: Identified,
+    effect: Effect,
+}
+
+impl Appended {
+    pub fn new(scope: ScopeKey, identified: Identified, effect: Effect) -> Self {
+        Self {
+            scope,
+            identified,
+            effect,
+        }
+    }
+
+    pub fn scope(&self) -> &ScopeKey {
+        &self.scope
+    }
+
+    pub fn identified(&self) -> Identified {
+        self.identified
+    }
+
+    pub fn effect(&self) -> &Effect {
+        &self.effect
+    }
+
+    pub fn address(&self) -> RowAddress {
+        let delta = self.effect.delta();
+        let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
+        RowAddress::new(self.scope.clone(), key)
+    }
+}
+
+// Who appended a delta: the command, which may replace a text head, or a rule.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Command(CommandDelta),
+    Check(ServerDelta),
+}
+
+impl Effect {
+    // A command's deltas by scope, as step 8 appends them.
+    pub fn commanded(effects: &Effects<CommandDelta>) -> BTreeMap<ScopeKey, Vec<Self>> {
+        let commanded = effects.deltas().iter().map(|(scope, deltas)| {
+            let deltas = deltas.iter().cloned().map(Self::Command).collect();
+            (scope.clone(), deltas)
+        });
+        commanded.collect()
+    }
+
+    // The rules' deltas by scope, as step 10 appends them.
+    pub fn checked(effects: &Effects<ServerDelta>) -> BTreeMap<ScopeKey, Vec<Self>> {
+        let checked = effects.deltas().iter().map(|(scope, deltas)| {
+            let deltas = deltas.iter().cloned().map(Self::Check).collect();
+            (scope.clone(), deltas)
+        });
+        checked.collect()
+    }
+
+    pub fn delta(&self) -> &ServerDelta {
+        match self {
+            Self::Command(command) => command.delta(),
+            Self::Check(delta) => delta,
+        }
+    }
+}
+
+// One delta of a join pass: the intent's own, or one a command or a rule appended.
+#[derive(Clone, Copy, Debug)]
+pub enum Pending<'w> {
+    Intent(&'w IntentDelta),
+    Effect(&'w Appended),
+}
+
+impl<'w> Pending<'w> {
+    // The row it writes: an intent delta's in the intent's scope, an effect's in the scope it named.
+    pub fn address(&self, intent_scope: &ScopeKey) -> RowAddress {
+        match self {
+            Self::Intent(delta) => {
+                let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
+                RowAddress::new(intent_scope.clone(), key)
+            }
+            Self::Effect(appended) => appended.address(),
+        }
+    }
+
+    // The server's delta it carries: a server intent's own or any effect, never a replica's.
+    pub fn server_delta(&self) -> Option<&'w ServerDelta> {
+        match self {
+            Self::Intent(IntentDelta::Server(delta)) => Some(delta),
+            Self::Intent(IntentDelta::Replica { .. }) => None,
+            Self::Effect(appended) => Some(appended.effect().delta()),
+        }
+    }
+
+    // The kept revisions its text writes name as `{rev}` bases, which the merge reads.
+    pub fn revision_bases(&self, intent_scope: &ScopeKey) -> Vec<RevisionKey> {
+        let address = self.address(intent_scope);
+        let base = |field: FieldId, write: &TextWrite| match write.base() {
+            TextBase::Rev(rev) => Some(RevisionKey::new(
+                TextField::new(address.clone(), field),
+                *rev,
+            )),
+            TextBase::Text(_) => None,
+        };
+
+        match self {
+            Self::Intent(IntentDelta::Replica { delta, .. }) => {
+                delta.texts().filter_map(|(field, write)| base(field.id(), write)).collect()
+            }
+            Self::Intent(IntentDelta::Server(delta)) => {
+                delta.texts().iter().filter_map(|(field, write)| base(*field, write)).collect()
+            }
+            Self::Effect(appended) => {
+                let texts = appended.effect().delta().texts();
+                texts.iter().filter_map(|(field, write)| base(*field, write)).collect()
+            }
+        }
+    }
+}
+
+// The records an admission joined, in the order it first joined each.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Records {
+    joined: BTreeMap<RowAddress, JoinedRecord>,
+    order: Vec<RowAddress>,
+}
+
+impl Records {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn get(&self, address: &RowAddress) -> Option<&JoinedRecord> {
+        self.joined.get(address)
+    }
+
+    pub fn with_record(mut self, record: JoinedRecord) -> Self {
+        let address = record.address().clone();
+        if !self.joined.contains_key(&address) {
+            self.order.push(address.clone());
+        }
+        self.joined.insert(address, record);
+        self
+    }
+
+    pub fn with_serial(mut self, numbered: &Numbered) -> Self {
+        let Some(record) = self.joined.remove(numbered.address()) else {
+            unreachable!("step 11 numbers only records the admission joined");
+        };
+
+        let type_decl = Arc::clone(record.after().type_decl());
+        let field = type_decl.field_by_id(numbered.field());
+        let after = record.after().clone();
+        let after = field.and_then(|field| after.with_serial(field, numbered.serial()).ok());
+        let Some(after) = after else {
+            unreachable!("step 11 numbers only the serial fields of the record's own type");
+        };
+
+        self.joined.insert(numbered.address().clone(), record.with_after(after));
+        self
+    }
+
+    // Each record in the order the admission first joined it.
+    pub fn in_order(&self) -> impl Iterator<Item = &JoinedRecord> {
+        self.order.iter().filter_map(|address| self.joined.get(address))
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.joined.is_empty()
+    }
+}
+
+// A record after every join of this admission so far, and what apply owes it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinedRecord {
+    address: RowAddress,
+    after: Record,
+    is_new: bool,
+    changed: bool,
+    archived: Vec<Revision>,
+}
+
+impl JoinedRecord {
+    // A record step 11 numbers: new to its scope, alive, and of a type that bears a serial field.
+    pub fn is_numbered(&self) -> bool {
+        let fields = self.after.type_decl().fields();
+        let bears_serial = fields.iter().any(|field| match field.kind() {
+            FieldKind::Serial(_) => true,
+            FieldKind::Lww
+            | FieldKind::Ranked(_)
+            | FieldKind::Fww
+            | FieldKind::Const
+            | FieldKind::Time
+            | FieldKind::Text => false,
+        });
+        self.is_new && self.after.is_alive() && bears_serial
+    }
+
+    pub fn new(address: RowAddress, after: Record, is_new: bool, changed: bool) -> Self {
+        Self {
+            address,
+            after,
+            is_new,
+            changed,
+            archived: Vec::new(),
+        }
+    }
+
+    pub fn with_after(self, after: Record) -> Self {
+        Self { after, ..self }
+    }
+
+    // The superseded text heads this record's joins pushed out, for the revision table.
+    pub fn with_archived(mut self, archived: Vec<Revision>) -> Self {
+        self.archived.extend(archived);
+        self
+    }
+
+    pub fn address(&self) -> &RowAddress {
+        &self.address
+    }
+
+    pub fn after(&self) -> &Record {
+        &self.after
+    }
+
+    // Whether the id was none or foreign before this admission, so a serial numbers it.
+    pub fn is_new(&self) -> bool {
+        self.is_new
+    }
+
+    // Whether the joined record differs from the stored one, so apply writes it.
+    pub fn changed(&self) -> bool {
+        self.changed
+    }
+
+    pub fn archived(&self) -> &[Revision] {
+        &self.archived
+    }
+}
+
+// Step 11's number for one serial field of one new record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Numbered {
+    address: RowAddress,
+    field: FieldId,
+    serial: Serial,
+}
+
+impl Numbered {
+    pub fn new(address: RowAddress, field: FieldId, serial: Serial) -> Self {
+        Self {
+            address,
+            field,
+            serial,
+        }
+    }
+
+    pub fn address(&self) -> &RowAddress {
+        &self.address
+    }
+
+    pub fn field(&self) -> FieldId {
+        self.field
+    }
+
+    pub fn serial(&self) -> Serial {
+        self.serial
+    }
+}

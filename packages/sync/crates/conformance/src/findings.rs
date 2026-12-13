@@ -1,3 +1,4 @@
+use crate::ledger::Node;
 use crate::names::{CorpusPath, EntryName};
 use crate::roles::Role;
 
@@ -38,5 +39,10 @@ pub enum Finding {
         entry: EntryName,
         expected: String,
         answered: String,
+    },
+    PendingPasses {
+        path: CorpusPath,
+        entry: EntryName,
+        node: Node,
     },
 }
