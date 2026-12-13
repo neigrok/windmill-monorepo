@@ -1,7 +1,9 @@
 #![cfg(test)]
 
 mod decode;
+mod derive;
 mod encode;
+mod link_urls;
 
 use std::fs;
 use std::path::Path;

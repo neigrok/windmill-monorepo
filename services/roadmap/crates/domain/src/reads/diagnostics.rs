@@ -90,20 +90,15 @@ impl<'a> Smell<'a> {
     }
 }
 
-pub struct Diagnostics<'a> {
+pub struct GraphFaults<'a> {
     cycles: Listed<Counted<'a>>,
     absent_cycles: Listed<Counted<'a>>,
     missing_edges: Listed<&'a Edge>,
     self_edges: Listed<&'a Edge>,
-    smells: Vec<Smell<'a>>,
-    legend_empty: bool,
 }
 
-impl<'a> Diagnostics<'a> {
-    pub const LONG_LABEL_BYTES: usize = 256;
-    pub const HIGH_IN_DEGREE: usize = 4;
-
-    pub fn new(graph: &FollowGraph<'a>) -> Diagnostics<'a> {
+impl<'a> GraphFaults<'a> {
+    pub fn new(graph: &FollowGraph<'a>) -> GraphFaults<'a> {
         let roadmap = graph.roadmap();
 
         let mut cycles = Vec::new();
@@ -135,6 +130,43 @@ impl<'a> Diagnostics<'a> {
         let self_edges: Vec<&'a Edge> =
             graph.live_edges().iter().copied().filter(|edge| edge.from() == edge.to()).collect();
 
+        GraphFaults {
+            cycles: Listed::new(counted_cycles),
+            absent_cycles: Listed::new(counted_absent_cycles),
+            missing_edges: Listed::new(missing_edges),
+            self_edges: Listed::new(self_edges),
+        }
+    }
+
+    pub fn cycles(&self) -> &Listed<Counted<'a>> {
+        &self.cycles
+    }
+
+    pub fn absent_cycles(&self) -> &Listed<Counted<'a>> {
+        &self.absent_cycles
+    }
+
+    pub fn missing_edges(&self) -> &Listed<&'a Edge> {
+        &self.missing_edges
+    }
+
+    pub fn self_edges(&self) -> &Listed<&'a Edge> {
+        &self.self_edges
+    }
+}
+
+pub struct Diagnostics<'a> {
+    faults: GraphFaults<'a>,
+    smells: Vec<Smell<'a>>,
+    legend_empty: bool,
+}
+
+impl<'a> Diagnostics<'a> {
+    pub const LONG_LABEL_BYTES: usize = 256;
+    pub const HIGH_IN_DEGREE: usize = 4;
+
+    pub fn new(graph: &FollowGraph<'a>) -> Diagnostics<'a> {
+        let roadmap = graph.roadmap();
         let legend = Legend::new(roadmap);
         let legend_empty = legend.kinds().is_empty() && !graph.steps().is_empty();
 
@@ -176,29 +208,14 @@ impl<'a> Diagnostics<'a> {
             .collect();
 
         Diagnostics {
-            cycles: Listed::new(counted_cycles),
-            absent_cycles: Listed::new(counted_absent_cycles),
-            missing_edges: Listed::new(missing_edges),
-            self_edges: Listed::new(self_edges),
+            faults: GraphFaults::new(graph),
             smells,
             legend_empty,
         }
     }
 
-    pub fn cycles(&self) -> &Listed<Counted<'a>> {
-        &self.cycles
-    }
-
-    pub fn absent_cycles(&self) -> &Listed<Counted<'a>> {
-        &self.absent_cycles
-    }
-
-    pub fn missing_edges(&self) -> &Listed<&'a Edge> {
-        &self.missing_edges
-    }
-
-    pub fn self_edges(&self) -> &Listed<&'a Edge> {
-        &self.self_edges
+    pub fn faults(&self) -> &GraphFaults<'a> {
+        &self.faults
     }
 
     pub fn smells(&self) -> &[Smell<'a>] {
@@ -211,16 +228,16 @@ impl<'a> Diagnostics<'a> {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TreeLoop<'a> {
-    step: &'a StepId,
+pub struct TreeLoop {
+    step: StepId,
     path: Vec<TreeId>,
     path_omitted: usize,
 }
 
-impl<'a> TreeLoop<'a> {
+impl TreeLoop {
     pub const PATH_SHOWN: usize = 8;
 
-    pub fn new(step: &'a StepId, mut path: Vec<TreeId>) -> TreeLoop<'a> {
+    pub fn new(step: StepId, mut path: Vec<TreeId>) -> TreeLoop {
         let path_omitted = path.len().saturating_sub(Self::PATH_SHOWN);
         path.truncate(Self::PATH_SHOWN);
 
@@ -231,8 +248,8 @@ impl<'a> TreeLoop<'a> {
         }
     }
 
-    pub fn step(&self) -> &'a StepId {
-        self.step
+    pub fn step(&self) -> &StepId {
+        &self.step
     }
 
     pub fn path(&self) -> &[TreeId] {
@@ -245,7 +262,7 @@ impl<'a> TreeLoop<'a> {
 }
 
 pub struct PointerDiagnostics<'a> {
-    tree_loops: Listed<TreeLoop<'a>>,
+    tree_loops: Listed<TreeLoop>,
     dangling: Listed<&'a Opening>,
     stale_branches: Listed<&'a StaleBranch>,
 }
@@ -273,7 +290,7 @@ impl<'a> PointerDiagnostics<'a> {
                 path.push(nearer);
                 next = ways.get(&nearer).copied().and_then(WayBack::next);
             }
-            tree_loops.push(TreeLoop::new(opening.step(), path));
+            tree_loops.push(TreeLoop::new(opening.step().clone(), path));
         }
 
         let mut stale_branches: Vec<&'a StaleBranch> =
@@ -287,7 +304,7 @@ impl<'a> PointerDiagnostics<'a> {
         }
     }
 
-    pub fn tree_loops(&self) -> &Listed<TreeLoop<'a>> {
+    pub fn tree_loops(&self) -> &Listed<TreeLoop> {
         &self.tree_loops
     }
 
@@ -305,7 +322,7 @@ mod tests {
     use crate::ids::{AccountId, FracKey};
     use crate::records::{Meta, Pointer, Tree};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -313,12 +330,18 @@ mod tests {
         let steps = opens
             .iter()
             .map(|&(step, _)| {
-                Step::new(StepId::new(step).unwrap(), Stamp::UNSET, FracKey::new(step))
+                Step::new(
+                    StepId::new(step).unwrap(),
+                    RecordStamp::Unstamped,
+                    FracKey::new(step),
+                )
             })
             .collect();
         let pointers = opens
             .iter()
-            .map(|&(step, opened)| Pointer::new(StepId::new(step).unwrap(), opened, Stamp::UNSET))
+            .map(|&(step, opened)| {
+                Pointer::new(StepId::new(step).unwrap(), opened, RecordStamp::Unstamped)
+            })
             .collect();
         let meta = Meta::new(title.to_owned());
 

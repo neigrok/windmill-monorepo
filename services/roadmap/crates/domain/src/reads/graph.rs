@@ -374,7 +374,7 @@ mod tests {
     use crate::ids::{FracKey, StepId, TreeId};
     use crate::records::{Edge, Mark, MarkStatus, Step};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -411,14 +411,20 @@ mod tests {
                 .enumerate()
                 .map(|(index, &(present, _))| {
                     let ord = FracKey::new(&format!("{index:03}"));
-                    Step::new(ids[index].clone(), Stamp::UNSET, ord).with_present(present)
+                    Step::new(ids[index].clone(), RecordStamp::Unstamped, ord).with_present(present)
                 })
                 .collect();
             let marks: Vec<Mark> = steps
                 .iter()
                 .enumerate()
                 .filter(|(_, (_, marked))| *marked)
-                .map(|(index, _)| Mark::new(ids[index].clone(), MarkStatus::Complete, Stamp::UNSET))
+                .map(|(index, _)| {
+                    Mark::new(
+                        ids[index].clone(),
+                        MarkStatus::Complete,
+                        RecordStamp::Unstamped,
+                    )
+                })
                 .collect();
             let edges: Vec<Edge> = live_links
                 .iter()

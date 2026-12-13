@@ -104,9 +104,9 @@ mod tests {
     use proptest::test_runner::TestRunner;
 
     use crate::ids::{FracKey, StepId};
-    use crate::intent::{RoadmapWrite, WrittenLife};
+    use crate::intent::{RoadmapWrites, StepRegister, Write};
     use crate::rules::writes::revive;
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -114,8 +114,12 @@ mod tests {
         let steps = steps
             .iter()
             .map(|&(id, present)| {
-                Step::new(StepId::new(id).unwrap(), Stamp::UNSET, FracKey::new(id))
-                    .with_present(present)
+                Step::new(
+                    StepId::new(id).unwrap(),
+                    RecordStamp::Unstamped,
+                    FracKey::new(id),
+                )
+                .with_present(present)
             })
             .collect();
         Roadmap::new(tree, Some(meta), steps, vec![], vec![], vec![], vec![]).unwrap()
@@ -307,10 +311,12 @@ mod tests {
         let stored = roadmaps();
         let joined = roadmaps();
 
-        let renamed = [RoadmapWrite::Step {
-            step: big_task.clone(),
-            life: Some(WrittenLife::Alive),
-        }];
+        let mut renamed = RoadmapWrites::default();
+        renamed.add_step(Write::new(
+            Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
+                .with_label("Big".to_owned()),
+            &[StepRegister::Life, StepRegister::Label],
+        ));
         let revived = revive(&joined[0], &renamed);
         let after: Vec<Roadmap> =
             joined.into_iter().map(|roadmap| roadmap.with_changes(&revived)).collect();

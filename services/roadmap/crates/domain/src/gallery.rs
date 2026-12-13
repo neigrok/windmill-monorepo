@@ -374,7 +374,7 @@ mod tests {
     use crate::ids::{FracKey, StepId};
     use crate::records::{Branch, Edge, MarkStatus, Parent, Step};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -383,7 +383,12 @@ mod tests {
     }
 
     fn step(id: &str, hue: Hue) -> Step {
-        Step::new(StepId::new(id).unwrap(), Stamp::UNSET, FracKey::new(id)).with_color(hue)
+        Step::new(
+            StepId::new(id).unwrap(),
+            RecordStamp::Unstamped,
+            FracKey::new(id),
+        )
+        .with_color(hue)
     }
 
     fn listing(tree: u64, owner: &str, ranking: Ranking, source: Option<u64>) -> Listing {
@@ -410,7 +415,7 @@ mod tests {
             Mark::new(
                 StepId::new(step).unwrap(),
                 status,
-                Stamp::new(at, 0, "r_aaaaaaaaaaaa"),
+                RecordStamp::Minted(Stamp::new(at, 0, "r_aaaaaaaaaaaa")),
             )
             .with_recorded_at(EpochMillis::new(at))
         };
@@ -421,7 +426,7 @@ mod tests {
             .with_forked_from(source);
         let steps = vec![
             step("Alpha", Hue::Sky),
-            step("Bravo", Hue::Sky).with_branch(Branch::new(subtree, Stamp::UNSET)),
+            step("Bravo", Hue::Sky).with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
             step("Charlie", Hue::Olive),
             step("Delta", Hue::Gold).with_present(false),
         ];

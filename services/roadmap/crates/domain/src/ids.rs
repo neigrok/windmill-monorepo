@@ -198,6 +198,36 @@ pub struct StepId(Box<str>);
 
 impl StepId {
     pub const MAX_CHARS: usize = 128;
+    pub const FALLBACK: &str = "step";
+    pub const SLUG_MAX_CHARS: usize = 40;
+
+    pub fn derived(label: &str, ordinal: usize) -> StepId {
+        let mut slug = String::new();
+        for byte in label.bytes() {
+            if slug.len() == StepId::SLUG_MAX_CHARS {
+                break;
+            }
+
+            let after_separator = slug.is_empty() || slug.ends_with('-');
+            match (byte.is_ascii_alphanumeric(), after_separator) {
+                (true, _) => slug.push(char::from(byte.to_ascii_lowercase())),
+                (false, false) => slug.push('-'),
+                (false, true) => {}
+            }
+        }
+
+        let slug = slug.trim_end_matches('-');
+        let base = if slug.is_empty() {
+            StepId::FALLBACK
+        } else {
+            slug
+        };
+        if ordinal < 2 {
+            return StepId(base.into());
+        }
+
+        StepId(format!("{base}-{ordinal}").into())
+    }
 
     pub fn new(value: &str) -> Result<StepId, IdError> {
         let chars = value.chars().count();
@@ -243,8 +273,77 @@ impl KindId {
 pub struct FracKey(Box<str>);
 
 impl FracKey {
+    pub const FIRST: &str = "a0";
+    const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+    const SMALLEST_INTEGER: &str = "A00000000000000000000000000";
+
     pub fn new(value: &str) -> FracKey {
         FracKey(value.into())
+    }
+
+    pub fn after(last: Option<&FracKey>) -> FracKey {
+        let Some(last) = last else {
+            return FracKey::new(FracKey::FIRST);
+        };
+        let Some(integer) = last.integer() else {
+            return FracKey::new(FracKey::FIRST);
+        };
+        let fraction = &last.as_str().as_bytes()[integer.len()..];
+        let Some((&head, digits)) = integer.as_bytes().split_first() else {
+            return FracKey::new(FracKey::FIRST);
+        };
+
+        if let Some(position) = digits.iter().rposition(|&digit| digit != b'z') {
+            let raised = FracKey::DIGITS.iter().position(|&known| known == digits[position]);
+            let mut next_digits = digits.to_vec();
+            next_digits[position] = FracKey::DIGITS[raised.unwrap_or(0) + 1];
+            next_digits[position + 1..].fill(b'0');
+            let next_key = [&[head], next_digits.as_slice()].concat();
+            return FracKey(next_key.into_iter().map(char::from).collect());
+        }
+
+        let zeros = vec![b'0'; digits.len()];
+        let next_key = match head {
+            b'Z' => return FracKey::new(FracKey::FIRST),
+            b'z' => {
+                let top_digits = fraction.iter().take_while(|&&digit| digit == b'z').count();
+                let below = fraction
+                    .get(top_digits)
+                    .and_then(|&digit| FracKey::DIGITS.iter().position(|&known| known == digit));
+                let middle = (below.unwrap_or(0) + FracKey::DIGITS.len()).div_ceil(2);
+                [
+                    integer.as_bytes(),
+                    &fraction[..top_digits],
+                    &[FracKey::DIGITS[middle]],
+                ]
+                .concat()
+            }
+            b'a'..=b'y' => [&[head + 1], zeros.as_slice(), b"0"].concat(),
+            b'A'..=b'Y' => [&[head + 1], &zeros[1..]].concat(),
+            _ => unreachable!("an order key's integer starts with a letter"),
+        };
+
+        FracKey(next_key.into_iter().map(char::from).collect())
+    }
+
+    pub fn integer(&self) -> Option<&str> {
+        let base62 = self.0.bytes().all(|byte| FracKey::DIGITS.contains(&byte));
+        if !base62 || &*self.0 == FracKey::SMALLEST_INTEGER {
+            return None;
+        }
+
+        let head = *self.0.as_bytes().first()?;
+        let integer_length = match head {
+            b'a'..=b'z' => usize::from(head - b'a') + 2,
+            b'A'..=b'Z' => usize::from(b'Z' - head) + 2,
+            _ => return None,
+        };
+        let (integer, fraction) = self.0.split_at_checked(integer_length)?;
+        if fraction.ends_with('0') {
+            return None;
+        }
+
+        Some(integer)
     }
 
     pub fn as_str(&self) -> &str {
@@ -360,5 +459,41 @@ mod tests {
             ]
         );
         assert_eq!(id_texts, texts);
+    }
+
+    #[test]
+    fn the_key_after_the_last_counts_up_and_no_valid_last_starts_at_the_first() {
+        let after = |last: Option<&str>| {
+            FracKey::after(last.map(FracKey::new).as_ref()).as_str().to_owned()
+        };
+        let top_integer = format!("z{}", "z".repeat(26));
+
+        let keys = [
+            None,
+            Some("a0"),
+            Some("az"),
+            Some("b00"),
+            Some("Zz"),
+            Some("a10"),
+            Some("a"),
+        ]
+        .map(after);
+        let past_the_top = after(Some(&top_integer));
+
+        assert_eq!(keys, ["a0", "a1", "b00", "b01", "a0", "a0", "a0"]);
+        assert_eq!(past_the_top, format!("{top_integer}V"));
+    }
+
+    #[test]
+    fn a_derived_step_id_joins_the_label_s_alphanumeric_runs_and_counts_its_ordinal() {
+        let derived = [
+            ("Big task!", 1),
+            ("Big task!", 3),
+            ("  --Small__task--", 1),
+            ("日本語", 2),
+        ]
+        .map(|(label, ordinal)| StepId::derived(label, ordinal).as_str().to_owned());
+
+        assert_eq!(derived, ["big-task", "big-task-3", "small-task", "step-2"]);
     }
 }

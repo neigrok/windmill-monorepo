@@ -269,10 +269,10 @@ pub fn diagnostics(diagnostics: &Diagnostics<'_>) -> Value {
     }
 
     json!({
-        "cycles": listed(diagnostics.cycles(), counted),
-        "absentCycles": listed(diagnostics.absent_cycles(), counted),
-        "missingEdges": listed(diagnostics.missing_edges(), edge),
-        "selfEdges": listed(diagnostics.self_edges(), edge),
+        "cycles": listed(diagnostics.faults().cycles(), counted),
+        "absentCycles": listed(diagnostics.faults().absent_cycles(), counted),
+        "missingEdges": listed(diagnostics.faults().missing_edges(), edge),
+        "selfEdges": listed(diagnostics.faults().self_edges(), edge),
         "smells": smells,
         "legendEmpty": diagnostics.legend_empty(),
         "unclaimedHues": unclaimed_hues,

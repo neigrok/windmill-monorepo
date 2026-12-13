@@ -83,7 +83,7 @@ mod tests {
     use crate::coach::{CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageState};
     use crate::ids::{FracKey, MessageId, ProposalId, StepId, ThreadId, WriteFateId};
     use crate::records::{Branch, Meta, Pointer, Step};
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -108,8 +108,8 @@ mod tests {
         };
 
         let roadmaps = || -> Vec<Roadmap> {
-            let owning = Step::new(step("Big task"), Stamp::UNSET, FracKey::new("a0"))
-                .with_branch(Branch::new(subtree, Stamp::UNSET));
+            let owning = Step::new(step("Big task"), RecordStamp::Unstamped, FracKey::new("a0"))
+                .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
             let holder = Roadmap::new(
                 root,
                 Some(Meta::new("Original".to_owned())),
@@ -120,15 +120,19 @@ mod tests {
                 vec![],
             )
             .unwrap();
-            let opener = Step::new(step("Opener"), Stamp::UNSET, FracKey::new("a0"));
-            let owner = Step::new(step("Owner"), Stamp::UNSET, FracKey::new("a1"))
-                .with_branch(Branch::new(other_subtree, Stamp::UNSET));
-            let gone = Step::new(step("Gone opener"), Stamp::UNSET, FracKey::new("a2"))
-                .with_present(false);
+            let opener = Step::new(step("Opener"), RecordStamp::Unstamped, FracKey::new("a0"));
+            let owner = Step::new(step("Owner"), RecordStamp::Unstamped, FracKey::new("a1"))
+                .with_branch(Some(Branch::new(other_subtree, RecordStamp::Unstamped)));
+            let gone = Step::new(
+                step("Gone opener"),
+                RecordStamp::Unstamped,
+                FracKey::new("a2"),
+            )
+            .with_present(false);
             let pointers = vec![
-                Pointer::new(step("Opener"), subtree, Stamp::UNSET),
-                Pointer::new(step("Owner"), root, Stamp::UNSET),
-                Pointer::new(step("Gone opener"), root, Stamp::UNSET),
+                Pointer::new(step("Opener"), subtree, RecordStamp::Unstamped),
+                Pointer::new(step("Owner"), root, RecordStamp::Unstamped),
+                Pointer::new(step("Gone opener"), root, RecordStamp::Unstamped),
             ];
             let other = Roadmap::new(
                 other_root,
@@ -145,13 +149,17 @@ mod tests {
                 Some(Meta::new("Dead".to_owned())),
                 vec![Step::new(
                     step("Stale opener"),
-                    Stamp::UNSET,
+                    RecordStamp::Unstamped,
                     FracKey::new("a0"),
                 )],
                 vec![],
                 vec![],
                 vec![],
-                vec![Pointer::new(step("Stale opener"), subtree, Stamp::UNSET)],
+                vec![Pointer::new(
+                    step("Stale opener"),
+                    subtree,
+                    RecordStamp::Unstamped,
+                )],
             )
             .unwrap();
             vec![holder, other, stale]
@@ -249,9 +257,13 @@ mod tests {
         ];
         let branches = Branches::new(&trees);
 
-        let step = Step::new(owning.step().clone(), Stamp::UNSET, FracKey::new("a0"))
-            .with_branch(Branch::new(subtree, Stamp::UNSET));
-        let pointer = Pointer::new(owning.step().clone(), subtree, Stamp::UNSET);
+        let step = Step::new(
+            owning.step().clone(),
+            RecordStamp::Unstamped,
+            FracKey::new("a0"),
+        )
+        .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
+        let pointer = Pointer::new(owning.step().clone(), subtree, RecordStamp::Unstamped);
         let meta = Some(Meta::new("Original".to_owned()));
         let roadmaps = vec![
             Roadmap::new(

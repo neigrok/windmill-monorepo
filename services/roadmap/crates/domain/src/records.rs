@@ -1,7 +1,7 @@
 use std::iter;
 
 use crate::ids::{FolderId, FracKey, KindId, StepId, TreeId};
-use crate::time::{EpochMillis, Stamp};
+use crate::time::{EpochMillis, RecordStamp, Stamp};
 
 pub trait Life {
     fn present(&self) -> bool;
@@ -59,6 +59,8 @@ pub enum Hue {
 }
 
 impl Hue {
+    pub const UNNAMED: Hue = Hue::Terracotta;
+
     pub fn palette() -> Vec<Hue> {
         iter::successors(Some(Hue::Terracotta), |hue| hue.successor()).collect()
     }
@@ -92,7 +94,7 @@ pub enum Visibility {
     Public,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MarkStatus {
     Unmarked,
     Complete,
@@ -168,7 +170,7 @@ impl Tree {
 pub struct Meta {
     title: String,
     guide: String,
-    guide_set_at: Stamp,
+    guide_set_at: Option<Stamp>,
     guide_inherited: bool,
     visibility: Visibility,
     reach: Visibility,
@@ -181,7 +183,7 @@ impl Meta {
         Meta {
             title,
             guide: String::new(),
-            guide_set_at: Stamp::UNSET,
+            guide_set_at: None,
             guide_inherited: false,
             visibility: Visibility::Private,
             reach: Visibility::Private,
@@ -192,7 +194,7 @@ impl Meta {
 
     pub fn with_guide_set_at(self, guide_set_at: Stamp) -> Meta {
         Meta {
-            guide_set_at,
+            guide_set_at: Some(guide_set_at),
             ..self
         }
     }
@@ -239,8 +241,8 @@ impl Meta {
         &self.guide
     }
 
-    pub fn guide_set_at(&self) -> &Stamp {
-        &self.guide_set_at
+    pub fn guide_set_at(&self) -> Option<&Stamp> {
+        self.guide_set_at.as_ref()
     }
 
     pub fn guide_inherited(&self) -> bool {
@@ -249,7 +251,7 @@ impl Meta {
 
     pub fn guide_written_since(&self, stored: Option<&Meta>) -> bool {
         let Some(stored) = stored else {
-            return self.guide_set_at.is_set();
+            return self.guide_set_at.is_some();
         };
 
         stored.guide != self.guide || stored.guide_set_at != self.guide_set_at
@@ -275,11 +277,11 @@ impl Meta {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Branch {
     tree: TreeId,
-    set_at: Stamp,
+    set_at: RecordStamp,
 }
 
 impl Branch {
-    pub fn new(tree: TreeId, set_at: Stamp) -> Branch {
+    pub fn new(tree: TreeId, set_at: RecordStamp) -> Branch {
         Branch { tree, set_at }
     }
 
@@ -287,8 +289,49 @@ impl Branch {
         self.tree
     }
 
-    pub fn set_at(&self) -> &Stamp {
+    pub fn set_at(&self) -> &RecordStamp {
         &self.set_at
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Link {
+    url: String,
+    label: String,
+}
+
+impl Link {
+    pub fn new(url: String, label: String) -> Link {
+        Link { url, label }
+    }
+
+    pub fn with_url(self, url: String) -> Link {
+        Link { url, ..self }
+    }
+
+    pub fn with_label(self, label: String) -> Link {
+        Link { label, ..self }
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn label(&self) -> &str {
+        &self.label
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct AuthoredOrder<'a, I: Ord> {
+    ord: &'a FracKey,
+    born: &'a RecordStamp,
+    id: &'a I,
+}
+
+impl<'a, I: Ord> AuthoredOrder<'a, I> {
+    pub fn new(ord: &'a FracKey, born: &'a RecordStamp, id: &'a I) -> AuthoredOrder<'a, I> {
+        AuthoredOrder { ord, born, id }
     }
 }
 
@@ -296,17 +339,19 @@ impl Branch {
 pub struct Step {
     id: StepId,
     present: bool,
-    born: Stamp,
+    born: RecordStamp,
     ord: FracKey,
     label: String,
     icon: String,
-    color: Hue,
+    color: Option<Hue>,
+    status: Option<MarkStatus>,
     description: String,
+    links: Vec<Link>,
     branch: Option<Branch>,
 }
 
 impl Step {
-    pub fn new(id: StepId, born: Stamp, ord: FracKey) -> Step {
+    pub fn new(id: StepId, born: RecordStamp, ord: FracKey) -> Step {
         Step {
             id,
             present: true,
@@ -314,8 +359,10 @@ impl Step {
             ord,
             label: String::new(),
             icon: String::new(),
-            color: Hue::Terracotta,
+            color: None,
+            status: None,
             description: String::new(),
+            links: Vec::new(),
             branch: None,
         }
     }
@@ -333,7 +380,10 @@ impl Step {
     }
 
     pub fn with_color(self, color: Hue) -> Step {
-        Step { color, ..self }
+        Step {
+            color: Some(color),
+            ..self
+        }
     }
 
     pub fn with_description(self, description: String) -> Step {
@@ -343,18 +393,31 @@ impl Step {
         }
     }
 
-    pub fn with_branch(self, branch: Branch) -> Step {
-        Step {
-            branch: Some(branch),
-            ..self
-        }
+    pub fn with_ord(self, ord: FracKey) -> Step {
+        Step { ord, ..self }
+    }
+
+    pub fn with_status(self, status: Option<MarkStatus>) -> Step {
+        Step { status, ..self }
+    }
+
+    pub fn with_links(self, links: Vec<Link>) -> Step {
+        Step { links, ..self }
+    }
+
+    pub fn with_branch(self, branch: Option<Branch>) -> Step {
+        Step { branch, ..self }
     }
 
     pub fn id(&self) -> &StepId {
         &self.id
     }
 
-    pub fn born(&self) -> &Stamp {
+    pub fn authored_order(&self) -> AuthoredOrder<'_, StepId> {
+        AuthoredOrder::new(&self.ord, &self.born, &self.id)
+    }
+
+    pub fn born(&self) -> &RecordStamp {
         &self.born
     }
 
@@ -371,15 +434,51 @@ impl Step {
     }
 
     pub fn color(&self) -> Hue {
-        self.color
+        self.color.unwrap_or(Hue::UNNAMED)
+    }
+
+    pub fn color_written(&self) -> bool {
+        self.color.is_some()
+    }
+
+    pub fn status(&self) -> Option<MarkStatus> {
+        self.status
     }
 
     pub fn description(&self) -> &str {
         &self.description
     }
 
+    pub fn links(&self) -> &[Link] {
+        &self.links
+    }
+
     pub fn branch(&self) -> Option<&Branch> {
         self.branch.as_ref()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EdgeKey {
+    from: StepId,
+    to: StepId,
+}
+
+impl EdgeKey {
+    pub fn new(from: StepId, to: StepId) -> EdgeKey {
+        EdgeKey { from, to }
+    }
+
+    pub fn from(&self) -> &StepId {
+        &self.from
+    }
+
+    pub fn to(&self) -> &StepId {
+        &self.to
+    }
+
+    pub fn edge(&self) -> Edge {
+        Edge::new(self.from.clone(), self.to.clone())
     }
 }
 
@@ -410,13 +509,17 @@ impl Edge {
     pub fn to(&self) -> &StepId {
         &self.to
     }
+
+    pub fn key(&self) -> EdgeKey {
+        EdgeKey::new(self.from.clone(), self.to.clone())
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kind {
     id: KindId,
     present: bool,
-    born: Stamp,
+    born: RecordStamp,
     ord: FracKey,
     hue: Hue,
     label: String,
@@ -424,7 +527,7 @@ pub struct Kind {
 }
 
 impl Kind {
-    pub fn new(id: KindId, born: Stamp, ord: FracKey) -> Kind {
+    pub fn new(id: KindId, born: RecordStamp, ord: FracKey) -> Kind {
         Kind {
             id,
             present: true,
@@ -438,6 +541,10 @@ impl Kind {
 
     pub fn with_present(self, present: bool) -> Kind {
         Kind { present, ..self }
+    }
+
+    pub fn with_ord(self, ord: FracKey) -> Kind {
+        Kind { ord, ..self }
     }
 
     pub fn with_hue(self, hue: Hue) -> Kind {
@@ -459,7 +566,11 @@ impl Kind {
         &self.id
     }
 
-    pub fn born(&self) -> &Stamp {
+    pub fn authored_order(&self) -> AuthoredOrder<'_, KindId> {
+        AuthoredOrder::new(&self.ord, &self.born, &self.id)
+    }
+
+    pub fn born(&self) -> &RecordStamp {
         &self.born
     }
 
@@ -484,19 +595,32 @@ impl Kind {
 pub struct Mark {
     step: StepId,
     status: MarkStatus,
-    stamp: Stamp,
+    out_of_order: bool,
+    stamp: RecordStamp,
     recorded_at: Option<EpochMillis>,
     device_at: Option<EpochMillis>,
 }
 
 impl Mark {
-    pub fn new(step: StepId, status: MarkStatus, stamp: Stamp) -> Mark {
+    pub fn new(step: StepId, status: MarkStatus, stamp: RecordStamp) -> Mark {
         Mark {
             step,
             status,
+            out_of_order: false,
             stamp,
             recorded_at: None,
             device_at: None,
+        }
+    }
+
+    pub fn with_status(self, status: MarkStatus) -> Mark {
+        Mark { status, ..self }
+    }
+
+    pub fn with_out_of_order(self, out_of_order: bool) -> Mark {
+        Mark {
+            out_of_order,
+            ..self
         }
     }
 
@@ -522,11 +646,15 @@ impl Mark {
         self.status
     }
 
+    pub fn out_of_order(&self) -> bool {
+        self.out_of_order
+    }
+
     pub fn is_complete(&self) -> bool {
         self.status == MarkStatus::Complete
     }
 
-    pub fn stamp(&self) -> &Stamp {
+    pub fn stamp(&self) -> &RecordStamp {
         &self.stamp
     }
 
@@ -551,11 +679,11 @@ pub struct Pointer {
     step: StepId,
     present: bool,
     opens: TreeId,
-    set_at: Stamp,
+    set_at: RecordStamp,
 }
 
 impl Pointer {
-    pub fn new(step: StepId, opens: TreeId, set_at: Stamp) -> Pointer {
+    pub fn new(step: StepId, opens: TreeId, set_at: RecordStamp) -> Pointer {
         Pointer {
             step,
             present: true,
@@ -568,6 +696,14 @@ impl Pointer {
         Pointer { present, ..self }
     }
 
+    pub fn with_opens(self, opens: TreeId) -> Pointer {
+        Pointer { opens, ..self }
+    }
+
+    pub fn with_set_at(self, set_at: RecordStamp) -> Pointer {
+        Pointer { set_at, ..self }
+    }
+
     pub fn step(&self) -> &StepId {
         &self.step
     }
@@ -576,7 +712,7 @@ impl Pointer {
         self.opens
     }
 
-    pub fn set_at(&self) -> &Stamp {
+    pub fn set_at(&self) -> &RecordStamp {
         &self.set_at
     }
 }

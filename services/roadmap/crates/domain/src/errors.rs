@@ -8,7 +8,8 @@ use crate::ids::{
     WriteFateId,
 };
 use crate::intent::{MessageRegister, OverlayRecord};
-use crate::records::Parent;
+use crate::plans::planned::Grant;
+use crate::records::{Hue, Kind, Parent};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
@@ -512,3 +513,444 @@ impl fmt::Display for Refusal {
 }
 
 impl Error for Refusal {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextError {
+    Nul,
+    TooLong { chars: usize, max_chars: usize },
+}
+
+impl fmt::Display for TextError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TextError::Nul => write!(formatter, "holds a NUL character"),
+            TextError::TooLong { chars, max_chars } => write!(
+                formatter,
+                "is {chars} characters, {} over the {max_chars} cap",
+                chars - max_chars
+            ),
+        }
+    }
+}
+
+impl Error for TextError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinksError {
+    TooMany { links: usize, max_links: usize },
+    Url { index: usize, error: TextError },
+    Label { index: usize, error: TextError },
+    NotShown { index: usize },
+    Repeated { index: usize, first: usize },
+}
+
+impl fmt::Display for LinksError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LinksError::TooMany { links, max_links } => write!(
+                formatter,
+                "the links would hold {links} links, {} over the {max_links} cap",
+                links - max_links
+            ),
+            LinksError::Url { index, error } => {
+                write!(formatter, "the url of link {index} {error}")
+            }
+            LinksError::Label { index, error } => {
+                write!(formatter, "the label of link {index} {error}")
+            }
+            LinksError::NotShown { index } => write!(
+                formatter,
+                "the url of link {index} starts with none of http:, https: and mailto:"
+            ),
+            LinksError::Repeated { index, first } => {
+                write!(formatter, "link {index} repeats the url of link {first}")
+            }
+        }
+    }
+}
+
+impl Error for LinksError {}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capacity {
+    Steps,
+    Edges,
+    Kinds,
+}
+
+impl Capacity {
+    pub fn noun(self) -> &'static str {
+        match self {
+            Capacity::Steps => "steps",
+            Capacity::Edges => "edges",
+            Capacity::Kinds => "kinds",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowList {
+    Updates,
+    EdgeChanges,
+    Deletions,
+    Nodes,
+    Marks,
+    Tombstones,
+    Branches,
+}
+
+impl RowList {
+    pub fn noun(self) -> &'static str {
+        match self {
+            RowList::Updates => "updates",
+            RowList::EdgeChanges => "edge changes",
+            RowList::Deletions => "steps to delete",
+            RowList::Nodes => "nodes",
+            RowList::Marks => "marks",
+            RowList::Tombstones => "tombstones",
+            RowList::Branches => "branches",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EdgeList {
+    Add,
+    Remove,
+}
+
+impl EdgeList {
+    pub fn name(self) -> &'static str {
+        match self {
+            EdgeList::Add => "add",
+            EdgeList::Remove => "remove",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinksMode {
+    Replace,
+    Add,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Unnamed {
+    row: Option<usize>,
+    step: Option<StepId>,
+}
+
+impl Unnamed {
+    pub fn new(row: Option<usize>, step: Option<StepId>) -> Unnamed {
+        Unnamed { row, step }
+    }
+
+    pub fn row(&self) -> Option<usize> {
+        self.row
+    }
+
+    pub fn step(&self) -> Option<&StepId> {
+        self.step.as_ref()
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PlanError {
+    NoSuchTree {
+        tree: TreeId,
+    },
+    Forbidden {
+        tree: TreeId,
+        owner: AccountId,
+        writer: AccountId,
+    },
+    NotGranted {
+        grant: Grant,
+    },
+    Refused(Refusal),
+    RowCount {
+        list: RowList,
+        rows: usize,
+        max_rows: usize,
+    },
+    RepeatedStep {
+        list: RowList,
+        row: usize,
+        step: StepId,
+        first_row: usize,
+    },
+    RepeatedKind {
+        row: usize,
+        kind: KindId,
+        first_row: usize,
+    },
+    RepeatedEdge {
+        from: StepId,
+        to: StepId,
+        first: EdgeList,
+        again: EdgeList,
+    },
+    RowSetsNothing {
+        row: usize,
+        step: StepId,
+    },
+    NoLinksAdded {
+        row: usize,
+    },
+    OutOfOrderUnmarked {
+        step: StepId,
+    },
+    TombstoneAlsoSent {
+        steps: Vec<StepId>,
+    },
+    TombstonePrerequisite {
+        row: usize,
+        step: StepId,
+    },
+    UnknownSteps {
+        tree: TreeId,
+        steps: Vec<StepId>,
+    },
+    UnknownKind {
+        row: Option<usize>,
+        kind: KindId,
+        legend: Vec<KindId>,
+    },
+    HueMismatch {
+        row: Option<usize>,
+        kind: KindId,
+        hue: Hue,
+        color: Hue,
+    },
+    UnnamedHue {
+        steps: Vec<Unnamed>,
+        legend: Vec<Kind>,
+        legend_of_the_batch: bool,
+    },
+    Links {
+        row: Option<usize>,
+        mode: LinksMode,
+        error: LinksError,
+    },
+    Description {
+        row: usize,
+        error: TextError,
+    },
+    OpensNotYours {
+        row: Option<usize>,
+        opens: TreeId,
+    },
+    OverCapacity {
+        tree: TreeId,
+        capacity: Capacity,
+        after: usize,
+        max: usize,
+    },
+    KindExists {
+        kind: KindId,
+    },
+    NoSuchKind {
+        kind: KindId,
+    },
+    HueTaken {
+        row: Option<usize>,
+        hue: Hue,
+        owner: KindId,
+    },
+    KindInUse {
+        kind: KindId,
+        hue: Hue,
+        steps: usize,
+    },
+    NothingToSet {
+        kind: KindId,
+    },
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PlanError::NoSuchTree { tree } => {
+                write!(formatter, "the caller reads no tree {}", tree.text())
+            }
+            PlanError::Forbidden {
+                tree,
+                owner,
+                writer,
+            } => write!(
+                formatter,
+                "{} belongs to {}, and {} writes only its own trees",
+                tree.text(),
+                owner.as_str(),
+                writer.as_str()
+            ),
+            PlanError::NotGranted { grant } => {
+                write!(formatter, "the connection holds no {} grant", grant.name())
+            }
+            PlanError::Refused(refusal) => write!(formatter, "{refusal}"),
+            PlanError::RowCount {
+                list,
+                rows: 0,
+                max_rows,
+            } => write!(
+                formatter,
+                "the {} hold no row, and hold 1 to {max_rows}",
+                list.noun()
+            ),
+            PlanError::RowCount {
+                list,
+                rows,
+                max_rows,
+            } => write!(
+                formatter,
+                "the {} hold {rows} rows, and hold at most {max_rows}",
+                list.noun()
+            ),
+            PlanError::RepeatedStep {
+                list,
+                row,
+                step,
+                first_row,
+            } => write!(
+                formatter,
+                "row {row} of the {} names the step {:?} that row {first_row} names",
+                list.noun(),
+                step.as_str()
+            ),
+            PlanError::RepeatedKind {
+                row,
+                kind,
+                first_row,
+            } => write!(
+                formatter,
+                "row {row} names the kind {:?} that row {first_row} names",
+                kind.as_str()
+            ),
+            PlanError::RepeatedEdge {
+                from,
+                to,
+                first,
+                again,
+            } if first == again => write!(
+                formatter,
+                "the {} list names the edge {:?} -> {:?} twice",
+                again.name(),
+                from.as_str(),
+                to.as_str()
+            ),
+            PlanError::RepeatedEdge {
+                from,
+                to,
+                first,
+                again,
+            } => write!(
+                formatter,
+                "the {} list names the edge {:?} -> {:?} that the {} list names",
+                again.name(),
+                from.as_str(),
+                to.as_str(),
+                first.name()
+            ),
+            PlanError::RowSetsNothing { row, step } => write!(
+                formatter,
+                "row {row} sets nothing on the step {:?}",
+                step.as_str()
+            ),
+            PlanError::NoLinksAdded { row } => write!(formatter, "row {row} adds no link"),
+            PlanError::OutOfOrderUnmarked { step } => write!(
+                formatter,
+                "the mark on {:?} is out of order but not complete",
+                step.as_str()
+            ),
+            PlanError::TombstoneAlsoSent { steps } => write!(
+                formatter,
+                "the graft both sends and tombstones {:?}",
+                steps.iter().map(StepId::as_str).collect::<Vec<_>>()
+            ),
+            PlanError::TombstonePrerequisite { row, step } => write!(
+                formatter,
+                "node {row} follows {:?}, which the graft tombstones",
+                step.as_str()
+            ),
+            PlanError::UnknownSteps { tree, steps } => write!(
+                formatter,
+                "{} holds no present step {:?}",
+                tree.text(),
+                steps.iter().map(StepId::as_str).collect::<Vec<_>>()
+            ),
+            PlanError::UnknownKind { kind, legend, .. } => write!(
+                formatter,
+                "the kind {:?} is not in the legend {:?}",
+                kind.as_str(),
+                legend.iter().map(KindId::as_str).collect::<Vec<_>>()
+            ),
+            PlanError::HueMismatch {
+                kind, hue, color, ..
+            } => write!(
+                formatter,
+                "the kind {:?} wears {}, and the color sent is {}",
+                kind.as_str(),
+                hue.name(),
+                color.name()
+            ),
+            PlanError::UnnamedHue { steps, legend, .. } => write!(
+                formatter,
+                "{} new steps name no kind nor color, and none of the {} kinds wears {}",
+                steps.len(),
+                legend.len(),
+                Hue::UNNAMED.name()
+            ),
+            PlanError::Links { error, .. } => write!(formatter, "{error}"),
+            PlanError::Description { row, error } => {
+                write!(formatter, "the description row {row} leaves {error}")
+            }
+            PlanError::OpensNotYours { opens, .. } => write!(
+                formatter,
+                "{} is no standing tree of the caller's",
+                opens.text()
+            ),
+            PlanError::OverCapacity {
+                tree,
+                capacity,
+                after,
+                max,
+            } => write!(
+                formatter,
+                "{} would hold {after} {}, and holds at most {max}",
+                tree.text(),
+                capacity.noun()
+            ),
+            PlanError::KindExists { kind } => {
+                write!(
+                    formatter,
+                    "the legend holds the kind {:?} already",
+                    kind.as_str()
+                )
+            }
+            PlanError::NoSuchKind { kind } => {
+                write!(formatter, "the legend holds no kind {:?}", kind.as_str())
+            }
+            PlanError::HueTaken { hue, owner, .. } => write!(
+                formatter,
+                "the hue {} belongs to the kind {:?}",
+                hue.name(),
+                owner.as_str()
+            ),
+            PlanError::KindInUse { kind, hue, steps } => write!(
+                formatter,
+                "the kind {:?} is worn by {steps} steps in {}",
+                kind.as_str(),
+                hue.name()
+            ),
+            PlanError::NothingToSet { kind } => {
+                write!(
+                    formatter,
+                    "the edit of the kind {:?} sets nothing",
+                    kind.as_str()
+                )
+            }
+        }
+    }
+}
+
+impl Error for PlanError {}

@@ -96,7 +96,7 @@ mod tests {
     use crate::ids::{AccountId, FracKey, StepId};
     use crate::records::{Branch, Meta, Parent, Step, Tree};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -118,9 +118,9 @@ mod tests {
                 root,
                 guided("Original", "Root guide."),
                 vec![
-                    Step::new(owning.clone(), Stamp::UNSET, FracKey::new("a0"))
+                    Step::new(owning.clone(), RecordStamp::Unstamped, FracKey::new("a0"))
                         .with_label("Big task".to_owned())
-                        .with_branch(Branch::new(subtree, Stamp::UNSET)),
+                        .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
                 ],
                 vec![],
                 vec![],
@@ -139,8 +139,12 @@ mod tests {
             )
             .unwrap(),
         ];
-        let work = Folder::new(folder, Stamp::UNSET, FolderName::new("Work"))
-            .with_guide("Weekdays only.".to_owned());
+        let work = Folder::new(
+            folder,
+            Stamp::new(1000, 0, "r_aaaaaaaaaaaa"),
+            FolderName::new("Work"),
+        )
+        .with_guide("Weekdays only.".to_owned());
         let account = Account::new(AccountId::new("John Doe"), trees, roadmaps)
             .unwrap()
             .with_folders(Folders::new(vec![work]).unwrap());

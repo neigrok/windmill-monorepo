@@ -2,7 +2,7 @@ use crate::account::{Account, OpeningKind};
 use crate::ids::{StepId, TreeId};
 use crate::records::{Branch, Mark, Pointer, Step};
 use crate::roadmap::Roadmap;
-use crate::time::{DatedStamp, EpochMillis};
+use crate::time::{DatedStamp, EpochMillis, RecordStamp};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DatedStep<'a> {
@@ -14,7 +14,8 @@ impl<'a> DatedStep<'a> {
     pub fn new(account: &Account, roadmap: &Roadmap, step: &'a Step) -> DatedStep<'a> {
         let mark = roadmap.mark(step.id());
         let marked_at = mark.and_then(Mark::at);
-        let stamped_mark = mark.is_some_and(|mark| mark.is_complete() && mark.stamp().is_set());
+        let stamped_mark =
+            mark.is_some_and(|mark| mark.is_complete() && mark.stamp().minted().is_some());
 
         let opening = match account.followed_opening(roadmap.tree(), step.id()) {
             Some(opening) if !stamped_mark => opening,
@@ -31,7 +32,7 @@ impl<'a> DatedStep<'a> {
             OpeningKind::Pointer => roadmap.pointer(step.id()).map(Pointer::set_at),
         };
         let opened_at = set_at
-            .filter(|stamp| stamp.is_set())
+            .and_then(RecordStamp::minted)
             .map(|stamp| DatedStamp::new(stamp.clone(), Some(stamp.epoch_millis())));
         let latest = DatedStamp::latest(account.latest_mark(opening.tree()).cloned(), opened_at);
 
@@ -79,7 +80,7 @@ impl<'a> Progress<'a> {
 mod tests {
     use crate::ids::{AccountId, FracKey};
     use crate::records::{MarkStatus, Meta, Tree};
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -90,17 +91,25 @@ mod tests {
         let small_task = StepId::new("small task").unwrap();
 
         let steps = vec![
-            Step::new(big_task.clone(), Stamp::UNSET, FracKey::new("a0")),
-            Step::new(small_task.clone(), Stamp::UNSET, FracKey::new("a1")),
+            Step::new(big_task.clone(), RecordStamp::Unstamped, FracKey::new("a0")),
+            Step::new(
+                small_task.clone(),
+                RecordStamp::Unstamped,
+                FracKey::new("a1"),
+            ),
         ];
         let marks = vec![
-            Mark::new(big_task, MarkStatus::Complete, Stamp::new(1000, 0, "john"))
-                .with_device_at(EpochMillis::new(0))
-                .with_recorded_at(EpochMillis::new(7000)),
+            Mark::new(
+                big_task,
+                MarkStatus::Complete,
+                RecordStamp::Minted(Stamp::new(1000, 0, "john")),
+            )
+            .with_device_at(EpochMillis::new(0))
+            .with_recorded_at(EpochMillis::new(7000)),
             Mark::new(
                 small_task,
                 MarkStatus::Complete,
-                Stamp::new(2000, 0, "john"),
+                RecordStamp::Minted(Stamp::new(2000, 0, "john")),
             )
             .with_device_at(EpochMillis::new(5000))
             .with_recorded_at(EpochMillis::new(9000)),
@@ -134,11 +143,11 @@ mod tests {
         let goal = TreeId::new("t_0000000000000002").unwrap();
         let open_goal = StepId::new("open goal").unwrap();
         let big_task = StepId::new("big task").unwrap();
-        let latest = Stamp::new(40000, 0, "john");
+        let latest = RecordStamp::Minted(Stamp::new(40000, 0, "john"));
 
         let home_steps = vec![Step::new(
             open_goal.clone(),
-            Stamp::UNSET,
+            RecordStamp::Unstamped,
             FracKey::new("a0"),
         )];
         let home_pointers = vec![Pointer::new(open_goal, goal, latest.clone())];
@@ -156,7 +165,7 @@ mod tests {
 
         let goal_steps = vec![Step::new(
             big_task.clone(),
-            Stamp::UNSET,
+            RecordStamp::Unstamped,
             FracKey::new("a0"),
         )];
         let goal_marks = vec![

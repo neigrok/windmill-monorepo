@@ -110,7 +110,7 @@ impl StepSearch {
 #[cfg(test)]
 mod tests {
     use crate::ids::{FracKey, StepId, TreeId};
-    use crate::time::Stamp;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -124,7 +124,7 @@ mod tests {
         ]
         .map(|(id, ord, label)| {
             let id = StepId::new(id).unwrap();
-            Step::new(id, Stamp::UNSET, FracKey::new(ord)).with_label(label.to_owned())
+            Step::new(id, RecordStamp::Unstamped, FracKey::new(ord)).with_label(label.to_owned())
         });
         let roadmap =
             Roadmap::new(home, None, steps.to_vec(), vec![], vec![], vec![], vec![]).unwrap();

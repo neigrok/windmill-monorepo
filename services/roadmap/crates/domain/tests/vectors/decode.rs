@@ -6,7 +6,7 @@ use domain::records::{
     Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Parent, Pointer, Step, Tree, Visibility,
 };
 use domain::roadmap::Roadmap;
-use domain::time::{EpochMillis, Stamp};
+use domain::time::{EpochMillis, RecordStamp, Stamp};
 use serde_json::Value;
 
 // Vector names ("A", "C0") map onto TreeIds in their own byte order, so every order among roadmaps stays the vectors'.
@@ -116,9 +116,10 @@ pub fn roadmap(record: &Value, names: &Names) -> Roadmap {
                 .with_description(node["description"].as_str().unwrap_or("").to_owned());
 
             match node["branch"].as_str() {
-                Some(branch) => {
-                    step.with_branch(Branch::new(names.id(branch), stamp(&node["branchStamp"])))
-                }
+                Some(branch) => step.with_branch(Some(Branch::new(
+                    names.id(branch),
+                    stamp(&node["branchStamp"]),
+                ))),
                 None => step,
             }
         })
@@ -193,9 +194,9 @@ fn hue(name: &str) -> Hue {
     Hue::palette().into_iter().find(|hue| hue.name() == name).unwrap()
 }
 
-fn stamp(value: &Value) -> Stamp {
+fn stamp(value: &Value) -> RecordStamp {
     let Some(text) = value.as_str() else {
-        return Stamp::UNSET;
+        return RecordStamp::Unstamped;
     };
 
     let mut parts = text.splitn(3, ':');
@@ -203,5 +204,5 @@ fn stamp(value: &Value) -> Stamp {
     let counter = parts.next().unwrap().parse().unwrap();
     let actor = parts.next().unwrap();
 
-    Stamp::new(ms, counter, actor)
+    RecordStamp::Minted(Stamp::new(ms, counter, actor))
 }
