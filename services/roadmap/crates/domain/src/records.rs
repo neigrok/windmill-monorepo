@@ -142,11 +142,12 @@ impl Tree {
         Tree { present, ..self }
     }
 
-    pub fn with_folder(self, folder: FolderId) -> Tree {
-        Tree {
-            folder: Some(folder),
-            ..self
-        }
+    pub fn with_parent(self, parent: Option<Parent>) -> Tree {
+        Tree { parent, ..self }
+    }
+
+    pub fn with_folder(self, folder: Option<FolderId>) -> Tree {
+        Tree { folder, ..self }
     }
 
     pub fn id(&self) -> TreeId {
@@ -174,6 +175,8 @@ pub struct Meta {
     guide_inherited: bool,
     visibility: Visibility,
     reach: Visibility,
+    root: Option<TreeId>,
+    parent: Option<Parent>,
     depth: usize,
     forked_from: Option<TreeId>,
 }
@@ -187,42 +190,37 @@ impl Meta {
             guide_inherited: false,
             visibility: Visibility::Private,
             reach: Visibility::Private,
+            root: None,
+            parent: None,
             depth: 0,
             forked_from: None,
         }
     }
 
-    pub fn with_guide_set_at(self, guide_set_at: Stamp) -> Meta {
+    pub fn with_title(self, title: String) -> Meta {
+        Meta { title, ..self }
+    }
+
+    pub fn with_guide(self, guide: String) -> Meta {
+        Meta { guide, ..self }
+    }
+
+    pub fn with_guide_set_at(self, guide_set_at: Option<Stamp>) -> Meta {
         Meta {
-            guide_set_at: Some(guide_set_at),
+            guide_set_at,
             ..self
         }
     }
 
-    pub fn with_depth(self, depth: usize) -> Meta {
-        Meta { depth, ..self }
-    }
-
-    pub fn with_forked_from(self, source: TreeId) -> Meta {
+    pub fn with_guide_inherited(self, guide_inherited: bool) -> Meta {
         Meta {
-            forked_from: Some(source),
-            ..self
-        }
-    }
-
-    pub fn with_guide(self, guide: String, guide_inherited: bool) -> Meta {
-        Meta {
-            guide,
             guide_inherited,
             ..self
         }
     }
 
     pub fn with_guide_owned(self) -> Meta {
-        Meta {
-            guide_inherited: false,
-            ..self
-        }
+        self.with_guide_inherited(false)
     }
 
     pub fn with_visibility(self, visibility: Visibility) -> Meta {
@@ -231,6 +229,25 @@ impl Meta {
 
     pub fn with_reach(self, reach: Visibility) -> Meta {
         Meta { reach, ..self }
+    }
+
+    pub fn with_root(self, root: Option<TreeId>) -> Meta {
+        Meta { root, ..self }
+    }
+
+    pub fn with_parent(self, parent: Option<Parent>) -> Meta {
+        Meta { parent, ..self }
+    }
+
+    pub fn with_depth(self, depth: usize) -> Meta {
+        Meta { depth, ..self }
+    }
+
+    pub fn with_forked_from(self, forked_from: Option<TreeId>) -> Meta {
+        Meta {
+            forked_from,
+            ..self
+        }
     }
 
     pub fn title(&self) -> &str {
@@ -263,6 +280,14 @@ impl Meta {
 
     pub fn reach(&self) -> Visibility {
         self.reach
+    }
+
+    pub fn root(&self) -> Option<TreeId> {
+        self.root
+    }
+
+    pub fn parent(&self) -> Option<&Parent> {
+        self.parent.as_ref()
     }
 
     pub fn depth(&self) -> usize {

@@ -9,15 +9,15 @@ use crate::roadmap::Roadmap;
 use crate::rules::coach::CoachEnding;
 
 pub struct RoadmapDeath<'a> {
-    branches: &'a Branches<'a>,
+    branches: &'a Branches,
     roadmaps: BTreeMap<TreeId, &'a Roadmap>,
 }
 
 impl<'a> RoadmapDeath<'a> {
-    pub fn new(branches: &'a Branches<'a>, roadmaps: &'a [Roadmap]) -> RoadmapDeath<'a> {
+    pub fn new(branches: &'a Branches, roadmaps: Vec<&'a Roadmap>) -> RoadmapDeath<'a> {
         RoadmapDeath {
             branches,
-            roadmaps: roadmaps.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
+            roadmaps: roadmaps.into_iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
         }
     }
 
@@ -32,11 +32,14 @@ impl<'a> RoadmapDeath<'a> {
             .filter(|roadmap| self.branches.tree(roadmap.tree()).is_some_and(Tree::present))
             .flat_map(|roadmap| {
                 roadmap
-                    .pointers()
-                    .into_iter()
-                    .filter(|pointer| pointer.present() && ended.contains(&pointer.opens()))
-                    .filter_map(|pointer| roadmap.step(pointer.step()))
+                    .steps()
+                    .iter()
                     .filter(|step| step.present())
+                    .filter(|step| {
+                        roadmap.pointer(step.id()).is_some_and(|pointer| {
+                            pointer.present() && ended.contains(&pointer.opens())
+                        })
+                    })
                     .filter(|step| {
                         let uprooted_here = uprooted.is_some_and(|place| {
                             place.tree() == roadmap.tree() && place.step() == step.id()
@@ -213,10 +216,11 @@ mod tests {
 
         let stored = trees(true);
         let after = trees(false);
-        let branches = Branches::new(&after);
+        let branches = Branches::new(after.iter().collect());
         let roadmaps = roadmaps();
 
-        let changes = RoadmapDeath::new(&branches, &roadmaps).end(&stored, &coach());
+        let changes =
+            RoadmapDeath::new(&branches, roadmaps.iter().collect()).end(&stored, &coach());
 
         assert_eq!(
             changes.changes(),
@@ -251,11 +255,11 @@ mod tests {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let owning = Parent::new(root, StepId::new("Big task").unwrap());
-        let trees = vec![
+        let trees = [
             Tree::new(root, None),
             Tree::new(subtree, Some(owning.clone())),
         ];
-        let branches = Branches::new(&trees);
+        let branches = Branches::new(trees.iter().collect());
 
         let step = Step::new(
             owning.step().clone(),
@@ -265,19 +269,17 @@ mod tests {
         .with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped)));
         let pointer = Pointer::new(owning.step().clone(), subtree, RecordStamp::Unstamped);
         let meta = Some(Meta::new("Original".to_owned()));
-        let roadmaps = vec![
-            Roadmap::new(
-                root,
-                meta,
-                vec![step],
-                vec![],
-                vec![],
-                vec![],
-                vec![pointer],
-            )
-            .unwrap(),
-        ];
-        let death = RoadmapDeath::new(&branches, &roadmaps);
+        let roadmaps = [Roadmap::new(
+            root,
+            meta,
+            vec![step],
+            vec![],
+            vec![],
+            vec![],
+            vec![pointer],
+        )
+        .unwrap()];
+        let death = RoadmapDeath::new(&branches, roadmaps.iter().collect());
 
         let ended = death.ended(&[subtree]);
         let while_it_owns = death.openers(&ended, None);

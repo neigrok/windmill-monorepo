@@ -2,28 +2,14 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+use crate::folders::Folder;
 use crate::ids::{FolderId, KindId, StepId, TreeId};
-use crate::records::{Edge, EdgeKey, Kind, Life, Mark, Pointer, Step, Touched};
+use crate::records::{Edge, EdgeKey, Kind, Life, Mark, Meta, Pointer, Step, Touched, Tree};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     Replica,
     Server,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TreeWrite {
-    Death,
-    Folder(Option<FolderId>),
-}
-
-impl TreeWrite {
-    pub fn files(self) -> bool {
-        match self {
-            TreeWrite::Folder(Some(_)) => true,
-            TreeWrite::Folder(None) | TreeWrite::Death => false,
-        }
-    }
 }
 
 pub trait Record: Clone {
@@ -156,13 +142,57 @@ impl<R: Record> Default for RecordWrites<R> {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AccountWrites {
+    trees: RecordWrites<Tree>,
+    folders: RecordWrites<Folder>,
+}
+
+impl AccountWrites {
+    pub fn add_tree(&mut self, write: Write<Tree>) {
+        self.trees.add(write);
+    }
+
+    pub fn add_folder(&mut self, write: Write<Folder>) {
+        self.folders.add(write);
+    }
+
+    pub fn merge(self, later: AccountWrites) -> AccountWrites {
+        AccountWrites {
+            trees: self.trees.merge(later.trees),
+            folders: self.folders.merge(later.folders),
+        }
+    }
+
+    pub fn trees(&self) -> &RecordWrites<Tree> {
+        &self.trees
+    }
+
+    pub fn folders(&self) -> &RecordWrites<Folder> {
+        &self.folders
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.trees.is_empty() && self.folders.is_empty()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoadmapWrites {
+    meta: Option<Write<Meta>>,
     steps: RecordWrites<Step>,
     edges: RecordWrites<Edge>,
     kinds: RecordWrites<Kind>,
 }
 
 impl RoadmapWrites {
+    pub fn add_meta(&mut self, write: Write<Meta>) {
+        let merged = match self.meta.take() {
+            Some(earlier) => earlier.merge(write),
+            None => write,
+        };
+        self.meta = Some(merged);
+    }
+
     pub fn add_step(&mut self, write: Write<Step>) {
         self.steps.add(write);
     }
@@ -175,12 +205,21 @@ impl RoadmapWrites {
         self.kinds.add(write);
     }
 
-    pub fn merge(self, later: RoadmapWrites) -> RoadmapWrites {
+    pub fn merge(mut self, later: RoadmapWrites) -> RoadmapWrites {
+        if let Some(meta) = later.meta {
+            self.add_meta(meta);
+        }
+
         RoadmapWrites {
+            meta: self.meta,
             steps: self.steps.merge(later.steps),
             edges: self.edges.merge(later.edges),
             kinds: self.kinds.merge(later.kinds),
         }
+    }
+
+    pub fn meta(&self) -> Option<&Write<Meta>> {
+        self.meta.as_ref()
     }
 
     pub fn steps(&self) -> &RecordWrites<Step> {
@@ -196,14 +235,17 @@ impl RoadmapWrites {
     }
 
     pub fn touches_openings(&self) -> bool {
-        self.steps.writes().iter().any(|write| {
-            let registers = write.registers();
-            registers.contains(&StepRegister::Life) || registers.contains(&StepRegister::Branch)
-        })
+        self.steps
+            .writes()
+            .iter()
+            .any(|write| write.writes(StepRegister::Life) || write.writes(StepRegister::Branch))
     }
 
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty() && self.edges.is_empty() && self.kinds.is_empty()
+        self.meta.is_none()
+            && self.steps.is_empty()
+            && self.edges.is_empty()
+            && self.kinds.is_empty()
     }
 }
 
@@ -248,6 +290,7 @@ impl OverlayWrites {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Writes {
+    account: AccountWrites,
     roadmaps: BTreeMap<TreeId, RoadmapWrites>,
     overlays: BTreeMap<TreeId, OverlayWrites>,
 }
@@ -265,7 +308,15 @@ impl Writes {
         writes
     }
 
+    pub fn with_account(self, account: AccountWrites) -> Writes {
+        Writes {
+            account: self.account.merge(account),
+            ..self
+        }
+    }
+
     pub fn merge(mut self, later: Writes) -> Writes {
+        self.account = self.account.merge(later.account);
         for (tree, roadmap) in later.roadmaps {
             let earlier = self.roadmaps.remove(&tree).unwrap_or_default();
             self.roadmaps.insert(tree, earlier.merge(roadmap));
@@ -278,6 +329,10 @@ impl Writes {
         self
     }
 
+    pub fn account(&self) -> &AccountWrites {
+        &self.account
+    }
+
     pub fn roadmap(&self, tree: TreeId) -> Option<&RoadmapWrites> {
         self.roadmaps.get(&tree)
     }
@@ -286,12 +341,79 @@ impl Writes {
         self.overlays.get(&tree)
     }
 
+    pub fn described_trees(&self) -> Vec<TreeId> {
+        self.roadmaps
+            .iter()
+            .filter(|(_, roadmap)| roadmap.meta().is_some())
+            .map(|(&tree, _)| tree)
+            .collect()
+    }
+
     pub fn touches_openings(&self) -> bool {
-        !self.overlays.is_empty() || self.roadmaps.values().any(RoadmapWrites::touches_openings)
+        let reseats_trees =
+            self.account.trees().writes().iter().any(|write| {
+                write.writes(TreeRegister::Life) || write.writes(TreeRegister::Parent)
+            });
+
+        reseats_trees
+            || !self.overlays.is_empty()
+            || self.roadmaps.values().any(RoadmapWrites::touches_openings)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.roadmaps.is_empty() && self.overlays.is_empty()
+        self.account.is_empty() && self.roadmaps.is_empty() && self.overlays.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TreeRegister {
+    Life,
+    Parent,
+    Folder,
+}
+
+impl Record for Tree {
+    type Key = TreeId;
+    type Register = TreeRegister;
+
+    const LIFE: Option<TreeRegister> = Some(TreeRegister::Life);
+
+    fn key(&self) -> TreeId {
+        self.id()
+    }
+
+    fn with_register(self, register: TreeRegister, written: &Tree) -> Tree {
+        match register {
+            TreeRegister::Life => self.with_present(written.present()),
+            TreeRegister::Parent => self.with_parent(written.parent().cloned()),
+            TreeRegister::Folder => self.with_folder(written.folder()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum FolderRegister {
+    Life,
+    Name,
+    Guide,
+}
+
+impl Record for Folder {
+    type Key = FolderId;
+    type Register = FolderRegister;
+
+    const LIFE: Option<FolderRegister> = Some(FolderRegister::Life);
+
+    fn key(&self) -> FolderId {
+        self.id()
+    }
+
+    fn with_register(self, register: FolderRegister, written: &Folder) -> Folder {
+        match register {
+            FolderRegister::Life => self.with_present(written.present()),
+            FolderRegister::Name => self.with_name(written.name().clone()),
+            FolderRegister::Guide => self.with_guide(written.guide().to_owned()),
+        }
     }
 }
 
@@ -433,7 +555,7 @@ impl Record for Pointer {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum MetaRegister {
     Title,
     Guide,
@@ -444,6 +566,31 @@ pub enum MetaRegister {
     Parent,
     Depth,
     ForkedFrom,
+}
+
+impl Record for Meta {
+    type Key = ();
+    type Register = MetaRegister;
+
+    const LIFE: Option<MetaRegister> = None;
+
+    fn key(&self) {}
+
+    fn with_register(self, register: MetaRegister, written: &Meta) -> Meta {
+        match register {
+            MetaRegister::Title => self.with_title(written.title().to_owned()),
+            MetaRegister::Guide => self
+                .with_guide(written.guide().to_owned())
+                .with_guide_set_at(written.guide_set_at().cloned()),
+            MetaRegister::GuideInherited => self.with_guide_inherited(written.guide_inherited()),
+            MetaRegister::Visibility => self.with_visibility(written.visibility()),
+            MetaRegister::Reach => self.with_reach(written.reach()),
+            MetaRegister::Root => self.with_root(written.root()),
+            MetaRegister::Parent => self.with_parent(written.parent().cloned()),
+            MetaRegister::Depth => self.with_depth(written.depth()),
+            MetaRegister::ForkedFrom => self.with_forked_from(written.forked_from()),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

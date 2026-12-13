@@ -1,12 +1,14 @@
-use std::collections::BTreeSet;
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 
 use crate::account::Account;
-use crate::errors::{PlanError, Unnamed};
-use crate::ids::{AccountId, FracKey, KindId, StepId, TreeId};
-use crate::intent::{KindRegister, OverlayWrites, Write, Writes};
+use crate::errors::{PlanError, RootWrite, RowList, Unnamed};
+use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
+use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
 use crate::reads::diagnostics::{GraphFaults, Listed, PointerDiagnostics, TreeLoop};
 use crate::reads::graph::FollowGraph;
-use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Visibility};
+use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
@@ -92,21 +94,37 @@ impl Caller {
         Ok(roadmap)
     }
 
+    pub fn refuse_reader(&self, account: &Account, tree: TreeId) -> Result<(), PlanError> {
+        if self.account == *account.owner() {
+            return Ok(());
+        }
+
+        self.readable_roadmap(account, tree)?;
+        Err(PlanError::Forbidden {
+            tree,
+            owner: account.owner().clone(),
+            writer: self.account.clone(),
+        })
+    }
+
     pub fn writable_roadmap<'a>(
         &self,
         account: &'a Account,
         tree: TreeId,
     ) -> Result<&'a Roadmap, PlanError> {
-        let roadmap = self.readable_roadmap(account, tree)?;
-        if self.account != *account.owner() {
-            return Err(PlanError::Forbidden {
-                tree,
-                owner: account.owner().clone(),
-                writer: self.account.clone(),
-            });
-        }
+        self.refuse_reader(account, tree)?;
 
-        Ok(roadmap)
+        self.readable_roadmap(account, tree)
+    }
+
+    pub fn owned_tree<'a>(
+        &self,
+        account: &'a Account,
+        tree: TreeId,
+    ) -> Result<&'a Tree, PlanError> {
+        self.refuse_reader(account, tree)?;
+
+        account.tree(tree).filter(|held| held.present()).ok_or(PlanError::NoSuchTree { tree })
     }
 }
 
@@ -200,6 +218,20 @@ impl SentKind {
             label: None,
             description: None,
         }
+    }
+
+    pub fn genesis(kind: &str, hue: Hue, label: &str, description: &str) -> SentKind {
+        let Ok(kind) = KindId::new(kind) else {
+            unreachable!("a genesis kind id holds the kind id caps");
+        };
+        let Ok(label) = KindLabel::new(label) else {
+            unreachable!("a genesis kind label holds the label cap");
+        };
+        let Ok(description) = KindDescription::new(description) else {
+            unreachable!("a genesis kind description holds the description cap");
+        };
+
+        SentKind::new(kind, hue).with_label(label).with_description(description)
     }
 
     pub fn with_label(self, label: KindLabel) -> SentKind {
@@ -303,6 +335,132 @@ impl SentKind {
             Some(description) => kind.with_description(description.as_str().to_owned()),
             None => kind,
         }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BornLegend {
+    kinds: Vec<SentKind>,
+}
+
+impl BornLegend {
+    pub fn new(kinds: Vec<SentKind>) -> Result<BornLegend, PlanError> {
+        if kinds.is_empty() || kinds.len() > Roadmap::MAX_KINDS {
+            return Err(PlanError::RowCount {
+                list: RowList::Kinds,
+                rows: kinds.len(),
+                max_rows: Roadmap::MAX_KINDS,
+            });
+        }
+
+        let mut first_rows: BTreeMap<&KindId, usize> = BTreeMap::new();
+        for (row, sent) in kinds.iter().enumerate() {
+            match first_rows.entry(sent.kind()) {
+                Entry::Occupied(first) => {
+                    return Err(PlanError::RepeatedKind {
+                        row,
+                        kind: sent.kind().clone(),
+                        first_row: *first.get(),
+                    });
+                }
+                Entry::Vacant(vacant) => {
+                    vacant.insert(row);
+                }
+            }
+        }
+
+        let mut hue_owners: BTreeMap<Hue, &KindId> = BTreeMap::new();
+        for (row, sent) in kinds.iter().enumerate() {
+            match hue_owners.entry(sent.hue()) {
+                Entry::Occupied(owner) => {
+                    return Err(PlanError::HueTaken {
+                        row: Some(row),
+                        hue: sent.hue(),
+                        owner: (*owner.get()).clone(),
+                    });
+                }
+                Entry::Vacant(vacant) => {
+                    vacant.insert(sent.kind());
+                }
+            }
+        }
+
+        Ok(BornLegend { kinds })
+    }
+
+    pub fn genesis() -> BornLegend {
+        BornLegend {
+            kinds: vec![
+                SentKind::genesis("build", Hue::Terracotta, "Build", "Things you make"),
+                SentKind::genesis("learn", Hue::Olive, "Learn", "Things you figure out"),
+                SentKind::genesis("milestone", Hue::Gold, "Milestone", "Moments that matter"),
+            ],
+        }
+    }
+
+    pub fn kinds(&self) -> &[SentKind] {
+        &self.kinds
+    }
+
+    pub fn kind_writes(&self) -> RoadmapWrites {
+        let ords = iter::successors(Some(FracKey::after(None)), |last| {
+            Some(FracKey::after(Some(last)))
+        });
+
+        let mut writes = RoadmapWrites::default();
+        for (sent, ord) in self.kinds.iter().zip(ords) {
+            let planted =
+                sent.landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped, ord));
+            writes.add_kind(Write::new(
+                planted,
+                &[
+                    KindRegister::Life,
+                    KindRegister::Hue,
+                    KindRegister::Label,
+                    KindRegister::Description,
+                    KindRegister::Ord,
+                ],
+            ));
+        }
+
+        writes
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filing {
+    Into(FolderId),
+    Out,
+}
+
+impl Filing {
+    pub fn folder(self) -> Option<FolderId> {
+        match self {
+            Filing::Into(folder) => Some(folder),
+            Filing::Out => None,
+        }
+    }
+
+    pub fn tree_write(
+        self,
+        account: &Account,
+        tree: &Tree,
+    ) -> Result<Option<Write<Tree>>, PlanError> {
+        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::Refused)?;
+
+        match self {
+            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
+                return Err(PlanError::NoSuchFolder { folder });
+            }
+            Filing::Into(_) | Filing::Out => {}
+        }
+
+        if tree.folder() == self.folder() {
+            return Ok(None);
+        }
+
+        let filed = tree.clone().with_folder(self.folder());
+        Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
     }
 }
 
@@ -425,17 +583,20 @@ impl Introduced {
 
 #[cfg(test)]
 mod tests {
-    use crate::ids::FracKey;
+    use crate::ids::{Entropy, FracKey, IdSeed};
     use crate::plans::change_edges::{self, EdgeChanges};
     use crate::plans::create_node::{self, NewNode};
+    use crate::plans::create_subtree::{self, NewSubtree};
     use crate::plans::delete_node::{self, Deletion};
+    use crate::plans::fork::{self, ForkRequest};
     use crate::plans::import_subgraph::{self, Graft, GraftNode, PrerequisiteMode};
     use crate::plans::update_kind::{self, KindEdit};
     use crate::plans::update_nodes::{self, NodeEdit, NodeEdits};
-    use crate::plans::{add_kind, remove_kind};
+    use crate::plans::update_tree::{self, TreeEdit};
+    use crate::plans::{add_kind, delete_tree, remove_kind};
     use crate::records::{Meta, Tree};
     use crate::time::RecordStamp;
-    use crate::values::StepLabel;
+    use crate::values::{StepLabel, TreeTitle};
 
     use super::*;
 
@@ -469,7 +630,12 @@ mod tests {
         .unwrap()
     }
 
-    fn every_plan(caller: &Caller, tree: TreeId) -> Vec<Result<(), PlanError>> {
+    fn every_plan(
+        reader: &AccountId,
+        grants: &[Grant],
+        tree: TreeId,
+    ) -> Vec<Result<(), PlanError>> {
+        let caller = &Caller::new(reader.clone(), grants);
         let build = KindId::new("build").unwrap();
         let edits = NodeEdits::new(vec![
             NodeEdit::new(step("Big task")).with_label(StepLabel::new("Bigger").unwrap()),
@@ -499,6 +665,10 @@ mod tests {
         )
         .unwrap();
         let deletion = Deletion::new(vec![step("Big task")], BTreeSet::new(), false).unwrap();
+        let tree_edit =
+            TreeEdit::new(Some(TreeTitle::new("Renamed").unwrap()), None, None).unwrap();
+        let seed = IdSeed::new(reader, None, Entropy::new([0; 16]));
+        let forker = Account::new(reader.clone(), vec![], vec![]).unwrap();
 
         let account = jane_does_private_tree;
         vec![
@@ -510,15 +680,25 @@ mod tests {
             import_subgraph::plan(account(), caller, tree, &graft).map(|_| ()),
             delete_node::plan(account(), caller, tree, &deletion).map(|_| ()),
             remove_kind::plan(account(), caller, tree, &build).map(|_| ()),
+            create_subtree::plan(
+                account(),
+                caller,
+                &seed,
+                tree,
+                &NewSubtree::new(step("Big task")),
+            )
+            .map(|_| ()),
+            update_tree::plan(account(), caller, tree, &tree_edit).map(|_| ()),
+            fork::plan(&account(), &forker, grants, &seed, &ForkRequest::new(tree)).map(|_| ()),
+            delete_tree::plan(account(), caller, tree).map(|_| ()),
         ]
     }
 
     #[test]
     fn every_plan_asks_for_its_grant_before_it_reads_the_tree() {
         let absent = TreeId::new("t_0000000000000009").unwrap();
-        let reader = Caller::new(AccountId::new("jane-doe"), &[Grant::Read]);
 
-        let answered = every_plan(&reader, absent);
+        let answered = every_plan(&AccountId::new("jane-doe"), &[Grant::Read], absent);
 
         let write = Err(PlanError::NotGranted {
             grant: Grant::Write,
@@ -526,6 +706,7 @@ mod tests {
         let delete = Err(PlanError::NotGranted {
             grant: Grant::Delete,
         });
+
         assert_eq!(
             answered,
             [
@@ -534,8 +715,12 @@ mod tests {
                 write.clone(),
                 write.clone(),
                 write.clone(),
-                write,
+                write.clone(),
                 delete.clone(),
+                delete.clone(),
+                write.clone(),
+                write.clone(),
+                write,
                 delete,
             ]
         );
@@ -545,22 +730,15 @@ mod tests {
     fn every_plan_answers_no_such_tree_for_a_private_tree_of_another_and_for_an_absent_tree() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let absent = TreeId::new("t_0000000000000009").unwrap();
-        let john_doe = Caller::new(
-            AccountId::new("john-doe"),
-            &[Grant::Read, Grant::Write, Grant::Delete],
-        );
-        let jane_doe = Caller::new(
-            AccountId::new("jane-doe"),
-            &[Grant::Read, Grant::Write, Grant::Delete],
-        );
+        let grants = [Grant::Read, Grant::Write, Grant::Delete];
 
-        let private = every_plan(&john_doe, tree);
-        let missing = every_plan(&jane_doe, absent);
+        let private = every_plan(&AccountId::new("john-doe"), &grants, tree);
+        let missing = every_plan(&AccountId::new("jane-doe"), &grants, absent);
 
-        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 8]);
+        assert_eq!(private, vec![Err(PlanError::NoSuchTree { tree }); 12]);
         assert_eq!(
             missing,
-            vec![Err(PlanError::NoSuchTree { tree: absent }); 8]
+            vec![Err(PlanError::NoSuchTree { tree: absent }); 12]
         );
     }
 

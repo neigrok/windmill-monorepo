@@ -95,7 +95,8 @@ pub fn roadmap(record: &Value, names: &Names) -> Roadmap {
                 Some(_) | None => Visibility::Private,
             };
             let decoded = Meta::new(title)
-                .with_guide(guide, guide_inherited)
+                .with_guide(guide)
+                .with_guide_inherited(guide_inherited)
                 .with_visibility(visibility)
                 .with_reach(reach);
             Some(decoded)
