@@ -23,7 +23,7 @@ const CONNECT_HREF = '/app/connect';
 
 // The page's Coach and what it says now; Coach starts as the room first opens.
 export function useCoachTurns() {
-  const engine = useSyncEngine();
+  const engine = useSyncEngine('gym');
   const turns = useMemo(() => (engine ? coachTurnsOf(engine) : null), [engine]);
   const listen = useMemo(() => turns?.listen ?? (() => () => {}), [turns]);
   const snapshot = useSyncExternalStore(listen, () => turns?.getSnapshot() ?? null, () => null);
@@ -110,7 +110,7 @@ export function CoachRoom({ log, threadId = null }) {
 // chat is told as Coach's new chat at the workout's door, from that gesture alone. `open` takes the conversation a fresh
 // chat's first question opens, or none when its turn is taken back.
 export function useWorkoutConversation(sessionId) {
-  const engine = useSyncEngine();
+  const engine = useSyncEngine('gym');
   const api = useGymApi();
   const [held, setHeld] = useState(null);
   const open = useCallback((thread) => setHeld({ thread }), []);

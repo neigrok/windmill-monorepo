@@ -31,7 +31,7 @@ const NOTES = '/app/gym#/gym/notes';
 export function GymSettingsSection({ id, title }) {
   const api = useGymApi();
   const read = useDomainRead(settingsOf);
-  const seat = useSyncReplica();
+  const seat = useSyncReplica('gym');
   const signedIn = useSettingsSeat() === 'signed-in';
   const ids = useId();
   // A setting's value as the person chose it, drawn while its write is in flight; then the copy's.

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { plantedToast, welcomeBackToast } from '../copy.js';
 import { DEMO_TREE_ID } from '../demo/demoStage.js';
 import { layoutNameFrom, loadLayoutEngine } from '../layout/index.js';
@@ -27,6 +28,7 @@ function savedPlace(place, seed) {
 // reader's, then domain, layout and the first view, then the reading follows each change; a retry runs it again.
 export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, placeKept, room, scene, framing, structure, progressActs, activity, legend, workspace, selection, showToast, dismissToast, desktopEditorRef, onRemoteProgress, onLanding }) {
   const { sceneRef, sessionRef, replicaRef, projectionRef, treeRef, seedRef } = room;
+  const roadmap = useSyncSession('roadmap');
   const [placeStore] = useState(() => new PlaceStore());
   const [returnLedger] = useState(() => new ReturnLedger());
   const [loading, setLoading] = useState(true);
@@ -60,7 +62,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
     setGuides(null);
     framing.firstFrameRef.current = null;
     if (plantNoteRef.current === null) plantNoteRef.current = takePlantNote();
-    const reading = new ReplicaReading({ treeId, demo, room, say: showToast, toldRef: loadToldRef, reported });
+    const reading = new ReplicaReading({ treeId, demo, room, say: showToast, session: roadmap, toldRef: loadToldRef, reported });
     readingRef.current = reading;
     replicaRef.current = reading;
 
@@ -203,7 +205,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
       sessionRef.current = null;
       setSyncSession(null);
     };
-  }, [reloadKey, treeId, demo, dismissToast]);
+  }, [reloadKey, treeId, demo, dismissToast, roadmap]);
 
   useEffect(() => {
     if (!accountId) accountAtLoad.current = null;
@@ -259,7 +261,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
         const held = readingRef.current?.card(id) ?? null;
         if (held) return held;
         if (!asked.has(id)) {
-          const address = new ReplicaReading({ treeId: id });
+          const address = new ReplicaReading({ treeId: id, session: roadmap });
           asked.set(id, address.readCard().finally(() => {
             asked.delete(id);
             address.close();
@@ -268,7 +270,7 @@ export function useRoomLoad({ treeId, accountId, demo, shared, breakpoint, place
         return asked.get(id);
       },
     };
-  }, []);
+  }, [roadmap]);
 
   return {
     loading, loadError, reloadKey, syncSession, treeVisibility, setTreeVisibility, treeMine, treePlace, takeForkNote, guides,

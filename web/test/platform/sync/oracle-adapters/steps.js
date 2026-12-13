@@ -113,7 +113,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
   let reconciled = null;
   const opened = new Set();
   for (const step of structuredClone(steps)) {
-    const before = { device: device.toJSON(), compositionStop: device.compositionStop, ended: ended.length, telemetry: telemetry.length,
+    const before = { device: device.toJSON(), compositionStop: device.compositionStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
       events: events.length, queues: queues.snapshot(), gestures, current };
     const stepActor = step.actor ?? current;
     const ctx = {
@@ -185,7 +185,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer({ notices: noticesOfProduct(replica, registry, step.product), unread: unreadNotices(replica, registry) });
           break;
         case 'push':
-          lastPush = device.compositionStop === null ? nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit }) : null;
+          lastPush = device.holdsRequests() ? null : nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });
           answer(lastPush);
           break;
         case 'pushResponse':
@@ -195,7 +195,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer(onHello(replica, ctx, step.response, timing));
           break;
         case 'pull':
-          if (device.compositionStop !== null) {
+          if (device.holdsRequests()) {
             lastPull = null;
             pulledFor = null;
             answer(null);
@@ -296,6 +296,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
       if (!(error instanceof CommitError) && !(error instanceof TransitionError) && !(error instanceof ResponseError)) throw error;
       device = new Device(before.device);
       device.compositionStop = before.compositionStop;
+      device.awaitsHello = before.awaitsHello;
       if (pulledFor) pulledFor = device.replica(pulledFor.id);
       ended.length = before.ended;
       telemetry.length = before.telemetry;

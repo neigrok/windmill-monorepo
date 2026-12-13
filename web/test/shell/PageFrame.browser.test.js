@@ -22,7 +22,7 @@ import { InlineStepDraft } from '/src/products/roadmap/step/InlineStepDraft.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
-scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
+scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
 const store = stepDraftSession(document);
 window.seedDraft = () => {
   const token = store.start({ treeId: 'tree', route: { pathname: '/', search: '', hash: '', state: null },

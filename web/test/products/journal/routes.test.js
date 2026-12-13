@@ -48,7 +48,7 @@ test('before the seat changes, the old pages its replica\'s ledger records leave
   assert.deepEqual([...data.entries()], [[key, JSON.stringify(entry('2026-10-02', 'not carried yet'))]]);
 });
 
-test('every account change forgets Talk’s standing and the old pages no account can be shown to own and keeps those its account still owns, and a closure takes them all from this browser', (t) => {
+test('every account change forgets Talk’s standing and the old pages no account can be shown to own, those the journal\'s replica kept among them, and keeps those its account still owns, and a closure takes them all from this browser', async (t) => {
   const page = (day, body) => JSON.stringify({ [day]: { page: { day, body, mood: null, energy: null, source: 'typed', stamp: '' }, needsPush: true, read: false } });
   const kept = { 'wm.journal.v2.pages.anon': page('2026-10-03', 'written signed out') };
   const owned = { 'wm.journal.v2.pages.u.A': page('2026-10-01', 'not carried yet'), 'wm.journal.pages.u.A': page('2026-10-02', 'first version') };
@@ -63,13 +63,18 @@ test('every account change forgets Talk’s standing and the old pages no accoun
     if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
     else delete globalThis.localStorage;
   });
-  journalRoutes.forgetDevice({ previous: 'A', next: null });
-  assert.deepEqual(Object.fromEntries(data), { ...kept, ...owned });
+  const engine = { closed: false, device: { meta: { journalUnclaimed: [{ day: '2026-10-07', body: 'kept by the replica' }], authGeneration: 1 } },
+    write: async (operation, change) => change(engine.device) };
+
+  await journalRoutes.forgetDevice({ previous: 'A', next: null }, engine);
+  assert.deepEqual({ data: Object.fromEntries(data), meta: engine.device.meta }, { data: { ...kept, ...owned }, meta: { authGeneration: 1 } });
+
   for (const [key, value] of Object.entries({ ...unattributed, ...standing })) data.set(key, value);
-  journalRoutes.forgetDevice({ previous: 'A', next: 'B' });
+  await journalRoutes.forgetDevice({ previous: 'A', next: 'B' }, engine);
   assert.deepEqual(Object.fromEntries(data), { ...kept, ...owned });
+
   data.set('journalTalkStanding', standing.journalTalkStanding);
-  journalRoutes.forgetDevice({ previous: 'A', next: null, closed: true });
+  await journalRoutes.forgetDevice({ previous: 'A', next: null, closed: true }, engine);
   assert.deepEqual(Object.fromEntries(data), kept);
 });
 

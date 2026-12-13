@@ -65,6 +65,7 @@ Failures reach Sentry with kind `sync`, route `/sync` and no stack, under these 
 | `sync-leadership` | The tab lock or the channel between tabs failed |
 | `sync-observer` | A listener of the engine, of a scope's observation or of its events threw |
 | `sync-auth` | A sign-in whose hello did not answer as the account signing in, or that threw (a sign-out still open is no failure); a credential deletion the session owner's `clear` could not make |
+| `sync-composition` | A replica of composition version 17 or above heard a 200 hello naming another composition, or none, and stopped its whole store (engine.md §2.4): once in each tab of the store as the stop begins, the leader's and every tab it tells, not again while it stands or as its hello is retried; a hello naming the composition clears it. Tags: `stopped`, `composition-mismatch` or `composition-missing`, and `served`, the composition the server named, when it named one; both are bounded labels, and nothing else of the answer is sent |
 
 Storage denial is explicit; no volatile fallback replaces durable work. A write
 the device's store cannot commit reports `storage` once and reaches its caller as a `CommitError` of

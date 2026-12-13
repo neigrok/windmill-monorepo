@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useHistory, useHistoryDates } from '../../../../src/products/gym/logbook/useHistory.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
-import { renderHook, settle } from '../harness.mjs';
+import { registry } from '../../../../src/platform/sync/schema.js';
+import { heldReplicas } from '../../../platform/sync/fakes.js';
+import { provideReplicas, renderHook, settle } from '../harness.mjs';
 
 
 test('history appends once and a changed filter never draws or appends an old scope', async (t) => {
@@ -59,8 +60,8 @@ test('local history reacts to sync while a token-scoped REST reader keeps its ex
   let records = { replica: null, drawn: [], stored: [], notices: [], firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
-  const session = { ready: true, signedIn: false, engine: { observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding } };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   const calls = [];
   const api = { ready: true, live: true, history: async (query) => { calls.push(query); return { sessions: [{ id: String(calls.length) }], next: null }; } };
   let publicReads = 0;
@@ -83,8 +84,8 @@ test('a sync refresh preserves every loaded row past the projection page limit',
   let records = { replica: null, drawn: [], stored: [], notices: [], firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
-  const session = { ready: true, signedIn: false, engine: { observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding } };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   let rows = Array.from({ length: 320 }, (_, index) => ({ id: `workout-${index}`, startedAt: 320 - index }));
   const calls = [];
   const api = { ready: true, live: true, history: async (query) => {
@@ -111,8 +112,8 @@ test('a refresh whose continuation stalls fails while retaining the loaded histo
   let records = { replica: null, drawn: [], stored: [], notices: [], firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
-  const session = { ready: true, signedIn: false, engine: { observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding } };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   const rows = Array.from({ length: 250 }, (_, index) => ({ id: String(index) }));
   let refresh = false;
   let calls = 0;

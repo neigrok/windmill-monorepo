@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine, ReplicaChanged } from '../../../src/platform/sync/engine.js';
-import { syncSession } from '../../../src/platform/sync/session.js';
+import { SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
 import { CarryOver, OldStores, dropUnclaimedPages, forgetClosedAccount, forgetUnclaimedPages, restoreUnclaimedPages, settleSeat, unclaimedPages } from '../../../src/products/journal/carry.js';
 import { CarryLedger, Seat } from '../../../src/products/journal/domain/carry.js';
@@ -240,7 +241,7 @@ test('oversized writing stays editable while the pages beside it carry, and the 
   const data = storage({ 'wm.journal.v2.pages.anon': stored(entry(body, { read: false }), entry('valid older page', { date: '2026-09-26', read: false })) });
   const originalWindow = globalThis.window;
   globalThis.window = { addEventListener() {} };
-  const session = new syncSession.constructor();
+  const session = new SyncSession({ registry: journalRegistry, storeName: StoreName.shared(), base: '', products: ['journal'] });
   try {
     await session.open({ ...env.options, prepare: (opened) => new CarryOver(opened, { stores: new OldStores(data), locks: null, track: () => {} }).start() });
     assert.deepEqual({ ready: session.snapshot.ready, error: session.snapshot.error, closed: session.engine.closed }, { ready: true, error: false, closed: false });

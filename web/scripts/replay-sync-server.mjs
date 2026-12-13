@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { IDBFactory } from 'fake-indexeddb';
 import { BrowserSyncEngine } from '../src/platform/sync/engine.js';
+import { StoreName } from '../src/platform/sync/store.js';
 import { HttpTransport } from '../src/platform/sync/transport.js';
 import { registry } from '../src/platform/sync/schema.js';
 import { Cursor } from '../../packages/api-contract/sync/reference/core/wire.js';
@@ -53,7 +54,7 @@ try {
       if (loseReply && url.endsWith('/push')) { loseReply = false; losses++; await response.text(); throw new Error('reply lost after admission'); }
       return response;
     } });
-  const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), name: 'real-server', registry,
+  const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), storeName: new StoreName('real-server'), registry,
     transport, timers, now: () => timers.time, monotonic: () => timers.time, document: null, window: null,
     telemetry: { event() {}, failure() {} } });
   engines.push(engine);

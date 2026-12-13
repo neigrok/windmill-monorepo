@@ -12,11 +12,13 @@ import { BoardToast } from '../board/BoardToast.jsx';
 import { LABELS } from '../copy.js';
 import { t } from '../i18n/index.js';
 import { ReplicaReading } from '../room/ReplicaReading.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { useRoadmapToast } from '../room/useRoadmapToast.js';
 import { HeldDeletion } from './HeldDeletion.js';
 import './identity.css';
 
 export function YourRoadmaps() {
+  const session = useSyncSession('roadmap');
   const [rows, setRows] = useState(null);
   const [held] = useState(() => HeldDeletion.of(readNavigation().state));
   const readingRef = useRef(null);
@@ -24,7 +26,7 @@ export function YourRoadmaps() {
 
   useEffect(() => {
     const wanted = new AbortController();
-    const reading = new ReplicaReading({ treeId: null });
+    const reading = new ReplicaReading({ treeId: null, session });
     readingRef.current = reading;
     let first = true;
     reading.followRoadmaps({ signal: wanted.signal, onUnread: (outcome) => reading.unshown(outcome), onList: (list) => {
@@ -38,7 +40,7 @@ export function YourRoadmaps() {
       reading.close();
       readingRef.current = null;
     };
-  }, []);
+  }, [session]);
 
   // The deletion's Undo, for what is left of its hold. Once the hold has ended the deletion is permanent, and an Undo
   // that comes too late takes nothing back.

@@ -216,9 +216,9 @@ function AppSession() {
   return <Suspense fallback={<RouteFallback />}><ProductSessions products={PRODUCTS} dataScope={dataScope}><AppRoutes /></ProductSessions></Suspense>;
 }
 
-export default function App() {
+export default function App({ replicas }) {
   return (
-    <AuthProvider>
+    <AuthProvider replicas={replicas}>
       <EntitlementsProvider>
         <SignInDoorProvider>
           <AppSession />

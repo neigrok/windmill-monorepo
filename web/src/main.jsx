@@ -10,6 +10,7 @@ import { PRODUCTS } from './shell/products.js';
 import { captureError } from './telemetry/sentry.js';
 import { APP_LOCALE } from './platform/i18n/index.js';
 import { arrivedPage, keepArrival, reportCrash } from './shell/arrival.jsx';
+import { deviceReplicas } from './shell/replicas.js';
 import './styles/global.css';
 
 // Resource-load errors carry no event.error; skip them.
@@ -37,13 +38,17 @@ if ('serviceWorker' in navigator) {
 initializeNavigation();
 document.documentElement.lang = APP_LOCALE;
 
+const replicas = deviceReplicas();
+// A local end-to-end run reaches the replicas this page opened (scripts/e2e-journal.mjs).
+if (import.meta.env.DEV) window.wmSyncReplicas = replicas;
+
 const root = document.getElementById('root');
 keepArrival(root, { '/': 'front', ...Object.fromEntries(PRODUCTS.map((product) => [product.landing.href, product.id])) });
 
 ReactDOM.createRoot(root).render(
   <React.StrictMode>
     <ErrorBoundary fallback={() => arrivedPage() ?? undefined} onCrash={reportCrash}>
-      <App />
+      <App replicas={replicas} />
     </ErrorBoundary>
   </React.StrictMode>
 );

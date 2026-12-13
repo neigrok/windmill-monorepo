@@ -3,8 +3,32 @@
 `BrowserSyncEngine.open()` opens IndexedDB and returns stable local snapshots without a network
 request. A browser that offers no IndexedDB is not supported ([web-device-parity.md](../../../../docs/foundation/web-device-parity.md)
 §7): the open fails. `start()` installs tab coordination
-and lifecycle hooks, releases holds on the first tab, requests persistent storage and starts synchronization. Products and UI reach the engine through `session.js`;
-from this module they import only `ReplicaChanged`.
+and lifecycle hooks, releases holds on the first tab, requests persistent storage and starts synchronization. Products and UI reach the engine through
+the session of their replica (`session.js`); from this module they import only `ReplicaChanged`.
+
+The device syncs one replica per composition (engine.md §2.4 Product rails). A `SyncSession` is one of them: its
+composition's registry, its store name, the rails base its transport and live socket reach, and the products it serves,
+each in its composition. `SyncReplicas` holds the device's sessions in order, each product served by exactly one, and
+answers the session of a product (`of(product)`), the bound ones (`bound()`) and the `seat`, the first, whose copy the shell
+reads. The app builds them once at its entry (`src/shell/replicas.js`); the auth provider opens every one, drives each
+through every account change, and provides them to the rooms below (`SyncReplicasContext`). A product's code that is not a
+hook takes its session or engine as a collaborator. Until a product moves to rails of its own, one replica holds the shared
+composition and serves gym, journal and roadmap; every replica sends the same cookie credential.
+
+A store's name (`StoreName`) names its IndexedDB database and its lock and channel names. The shared composition's store
+keeps the names it always had, `wm-sync`, `wm-tab-start@4`, `wm-tab@4` and `wm-sync@4:<replica>`; a store of other rails
+carries its name after a slash (`wm-sync/probe`, `wm-tab/probe@4`), so two replicas never share a database or a lock.
+
+From composition version 17 a start says hello before anything else (engine.md §2.4): until a 200 hello names the
+composition, the store sends no pull, push or live upgrade, and only its leader says that hello. A hello naming another
+composition, or none, stops the whole store in memory: the snapshot's `compositionStop` says why
+(`{ stopped, expected, served? }`), the leader posts it on the store's channel so every tab's snapshot shows it, each tab
+files it once as `sync-composition`, and hello is said again on start, foreground and reconnect at once, and otherwise
+after the sender's backoff (§7.4). A hello naming the composition clears the stop in every tab and sends what waited. A
+sign-in the stop holds answers it without a write or a request; the shell leaves such a replica out of every account
+change and binds it once the stop clears. Below version 17 nothing waits. `CompositionGate` holds this wait and stop;
+every hello the engine says (`greet`, the sender's, the sign-in's) is heard in one place (`hearHello`): stopped, upgrade,
+named or unnamed.
 
 The registry composes the shared gym, journal and roadmap registries at version 16, minimum 16. The deterministic
 core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
@@ -56,7 +80,7 @@ D-17) and resolves to true; one the active replica does not hold is left alone, 
 and reports nothing.
 
 `observeEngine` and `getSnapshot` expose replica/auth/upgrade state, the active replica's `binding` and bound `account`
-(null for the anon replica), `storeCleared` (below), and `connection`: `offline` while the
+(null for the anon replica), `storeCleared` (below), `compositionStop` (above, null while none stands) and `connection`: `offline` while the
 browser reports no network, `unreachable` after a request to the server got no answer or a 5xx answer
 and before one answers again, else `online`. The tab that makes a request tells the other tabs whether it
 was answered. The session owner's own requests count: `answered(answered)` takes whether one reached the server, and the
@@ -188,7 +212,7 @@ and device work survive unchanged. An aborted upgrade closes its connection, rep
 `sync-store-upgrade` and retains the complete older store for retry. A blocked open rejects and abandons its request: a later upgrade aborts before migration,
 and a late successful connection closes. Open stores close on `versionchange`, and their engine steps aside
 (engine.md §7.8): it releases its tab locks and channel, publishes `upgradeRequired` and `superseded` for the
-shell's update prompt and reloads only when nothing on the screen would be lost. Lock and channel names carry the store version, so a tab of an older version, the
+shell's update prompt and reloads only when nothing on the screen would be lost. Lock and channel names carry the store version (and the store's name, above), so a tab of an older version, the
 released bundle's among them, holding its locks until its page closes, blocks no current tab. Native Chromium
 regressions verify every row after upgrade, abort, blocked-open retry and reopen, and exercise real
 version changes. Fixture reads wait for transaction completion before closing their connections.
@@ -252,15 +276,17 @@ lost push reply. It requires `windmill_server` and Postgres client tools from `b
 territory; scheduling this script there remains an integration task. `npm run build` also bundles
 the browser engine separately and rejects Node builtins. The app shell caches the built room assets for offline reload; product adapters own their projections and migration.
 
-`react.js` exports `useSyncReplica()` (the open engine's active replica as this tab draws it, `{ engine, state, account,
-binding }`, bound or anon, from the moment the engine opens and whether or not the account has answered, the same object
-while its binding stands; null while the engine is not open, and while the shell has settled an account, the session's
-`account`, that the replica is not bound to, as when another tab moved the engine first), `useSyncEngine()`
-(the engine of a bound replica whose account the shell has settled, or null during boot and sign-out),
-`useSyncRecords(scope)` (the scope's snapshot of the replica this tab draws through `useSyncExternalStore`, holding the
-scope for the document, and the placeholder while `useSyncReplica` draws none, so no room draws another seat's records) and
-`useSyncNotices(product)` (the product's notices the same way). Records can observe the anonymous replica; only the session owner opens
-and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
+`react.js` exports hooks that each name the product whose replica they read: `useSyncSession(product)` (the product's
+session, to hand to what takes one, a closed one while no replicas are provided), `useSyncReplica(product)` (the open
+engine's active replica as this tab draws it, `{ engine, state, account, binding }`, bound or anon, from the moment the
+engine opens and whether or not the account has answered, the same object while its binding stands; null while the engine
+is not open, and while the shell has settled an account, the session's `account`, that the replica is not bound to, as
+when another tab moved the engine first), `useSeatReplica()` (the seat's replica, drawn the same way, for the shell),
+`useSyncEngine(product)` (the engine of a bound replica whose account the shell has settled, or null during boot and
+sign-out), `useSyncRecords(product, scope)` (the scope's snapshot of the replica this tab draws through
+`useSyncExternalStore`, holding the scope for the document, and the placeholder while `useSyncReplica` draws none, so no
+room draws another seat's records) and `useSyncNotices(product)` (the product's notices the same way). Records can observe
+the anonymous replica; only the session owner opens and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
 `onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
 sign-in decision the product answers itself, what a sign-in question in the shell's words counts — `signInWork(engine,
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type

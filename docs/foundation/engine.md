@@ -2807,6 +2807,9 @@ before its own result is recorded; its resend then carries another digest, the s
   rekeys its channel and lock.
 - Every tab holds the lock `wm-tab@<store>` in shared mode while it lives. A tab that finds it unheld
   (`navigator.locks.query()`) when it starts is the first tab.
+- **Store names.** A store of a composition's own rails (§2.4 Product rails) carries its name after a slash in its
+  database, lock and channel names (`wm-sync/<rails>`, `wm-tab/<rails>@<store>`, `wm-sync/<rails>@<store>:<replica>`),
+  and the shared store keeps the names above.
 - **Store versions.** Every lock and channel name carries the device store's IndexedDB version, and
   the registry version keys none: two bundles of one store version share the store, so they share one
   leader. Raising the store version shuts out every older bundle. The upgrade closes an older tab's

@@ -146,7 +146,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
         React.createElement(BoardToast, { toast, onToastShown: toastShown, onToastUndo: () => runToastAction(toast) }))));
   }
   const scope = new DocumentDataScope();
-  scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
+  scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
   createRoot(document.getElementById('root')).render(React.createElement(StepDraftProvider, { dataScope: scope.read }, React.createElement(App)));
 };
 window.entryReady = true;

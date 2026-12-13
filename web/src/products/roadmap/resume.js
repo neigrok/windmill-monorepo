@@ -2,6 +2,7 @@
 // a button, how long ago it was tended, and the sentence that says so around a progress figure.
 
 import { useEffect, useState } from 'react';
+import { useSyncSession } from '../../platform/sync/react.js';
 import { t } from './i18n/app/index.js';
 
 // How long ago a roadmap was last changed; null when it can't tell.
@@ -35,6 +36,7 @@ export function resumeSummary({ name, tended }, progress) {
 // them, or it did not open within the bound, or could not open at all. A copy that opens after its bound is listed then.
 // The copy's reading loads with its first use, so the home card carries none of the room's modules.
 export function useYourRoadmaps(signedIn) {
+  const session = useSyncSession('roadmap');
   const [list, setList] = useState(null);
   const [unread, setUnread] = useState(false);
   useEffect(() => {
@@ -43,13 +45,13 @@ export function useYourRoadmaps(signedIn) {
     setUnread(false);
     import('./room/ReplicaReading.js').then(({ ReplicaReading }) => {
       if (wanted.signal.aborted) return undefined;
-      reading = new ReplicaReading({ treeId: null });
+      reading = new ReplicaReading({ treeId: null, session });
       return reading.followRoadmaps({ signal: wanted.signal, onList: setList, onUnread: () => setUnread(true) });
     }).catch(() => { if (!wanted.signal.aborted) setUnread(true); });
     return () => {
       wanted.abort();
       reading?.close();
     };
-  }, [signedIn]);
+  }, [signedIn, session]);
   return { list, waiting: list === null && !unread };
 }

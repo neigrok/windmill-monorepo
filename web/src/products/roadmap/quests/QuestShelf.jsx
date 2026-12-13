@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { notePlantedQuest, stampBorn } from '../persistence/ViewPrefs.js';
 import { BirthFailure, ReplicaBirth } from '../room/ReplicaBirth.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { useWindowBand } from '../room/useViewMode.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
@@ -16,6 +17,7 @@ const MINT_TIMEOUT_MS = 10000;  // past this the server isn't answering
 
 // A quest is planted through the domain on the device's copy (room/ReplicaBirth.js).
 export function QuestShelf() {
+  const session = useSyncSession('roadmap');
   const breakpoint = useWindowBand();
   const [pickedId, setPickedId] = useState(null);
   const [seed, setSeed] = useState(null); // { id, dx, dy } — the picked thumb's ease to viewport center
@@ -26,7 +28,7 @@ export function QuestShelf() {
 
   async function mintTree(quest) {
     const plan = { title: quest.title, nodes: quest.nodes, kinds: quest.kinds };
-    const { treeId, local } = await new ReplicaBirth().plant(plan);
+    const { treeId, local } = await new ReplicaBirth({ session }).plant(plan);
     if (local) track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length), local: true });
     else track('birth', { quest: quest.id, steps: countBucket(plan.nodes.length) });
     return treeId;

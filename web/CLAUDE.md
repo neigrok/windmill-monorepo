@@ -426,9 +426,12 @@ work from before on the device. A product may word its sign-out too (`sync.signO
 all its own and that no notice joins), with flow 50's Keep and quiet Discard. Each due product is asked in turn. Account closure records a durable intent and discards that
 account's device data without a second question, recovering interrupted cleanup before ordinary auth refresh: each
 product's `forgetDevice` hears `closed` for it.
-`platform/sync/react.js` exports `useSyncReplica()`, `useSyncEngine()`,
-`useSyncRecords(scope)` and `useSyncNotices(product)`; records and notices follow the replica this tab draws, so no room
-draws another seat's while the shell catches up. The anonymous journal uses record observations; gym's room draws from
+The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js`, one shared
+replica today); the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
+product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
+`useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
+`useSyncNotices(product)`; code that is not a hook takes the session or the engine as a collaborator. Records and notices
+follow the replica this tab draws, so no room draws another seat's while the shell catches up. The anonymous journal uses record observations; gym's room draws from
 the replica the engine holds without waiting for the account, logs a workout on it as the phones do, and signed out
 is the browser's own copy. A page restored from
 the back/forward cache keeps every room as it stood, and its writes wait for the engine's restore, landing only under the

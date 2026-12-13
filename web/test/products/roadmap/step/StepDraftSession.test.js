@@ -7,7 +7,7 @@ import { DocumentDataScope } from '../../../../src/shell/auth/accountChange.js';
 test('one document slot retains one field, rejects collisions and clears only after matching adoption', () => {
   const store = new StepDraftSession();
   const scope = new DocumentDataScope();
-  scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
+  scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
   store.bindScope(scope.read);
   const draft = new InlineStepDraft({ editId: 'edit', stepId: 'wind', field: 'description', baselineValue: '' }).withValue('Private draft');
   const token = store.start({ draft, treeId: 'sail', route: { hash: '#/app/sail?step=wind' }, displayValue: draft.draftValue });
@@ -26,7 +26,7 @@ test('epoch fencing hides content even when invalidation throws; rebinding zero 
   const store = new StepDraftSession();
   const reports = [];
   const scope = new DocumentDataScope({ invalidate: () => { throw new Error('failure'); }, report: () => reports.push('invalidate') });
-  scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'A' } } } });
+  scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'A' } } } }]);
   store.bindScope(scope.read);
   const draft = new InlineStepDraft({ stepId: 'wind', field: 'label', baselineValue: 'Before' }).withValue('Private');
   const token = store.start({ draft, displayValue: 'Private' });
@@ -35,7 +35,7 @@ test('epoch fencing hides content even when invalidation throws; rebinding zero 
   assert.equal(store.update(token, { displayValue: 'Leak' }), false);
   assert.deepEqual(reports, ['invalidate']);
   const replacement = new DocumentDataScope();
-  replacement.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'A' } } } });
+  replacement.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'A' } } } }]);
   store.bindScope(replacement.read);
   assert.equal(store.getSnapshot(), null);
   assert.equal(store.slot, null);

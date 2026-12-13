@@ -23,7 +23,7 @@ import { PRODUCTS } from '/src/shell/products.js';
 import { QuestShelf } from '/src/products/roadmap/quests/QuestShelf.jsx';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
-scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
+scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
 const mount = (page) => createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, { dataScope: scope.read, products: [] }, page));
 const roadmap = PRODUCTS.find((product) => product.id === 'roadmap');
 if (location.pathname === '/roadmap') roadmap.landing.page().then((page) => mount(React.createElement(ProductLanding, { product: roadmap, page })));

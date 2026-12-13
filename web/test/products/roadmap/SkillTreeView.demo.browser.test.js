@@ -58,7 +58,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
@@ -73,10 +75,12 @@ const boot = crypto.randomUUID();
 const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } }) });
-const engine = await syncSession.open({ registry: new Registry(${registryJson}), transport, appVersion: '1',
+const registry = new Registry(${registryJson});
+const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const engine = await replicas.seat.open({ transport, appVersion: '1',
   credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
-syncSession.publish({ signedIn: Boolean(account) });
+replicas.seat.publish({ signedIn: Boolean(account) });
 // The house account's demo, as the move leaves it: a public roadmap of its list, its steps and links, and one mark of the
 // account's own that the demo never shows.
 if (params.has('seed')) {
@@ -95,15 +99,15 @@ if (params.has('seed')) {
   window.seeded = true;
 } else {
   const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
-  scope.reconcile(engine);
+  scope.reconcile([engine]);
   // The route table's answer at the page's address, inside roadmap's session, as the app mounts it.
   function Room() {
     const location = React.useSyncExternalStore(subscribeNavigation, readNavigation);
     const answer = roadmapRoutes.render(location);
     return React.createElement(answer.Component, answer.props);
   }
-  createRoot(document.getElementById('root')).render(React.createElement(React.Suspense, { fallback: null },
-    React.createElement(ProductSessions, { dataScope: scope.read, products: [roadmapRoutes] }, React.createElement(Room))));
+  createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(React.Suspense, { fallback: null },
+    React.createElement(ProductSessions, { dataScope: scope.read, products: [roadmapRoutes] }, React.createElement(Room)))));
 }
 `;
 

@@ -24,7 +24,7 @@ const WORKOUT_PROPOSAL_DECISIONS = new Set(['gym.applyWorkoutProposal', 'gym.dis
 
 export function useTrainingLog() {
   const api = useGymApi();
-  const records = useSyncRecords('self/gym');
+  const records = useSyncRecords('gym', 'self/gym');
   const [toast, setToast] = useState(null);
   const [, redrawWindow] = useState(0);
   const spoke = useRef(0);

@@ -21,9 +21,13 @@ import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import { reidentify } from '/@fs${repo}packages/api-contract/sync/reference/client/lifecycle.js';
 import '/src/styles/global.css';
+
+// The page's replicas, as the app's entry builds them; a test reaches their engine through \`window.replicas\`.
+const replicas = deviceReplicas();
+window.replicas = replicas;
 
 // A visit of this browser's, in this tab or another: it signs \`account\` in, after signing out whoever it held.
 window.seed = async ({ response, rows, account = 'A', signOutFirst = false }) => {
@@ -44,7 +48,7 @@ window.seed = async ({ response, rows, account = 'A', signOutFirst = false }) =>
 };
 
 // The server's answer to this replica moved on, as a push refused \`replica-forked\` moves it: same account, a new wire id.
-window.reidentify = () => syncSession.engine.write(null, (device, context) => reidentify(device.activeReplica, context));
+window.reidentify = () => replicas.seat.engine.write(null, (device, context) => reidentify(device.activeReplica, context));
 
 function Seat() {
   const { status } = useAuth();
@@ -59,8 +63,8 @@ window.mount = (hash = '#/gym/routines') => {
     drew.disconnect();
   });
   drew.observe(document.body, { childList: true, subtree: true, characterData: true });
-  window.replica = () => syncSession.engine?.getSnapshot() ?? null;
-  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, null,
+  window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
     React.createElement(SignInDoorProvider, null, React.createElement(Seat),
       React.createElement(Shell, { location: { pathname: '/app/gym', hash, search: '' } }))));
 };
@@ -214,12 +218,12 @@ test('Chromium: a page restored from the back/forward cache keeps the room, a ty
     const restored = await page.evaluate(async () => {
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       await new Promise((frame) => requestAnimationFrame(() => setTimeout(frame, 50)));
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      const suspended = { closed: syncSession.engine.closed, sameRoom: document.querySelector('.gym-room') === window.roomBefore };
+      const { engine } = window.replicas.seat;
+      const suspended = { closed: engine.closed, sameRoom: document.querySelector('.gym-room') === window.roomBefore };
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-      await syncSession.engine.restoring;
+      await engine.restoring;
       await new Promise((frame) => requestAnimationFrame(() => setTimeout(frame, 50)));
-      return { suspended, sameRoom: document.querySelector('.gym-room') === window.roomBefore, closed: syncSession.engine.closed,
+      return { suspended, sameRoom: document.querySelector('.gym-room') === window.roomBefore, closed: engine.closed,
         scrollTop: document.querySelector('.gym-scroll').scrollTop, start: document.querySelector('.gym-past-start')?.value ?? null,
         day: [...document.querySelectorAll('.gym-past-days .gym-chip.is-on')].map((chip) => chip.textContent), issues: window.issues ?? [] };
     });

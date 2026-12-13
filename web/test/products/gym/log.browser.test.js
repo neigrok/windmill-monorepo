@@ -331,9 +331,8 @@ test('Chromium 1440: Delete removes a focused set, the arrows step over a set it
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-set')), 'set_ses_upper_3');
 
     // A hold this device cannot store is told failed, and the set stays as it was.
-    await page.evaluate(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      syncSession.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
+    await page.evaluate(() => {
+      window.replicas.seat.engine.commit = async () => { throw new DOMException('storage refused', 'QuotaExceededError'); };
     });
     await removeASet(page, benchCell(page, 3), 4, 'Bench Press');
     await page.waitForFunction(() => (window.events ?? []).filter((event) => event.name === 'gym_log_set').length === 2);
@@ -392,9 +391,8 @@ test('Chromium 1440: an add that breaks is reported once under its write and rea
   await withBrowserErrors(page, async () => {
     const row = page.locator('[data-session="ses_upper"] .gym-move').nth(1);
     await row.waitFor();
-    await page.evaluate(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      const engine = syncSession.engine;
+    await page.evaluate(() => {
+      const engine = window.replicas.seat.engine;
       for (const name of ['commit', 'commitAct']) {
         const original = engine[name];
         engine[name] = async () => { engine[name] = original; throw new Error('the store broke'); };

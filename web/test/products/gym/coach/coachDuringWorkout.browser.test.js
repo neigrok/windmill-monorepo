@@ -41,11 +41,13 @@ import { createRoot } from 'react-dom/client';
 import AuthProvider from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
-import { syncSession } from '/src/platform/sync/session.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import '/src/styles/global.css';
 
+// The page's replicas, as the app's entry builds them.
+const replicas = deviceReplicas();
 let root = null;
-const draw = () => root.render(React.createElement(AuthProvider, null, React.createElement(SignInDoorProvider, null,
+const draw = () => root.render(React.createElement(AuthProvider, { replicas }, React.createElement(SignInDoorProvider, null,
   React.createElement(Shell, { location: { pathname: '/app/gym', hash: window.location.hash, search: '' } }))));
 window.mount = (hash) => {
   window.location.hash = hash;
@@ -53,15 +55,15 @@ window.mount = (hash) => {
   draw();
   window.addEventListener('hashchange', draw);
 };
-const gym = () => syncSession.engine.observe('self/gym').getSnapshot();
+const gym = () => replicas.seat.engine.observe('self/gym').getSnapshot();
 window.openWorkout = () => gym().drawn.find((record) => record.t === 'session' && !record.f?.finishedAt?.[0])?.id ?? null;
 window.thread = (title) => gym().drawn.find((record) => record.t === 'thread' && record.f?.title?.[0] === title)?.id ?? null;
 window.unsent = () => Object.values(gym().outbox).reduce((sum, count) => sum + count, 0);
 window.holds = (type, id) => gym().drawn.some((record) => record.t === type && record.id === id);
-window.kick = () => syncSession.engine.kick();
+window.kick = () => replicas.seat.engine.kick();
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
 window.holdCommits = () => {
-  const engine = syncSession.engine;
+  const engine = replicas.seat.engine;
   const commit = engine.commit;
   let release;
   const held = new Promise((resolve) => { release = resolve; });

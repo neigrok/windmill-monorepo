@@ -5,6 +5,7 @@ import React, { useEffect, useId, useState } from 'react';
 import { Button, Switch } from '../../../design-system';
 import { Group, Note, Row, Section, useSettingsSeat } from '../../../shell/settings/Section.jsx';
 import { writeFailure } from '../../../shell/settings/writeFailure.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { track } from '../../../telemetry/beacon.js';
 import {
   browserTimezone, describeSchedule, fetchReminders, reminderPatch, saveReminders,
@@ -108,6 +109,7 @@ function exportedLine(count, total) {
 }
 
 function ExportRow() {
+  const session = useSyncSession('roadmap');
   const [phase, setPhase] = useState('idle'); // idle | working | done | failed
   const [line, setLine] = useState('');
 
@@ -115,7 +117,7 @@ function ExportRow() {
     setPhase('working');
     setLine('');
     try {
-      const archive = await buildExportArchive(readReplicaRoadmaps);
+      const archive = await buildExportArchive(() => readReplicaRoadmaps({ session }));
       const outcome = exportOutcome(archive);
       track('roadmap_export', { outcome, door: 'settings' });
       const failed = outcome === 'failed' || outcome === 'unopened';

@@ -33,7 +33,8 @@ const ready = (async () => {
         import AuthProvider, { useAuth } from '/src/shell/auth/AuthProvider.jsx';
         import { verifyToken } from '/src/shell/auth/AuthClient.js';
         import { DangerSection } from '/src/shell/settings/DangerSection.jsx';
-        import { syncSession } from '/src/platform/sync/session.js';
+        import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+        import { StoreName } from '/src/platform/sync/store.js';
         import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
         // The engine opens on the registry the shell ships, so each product's part in an account change finds its device rows.
         import { registry } from '/src/platform/sync/schema.js';
@@ -86,25 +87,29 @@ const ready = (async () => {
         }
         window.mountAuth = async (name, upgrade = true, room = false) => {
           window.syncFailures = [];
+          const storeName = new StoreName(name);
+          const session = new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) });
+          const replicas = new SyncReplicas([session]);
+          window.replicas = replicas;
           const holdsRecords = Object.fromEntries(Object.keys(registry.products).map((product) => [product, false]));
-          const options = { name, registry, limits: { SIGNOUT_FLUSH_MS: 30 },
+          const options = { registry, limits: { SIGNOUT_FLUSH_MS: 30 },
             transport: { request: async (endpoint) => ({ response: upgrade ? { status: 426, body: {} }
               : endpoint === 'hello' ? { status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A',
                 schema: registry.version, minSchema: registry.minVersion, holdsRecords } }
-              : { status: 503, body: {} }, timing: { send: (window.engine ?? syncSession.engine).reading(), recv: (window.engine ?? syncSession.engine).reading() } }),
+              : { status: 503, body: {} }, timing: { send: (window.engine ?? session.engine).reading(), recv: (window.engine ?? session.engine).reading() } }),
               openLive() { throw new Error('offline'); } },
             telemetry: { failure(operation) { syncFailures.push(operation); }, event() {} } };
-          if (room === 'live') window.engine = await syncSession.open(options);
+          if (room === 'live') window.engine = await session.open(options);
           else {
-            window.engine = await BrowserSyncEngine.open(options);
+            window.engine = await BrowserSyncEngine.open({ ...options, storeName });
             await engine.start();
           }
-          syncSession.engine = engine;
-          syncSession.opening = Promise.resolve(engine);
-          syncSession.open = (options) => { engine.credentials = options.credentials; return syncSession.opening; };
-          syncSession.publish({ engine, ready: true, online: room !== true });
+          session.engine = engine;
+          session.opening = Promise.resolve(engine);
+          session.open = (options) => { engine.credentials = options.credentials; return session.opening; };
+          session.publish({ engine, ready: true, online: room !== true });
           window.app = createRoot(document.getElementById('root'));
-          app.render(React.createElement(AuthProvider, null, React.createElement(AuthView, { room })));
+          app.render(React.createElement(AuthProvider, { replicas }, React.createElement(AuthView, { room })));
         };
       `;
     },
@@ -205,7 +210,7 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
   for (const choice of ['Keep', 'Discard']) {
     const context = await browser.newContext();
     try {
-      const { page, state } = await settings(context, `auth-revoke-${choice}`);
+      const { page, state } = await settings(context, `auth-revoke-${choice.toLowerCase()}`);
       const replica = await page.evaluate(() => engine.device.activeReplica.id);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       const dialog = page.getByRole('dialog').filter({ hasText: 'Sign out?' });
@@ -635,7 +640,7 @@ test('Chromium: closure survives reload after failed local discard or a lost res
   for (const failure of ['storage', 'lost-response-B', 'lost-response-A']) {
     const context = await browser.newContext();
     try {
-      const name = `auth-close-reload-${failure}`;
+      const name = `auth-close-reload-${failure.toLowerCase()}`;
       const { page, state } = await settings(context, name);
       const replica = await page.evaluate(() => engine.device.activeReplica.id);
       if (failure === 'storage') state.beforeClose = () => page.evaluate(() => {
@@ -771,8 +776,7 @@ test('Chromium: the global offline notice yields only while a room publishes off
     await withBrowserErrors(page, async () => {
       const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
       await page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        syncSession.publish({ online: false });
+        window.replicas.seat.publish({ online: false });
       });
       await notice.waitFor();
       await page.evaluate(async () => {
@@ -812,8 +816,7 @@ test('Chromium: the global offline notice yields only while a room publishes off
       await page.evaluate(() => secondRoom.release());
       await notice.waitFor();
       await page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        syncSession.publish({ online: true });
+        window.replicas.seat.publish({ online: true });
         secondRoom.release();
       });
       await notice.waitFor({ state: 'detached' });
@@ -863,11 +866,10 @@ test('Chromium: an anonymous owner keeps the global offline signal beside the de
       await page.evaluate(() => mountAuth('auth-anonymous-offline', false));
       await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'ghost');
       await page.evaluate(async (line) => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
         const { registerRoomStatus } = await import('/src/shell/roomStatus.js');
         window.anonymousRoom = registerRoomStatus();
         anonymousRoom.publish({ line, narrow: 'device' });
-        syncSession.publish({ online: false });
+        window.replicas.seat.publish({ online: false });
       }, ANONYMOUS_OWNER);
       const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
       await notice.waitFor();

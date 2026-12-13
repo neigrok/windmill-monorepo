@@ -36,7 +36,7 @@ const outcomeOf = ({ proposal, state }) => (state === 'pending' ? null : state =
 // `previewing`, while the room is a picture of a suggestion and takes no edit; and `chrome`, the review bar or the review
 // sheet.
 export function useRoomProposals(coach, { scene, engine, leaveStep }) {
-  const records = useSyncRecords(RoadmapScopes.account);
+  const records = useSyncRecords('roadmap', RoadmapScopes.account);
   const [reviewing, setReviewing] = useState(null);
   const turns = coach?.turns ?? null;
   const latest = useRef(null);

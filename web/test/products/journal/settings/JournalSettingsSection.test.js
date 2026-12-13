@@ -5,15 +5,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
 import { savePage, SCOPE } from '../../../../src/products/journal/pages.js';
 import { EDITOR_DRAFT_KEY } from '../../../../src/products/journal/domain/page.js';
-import { environment } from '../../../platform/sync/fakes.js';
+import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
 import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
-import { elementsOf, loadScreen, renderHook, settle, textOf } from '../../gym/harness.mjs';
+import { elementsOf, loadScreen, provideReplicas, renderHook, settle, textOf } from '../../gym/harness.mjs';
 
 const day = '2026-09-27';
 
@@ -44,7 +43,7 @@ async function section(t, { account = null, lapsed = false } = {}) {
     await engine.signIn(account);
   }
   const seat = lapsed ? null : account;
-  t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, signedIn: Boolean(seat), account: seat, online: true, error: false }));
+  provideReplicas(t, heldReplicas(engine, { signedIn: Boolean(seat), account: seat }));
   const { JournalSettingsSection } = await loadScreen('products/journal/settings/JournalSettingsSection.jsx');
   const write = (body) => savePage(engine, { day, body, mood: 3, energy: null, source: 'typed' });
   const told = { events: [], reports: [] };

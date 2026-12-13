@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as gymRuntime from '../../../../src/products/gym/gymRuntime.js';
 import { applyPushResult, nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
 import { PushAnswer } from '../../../../src/platform/sync/engine.js';
 import { correctionDraft } from '../../../../src/products/gym/correction/correction.js';
 import { browserWith, confirmed, elementsOf, findByClass, gymAccount, loadScreen, renderHook, roomLog, settle, textOf } from '../harness.mjs';
@@ -86,8 +85,8 @@ test('a late correction refusal restores literal input after remount and waits f
   assert.equal(window.location.hash, '#/gym/session/ses_correction/edit');
   assert.equal(elementsOf(view.tree).find((node) => node.type === 'fieldset').props.disabled, true);
   assert.equal(elementsOf(view.tree).find((node) => node.type?.name === 'Button').props.children, 'Waiting for the log…');
-  const active = syncSession.getSnapshot();
-  const suspended = t.mock.method(syncSession, 'getSnapshot', () => ({ ...active, ready: false }));
+  const active = gym.replicas.seat.getSnapshot();
+  const suspended = t.mock.method(gym.replicas.seat, 'getSnapshot', () => ({ ...active, ready: false }));
   view.redraw();
   assert.equal(elementsOf(view.tree).find((node) => node.type === 'fieldset').props.disabled, true);
   assert.equal(field('weightKg').props.value, '062,500');

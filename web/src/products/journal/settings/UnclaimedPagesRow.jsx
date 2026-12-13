@@ -6,6 +6,7 @@
 import React, { useState } from 'react';
 import { Button } from '../../../design-system';
 import { Note, Row } from '../../../shell/settings/Section.jsx';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { dropUnclaimedPages, restoreUnclaimedPages, unclaimedPages } from '../carry.js';
 import { t } from '../i18n/settings/index.js';
 
@@ -14,6 +15,7 @@ function wordCount(body) {
 }
 
 export function UnclaimedPagesRow({ account }) {
+  const session = useSyncSession('journal');
   const [waiting, setWaiting] = useState(() => unclaimedPages());
   const [phase, setPhase] = useState('idle'); // idle | working | done | error
   const [note, setNote] = useState('');
@@ -23,7 +25,7 @@ export function UnclaimedPagesRow({ account }) {
   const restore = async () => {
     setPhase('working');
     try {
-      const taken = await restoreUnclaimedPages(account);
+      const taken = await restoreUnclaimedPages(account, { engine: session.engine });
       setWaiting([]);
       setPhase('done');
       setNote(taken ? t('journal.settings.restored', { count: taken }) : t('journal.settings.noLongerWaiting'));

@@ -155,7 +155,7 @@ hostTest('late clipboard completion cannot expose a cleared account draft or ste
     await page.getByRole('button', { name: 'Copy draft', exact: true }).click();
     await page.evaluate(() => {
       const ticket = window.draftScope.begin({ kind: 'account', id: 'B' });
-      window.draftScope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'B' } } } }, ticket);
+      window.draftScope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: 'B' } } } }], ticket);
     });
     await page.getByRole('dialog').waitFor({ state: 'detached' });
     await page.getByRole('heading', { name: 'Destination' }).evaluate((node) => { node.tabIndex = -1; node.focus(); });

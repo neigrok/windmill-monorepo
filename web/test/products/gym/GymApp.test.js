@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { navigate, initializeNavigation, previousLocation, returnToPreviousLocation } from '../../../src/shell/navigation.js';
 import { navigationBrowser } from '../../shell/navigationBrowser.mjs';
-import { syncSession } from '../../../src/platform/sync/session.js';
-import { browserWith, elementsOf, gymAccount, loadScreen, renderHook } from './harness.mjs';
+import { registry } from '../../../src/platform/sync/schema.js';
+import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
+import { browserWith, elementsOf, gymAccount, loadScreen, provideReplicas, renderHook } from './harness.mjs';
 
 test('bookmarked gym connection doors replace themselves with shared setup without a Back loop', async (t) => {
   const { GymApp } = await loadScreen('products/gym/GymApp.jsx');
@@ -39,12 +41,13 @@ test('bookmarked gym connection doors replace themselves with shared setup witho
 test('the room draws the replica this tab holds whether or not the account has answered, the browser’s own copy signed out, as long as its binding stands', async (t) => {
   browserWith();
   const { GymApp } = await loadScreen('products/gym/GymApp.jsx');
-  let session = null;
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['gym'] });
+  provideReplicas(t, new SyncReplicas([seat]));
   // `account` is the one the shell has settled, as it tells the session.
   const doorOf = (snapshot, status, account = null) => {
     const engine = { getSnapshot: () => snapshot, observeEngine: () => () => {} };
-    session = { engine: snapshot ? engine : null, ready: snapshot !== null, signedIn: status === 'signed-in' || null, account, online: true, error: false };
+    seat.publish({ engine: snapshot ? engine : null, ready: snapshot !== null, signedIn: status === 'signed-in' || null, account, online: true, error: false });
+
     const user = account ? { id: account } : null;
     const view = renderHook(t, () => GymApp({ hash: '#/gym', inShell: true }), {
       context: { status, user, account: user, open() {}, lendHost() {} },

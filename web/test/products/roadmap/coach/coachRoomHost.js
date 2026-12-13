@@ -45,7 +45,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
 import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
@@ -76,13 +78,15 @@ const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wa
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } })
     : Promise.reject(new TypeError('Failed to fetch'))) });
-const engine = await syncSession.open({ registry: new Registry(${registryJson}), transport, appVersion: '1',
+const registry = new Registry(${registryJson});
+const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const engine = await replicas.seat.open({ transport, appVersion: '1',
   credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
 // The page's Coach, for a test to ask of it what no screen starts and to put it in a state no played round reaches.
 window.pageCoach = () => roadmapCoachOf(engine);
 if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
-syncSession.publish({ signedIn: Boolean(account) });
+replicas.seat.publish({ signedIn: Boolean(account) });
 if (params.has('seed')) {
   const steps = ${JSON.stringify(learnToSailNodes.map((step, at) => ({ ...step, description: DESCRIPTIONS[step.id], ord: `a${at}` })))};
   await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
@@ -99,7 +103,7 @@ if (params.has('seed')) {
   }
 }
 const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
-scope.reconcile(engine);
+scope.reconcile([engine]);
 // The Shell's head as far as Coach meets it: the room's verbs, its ✦ among them, published through the head's lease.
 function Head() {
   const actions = useRoomActions();
@@ -113,11 +117,11 @@ function Room() {
   const route = roadmapRoutes.render(location);
   return React.createElement(React.Suspense, { fallback: null }, React.createElement(route.Component, route.props));
 }
-createRoot(document.getElementById('root')).render(React.createElement(ProductSessions, {
+createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(ProductSessions, {
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
 }, React.createElement('div', { className: 'wm-page-frame wm-shell', 'data-brand': 'roadmap', 'data-theme': theme },
   React.createElement(Head),
-  React.createElement('div', { className: 'wm-page-content wm-room' }, React.createElement('main', { className: 'wm-room-content' }, React.createElement(Room))))));
+  React.createElement('div', { className: 'wm-page-content wm-room' }, React.createElement('main', { className: 'wm-room-content' }, React.createElement(Room)))))));
 window.mounted = true;
 `;
 

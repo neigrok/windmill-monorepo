@@ -53,7 +53,7 @@ function CoachFrame({ coach, proposals }) {
   const { turns, frame, chat, tree } = coach;
   const snapshot = useSyncExternalStore(turns.listen, turns.getSnapshot);
   const online = useSyncExternalStore(connection.subscribe, connection.online, () => true);
-  const records = useSyncRecords(RoadmapScopes.account);
+  const records = useSyncRecords('roadmap', RoadmapScopes.account);
   // What stands in the frame: the conversation, History, or What Coach Read of one answer.
   const [view, setView] = useState({ name: 'chat' });
   const [only, setOnly] = useState(null);

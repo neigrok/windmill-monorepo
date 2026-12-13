@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { OFFLINE_GRACE_MS, SAVED_HOLD_MS, SAVING_DELAY_MS, deriveSyncStatus, useRoadmapSyncStatus as syncHook, useRoomSaving } from '../../../../src/products/roadmap/room/useRoomSaving.js';
-import { renderHook } from '../../gym/harness.mjs';
+import { provideReplicas, renderHook } from '../../gym/harness.mjs';
 import { closuresIn } from '../sourceClosures.js';
 
-import { syncSession as platformSync } from '../../../../src/platform/sync/session.js';
+import { registry } from '../../../../src/platform/sync/schema.js';
+import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
+import { StoreName } from '../../../../src/platform/sync/store.js';
 import { getRoomStatus, registerRoomStatus } from '../../../../src/shell/roomStatus.js';
 import { ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, SYNC_OFFLINE_SHORT, SYNC_STATUS } from '../../../../src/products/roadmap/copy.js';
 
@@ -92,7 +94,9 @@ test('host sync refuses stale session readings, fast acks never flash Saving, an
 });
 
 test('an eligible room publishes Offline inside the platform publish that goes offline, and yields when it lapses', (t) => {
-  t.after(() => platformSync.publish({ online: true }));
+  const platformSync = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  provideReplicas(t, new SyncReplicas([platformSync]));
+
   const session = { ...statusSession(), treeId: 't_owned' };
   let status = 'signed-in';
   let owner = true;
@@ -124,7 +128,9 @@ test('an eligible room publishes Offline inside the platform publish that goes o
 });
 
 test('a superseded room cannot publish Offline over the current room', (t) => {
-  t.after(() => platformSync.publish({ online: true }));
+  const platformSync = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  provideReplicas(t, new SyncReplicas([platformSync]));
+
   const session = { ...statusSession(), treeId: 't_previous' };
   const nothing = () => {};
   const view = renderHook(t, () => useRoomSaving({ treeId: session.treeId, syncSession: session,

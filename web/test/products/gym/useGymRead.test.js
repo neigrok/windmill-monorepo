@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useGymRead } from '../../../src/products/gym/useGymRead.js';
-import { syncSession } from '../../../src/platform/sync/session.js';
-import { renderHook, settle } from './harness.mjs';
+import { registry } from '../../../src/platform/sync/schema.js';
+import { heldReplicas } from '../../platform/sync/fakes.js';
+import { provideReplicas, renderHook, settle } from './harness.mjs';
 
 
 test('retry reads again from loading; refresh reads again in place, keeping what is drawn until the new read lands', async (t) => {
@@ -55,8 +56,8 @@ test('sync invalidation refreshes projections in place and leaves ancillary REST
   let records = { replica: 'account', drawn: [], stored: [], notices: [], firstPullComplete: true };
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
-  const session = { engine: { observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding }, ready: true, signedIn: false };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   const pending = [];
   const local = renderHook(t, () => useGymRead(() => new Promise((resolve, reject) => pending.push({ resolve, reject })), [], { sync: true }));
   let ancillaryReads = 0;

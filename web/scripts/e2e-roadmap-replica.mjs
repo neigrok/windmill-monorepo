@@ -160,7 +160,7 @@ class OwnerDevice {
       scopedCommands: [...registry.commands.values()].filter((command) => command.scopedEffects).map((command) => command.name),
       socket: () => ({ readyState: 0, close() { this.readyState = 3; } }),
       fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, Authorization: `Bearer ${secret}` }, signal: AbortSignal.timeout(10_000) }) });
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name, registry, transport,
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry, transport,
       navigator: { onLine: true, locks: new FakeLocks() }, document: null, window: null,
       telemetry: { event() {}, failure(operation) { throw new Error(`the ${name} device's engine failed: ${operation}`); } } });
     await engine.signIn(account);

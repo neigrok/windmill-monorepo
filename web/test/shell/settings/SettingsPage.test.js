@@ -7,9 +7,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 
-import { syncSession } from '../../../src/platform/sync/session.js';
 import { PRODUCTS } from '../../../src/shell/products.js';
-import { elementsOf, loadScreen, renderHook } from '../../products/gym/harness.mjs';
+import { deviceReplicas } from '../../../src/shell/replicas.js';
+import { elementsOf, loadScreen, provideReplicas, renderHook } from '../../products/gym/harness.mjs';
 import { navigationBrowser } from '../navigationBrowser.mjs';
 
 // What a column holds, its fragments opened: each child it draws, not what that child draws in turn.
@@ -30,8 +30,9 @@ async function page(t, auth, replica = null) {
   } });
   globalThis.cancelAnimationFrame ??= () => {};
   const engine = replica && { observeEngine: () => () => {}, getSnapshot: () => ({ binding: 'b', ...replica }) };
-  t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, signedIn: auth.status === 'signed-in', account: auth.user?.id ?? null,
-    online: true, error: false }));
+  const replicas = deviceReplicas();
+  replicas.seat.publish({ engine, ready: true, signedIn: auth.status === 'signed-in', account: auth.user?.id ?? null });
+  provideReplicas(t, replicas);
   const { SettingsPage } = await loadScreen('shell/settings/SettingsPage.jsx');
   t.after(() => { if (old) Object.defineProperty(globalThis, 'document', old); else delete globalThis.document; });
   view = renderHook(t, () => SettingsPage(), { context: auth });

@@ -92,7 +92,7 @@ const transport = new HttpTransport({ schema: registry.version, base, timers: gl
     const signal = options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(REQUEST_MS)]) : AbortSignal.timeout(REQUEST_MS);
     return fetch(url, { ...options, signal, headers: { ...options.headers, Authorization: `Bearer ${secret}` } });
   } });
-const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: 'sync-roadmap-door', registry, transport, timers,
+const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry, transport, timers,
   draw: () => 0, now: () => timers.time, monotonic: () => timers.time, navigator: { onLine: true, locks: new FakeLocks() },
   document: null, window: null, telemetry: { limit: 100, event() {}, failure(operation) { failures.push(operation); } } });
 const leading = async () => {

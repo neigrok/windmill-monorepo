@@ -32,7 +32,6 @@ import { createRoot } from 'react-dom/client';
 import AuthProvider from '/src/shell/auth/AuthProvider.jsx';
 import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
-import { syncSession } from '/src/platform/sync/session.js';
 import { ActionRunner, EngineReplica } from '/src/platform/domain-kit/runner.js';
 import { Id } from '/src/platform/domain-kit/entities.js';
 import { Instant } from '/src/platform/domain-kit/time.js';
@@ -41,10 +40,13 @@ import { Exercise } from '/src/products/gym/domain/catalogue.js';
 import { Routine } from '/src/products/gym/domain/routines.js';
 import { Session, TrainingSet, TrainingSetValue } from '/src/products/gym/domain/training.js';
 import { AppendSet, FinishSession, StartSession } from '/src/products/gym/domain/trainingActions.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import '/src/styles/global.css';
 
+// The page's replicas, as the app's entry builds them.
+const replicas = deviceReplicas();
 let root = null;
-const draw = () => root.render(React.createElement(AuthProvider, null, React.createElement(SignInDoorProvider, null,
+const draw = () => root.render(React.createElement(AuthProvider, { replicas }, React.createElement(SignInDoorProvider, null,
   React.createElement(Shell, { location: { pathname: '/app/gym', hash: window.location.hash, search: '' } }))));
 window.mount = (hash) => {
   window.location.hash = hash;
@@ -52,14 +54,14 @@ window.mount = (hash) => {
   draw();
   window.addEventListener('hashchange', draw);
 };
-window.replica = () => syncSession.engine?.getSnapshot() ?? null;
-window.gym = () => createGymApi(syncSession.engine);
-window.notices = () => syncSession.engine.observe('self/gym').getSnapshot().notices;
-window.saved = () => syncSession.engine.readDeviceRows('gym')['rack:adoption'] ?? null;
+window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+window.gym = () => createGymApi(replicas.seat.engine);
+window.notices = () => replicas.seat.engine.observe('self/gym').getSnapshot().notices;
+window.saved = () => replicas.seat.engine.readDeviceRows('gym')['rack:adoption'] ?? null;
 // A workout the person logs in this tab, through the gym domain on this page's engine: its start, each set, and its finish
 // when \`finishedAt\` is given.
 window.logWorkout = async ({ id, routineId = null, startedAt, sets, finishedAt = null }) => {
-  const engine = syncSession.engine;
+  const engine = replicas.seat.engine;
   const runner = new ActionRunner(new EngineReplica(engine), engine.registry, deviceZone);
   const session = new Id(id, Session);
   const started = await runner.run(StartSession({ id: session, routineId: routineId === null ? null : new Id(routineId, Routine), startedAt: new Instant(startedAt) }));

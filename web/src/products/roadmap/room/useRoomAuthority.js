@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { confirmDeviceOwner } from '../persistence/LocalTreeRegistry.js';
-import { syncSession } from '../../../platform/sync/session.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 
 // Who holds this room, as the shell's account says: the device owner it confirms, and a sign-in on a roadmap that loaded as
 // someone else's, which loads it again since it may be theirs. The engine reconnects at a sign-in or a sign-out, and its
@@ -27,7 +27,8 @@ const quiet = () => () => {};
 export function useRoomHolder({ owner, account }) {
   // Whether the replica the engine holds active is bound to an account, read again only as that answer changes, so the
   // room does not draw again at every publication of the engine.
-  const { engine, ready } = useSyncExternalStore(syncSession.subscribe, syncSession.getSnapshot);
+  const session = useSyncSession('roadmap');
+  const { engine, ready } = useSyncExternalStore(session.subscribe, session.getSnapshot);
   const active = ready ? engine : null;
   const bound = useSyncExternalStore(active?.observeEngine ?? quiet, () => active?.getSnapshot().state === 'bound');
   const accountId = owner ? account?.id ?? null : null;

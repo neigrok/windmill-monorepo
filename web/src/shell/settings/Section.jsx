@@ -6,7 +6,7 @@
 import React from 'react';
 import { Check, ChevronDown, ChevronRight, ChevronUp, ExternalLink as ExternalGlyph, Plus } from 'lucide-react';
 import { useAuth } from '../auth/AuthProvider.jsx';
-import { useSyncReplica } from '../../platform/sync/react.js';
+import { useSeatReplica } from '../../platform/sync/react.js';
 import './settings.css';
 
 // `loading` until the shell settles who is here; `signed-in`, an account it has settled; `browsers-own`, nobody signed in
@@ -14,7 +14,7 @@ import './settings.css';
 // session's, whose copy is still the account's and is drawn nowhere on the page.
 export function useSettingsSeat() {
   const { user, status } = useAuth();
-  const replica = useSyncReplica();
+  const replica = useSeatReplica();
   if (status === 'loading') return 'loading';
   if (status === 'signed-in' && user) return 'signed-in';
   return replica?.state === 'anon' ? 'browsers-own' : 'signed-out';

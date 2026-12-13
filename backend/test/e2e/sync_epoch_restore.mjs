@@ -41,7 +41,8 @@ async function prove(order, clocked = false) {
   const clockPath = resolve(scratch, 'clock');
   const account = randomUUID();
   const token = randomBytes(24).toString('hex');
-  const indexedDB = new IDBFactory();
+  // Each client is its own device, so each name opens an IndexedDB of its own.
+  const devices = new Map();
   const scope = 'self/gym';
   const failures = [], failureDetails = [], trace = [], events = [], callbacks = [];
   const fixture = {
@@ -168,6 +169,7 @@ async function prove(order, clocked = false) {
   }
 
   async function openClient(online, name = database) {
+    if (!devices.has(name)) devices.set(name, new IDBFactory());
     const transport = new HttpTransport({ schema: registry.version, base: origin,
       reading: () => ({ wall: now(), mono: Math.floor(performance.now()), boot: 'restore-proof' }),
       // Keep live disconnected so the production HTTP puller alone must recover.
@@ -192,7 +194,7 @@ async function prove(order, clocked = false) {
         return response;
       },
     });
-    engine = await BrowserSyncEngine.open({ indexedDB, keyRange: IDBKeyRange, name, transport,
+    engine = await BrowserSyncEngine.open({ indexedDB: devices.get(name), keyRange: IDBKeyRange, transport,
       navigator: { onLine: online, locks: new FakeLocks() }, document: null, window: null,
       now,
       telemetry: { event: (name, props) => events.push({ name, props }), failure: (operation) => {

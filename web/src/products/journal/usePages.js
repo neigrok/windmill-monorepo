@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { useSyncRecords, useSyncReplica } from '../../platform/sync/react.js';
-import { syncSession } from '../../platform/sync/session.js';
+import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/sync/react.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 import { localDay, watchLocalDay } from './localDay.js';
@@ -19,9 +18,10 @@ export function useToday() {
 // a sign-in or a sign-out moved the seat is refused (`ReplicaChanged`), told as the engine tells it, and lands in no other.
 // Its words stay on the screen, unsaved, until the person changes them under the seat that stands.
 export function usePages() {
-  const session = useSyncExternalStore(syncSession.subscribe, syncSession.getSnapshot, syncSession.getSnapshot);
-  const replica = useSyncReplica();
-  const records = useSyncRecords(SCOPE);
+  const journal = useSyncSession('journal');
+  const session = useSyncExternalStore(journal.subscribe, journal.getSnapshot, journal.getSnapshot);
+  const replica = useSyncReplica('journal');
+  const records = useSyncRecords('journal', SCOPE);
   const today = useToday();
   const [editor, setEditor] = useState(null);
   const [failure, setFailure] = useState(false);

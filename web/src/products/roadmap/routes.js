@@ -92,9 +92,9 @@ function render({ hash, pathname, search }) {
 // anonymous ones, Keep or Discard: the engine's Keep or Discard decides what is unsent, a Discard takes the old stores its
 // question named, and the rest of the old stores are the carry-over's to empty once carried (INV-4). A session lapse never
 // calls this hook.
-async function forgetDevice({ previous = null, next, navigation }) {
+async function forgetDevice({ previous = null, next, navigation }, engine) {
   // Sweep BEFORE confirming the arriving owner, or unstamped rows of the old device index are attributed to them.
-  await (await accountChange()).forgetReplicaRoom({ previous });
+  await (await accountChange()).forgetReplicaRoom({ engine, previous });
   confirmDeviceOwner(next ?? null);
   if (typeof window === 'undefined' || !readNavigation().hash.startsWith('#/app/')) return;
   if (navigation) navigation.navigate('#/app', { replace: true });

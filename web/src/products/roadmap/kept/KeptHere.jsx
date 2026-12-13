@@ -74,7 +74,7 @@ function useKeptParts(runner, notices, { ledgers, said }, revision) {
 }
 
 export function KeptHere() {
-  const engine = useSyncEngine();
+  const engine = useSyncEngine('roadmap');
   const { notices: held } = useSyncNotices('roadmap');
   const [opened, setOpened] = useState(0);
   const [open, setOpen] = useState(null);

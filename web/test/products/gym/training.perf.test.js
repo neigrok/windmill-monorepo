@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { Reader, Views } from '../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../src/platform/sync/schema.js';
-import { syncSession } from '../../../src/platform/sync/session.js';
 import { Session } from '../../../src/products/gym/domain/training.js';
 import { TrainingHistory } from '../../../src/products/gym/domain/trainingHistory.js';
 import { useTrainingLog } from '../../../src/products/gym/useTrainingLog.js';
-import { browserWith, renderHook } from './harness.mjs';
+import { heldReplicas } from '../../platform/sync/fakes.js';
+import { browserWith, provideReplicas, renderHook } from './harness.mjs';
 
 const stamp = '1000:0:r_aaaaaaaaaaaa';
 const row = (t, id, fields) => ({ t, id, born: stamp, life: ['alive', stamp], f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, stamp]])) });
@@ -18,8 +18,7 @@ function log(t, rows = []) {
   const engine = { registry, now: () => Date.now(), device: { activeReplica: { meta: { serverOffsetMs: 0 } } },
     readMetadata: () => ({ firstPullComplete: records.firstPullComplete, binding: '["bound","A"]' }), activeBinding: () => '["bound","A"]',
     observe: () => observation, getSnapshot: () => ({ state: 'bound', account: 'A', binding: '["bound","A"]' }), observeEngine: () => () => {} };
-  const session = { ready: true, signedIn: true, account: 'A', engine };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));
   const view = renderHook(t, () => useTrainingLog());
   return { view, update: (change) => { records = { ...records, ...change }; view.redraw(); }, engine };
 }

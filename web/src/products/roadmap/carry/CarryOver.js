@@ -40,7 +40,6 @@ import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner
 import { FixedZone } from '../../../platform/domain-kit/time.js';
 import { Violation } from '../../../platform/domain-kit/values.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
-import { syncSession } from '../../../platform/sync/session.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { CarriedConversations, CarriedIds, CarriedRefusals, CarryConversations, CarryRefusedRoadmap, RecordCarry, RefusedRoadmap, carryLedgerOf, kept, listedAs } from '../domain/carry.js';
@@ -81,8 +80,8 @@ function writesTree(entry, tree) {
 }
 
 export class CarryOver {
-  constructor({ session = syncSession, stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks, timers = globalThis,
-    report = reportRoadmapFailure, track = trackEvent } = {}) {
+  constructor({ session, stores = new OldStores(), notes = new CarryNotes(), locks = globalThis.navigator?.locks, timers = globalThis,
+    report = reportRoadmapFailure, track = trackEvent }) {
     this.session = session;
     this.stores = stores;
     this.notes = notes;

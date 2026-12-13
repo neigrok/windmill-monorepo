@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { TabLeadership } from '../../../src/platform/sync/leadership.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { FakeLocks, FakeChannels, until, tick } from './fakes.js';
 
 function tabs() {
   const locks = new FakeLocks(), channels = new FakeChannels(), events = [];
   let replica = 'account-A';
-  const open = (id, visible = true) => new TabLeadership({ locks, channel: channels.open, store: 3, id, visible,
+  const open = (id, visible = true) => new TabLeadership({ locks, channel: channels.open, names: StoreName.shared().locks(3), id, visible,
     readReplica: async () => replica, onLeader: (leader) => events.push({ id, leader }), onMessage: () => {} });
   return { locks, channels, events, open, reidentify: () => { replica = 'account-B'; } };
 }

@@ -4,12 +4,16 @@ import assert from 'node:assert/strict';
 import { elementsOf, loadScreen, renderHook, textOf } from '../../products/gym/harness.mjs';
 import { environment, tick, until } from '../../platform/sync/fakes.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { syncSession } from '../../../src/platform/sync/session.js';
+import { registry } from '../../../src/platform/sync/schema.js';
+import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { roadmapRoutes } from '../../../src/products/roadmap/routes.js';
 import { journalRoutes } from '../../../src/products/journal/routes.js';
 import { gymRoutes } from '../../../src/products/gym/routes.js';
 import { PRODUCTS } from '../../../src/shell/products.js';
 import { ANONYMOUS_OWNER, LAPSED_SESSION, SYNC_STATUS } from '../../../src/products/roadmap/copy.js';
+import { registryAt } from '../../platform/sync/oracle-adapters/fixtures.js';
+import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 
 // Roadmap's sign-in and sign-out hooks load their module through Node's loader, which can take a hundred turns of the
 // event loop or more, even once loaded: a wait for a question awaits each hook the shell has called before it counts.
@@ -32,7 +36,9 @@ async function questionAsked(question) {
   throw new Error('question not asked');
 }
 
-async function account(t, { me: signedIn = { id: 'A', name: 'Ada' } } = {}) {
+// A page whose shell has settled `signedIn`: its one shared replica's engine holds a pending card, and the replicas
+// `alongside` sit beside it, each opened by its own test.
+async function account(t, { me: signedIn = { id: 'A', name: 'Ada' }, alongside = [] } = {}) {
   let view;
   t.after(() => view?.unmount());
   const env = environment();
@@ -66,28 +72,29 @@ async function account(t, { me: signedIn = { id: 'A', name: 'Ada' } } = {}) {
   const forgotten = [];
   t.mock.method(roadmapRoutes, 'forgetDevice', (change) => forgotten.push(change));
   let opened;
-  t.mock.method(syncSession, 'open', (options) => { opened = options; engine.credentials = options.credentials; return Promise.resolve(engine); });
-  t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, online: true, error: false }));
-  const prior = { engine: syncSession.engine, opening: syncSession.opening };
-  syncSession.engine = engine;
-  syncSession.opening = Promise.resolve(engine);
-  t.after(() => Object.assign(syncSession, prior));
+  const session = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: PRODUCTS.map((product) => product.id) });
+  const replicas = new SyncReplicas([session, ...alongside]);
+  t.mock.method(session, 'open', (options) => { opened = options; engine.credentials = options.credentials; return Promise.resolve(engine); });
+  session.engine = engine;
+  session.opening = Promise.resolve(engine);
+  session.publish({ engine, ready: true });
   t.mock.timers.enable({ apis: ['setInterval'] });
   const { default: AuthProvider } = await loadScreen('shell/auth/AuthProvider.jsx');
-  view = renderHook(t, () => AuthProvider({ children: null }));
+  view = renderHook(t, () => AuthProvider({ replicas, children: null }));
   const auth = () => view.tree.props.value;
   await until(() => auth().status === (signedIn ? 'signed-in' : 'ghost'));
   await engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'pending' } }]);
   const replica = engine.device.activeReplica.id;
   const entries = structuredClone(engine.device.activeReplica.outbox);
-  return { env, get engine() { return engine; }, get opened() { return opened; }, auth, get view() { return view; }, forgotten, replica, entries, broadcasts, async reload() {
+  return { env, replicas, get engine() { return engine; }, get opened() { return opened; }, auth, get view() { return view; }, forgotten, replica, entries, broadcasts, async reload() {
     view.unmount();
     await engine.close();
     engine = await BrowserSyncEngine.open(env.options);
-    syncSession.engine = engine;
-    syncSession.opening = Promise.resolve(engine);
+    session.engine = engine;
+    session.opening = Promise.resolve(engine);
+    session.publish({ engine });
     delete window.wmDeviceConfirmation;
-    view = renderHook(t, () => AuthProvider({ children: null }));
+    view = renderHook(t, () => AuthProvider({ replicas, children: null }));
   }, setMe(value) {
     me = value;
     env.transport.account = value?.id ?? null;
@@ -285,6 +292,43 @@ test('the seat-change hook runs before a sign-out finishes and before a sign-in 
   assert.deepEqual({ seen, forgets: forgets.mock.callCount(), status: state.auth().status, replica: state.engine.device.activeReplica.meta.state },
     { seen: [{ state: 'bound', account: 'A', signingOut: true }, 'forgets', { state: 'anon', account: null, signingOut: false }],
       forgets: 1, status: 'signed-in', replica: 'bound' });
+});
+
+test('a sign-in, an account switch and a sign-out reach every replica of the device', async (t) => {
+  const rails = environment();
+  const railsEngine = await BrowserSyncEngine.open({ ...rails.options, storeName: new StoreName('probe') });
+  t.after(() => railsEngine.close());
+  rails.transport.account = 'A';
+  const railsSession = new SyncSession({ registry: rails.options.registry, storeName: new StoreName('probe'), base: '', products: ['probe'] });
+  t.mock.method(railsSession, 'open', () => Promise.resolve(railsEngine));
+  railsSession.engine = railsEngine;
+  railsSession.opening = Promise.resolve(railsEngine);
+  railsSession.publish({ engine: railsEngine, ready: true });
+  const state = await account(t, { alongside: [railsSession] });
+  const held = () => [state.engine, railsEngine].map(({ device }) => [device.activeReplica.meta.state, device.activeReplica.meta.account ?? null]);
+  const signedIn = held();
+
+  state.setMe({ id: 'B', name: 'Bea' });
+  rails.transport.account = 'B';
+  await state.auth().refresh();
+  const switched = held();
+
+  state.engine.online = false;
+  railsEngine.online = false;
+  const finished = state.auth().signOut();
+  await questionAsked(() => elementsOf(state.view.tree).some((node) => node.props.onDecision && node.props.question));
+  const { parts, ...asked } = elementsOf(state.view.tree).find((node) => node.props.onDecision).props.question;
+  await elementsOf(state.view.tree).find((node) => node.props.onDecision).props.onDecision('keep');
+
+  assert.deepEqual({ signedIn, switched, asked, parts: parts.length, departed: await finished, signedOut: held(), status: state.auth().status }, {
+    signedIn: [['bound', 'A'], ['bound', 'A']],
+    switched: [['bound', 'B'], ['bound', 'B']],
+    asked: { complete: false, unsent: 0, ready: 0, sent: 0, counted: [] },
+    parts: 2,
+    departed: true,
+    signedOut: [['anon', null], ['anon', null]],
+    status: 'ghost',
+  });
 });
 
 test('a write map’s joined id passes through every product’s device row hook in turn, and a hook’s throw reaches the engine as a push result hook’s does', async (t) => {
@@ -598,7 +642,7 @@ test('a tab that missed sign-out broadcast recognizes the completed replica tran
 
 test('the refused-device line stands in the shell until a surface that says it holds it, and comes back when that surface goes', async (t) => {
   const state = await account(t);
-  syncSession.getSnapshot.mock.mockImplementation(() => ({ engine: state.engine, ready: false, online: true, error: true }));
+  state.replicas.seat.publish({ ready: false, error: true });
   const said = () => elementsOf(state.view.tree).filter((node) => node.props.role === 'alert').map(textOf);
   state.view.redraw();
   assert.deepEqual(said(), ['Couldn’t open this device’s saved work. Reload to try again.']);
@@ -612,7 +656,7 @@ test('the global offline notice yields only to a published offline status, inclu
   const state = await account(t);
   state.setMe(null);
   await state.auth().refresh();
-  syncSession.getSnapshot.mock.mockImplementation(() => ({ engine: state.engine, ready: true, online: false, error: false }));
+  state.replicas.seat.publish({ online: false });
   const notices = () => elementsOf(state.view.tree).filter((node) => node.props.role === 'status').map(textOf);
   const offlineNotice = ['Offline. Coach, echoes, nudges, voice and export need a connection.'];
   state.view.redraw();
@@ -1114,7 +1158,7 @@ test('each sign-in decision due is asked once, in turn, in its product’s own w
     second: { product: 'roadmap', words: said },
     steps: ['shown'],
     last: null,
-    answered: [{}, { decisions: { journal: 'add' }, counted: { journal: ['j1'] } },
+    answered: [{ decisions: {}, counted: {} }, { decisions: { journal: 'add' }, counted: { journal: ['j1'] } },
       { decisions: { journal: 'add', roadmap: 'discard' }, counted: { journal: ['j1'], roadmap: ['r1', 'r2'] } }],
     status: 'signed-in',
   });
@@ -1163,6 +1207,90 @@ test('cancelling a sign-in its product words keeps the work from before on the d
   });
 });
 
+test('a Cancel after another tab answered the same sign-in closes the question and settles the account that tab bound, its cookie kept', async (t) => {
+  const state = await account(t);
+  state.setMe(null);
+  state.broadcasts[0].onmessage({ data: { type: 'signed-out' } });
+  await until(() => state.auth().status === 'ghost');
+  await state.engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0002', f: { title: 'made signed out' } }]);
+  const request = state.env.transport.request.bind(state.env.transport);
+  state.env.transport.request = async (endpoint, body) => {
+    const answer = await request(endpoint, body);
+    if (endpoint === 'hello' && answer.response.body.holdsRecords) answer.response.body.holdsRecords.probe = true;
+    return answer;
+  };
+  const probe = { id: 'probe', sync: {} };
+  PRODUCTS.push(probe);
+  t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
+
+  state.setMe({ id: 'A', name: 'Ada' });
+  await state.auth().signIn({ id: 'A', name: 'Ada' });
+  const decision = elementsOf(state.view.tree).find((node) => node.props.onDecision);
+  const asked = decision.props.question;
+  const answered = await state.engine.signIn('A', { decisions: { probe: 'add' }, counted: { probe: asked.counted } });
+  await decision.props.onCancel();
+  await until(() => state.auth().status === 'signed-in');
+
+  assert.deepEqual({ asked: asked.product, answered: answered.complete, status: state.auth().status,
+    question: elementsOf(state.view.tree).find((node) => node.props.onDecision).props.question,
+    held: [state.engine.device.activeReplica.meta.state, state.engine.device.activeReplica.meta.account], clearCredential: state.engine.device.meta.clearCredential,
+    loggedOut: globalThis.fetch.mock.calls.filter((call) => String(call.arguments[0]).endsWith('/auth/logout')).length }, {
+    asked: 'probe', answered: true, status: 'signed-in', question: null, held: ['bound', 'A'], clearCredential: undefined, loggedOut: 0,
+  });
+});
+
+test('a rails replica at composition 17 whose hello names another composition is left out of every read of the account until its own retry names it, and the page binds it then', async (t) => {
+  const railsRegistry = registryAt(17);
+  const rails = environment();
+  rails.options.registry = railsRegistry;
+  rails.transport.account = 'A';
+  let served = 'windmill';
+  const request = rails.transport.request.bind(rails.transport);
+  rails.transport.request = async (endpoint, body) => {
+    if (endpoint !== 'hello') return request(endpoint, body);
+    rails.requests.push({ endpoint });
+    const now = rails.timers.time;
+    const reading = { wall: now, mono: now, boot: 'test' };
+    const { status, body: answer } = hello({ state: rails.state, registry: railsRegistry, account: rails.transport.account, serverTime: now });
+    return { response: { status, body: { ...answer, composition: served } }, timing: { send: reading, recv: reading } };
+  };
+  const railsEngine = await BrowserSyncEngine.open({ ...rails.options, storeName: new StoreName('probe') });
+  t.after(() => railsEngine.close());
+  await railsEngine.start();
+  await railsEngine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0042', f: { title: 'Held card' } }], { hold: true });
+  rails.timers.advance(0);
+  await until(() => railsEngine.getSnapshot().compositionStop !== null);
+  const railsSession = new SyncSession({ registry: railsRegistry, storeName: new StoreName('probe'), base: '', products: ['probe'] });
+  t.mock.method(railsSession, 'open', () => Promise.resolve(railsEngine));
+  railsSession.engine = railsEngine;
+  railsSession.opening = Promise.resolve(railsEngine);
+  railsSession.publish({ engine: railsEngine, ready: true });
+  const state = await account(t, { alongside: [railsSession] });
+  const willChange = [];
+  const probe = { id: 'probe', sync: { seatWillChange: (engine) => { willChange.push(engine === railsEngine ? 'rails' : 'shared'); } } };
+  PRODUCTS.push(probe);
+  t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
+
+  for (let read = 0; read < 3; read += 1) await state.auth().refresh();
+  const look = () => ({ status: state.auth().status, scope: state.auth().dataScope.getSnapshot().phase,
+    held: [state.engine, railsEngine].map(({ device }) => [device.activeReplica.meta.state, device.activeReplica.meta.account ?? null]),
+    railsSignIn: railsEngine.device.meta.pendingSignIn ?? null, stop: railsEngine.getSnapshot().compositionStop?.stopped ?? null,
+    holding: railsEngine.device.activeReplica.outbox.filter((entry) => entry.state === 'held').length, willChange: [...willChange],
+    hellos: rails.requests.filter(({ endpoint }) => endpoint === 'hello').length });
+  const stopped = look();
+
+  served = 'probe';
+  rails.timers.advance(60_000);
+  await until(() => railsEngine.device.activeReplica.meta.state === 'bound');
+
+  assert.deepEqual({ stopped, named: look() }, {
+    stopped: { status: 'signed-in', scope: 'ready', held: [['bound', 'A'], ['anon', null]], railsSignIn: null, stop: 'composition-mismatch',
+      holding: 1, willChange: [], hellos: 1 },
+    named: { status: 'signed-in', scope: 'ready', held: [['bound', 'A'], ['bound', 'A']], railsSignIn: null, stop: null,
+      holding: 0, willChange: ['rails'], hellos: 3 },
+  });
+});
+
 test('a product whose sign-out notice or whose words\' steps throw cannot keep a person from signing out and in: the shell asks without them', async (t) => {
   const state = await account(t);
   state.engine.online = false;
@@ -1170,6 +1298,7 @@ test('a product whose sign-out notice or whose words\' steps throw cannot keep a
   const words = (title) => ({ title, lead: '1 card on this browser.', items: ['made signed out'], note: 'Discard removes it.', onStep: thrown });
   const probe = { id: 'probe', signOutNotice: thrown,
     sync: { signInWords: async () => words('Add your cards?'), signOutWords: async () => words('Keep your cards?') } };
+  t.mock.method(state.replicas.seat, 'serves', () => true);
   PRODUCTS.push(probe);
   t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
@@ -1202,12 +1331,15 @@ test('a product whose sign-out words throw cannot keep a person from signing out
   const state = await account(t);
   state.engine.online = false;
   const probe = { id: 'probe', sync: { signOutWords: async () => { throw new Error('the product chunk did not load'); } } };
+  t.mock.method(state.replicas.seat, 'serves', () => true);
   PRODUCTS.push(probe);
   t.after(() => PRODUCTS.splice(PRODUCTS.indexOf(probe), 1));
   const departure = state.auth().signOut();
   const decision = () => elementsOf(state.view.tree).find((node) => node.props.onDecision);
   await questionAsked(() => decision()?.props.question);
-  assert.deepEqual(decision().props.question, { complete: false, unsent: 1, ready: 1, sent: 0, counted: [state.entries[0].localId] });
+  const { parts, ...question } = decision().props.question;
+  assert.deepEqual({ question, parts: parts.map((part) => part.session) },
+    { question: { complete: false, unsent: 1, ready: 1, sent: 0, counted: [state.entries[0].localId] }, parts: [state.replicas.seat] });
   await decision().props.onDecision('keep');
   assert.deepEqual({ departed: await departure, status: state.auth().status, replica: state.engine.device.activeReplica.meta.state },
     { departed: true, status: 'ghost', replica: 'anon' });

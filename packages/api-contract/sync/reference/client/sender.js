@@ -386,7 +386,7 @@ export function helloStop(registry, response) {
 // served as anyone but the replica's account, pauses sync (§9.1) and forgets the server's schema; a 200 served
 // as the account records it, which gates what a version declares (§9.2, §2.4). A hello that stops the replica
 // (helloStop) applies nothing, stops the whole store, and answers why; any other answers null, and a 200 among them
-// clears the store's stop.
+// clears the store's stop and ends the wait an engine start began.
 export function onHello(replica, ctx, response, timing) {
   const stop = helloStop(ctx.registry, response);
   if (stop) {
@@ -400,6 +400,9 @@ export function onHello(replica, ctx, response, timing) {
     delete replica.meta.serverSchema;
   } else if (response.status === 200 && replica.meta.account !== undefined && response.body?.as === replica.meta.account
     && Number.isSafeInteger(response.body.schema)) replica.meta.serverSchema = response.body.schema;
-  if (response.status === 200) ctx.device.compositionStop = null;
+  if (response.status === 200) {
+    ctx.device.compositionStop = null;
+    ctx.device.awaitsHello = false;
+  }
   return null;
 }

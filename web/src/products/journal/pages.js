@@ -1,4 +1,3 @@
-import { syncSession } from '../../platform/sync/session.js';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
 import { compareDocumentStamps } from '../../platform/sync/core/content.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
@@ -134,7 +133,7 @@ export async function savePage(engine, doc, binding = engine.activeBinding(), re
   return outcome;
 }
 
-export function recoveredDrafts(engine = syncSession.engine) {
+export function recoveredDrafts(engine) {
   return Object.entries(engine?.readDeviceRows('journal') ?? {})
     .filter(([key]) => key.startsWith(EditorDraft.recoveryPrefix)).map(([key, value]) => {
       const draft = EditorDraft.fromJSON(value);
@@ -194,9 +193,9 @@ export function watchClaims(engine, { report = (error) => captureError('journal'
   reconcile();
 }
 
-export function corpus({ account = null } = {}) {
-  const { engine } = syncSession;
-  if (!engine || !syncSession.snapshot.ready) return { pages: [], source: 'failed' };
+export function corpus(session, { account = null } = {}) {
+  const { engine } = session;
+  if (!engine || !session.getSnapshot().ready) return { pages: [], source: 'failed' };
   const meta = engine.device.activeReplica.meta;
   if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return { pages: [], source: 'failed' };
   const snapshot = engine.observe(SCOPE).getSnapshot();

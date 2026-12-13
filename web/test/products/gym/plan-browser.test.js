@@ -20,16 +20,22 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { ErrorBoundary } from '/src/design-system/feedback/ErrorBoundary.jsx';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { Notes } from '/src/products/gym/notes/Notes.jsx';
 import { RoutinesList } from '/src/products/gym/Routines.jsx';
 import { LogList } from '/src/products/gym/Log.jsx';
 
+// The page's replicas, one session of the shared composition whose engine the room opens itself.
+const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+const replicas = new SyncReplicas([seat]);
+
 window.openRoom = async ({ response, now, plan, seed }) => {
   const timing = { send: { wall: now, mono: now, boot: 'plan' }, recv: { wall: now, mono: now, boot: 'plan' } };
-  window.engine = await BrowserSyncEngine.open({ name: 'plan-recovery', registry,
+  window.engine = await BrowserSyncEngine.open({ storeName: new StoreName('plan-recovery'), registry,
     now: () => now, monotonic: () => now, document: null, window: null,
     navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
     transport: { request: async () => ({ response, timing }) }, telemetry: { failure() {}, event() {} } });
@@ -54,7 +60,7 @@ window.openRoom = async ({ response, now, plan, seed }) => {
   }
   engine.observe('self/gym');
   await engine.start();
-  syncSession.publish({ engine, ready: true, signedIn: true, online: false, error: false });
+  seat.publish({ engine, ready: true, signedIn: true, online: false, error: false });
   function Room() {
     const log = useTrainingLog();
     const [screen, setScreen] = React.useState('Notes');
@@ -66,7 +72,8 @@ window.openRoom = async ({ response, now, plan, seed }) => {
         : React.createElement(LogList, { log, sessionId: 'session_private' }));
   }
   window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(React.createElement(ErrorBoundary, null, React.createElement(Room)));
+  reactRoot.render(React.createElement(SyncReplicasContext.Provider, { value: replicas },
+    React.createElement(ErrorBoundary, null, React.createElement(Room))));
 };
 window.entryReady = true;
 `;

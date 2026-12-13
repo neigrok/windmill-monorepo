@@ -234,6 +234,40 @@ function deviceOf(controls, { shared }) {
 // IndexedDB's commit pays for every index entry a row writes.
 export const STORE_VERSION = 4;
 
+// What one store of the device is called: its IndexedDB database, and the locks and channel its tabs lead and talk under.
+// The shared composition's store keeps the names every store had before the rails (`shared`); a rails' store carries its
+// rails' name in each of them, so two stores never share a database, a lock or a channel.
+export class StoreName {
+  constructor(rails = null) {
+    if (rails !== null && !/^[a-z][a-z0-9-]*$/.test(rails))
+      throw new Error(`a store name is lowercase letters, digits and dashes: ${JSON.stringify(rails)}`);
+    this.rails = rails;
+  }
+
+  static shared() {
+    return new StoreName();
+  }
+
+  database() {
+    return this.qualified('wm-sync');
+  }
+
+  // Every lock name carries the store's IndexedDB `version`. Two versions never hold the store open together, so a tab
+  // under another version's names is one an upgrade cut off from the store: it may hold its lock forever, and no tab of
+  // this version waits on it, counts it as a peer or hears it. The replica's lock names its channel too.
+  locks(version) {
+    return {
+      start: `${this.qualified('wm-tab-start')}@${version}`,
+      tab: `${this.qualified('wm-tab')}@${version}`,
+      replica: (replica) => `${this.qualified('wm-sync')}@${version}:${replica}`,
+    };
+  }
+
+  qualified(prefix) {
+    return this.rails === null ? prefix : `${prefix}/${this.rails}`;
+  }
+}
+
 // The device store did not open, for a reason its report names apart from a failing store: `store-version`, the store is
 // of a newer bundle than this one; `store-upgrade`, this bundle's upgrade of an older store aborted and left it as it was.
 export class StoreOpenFailure extends Error {
@@ -244,9 +278,10 @@ export class StoreOpenFailure extends Error {
 }
 
 export class IndexedDBStore {
-  constructor(database, keyRange) {
+  constructor(database, keyRange, name) {
     this.database = database;
-    // Its IndexedDB version, which the tabs sharing it lead and talk under (engine.md §7.8).
+    // Its name and IndexedDB version, which the tabs sharing it lead and talk under (engine.md §7.8).
+    this.name = name;
     this.version = database.version;
     this.generationRows = (generation) => keyRange.bound([generation], [generation, []]);
     this.closed = false;
@@ -257,11 +292,11 @@ export class IndexedDBStore {
     this.superseded = new Promise((resolve) => { database.onversionchange = () => { this.close(); resolve(); }; });
   }
 
-  static async open({ indexedDB = globalThis.indexedDB, keyRange = globalThis.IDBKeyRange, name = 'wm-sync', version = STORE_VERSION,
+  static async open({ indexedDB = globalThis.indexedDB, keyRange = globalThis.IDBKeyRange, name = StoreName.shared(), version = STORE_VERSION,
     newReplicaId }) {
     if (!indexedDB || !keyRange) throw new Error('sync storage unavailable');
     const database = await new Promise((resolve, reject) => {
-      const request = indexedDB.open(name, version);
+      const request = indexedDB.open(name.database(), version);
       let abandoned = false, upgrading = false;
       request.onupgradeneeded = ({ oldVersion }) => {
         const database = request.result, transaction = request.transaction;
@@ -313,7 +348,7 @@ export class IndexedDBStore {
       };
       request.onblocked = () => { abandoned = true; reject(new Error('sync storage blocked')); };
     });
-    const store = new IndexedDBStore(database, keyRange);
+    const store = new IndexedDBStore(database, keyRange, name);
     store.reopen = () => IndexedDBStore.open({ indexedDB, keyRange, name, version, newReplicaId });
     try { await store.transact((device) => device, { initialize: newReplicaId }); return store; }
     catch (error) { store.close(); throw error; }

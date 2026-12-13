@@ -78,7 +78,7 @@ export function exportOutcome(archive) {
 // The person's roadmaps as the device's copy holds them (roadmap-on-the-engine.md §8.4), each read through the domain as
 // the room reads it, and with no connection what the device holds: null for one the device has not read, or whose read
 // threw. Null where the copy did not open. `collaborators` are what the reading is given (the engine's holder, timers).
-export async function readReplicaRoadmaps(collaborators = {}) {
+export async function readReplicaRoadmaps(collaborators) {
   const { ReplicaReading } = await import('../room/ReplicaReading.js');
   const reading = new ReplicaReading({ ...collaborators, treeId: null });
   try {

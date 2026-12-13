@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { journalApi } from '../journalApi.js';
 import { localDay } from '../localDay.js';
 import { corpus } from '../pages.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { hopToHash } from '../openPosition.js';
 import { locateEcho } from '../domain/echoes.js';
 import { CEILING_MS, PAUSE_MS, SETTLE_MS, armArrival } from './arrival.js';
@@ -105,7 +106,7 @@ function seenFirstEcho() {
 
 // The body a quote is re-located in: the page as this device holds it for `account`, and nothing for a
 // page it does not hold.
-const deviceBodies = (account) => (day) => corpus({ account }).pages.find((page) => page.day === day)?.body ?? '';
+const deviceBodies = (session, account) => (day) => corpus(session, { account }).pages.find((page) => page.day === day)?.body ?? '';
 
 // `covered` is the canvas being under something — search, the zoom view, the nudges. An arrival that
 // lands then is HELD rather than spent: it kindles on the first frame the canvas is back. `bodyOf`
@@ -113,6 +114,7 @@ const deviceBodies = (account) => (day) => corpus({ account }).pages.find((page)
 export function useEchoes({
   today = localDay(), account = null, onFly = () => {}, covered = false, bodyOf = null,
 } = {}) {
+  const session = useSyncSession('journal');
   const [pages, setPages] = useState(new Map());       // trigger day -> { day, matches, verified }
   const [floored, setFloored] = useState(false);       // fewer than ~20 pages: the canvas stays quiet
   const [firstEver, setFirstEver] = useState(false);
@@ -156,7 +158,7 @@ export function useEchoes({
   const pagesRef = useRef(pages);
   pagesRef.current = pages;
   const bodyRef = useRef(null);
-  bodyRef.current = bodyOf ?? deviceBodies(account);
+  bodyRef.current = bodyOf ?? deviceBodies(session, account);
   // How many reads of this mount have PRESENTED this account's echoes.
   //
   // Its whole job is naming the first one, because the first one arms nothing: what it finds was

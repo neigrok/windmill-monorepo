@@ -2,6 +2,7 @@
 // and re-identify, §7.3's engine start, §7.5 step 1's epoch change, and §7.12's `activeReplicaChanged`,
 // which announces every change of `activeReplica()` in `ctx.events`.
 
+import { helloNamesComposition } from '../core/composition.js';
 import { moveEntry, REPLICA_MACHINE, transition, TransitionError } from '../core/machines.js';
 import { hashText } from '../core/encoding.js';
 import { jcs } from '../core/jcs.js';
@@ -70,6 +71,7 @@ export function engineStart(device, ctx, options = {}) {
     releaseJournal(replica);
   }
   renewActor(ctx);
+  device.awaitsHello = helloNamesComposition(ctx.registry);
   let reidentified = false;
   if (Object.hasOwn(options, 'backupGuard')) {
     if (device.meta.forkGuard !== undefined && options.backupGuard !== device.meta.forkGuard) {
@@ -213,6 +215,12 @@ export function cancelSignIn(device, account) {
   return { credential: account };
 }
 
+// Whether an answer finishes a sign-out whose question stands as `question`: Keep always, and Discard only for the work
+// it pinned (`counted`) as the question counts it now.
+export function signOutFinishes({ choice, counted }, question) {
+  return choice === 'keep' || (choice === 'discard' && sameCounted(counted, question.counted));
+}
+
 // Sign-out after the caller's flush (at most SIGNOUT_FLUSH_MS). Without a finish (`choice` keep, the
 // confirm when nothing is left, or discard) it answers the question {unsent, ready, sent, counted},
 // the counted local ids of the ready and sent entries and the byte-pinned durable device work
@@ -236,8 +244,7 @@ export function signOut(device, ctx, { choice, counted } = {}) {
     counted: [...unsent.map((entry) => entry.localId), ...pending],
     ...(pending.length ? { pending: pending.length } : {}),
   };
-  const finished = choice === 'keep' || (choice === 'discard' && sameCounted(counted, question.counted));
-  if (!finished) return { complete: false, ...question };
+  if (!signOutFinishes({ choice, counted }, question)) return { complete: false, ...question };
   for (const entry of bound.entries()) if (entry.state === 'acked') moveEntry(bound, ctx.ended, entry, 'resolve');
   if (choice === 'keep') {
     bound.meta.state = transition(REPLICA_MACHINE, 'bound', 'sign-out-keep', 'dormant');

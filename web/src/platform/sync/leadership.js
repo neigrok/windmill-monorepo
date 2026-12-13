@@ -1,12 +1,9 @@
 export class TabLeadership {
-  constructor({ locks = globalThis.navigator?.locks, channel = (name) => new BroadcastChannel(name), store,
+  // `names` are the store's locks (`StoreName.locks`): the tabs of one store lead and talk under them alone.
+  constructor({ locks = globalThis.navigator?.locks, channel = (name) => new BroadcastChannel(name), names,
     visible = true, readReplica, onLeader, onMessage, onFailure = () => {}, id = crypto.randomUUID() }) {
-    if (!locks || !channel || !store) throw new Error('sync coordination unavailable');
-    Object.assign(this, { locks, channelFactory: channel, visible, readReplica, onLeader, onMessage, onFailure, id });
-    // Every name carries the device store's IndexedDB version (engine.md §7.8). Two versions never hold the store open
-    // together, so a tab under another version's names is one an upgrade cut off from the store: it may hold its lock
-    // forever, and no tab of this version waits on it, counts it as a peer or hears it.
-    this.names = { start: `wm-tab-start@${store}`, tab: `wm-tab@${store}`, replica: (replica) => `wm-sync@${store}:${replica}` };
+    if (!locks || !channel || !names) throw new Error('sync coordination unavailable');
+    Object.assign(this, { locks, channelFactory: channel, names, visible, readReplica, onLeader, onMessage, onFailure, id });
     this.peers = new Map();
     this.closed = false;
     this.leader = false;
