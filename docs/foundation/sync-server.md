@@ -476,7 +476,7 @@ The service runs two tokio runtimes:
   No read connection is held while an admission waits. A page is assembled into one buffer from stored
   `wire` bytes, and `PULL_PAGE_BYTES` is checked as each row is appended, against its known length.
   The page's `seq` and `digest` are the head's, from the same snapshot.
-- **Hello** (§9.2). It answers from one read snapshot. On a product's own rails it adds
+- **Hello** (§9.2). It answers from one read snapshot. From `HELLO_COMPOSITION_SCHEMA` it adds
   `composition`, the composition's name (R-9).
 
 ### §8.2 The live hub (`sync_server::live`)
@@ -693,13 +693,15 @@ survives the suite is either a test to write or dead code to delete.
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.
 - **R-8 Retention from day one.** G3, G4 and G5 run as sweeps.
-- **R-9 Hello names its composition on product rails.** It is defined in engine.md for product rails,
-  whose compositions are new and carry it from their first version. A replica of such a composition
-  requires it and stops on a mismatch, before it pulls. The C++ composition and its clients are
-  unchanged.
+- **R-9 Hello names its composition on product rails.** It is defined in engine.md §2.4 Product rails, from
+  composition version `HELLO_COMPOSITION_SCHEMA`, where product rails' compositions start. A replica of such a
+  composition says hello first and sends no pull, push or live upgrade until a hello names its composition; one
+  that names another, or none, stops its whole store. The C++ composition and its clients are unchanged.
 - **R-10 One clock per process.** The engine owns it, and nothing else stamps.
 - **R-11 Slow readers are closed.** A full socket queue closes the socket. It is never an unbounded
   buffer.
 - **R-12 Strict registries.** An ambiguous registry fails to load.
 - **R-13 Credentials stay the platform's.** A service accepts exactly engine.md §9.1's credentials and
-  resolves them through its `Credentials` port. Product rails mint no credential of their own.
+  resolves them through its `Credentials` port, whose cache never outlives the session's expiry. Product rails
+  mint no credential of their own, and a session's deletion completes only once every rails has acknowledged the
+  revocation the platform owes it (engine.md §2.4 Product rails).

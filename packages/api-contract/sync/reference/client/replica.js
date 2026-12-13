@@ -224,11 +224,14 @@ export class Replica {
 
 // D-3 one device's database: any number of replicas, one of them active, and §2.5 DeviceMeta
 // ({forkGuard?, pendingSignIn?}). The active replica is held by reference: re-identify changes its id.
+// `compositionStop` is why a hello stopped the whole store (§2.4 Product rails), or null: held in memory alone, as
+// `upgradeRequired` is, so `toJSON` leaves it out.
 export class Device {
   constructor(json) {
     this.meta = structuredClone(json.meta ?? {});
     this.replicas = json.replicas.map((replica) => new Replica(replica));
     this.activeReplica = this.replica(json.active);
+    this.compositionStop = null;
   }
 
   toJSON() {

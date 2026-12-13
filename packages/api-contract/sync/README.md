@@ -54,7 +54,10 @@ files: after editing a composed registry or `composition.json`, run `swift run S
 `swift test --filter SyncSchemaTests` (which pins each product's device rows) in `apps/ios/Sync`, and
 `python3 tools/schema_gen.py` in `apps/android`. iOS CI fails while `SyncSchema` is stale. `composition.json` names gym, journal and roadmap;
 its effective version is the version those registries share, not a second version stored on the
-composition manifest.
+composition manifest. From version 17 (`HELLO_COMPOSITION_SCHEMA` in `reference/core/composition.js`) hello names
+the composition, its manifest's `composition`, and a replica at that version says hello first and stops its whole
+store on a hello naming another or none (engine.md §2.4 Product rails): roadmap's rails
+(`../roadmap/sync/composition.json`) start there.
 
 ## What the reference does not model
 

@@ -2,6 +2,7 @@
 // per result. Timing {send, recv} is the device clocks' readings around the request, for the offset
 // sample (§10.4).
 
+import { helloNamesComposition } from '../core/composition.js';
 import { conform } from '../core/conform.js';
 import { CONSTANTS } from '../core/constants.js';
 import { sameJson } from '../core/jcs.js';
@@ -371,14 +372,34 @@ export class SenderWait {
   }
 }
 
+// §2.4 Product rails: why a replica whose composition is at HELLO_COMPOSITION_SCHEMA or above stops on a 200 hello,
+// or null. It takes a hello only from a server that names its own composition.
+export function helloStop(registry, response) {
+  if (response.status !== 200 || !helloNamesComposition(registry)) return null;
+  const served = response.body?.composition;
+  if (typeof served !== 'string') return { stopped: 'composition-missing', expected: registry.name };
+  if (served !== registry.name) return { stopped: 'composition-mismatch', expected: registry.name, served };
+  return null;
+}
+
 // §10.4: every response carrying serverTime yields an offset sample, hello included. A 401, or a hello
 // served as anyone but the replica's account, pauses sync (§9.1) and forgets the server's schema; a 200 served
-// as the account records it, which gates what a version declares (§9.2, §2.4).
+// as the account records it, which gates what a version declares (§9.2, §2.4). A hello that stops the replica
+// (helloStop) applies nothing, stops the whole store, and answers why; any other answers null, and a 200 among them
+// clears the store's stop.
 export function onHello(replica, ctx, response, timing) {
+  const stop = helloStop(ctx.registry, response);
+  if (stop) {
+    ctx.device.compositionStop = stop;
+    return stop;
+  }
+
   if (response.body?.serverTime !== undefined) replica.takeOffsetSample(response.body.serverTime, timing, ctx.limits);
   if (replica.isUnauthenticated(response)) {
     replica.meta.authPaused = true;
     delete replica.meta.serverSchema;
   } else if (response.status === 200 && replica.meta.account !== undefined && response.body?.as === replica.meta.account
     && Number.isSafeInteger(response.body.schema)) replica.meta.serverSchema = response.body.schema;
+  if (response.status === 200) ctx.device.compositionStop = null;
+  return null;
 }

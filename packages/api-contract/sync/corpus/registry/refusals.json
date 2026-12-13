@@ -762,6 +762,222 @@
     }
   },
   {
+    "name": "a type lives in any product the registry declares",
+    "input": {
+      "registry": {
+        "registry": "mini",
+        "version": 2,
+        "minVersion": 1,
+        "products": {
+          "p": {},
+          "q": {}
+        },
+        "types": [
+          {
+            "type": "item",
+            "scope": "product:q",
+            "identity": "minted",
+            "idSpace": "scope",
+            "idPattern": "^i_[0-9]+$",
+            "mint": {
+              "prefix": "i_",
+              "alphabet": "0123456789",
+              "length": 12
+            },
+            "life": true,
+            "revivable": false,
+            "deadRows": "spent",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "title": {
+                "kind": "lww",
+                "writer": "client"
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "name": "p.sweep",
+            "scope": "product:p",
+            "origins": [
+              "server"
+            ],
+            "serverInternal": true,
+            "args": {}
+          }
+        ]
+      }
+    },
+    "expect": {
+      "admitted": true
+    }
+  },
+  {
+    "name": "a type cannot live in a product the registry does not declare",
+    "input": {
+      "registry": {
+        "registry": "mini",
+        "version": 2,
+        "minVersion": 1,
+        "products": {
+          "p": {},
+          "q": {}
+        },
+        "types": [
+          {
+            "type": "item",
+            "scope": "product:nope",
+            "identity": "minted",
+            "idSpace": "scope",
+            "idPattern": "^i_[0-9]+$",
+            "mint": {
+              "prefix": "i_",
+              "alphabet": "0123456789",
+              "length": 12
+            },
+            "life": true,
+            "revivable": false,
+            "deadRows": "spent",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "title": {
+                "kind": "lww",
+                "writer": "client"
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "name": "p.sweep",
+            "scope": "product:p",
+            "origins": [
+              "server"
+            ],
+            "serverInternal": true,
+            "args": {}
+          }
+        ]
+      }
+    },
+    "expect": {
+      "admitted": false
+    }
+  },
+  {
+    "name": "a command lives in any product the registry declares",
+    "input": {
+      "registry": {
+        "registry": "mini",
+        "version": 2,
+        "minVersion": 1,
+        "products": {
+          "p": {},
+          "q": {}
+        },
+        "types": [
+          {
+            "type": "item",
+            "scope": "product:p",
+            "identity": "minted",
+            "idSpace": "scope",
+            "idPattern": "^i_[0-9]+$",
+            "mint": {
+              "prefix": "i_",
+              "alphabet": "0123456789",
+              "length": 12
+            },
+            "life": true,
+            "revivable": false,
+            "deadRows": "spent",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "title": {
+                "kind": "lww",
+                "writer": "client"
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "name": "p.sweep",
+            "scope": "product:q",
+            "origins": [
+              "server"
+            ],
+            "serverInternal": true,
+            "args": {}
+          }
+        ]
+      }
+    },
+    "expect": {
+      "admitted": true
+    }
+  },
+  {
+    "name": "a command cannot live in a product the registry does not declare",
+    "input": {
+      "registry": {
+        "registry": "mini",
+        "version": 2,
+        "minVersion": 1,
+        "products": {
+          "p": {},
+          "q": {}
+        },
+        "types": [
+          {
+            "type": "item",
+            "scope": "product:p",
+            "identity": "minted",
+            "idSpace": "scope",
+            "idPattern": "^i_[0-9]+$",
+            "mint": {
+              "prefix": "i_",
+              "alphabet": "0123456789",
+              "length": 12
+            },
+            "life": true,
+            "revivable": false,
+            "deadRows": "spent",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "title": {
+                "kind": "lww",
+                "writer": "client"
+              }
+            }
+          }
+        ],
+        "commands": [
+          {
+            "name": "p.sweep",
+            "scope": "product:nope",
+            "origins": [
+              "server"
+            ],
+            "serverInternal": true,
+            "args": {}
+          }
+        ]
+      }
+    },
+    "expect": {
+      "admitted": false
+    }
+  },
+  {
     "name": "a derived type declares a Unicode id domain",
     "input": {
       "registry": {
@@ -3988,26 +4204,36 @@
         },
         "types": [
           {
-            "type": "meta",
+            "type": "node",
             "scope": "tree",
-            "identity": "singleton",
-            "singletonId": "meta",
-            "idPattern": "^meta$",
-            "life": false,
-            "origins": [
-              "replica"
-            ],
-            "fields": {
-              "title": {
-                "kind": "lww",
-                "writer": "client"
-              }
-            },
+            "identity": "derived",
+            "idSpace": "scope",
             "idDomain": {
               "type": "string",
               "unit": "chars",
               "min": 1,
               "max": 128
+            },
+            "derive": {
+              "fallback": "node"
+            },
+            "mint": {
+              "prefix": "",
+              "alphabet": "ab",
+              "length": 16
+            },
+            "life": true,
+            "revivable": true,
+            "deadRows": "keep",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "kind": {
+                "kind": "lww",
+                "writer": "client",
+                "ref": "kind"
+              }
             }
           },
           {
@@ -4060,6 +4286,28 @@
                   "ref": "mark"
                 }
               ]
+            }
+          },
+          {
+            "type": "meta",
+            "scope": "tree",
+            "identity": "singleton",
+            "singletonId": "meta",
+            "life": false,
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "title": {
+                "kind": "lww",
+                "writer": "client"
+              }
+            },
+            "idDomain": {
+              "type": "string",
+              "unit": "chars",
+              "min": 1,
+              "max": 128
             }
           }
         ],
@@ -4330,28 +4578,36 @@
         },
         "types": [
           {
-            "type": "board",
-            "scope": "product:p",
-            "identity": "minted",
-            "idSpace": "global",
-            "mint": {
-              "prefix": "b_",
-              "alphabet": "0123456789abcdef",
-              "length": 8
-            },
-            "life": true,
-            "revivable": false,
-            "deadRows": "keep",
-            "governs": "tree",
-            "origins": [
-              "replica"
-            ],
-            "fields": {},
+            "type": "node",
+            "scope": "tree",
+            "identity": "derived",
+            "idSpace": "scope",
             "idDomain": {
               "type": "string",
               "unit": "chars",
               "min": 1,
               "max": 128
+            },
+            "derive": {
+              "fallback": "node"
+            },
+            "mint": {
+              "prefix": "",
+              "alphabet": "ab",
+              "length": 16
+            },
+            "life": true,
+            "revivable": true,
+            "deadRows": "keep",
+            "origins": [
+              "replica"
+            ],
+            "fields": {
+              "kind": {
+                "kind": "lww",
+                "writer": "client",
+                "ref": "kind"
+              }
             }
           },
           {
@@ -4404,6 +4660,31 @@
                   "ref": "mark"
                 }
               ]
+            }
+          },
+          {
+            "type": "board",
+            "scope": "product:p",
+            "identity": "minted",
+            "idSpace": "global",
+            "mint": {
+              "prefix": "b_",
+              "alphabet": "0123456789abcdef",
+              "length": 8
+            },
+            "life": true,
+            "revivable": false,
+            "deadRows": "keep",
+            "governs": "tree",
+            "origins": [
+              "replica"
+            ],
+            "fields": {},
+            "idDomain": {
+              "type": "string",
+              "unit": "chars",
+              "min": 1,
+              "max": 128
             }
           }
         ],

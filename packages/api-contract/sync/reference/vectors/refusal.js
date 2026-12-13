@@ -9,7 +9,7 @@ import { bodyBytes, intentDigest } from '../core/wire.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope, withOrigin } from './fixtures.js';
+import { OTHER, overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, withOrigin } from './fixtures.js';
 import { runSteps, settle, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
@@ -850,6 +850,46 @@ function transports() {
       assert.equal(recorded.expect.device.replicas[0].meta.serverSchema, 14);
       assert.deepEqual([forgotten.expect.device.replicas[0].meta.serverSchema, forgotten.expect.device.replicas[0].meta.authPaused], [undefined, true]);
       return [recorded, forgotten];
+    })(),
+    ...(() => {
+      const naming = (composition, schema, as = 'A') => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200,
+        body: { ...at(9020), as, schema, minSchema: registryAt(schema).minVersion, ...(composition === undefined ? {} : { composition }) } } });
+      const unauthenticated = { op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
+        response: { status: 401, body: { ...at(9020), as: null, error: 'unauthenticated' } } };
+      const pull = { op: 'pull', deviceNow: 5040 };
+      const missing = stepsVector('from composition version 17 a replica stops on a hello that names no composition, and applies nothing of it', {
+        device: base(), version: 17, steps: [naming(undefined, 17)],
+      });
+      const mismatched = stepsVector('from composition version 17 a replica stops on a hello that names another composition, applies nothing of it, and pulls nothing', {
+        device: base(), version: 17, steps: [naming('windmill', 17), pull],
+      });
+      const cleared = stepsVector('a stopped replica pushes and pulls nothing until a hello names its composition, which clears the stop', {
+        device: base(), version: 17,
+        steps: [rename('card0001', 'One', 5000), naming('windmill', 17), { op: 'push', deviceNow: 5040 }, pull, naming('probe', 17), { op: 'push', deviceNow: 5040 }, pull],
+      });
+      const servedAsAnother = stepsVector('from composition version 17 a hello served as another principal that names another composition stops the replica, and pauses nothing', {
+        device: base(), version: 17, steps: [naming('windmill', 17, 'B')],
+      });
+      const refused = stepsVector('from composition version 17 a 401 hello stops nothing: it names no composition, and pauses the replica', {
+        device: base(), version: 17, steps: [unauthenticated],
+      });
+      const named = stepsVector('from composition version 17 a replica takes a hello that names its own composition', {
+        device: base(), version: 17, steps: [naming('probe', 17)],
+      });
+      const below = stepsVector('below composition version 17 a replica reads no composition: a hello naming another is taken', {
+        device: base(), version: 16, steps: [naming('windmill', 16)],
+      });
+      const mismatch = { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' };
+      assert.deepEqual(missing.expect.returns, [{ stopped: 'composition-missing', expected: 'probe' }]);
+      assert.deepEqual(mismatched.expect.returns, [mismatch, null]);
+      assert.deepEqual(cleared.expect.returns.slice(1, 5), [mismatch, null, null, null]);
+      assert.ok(cleared.expect.returns[5] !== null && cleared.expect.returns[6] !== null, 'a cleared stop pushes and pulls');
+      assert.deepEqual(servedAsAnother.expect.returns, [mismatch]);
+      assert.deepEqual(refused.expect.returns, [null]);
+      assert.equal(refused.expect.device.replicas[0].meta.authPaused, true);
+      for (const stopped of [missing, mismatched, servedAsAnother]) assert.deepEqual(stopped.expect.device.replicas[0].meta, base().replicas[0].meta);
+      for (const taken of [named, below]) assert.equal(taken.expect.device.replicas[0].meta.serverOffsetMs, 4000);
+      return [missing, mismatched, cleared, servedAsAnother, refused, named, below];
     })(),
     stepsVector('a 409 re-identifies after taking an offset sample, and the instance takes a new actor', {
       device: base(),

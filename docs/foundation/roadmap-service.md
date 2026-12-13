@@ -371,19 +371,22 @@ The service accepts exactly engine.md §9.1's credentials, the `wm_session` cook
 Bearer`, with its rules on how many a request may send and which combinations answer `401`. The C++
 backend owns sessions, so the service resolves each token through it:
 - **Resolution.** `POST /internal/credentials/resolve` on the C++ internal listener takes a token and
-  answers its account and session, or unknown.
+  answers its account, its session and the session's expiry, or unknown.
   - It resolves session tokens.
   - For `/roadmap/mcp`, it also resolves OAuth access tokens bound to that resource and personal MCP
     keys, with their grants.
-  - The service caches each answer for `CREDENTIAL_CACHE_MS` (30 s), keyed by the token's hash.
+  - The service caches each answer for `CREDENTIAL_CACHE_MS` (30 s), keyed by the token's hash, and never
+    serves it past the session's expiry.
 - **Revocation.** Every deletion of a session or MCP credential in the C++ backend, whatever its cause,
   goes through one path:
-  1. It marks the credential unusable, so resolution answers unknown at once.
+  1. In one transaction it marks the credential unusable, so resolution answers unknown at once, and
+     records durably the revocation it owes the service. It answers the deleting request then.
   2. It calls `POST /internal/sessions/{sid}/revoke` on the service, which drops the cached answer and
-     closes the session's sockets before it answers (sync-server.md §8.4).
-  3. It deletes the session only after that acknowledgement, retrying until it comes.
+     closes the session's sockets before it answers (sync-server.md §8.4). It retries the owed revocation,
+     across restarts, until the service acknowledges it.
+  3. It deletes the session only after that acknowledgement.
 
-  So no frame follows a deletion, as engine.md §6.8 requires.
+  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails).
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to
   `PUT /internal/sessions/{sid}/replicas/roadmap`. A failure is reported and changes no answer.
 
@@ -430,7 +433,7 @@ The roadmap service calls these doors on the C++ backend:
 
 | Door | Does |
 |---|---|
-| `POST /internal/credentials/resolve` | a token's account, session and grants, or unknown (§8.2) |
+| `POST /internal/credentials/resolve` | a token's account, session, the session's expiry and grants, or unknown (§8.2) |
 | `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
 
 ## §9 The copy

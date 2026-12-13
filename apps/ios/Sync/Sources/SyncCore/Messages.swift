@@ -190,6 +190,8 @@ public struct HelloResponse: Hashable, ResponseBody {
   public let servedAs: String?
   public let schema: Int
   public let minSchema: Int
+  // §2.4 Product rails: the composition the server names; nil where it names none, or names it by no string.
+  public let composition: String?
   // Present iff the hello was served as an account (§9.2).
   public let holdsRecords: [String: Bool]?
   public let holdings: [String: Holding]?
@@ -217,6 +219,7 @@ public struct HelloResponse: Hashable, ResponseBody {
     servedAs = json.servedAs
     schema = Int(try json.member("schema").asInteger())
     minSchema = Int(try json.member("minSchema").asInteger())
+    composition = try? json["composition"]?.asString()
     holdsRecords = try json["holdsRecords"].map { try JSON.map($0) { try $0.asBool() } }
     holdings = try json["holdings"].map { try JSON.map($0) { try Holding(json: $0) } }
   }
@@ -224,7 +227,8 @@ public struct HelloResponse: Hashable, ResponseBody {
   public static func == (lhs: HelloResponse, rhs: HelloResponse) -> Bool {
     lhs.serverTime == rhs.serverTime && lhs.epoch.utf8.elementsEqual(rhs.epoch.utf8)
       && lhs.servedAs.map { Array($0.utf8) } == rhs.servedAs.map { Array($0.utf8) } && lhs.schema == rhs.schema
-      && lhs.minSchema == rhs.minSchema && lhs.holdsRecords == rhs.holdsRecords && lhs.holdings == rhs.holdings
+      && lhs.minSchema == rhs.minSchema && lhs.composition.map { Array($0.utf8) } == rhs.composition.map { Array($0.utf8) }
+      && lhs.holdsRecords == rhs.holdsRecords && lhs.holdings == rhs.holdings
   }
 
   public func hash(into hasher: inout Hasher) {
@@ -233,6 +237,7 @@ public struct HelloResponse: Hashable, ResponseBody {
     hasher.combine(servedAs.map { Array($0.utf8) })
     hasher.combine(schema)
     hasher.combine(minSchema)
+    hasher.combine(composition.map { Array($0.utf8) })
     hasher.combine(holdsRecords)
     hasher.combine(holdings)
   }

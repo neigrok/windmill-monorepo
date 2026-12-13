@@ -1,5 +1,6 @@
 // §6.7 pull, §6.8 live frames and §9.2 hello.
 
+import { helloNamesComposition } from '../core/composition.js';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
@@ -170,10 +171,12 @@ export function frameFor(state, event, account = null) {
 
 // §9.2: holdsRecords[p] iff the account's product scope holds a visible row of a primary type; holdings[p]
 // counts the visible rows of p's headline type and names the last write among them (the greatest ru). A sent
-// credential that fails answers 401 (§9.1); only a hello with none is anonymous.
+// credential that fails answers 401 (§9.1); only a hello with none is anonymous. From HELLO_COMPOSITION_SCHEMA,
+// every 200 names the composition the registry composes (§2.4 Product rails).
 export function hello({ state, registry, account = null, credential, serverTime }) {
   if (credentialFails(account, credential)) return { status: 401, body: { serverTime, epoch: state.epoch, as: null, error: 'unauthenticated' } };
   const body = { serverTime, epoch: state.epoch, as: account, schema: registry.version, minSchema: registry.minVersion };
+  if (helloNamesComposition(registry)) body.composition = registry.name;
   if (account === null) return { status: 200, body };
   body.holdsRecords = {};
   body.holdings = {};

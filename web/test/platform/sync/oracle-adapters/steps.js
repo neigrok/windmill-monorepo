@@ -1,5 +1,6 @@
 // The client-step language of corpus/README.md ("Client steps"). Each step answers one snapshot in
 // `returns`; a throwing step answers {throws: true} and changes nothing, being one local transaction.
+// While a hello holds the store stopped (§2.4 Product rails), `push` and `pull` send nothing and answer null.
 
 import { steadyTiming } from '../../../../../packages/api-contract/sync/reference/core/clock.js';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
@@ -19,7 +20,7 @@ import { Device } from '../../../../../packages/api-contract/sync/reference/clie
 import { nextPush, onHello, onPushResponse, ResponseError } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
 import { forgetClosedTrees, reconcile, subscribe, subscriptionsOf } from '../../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { capCount, view } from '../../../../../packages/api-contract/sync/reference/client/views.js';
-import { ACTOR, registry } from './fixtures.js';
+import { ACTOR, registry, registryAt } from './fixtures.js';
 
 // A device as a client holds it after pulling its confirmed rows: each confirmed scope has a live
 // cursor at its highest seq and the digest of its rows, and a replica with cursors knows the epoch.
@@ -94,8 +95,8 @@ function keyRenames(table) {
   };
 }
 
-export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys }, registryOverride = registry) {
-  const registry = registryOverride;
+export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, actor = ACTOR, steps, limits, renameDeviceKeys, version }, registryOverride = registry) {
+  const registry = version === undefined ? registryOverride : registryAt(version);
   assertReachable(deviceJson);
   let device = new Device(structuredClone(deviceJson));
   const ended = [];
@@ -112,10 +113,11 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
   let reconciled = null;
   const opened = new Set();
   for (const step of structuredClone(steps)) {
-    const before = { device: device.toJSON(), ended: ended.length, telemetry: telemetry.length, events: events.length, queues: queues.snapshot(), gestures, current };
+    const before = { device: device.toJSON(), compositionStop: device.compositionStop, ended: ended.length, telemetry: telemetry.length,
+      events: events.length, queues: queues.snapshot(), gestures, current };
     const stepActor = step.actor ?? current;
     const ctx = {
-      registry: registryOverride,
+      registry,
       actor: stepActor,
       deviceNow: step.deviceNow ?? 0,
       ended,
@@ -183,17 +185,22 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
           answer({ notices: noticesOfProduct(replica, registry, step.product), unread: unreadNotices(replica, registry) });
           break;
         case 'push':
-          lastPush = nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit });
+          lastPush = device.compositionStop === null ? nextPush(replica, ctx, step.limit === undefined ? {} : { limit: step.limit }) : null;
           answer(lastPush);
           break;
         case 'pushResponse':
           answer(onPushResponse(replica, ctx, lastPush, step.response, timing, dieAfter(step)) ?? null);
           break;
         case 'hello':
-          onHello(replica, ctx, step.response, timing);
-          answer(null);
+          answer(onHello(replica, ctx, step.response, timing));
           break;
         case 'pull':
+          if (device.compositionStop !== null) {
+            lastPull = null;
+            pulledFor = null;
+            answer(null);
+            break;
+          }
           if (step.scopes === undefined) {
             forgetClosedTrees(replica, opened);
             reconciled = subscriptionsOf(replica, registry, ['probe'], opened);
@@ -288,6 +295,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
     } catch (error) {
       if (!(error instanceof CommitError) && !(error instanceof TransitionError) && !(error instanceof ResponseError)) throw error;
       device = new Device(before.device);
+      device.compositionStop = before.compositionStop;
       if (pulledFor) pulledFor = device.replica(pulledFor.id);
       ended.length = before.ended;
       telemetry.length = before.telemetry;
@@ -307,7 +315,7 @@ function dieAfter(step) {
 }
 
 export function stepsVector(name, input) {
-  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor']) {
+  for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'version']) {
     if (input[key] === undefined || (Array.isArray(input[key]) && input[key].length === 0)) delete input[key];
   }
   const out = runSteps(input);

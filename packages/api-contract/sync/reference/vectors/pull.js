@@ -7,7 +7,7 @@ import { Cursor } from '../core/wire.js';
 import { TICK_AFTER_MS } from '../probe/product.js';
 import { hello, pull } from '../server/pull.js';
 import { ServerState } from '../server/state.js';
-import { overlayScope, product, productScope, registry, row, serverState, st, treeScope, vector } from './fixtures.js';
+import { overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, vector } from './fixtures.js';
 
 const NOW = 1_000_000;
 const PROBE_A = 'acct:A/probe';
@@ -29,10 +29,13 @@ function pulled(name, { state, account, credential, request, serverNow = NOW, li
   return vector(name, input, expect);
 }
 
-function helloed(name, { state, account, credential, serverTime = NOW }) {
+// `version`, when given, composes the probe registry at that version.
+function helloed(name, { state, account, credential, serverTime = NOW, version }) {
   const input = { state, account, serverTime };
   if (credential) input.credential = credential;
-  return vector(name, input, { response: hello({ state: new ServerState(state), registry, account, credential, serverTime }) });
+  if (version !== undefined) input.version = version;
+  const composed = version === undefined ? registry : registryAt(version);
+  return vector(name, input, { response: hello({ state: new ServerState(state), registry: composed, account, credential, serverTime }) });
 }
 
 // A's product scope: three alive cards, a run, a spent card, and the board of A's tree. The tree holds
@@ -242,6 +245,10 @@ function hellos() {
     helloed('an account without a product scope holds none', { state: state(), account: 'B' }),
     helloed('holdings name the last write: a card made first and edited since outranks a card made later', { state: editedCard, account: 'B' }),
     helloed('a hello with no credential is served as anonymous, as null, with no holdsRecords', { state: state(), account: null }),
+    helloed('from composition version 17 a hello names the composition it serves', { state: state(), account: 'A', version: 17 }),
+    helloed('a hello served as anonymous names the composition too', { state: state(), account: null, version: 17 }),
+    helloed('below composition version 17 a hello names no composition', { state: state(), account: 'A', version: 16 }),
+    helloed('a 401 names no composition: it is the error envelope', { state: state(), account: null, credential: 'unresolved', version: 17 }),
   ];
 }
 

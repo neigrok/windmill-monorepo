@@ -132,6 +132,20 @@ public enum Corpus {
   }
 }
 
+// A vector's `version` (corpus/README.md): the registry it runs against is this one at that version, every other rule this
+// one's, and from `helloCompositionSchema` at minimum that version, since hello's `composition` is an envelope change (§2.4); a
+// vector without one runs against this one.
+extension Registry {
+  public func composed(atVersionOf input: JSON) throws -> Registry {
+    guard let version = try input["version"].map({ Int(try $0.asInteger()) }) else { return self }
+
+    var document = try json.asObject()
+    document["version"] = JSON(version)
+    document["minVersion"] = JSON(version >= Self.helloCompositionSchema ? version : minVersion)
+    return try Registry(json: .object(document))
+  }
+}
+
 // A confirmed row no outbox entry touches, as the engine's readers hand it to a product (§7.6): visible by the
 // registry's rule, nothing pending or held. A product's tests build a vector's records with it.
 extension Record {

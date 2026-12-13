@@ -2,13 +2,24 @@
 // and server states whose digests and counters are computed from their rows.
 
 import { readFileSync } from 'node:fs';
+import { HELLO_COMPOSITION_SCHEMA } from '../core/composition.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
 import { compactRow, isAlive } from '../core/rows.js';
 import { ProbeProduct } from '../probe/product.js';
 import { ServerState } from '../server/state.js';
 
-export const registry = new Registry(JSON.parse(readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8')));
+const PROBE_REGISTRY = readFileSync(new URL('../../probe.registry.json', import.meta.url), 'utf8');
+
+export const registry = new Registry(JSON.parse(PROBE_REGISTRY));
+
+// The probe registry composed at `version` (a vector's `version`, corpus/README.md): its rules are the probe's. From
+// HELLO_COMPOSITION_SCHEMA its `minVersion` is `version`, since hello's `composition` is an envelope change (§2.4).
+export function registryAt(version) {
+  const probe = JSON.parse(PROBE_REGISTRY);
+  const minVersion = version >= HELLO_COMPOSITION_SCHEMA ? version : probe.minVersion;
+  return new Registry({ ...probe, version, minVersion });
+}
 export const product = new ProbeProduct();
 
 export const ACTOR = 'r_aaaaaaaaaaaa';

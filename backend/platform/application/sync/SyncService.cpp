@@ -4,6 +4,7 @@
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/Record.h"
 #include "platform/domain/sync/Registry.h"
+#include "platform/domain/sync/RegistryComposition.h"
 #include "platform/domain/sync/Scope.h"
 #include "platform/domain/sync/Wire.h"
 
@@ -573,7 +574,7 @@ SyncService::SyncService(const SyncCatalog& catalog, SyncStore& store, Admission
 
 // §9.2: holdsRecords[p] iff acct:<caller>/<p> holds a visible row of a primary type; holdings[p] tallies the visible
 // rows of p's headline type: how many, and the last write among them (the greatest ru). Both read one snapshot. A
-// product the deployment withholds holds nothing.
+// product the deployment withholds holds nothing. From kHelloCompositionSchema every 200 names the composition (§2.4).
 SyncReply SyncService::hello(const Credential& credential) {
   const Ms serverTime = clock_.nowMs();
   const Registry& registry = catalog_.registry();
@@ -603,6 +604,7 @@ SyncReply SyncService::hello(const Credential& credential) {
   }
   body["schema"] = Json::Int64(registry.version());
   body["minSchema"] = Json::Int64(registry.minVersion());
+  if (helloNamesComposition(registry)) body["composition"] = registry.name();
   if (caller) {
     body["holdsRecords"] = std::move(holds);
     body["holdings"] = std::move(holdings);

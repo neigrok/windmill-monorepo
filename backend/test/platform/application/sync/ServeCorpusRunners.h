@@ -7,7 +7,9 @@
 #include "platform/application/sync/SyncService.h"
 #include "platform/domain/sync/Credentials.h"
 #include "platform/domain/sync/Jcs.h"
+#include "platform/domain/sync/RegistryComposition.h"
 #include "platform/domain/sync/Wire.h"
+#include "products/probe/ProbeRegistry.h"
 #include "test/SyncCorpus.h"
 #include "test/platform/Fakes.h"
 #include "test/platform/application/sync/SyncCorpusRunners.h"
@@ -164,14 +166,27 @@ inline void protocolTranscript(SyncWorld& world, const std::vector<Json::Value>&
   }
 }
 
-// pull/hello.json: §9.2 at the vector's serverTime.
+// pull/hello.json: §9.2 at the vector's serverTime, over the probe registry at the vector's `version` when it gives one, and
+// from kHelloCompositionSchema at minimum that version, since hello's `composition` is an envelope change (§2.4).
 inline Json::Value helloVector(SyncWorld& world, const Json::Value& input) {
   BlockingThread::Mark blocking;
   world.seed(input["state"]);
-  Admission admission(world.catalog(), world.store(), world.feed, world.clock(), world.failures);
+
+  Json::Value document = parseJson(probe::registryText());
+  if (input.isMember("version")) {
+    const std::int64_t version = input["version"].asInt64();
+    document["version"] = Json::Int64{version};
+    if (version >= kHelloCompositionSchema) document["minVersion"] = Json::Int64{version};
+  }
+  const Registry registry(document);
+  SyncCatalog catalog(registry);
+  world.bindTo(catalog);
+  catalog.seal();
+
+  Admission admission(catalog, world.store(), world.feed, world.clock(), world.failures);
   wm::fake::FakeClock clock;
   clock.now = input["serverTime"].asUInt64();
-  SyncService service(world.catalog(), world.store(), admission, clock);
+  SyncService service(catalog, world.store(), admission, clock);
   return object({{"response", responseOf(world, service.hello(credentialOf(world, input)))}});
 }
 

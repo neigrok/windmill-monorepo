@@ -20,8 +20,8 @@ struct TransactionsTests {
   @Test(arguments: vectors)
   func everyClientStepVectorHoldsThroughTheStore(_ vector: CorpusVector) throws {
     var stored: StoredDevice?
-    let answer = try ClientSteps.run(vector.input, registry: Self.probe) { device, limits, hooks in
-      stored = try StoredDevice(seeding: device, registry: Self.probe, limits: limits, deviceHooks: hooks)
+    let answer = try ClientSteps.run(vector.input, registry: Self.probe) { device, registry, limits, hooks in
+      stored = try StoredDevice(seeding: device, registry: registry, limits: limits, deviceHooks: hooks)
       return stored!
     }
     #expect(answer == vector.expect, "\(vector)")
@@ -41,8 +41,8 @@ struct TransactionsTests {
 
   @Test(arguments: joined)
   func aJoinedSubRoadmapsVectorHoldsThroughTheStore(_ vector: CorpusVector) throws {
-    let answer = try ClientSteps.run(vector.input, registry: Self.roadmap) { device, limits, hooks in
-      try StoredDevice(seeding: device, registry: Self.roadmap, limits: limits, deviceHooks: hooks)
+    let answer = try ClientSteps.run(vector.input, registry: Self.roadmap) { device, registry, limits, hooks in
+      try StoredDevice(seeding: device, registry: registry, limits: limits, deviceHooks: hooks)
     }
     #expect(answer == vector.expect, "\(vector)")
   }
@@ -724,8 +724,8 @@ struct TransactionsTests {
       chunked["chunk"] = 1
       return .object(chunked)
     })
-    let planned = try ClientSteps.run(.object(input), registry: registry) { PlannedDevice($0, registry: registry, limits: $1, deviceHooks: $2) }
-    let stored = try ClientSteps.run(.object(input), registry: registry) { try StoredDevice(seeding: $0, registry: registry, limits: $1, deviceHooks: $2) }
+    let planned = try ClientSteps.run(.object(input), registry: registry) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
+    let stored = try ClientSteps.run(.object(input), registry: registry) { try StoredDevice(seeding: $0, registry: $1, limits: $2, deviceHooks: $3) }
     #expect(stored == planned, "\(vector)")
   }
 
@@ -774,8 +774,8 @@ struct TransactionsTests {
   @Test(arguments: treeEnds.indices)
   func aFrameOrAChunkEndingATreeBesideAnUndoHoldsThroughTheStore(_ index: Int) throws {
     let (name, input) = Self.treeEnds[index]
-    let planned = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
-    let stored = try ClientSteps.run(input, registry: Self.probe) { try StoredDevice(seeding: $0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let planned = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
+    let stored = try ClientSteps.run(input, registry: Self.probe) { try StoredDevice(seeding: $0, registry: $1, limits: $2, deviceHooks: $3) }
     #expect(stored == planned, "\(name)")
   }
 
@@ -793,8 +793,8 @@ struct TransactionsTests {
       sliced["settle"] = 1
       return .object(sliced)
     })
-    let planned = try ClientSteps.run(.object(input), registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
-    let stored = try ClientSteps.run(.object(input), registry: Self.probe) { try StoredDevice(seeding: $0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let planned = try ClientSteps.run(.object(input), registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
+    let stored = try ClientSteps.run(.object(input), registry: Self.probe) { try StoredDevice(seeding: $0, registry: $1, limits: $2, deviceHooks: $3) }
     #expect(stored == planned, "\(vector)")
   }
 
@@ -811,9 +811,9 @@ struct TransactionsTests {
       sliced["settle"] = 1
       return .object(sliced)
     })
-    let planned = try ClientSteps.run(.object(input), registry: Self.roadmap) { PlannedDevice($0, registry: Self.roadmap, limits: $1, deviceHooks: $2) }
+    let planned = try ClientSteps.run(.object(input), registry: Self.roadmap) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
     let stored = try ClientSteps.run(.object(input), registry: Self.roadmap) {
-      try StoredDevice(seeding: $0, registry: Self.roadmap, limits: $1, deviceHooks: $2, settlesInSlicesAlone: true)
+      try StoredDevice(seeding: $0, registry: $1, limits: $2, deviceHooks: $3, settlesInSlicesAlone: true)
     }
     #expect(stored == planned, "\(vector)")
   }
@@ -1393,6 +1393,25 @@ struct TransactionsTests {
     #expect(try store.read { try $0.device(rows: true).json } == device.json)
   }
 
+  // §2.4 Product rails: the engine's hello on a store composed at 17, from a server that names its composition by no string,
+  // names none. The store answers the stop and writes nothing: no offset sample, no server schema.
+  @Test func aHelloNamingItsCompositionByNoStringStopsTheReplicaAndWritesNothing() throws {
+    let registry = try Self.probe.composed(atVersionOf: ["version": 17])
+    let device = try LoadedDevice(json: try JSON(parsing: """
+      {"active": "rp_00000000000000000000000000000001", "replicas": [{"meta": {"replica": "rp_00000000000000000000000000000001",
+        "state": "bound", "account": "A", "nextN": 1, "hlc": {"ms": 0, "counter": 0}, "hlcHigh": "0:0:", "admittedHigh": "0:0:",
+        "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]}
+      """), registry: registry)
+    let store = try Store.inMemory(holding: device, registry: registry)
+
+    let hello = try HelloResponse(json: ["serverTime": 9000, "epoch": "ep-1", "as": "A", "schema": 17, "minSchema": 2, "composition": 17])
+    let written = try store.hear(.ok(hello), timing: .steady(send: 5000, recv: 5010))
+
+    #expect(written.value == .compositionMissing(expected: "probe"))
+    #expect(written.change == StoreChange())
+    #expect(try store.read { try $0.device(rows: true).json } == device.json)
+  }
+
   @Test(arguments: beyond.indices)
   func beyondTheCorpusThePlannersAndTheStoreAgree(_ index: Int) throws {
     let (name, steps, returns) = Self.beyond[index]
@@ -1403,8 +1422,8 @@ struct TransactionsTests {
          "serverOffsetMs": 0, "offsetSamples": [], "serverEpoch": "ep-1", "ackThrough": 0, "authPaused": false}}]},
        "steps": [\(steps)]}
       """)
-    let planned = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: Self.probe, limits: $1, deviceHooks: $2) }
-    let stored = try ClientSteps.run(input, registry: Self.probe) { try StoredDevice(seeding: $0, registry: Self.probe, limits: $1, deviceHooks: $2) }
+    let planned = try ClientSteps.run(input, registry: Self.probe) { PlannedDevice($0, registry: $1, limits: $2, deviceHooks: $3) }
+    let stored = try ClientSteps.run(input, registry: Self.probe) { try StoredDevice(seeding: $0, registry: $1, limits: $2, deviceHooks: $3) }
     #expect(stored == planned, "\(name)")
     let answers = try planned.member("returns").asArray()
     for (position, expected) in returns.enumerated() {
@@ -1474,11 +1493,11 @@ struct StoredDevice: ClientDevice {
     _ = take(try store.apply(step, replica: try active(), instance: &instance, timing: timing, identities: identities))
   }
 
-  mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws {
+  mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop? {
     take(try store.write(.offset) { tx in
-      guard var replica = try tx.replica(try tx.activeReplica()) else { return Planned((), ReplicaBatch()) }
-      ReplicaLifecycle(registry: store.registry).receive(answer, in: &replica, timing: timing)
-      return Planned((), replica.batch)
+      guard var replica = try tx.replica(try tx.activeReplica()) else { return Planned(nil, ReplicaBatch()) }
+      let stop = ReplicaLifecycle(registry: store.registry).receive(answer, in: &replica, timing: timing)
+      return Planned(stop, replica.batch)
     })
   }
 

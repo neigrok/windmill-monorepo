@@ -639,8 +639,9 @@ cannot hold it beside a nonempty stem.
 
 `input: {registry}` · `expect: {admitted}`: whether an implementation loads `registry`, a whole registry
 document, or refuses it as it loads (engine.md §2.4). Each refused document breaks one rule beside an
-admitted one. It covers headline placement and uniqueness, which types may be revivable, ID-definition
-exclusivity, Unicode ID domain grammar, identity classes, and mint and fallback bounds.
+admitted one. It covers headline placement and uniqueness, which types may be revivable, the declared products a
+type or command lives in, ID-definition exclusivity, Unicode ID domain grammar, identity classes, and mint and
+fallback bounds.
 
 ### `registry/ids.json` — all
 
@@ -998,7 +999,7 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
 ```ts
 {name, input: {state, account: string|null, credential?: 'unresolved', request: PullRequest, serverNow, limits?: {PULL_PAGE_BYTES?, PULL_MAX_BYTES?}},
        expect: {response: {status, body}, state?, live?}}
-{name, input: {state, account: string|null, credential?: 'unresolved', serverTime}, expect: {response: {status, body}}}
+{name, input: {state, account: string|null, credential?: 'unresolved', serverTime, version?}, expect: {response: {status, body}}}
 ```
 
 - Before each requested scope's page, pull runs every `beforePull` command of the scope's kind in its own
@@ -1026,8 +1027,13 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
   answer either `401 unauthenticated` before anything else, and a pull runs no `beforePull` (engine.md
   §9.1). Only a request with no credential is anonymous.
 - Every response body carries `serverTime`, `epoch` and `as`: `account`, or `null` on a 401.
+- `version`, when present, is the composition's version for the vector: the probe registry with its `version`
+  replaced by that value and every rule kept. Its `minVersion` stays the probe's below version 17
+  (`HELLO_COMPOSITION_SCHEMA`) and is that value from it, since hello's `composition` is an envelope change.
 - `hello` carries `serverTime`, `epoch`, `as`, `schema` and `minSchema` (the registry's `version` and
-  `minVersion`), and, for an account, `holdsRecords[product]`: a visible row of a primary type in
+  `minVersion`); from version 17 (`HELLO_COMPOSITION_SCHEMA`, engine.md §2.4 Product rails) every `200` also carries
+  `composition`, the composition's name, which for the probe registry composed alone is `probe`, and a 401 none.
+  For an account it carries `holdsRecords[product]`: a visible row of a primary type in
   `acct:<A>/<product>`. A kept dead row of a primary type (a dead board) is not visible. For an account
   it also carries `holdings[product]` for each product that declares a `headline` type: `count`, the
   visible rows of that type in `acct:<A>/<product>`, and `lastWrittenAt`, the greatest `ru` among them,
@@ -1108,7 +1114,7 @@ Client vectors drive one device through **client steps**. `reference/vectors/ste
 
 ### Client steps
 
-Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, steps}`.
+Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, version?, steps}`.
 
 - `device`: `{meta?, active, replicas: [Replica]}`, where `active` is the id of the replica the steps act
   on and `meta` is §2.5 `DeviceMeta` `{forkGuard?, pendingSignIn?: {account}}`, present when not empty.
@@ -1146,6 +1152,9 @@ Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDevi
   - `draws`: CSPRNG draws, each an index below the alphabet's length (§7.1 step 5, D-8).
 - `limits` (optional): constants overriding `constants.json` for the vector, e.g. `{PUSH_MAX_BYTES: 150}`.
   A runner that cannot shrink a named limit fails the vector.
+- `version` (optional): the steps run under the probe registry with its `version` replaced by this value, as a
+  replica of a composition at that version. Every rule stays the probe's, and so does its name, `probe`; its
+  `minVersion` stays the probe's below version 17 (`HELLO_COMPOSITION_SCHEMA`) and is this value from it.
 - `renameDeviceKeys` (optional): the table the runner answers the write map's key hook from (engine.md §7.7 step 1,
   `renameDeviceKey`), a list of `{product, type, key, to}`. For a mapping of `type` from one id to another, a row of
   `product` whose key is `key` moves to `to`, or is dropped where `to` is null; `{from}` and `{to}` in `key` and `to`
@@ -1213,11 +1222,11 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `releaseReversibleAct` | `actId` | §7.3 Undo of an act: the act's journal record goes | `true` if the replica held it |
 | `requestInverse` | `actId`, `slots?` (`[{index, recipes, local?}]`) | §7.3 Undo of an act: cancels a wholly held act, or reserves, projects and, when its sources are authoritative, materializes its inverse slots; puts back the device rows the act journaled, or writes the slots' `local` rows in their place | an `InverseResult` |
 | `readInverseResult` | `requestId` | §7.3 Undo of an act | an `InverseResult` |
-| `push` | `limit?` | §7.4 numbering; with `limit`, at most that many sent entries, numbering none beyond them | the PushRequest, or `null` |
+| `push` | `limit?` | §7.4 numbering; with `limit`, at most that many sent entries, numbering none beyond them. While a hello holds the store stopped (`hello`, below) it numbers nothing | the PushRequest, or `null` |
 | `pushResponse` | `response`, `dieAfter?` | §7.4, for the last `push`; a 401, a 409 `account-mismatch`, or a 200 or 409 whose `as` is not the replica's account, sets `authPaused` and applies nothing (§9.1); a malformed authenticated conflict throws | `{throws: true}` for a malformed conflict; `{limit}` after a 400 or 413 on several intents, `limit` = ⌈count/2⌉ (the next `push` passes it, resending the first half by `n`), else `null` |
-| `hello` | `response` | §10.4 offset sample; a 401, or an `as` other than the replica's account, sets `authPaused` and forgets `serverSchema`; a 200 served as the account records its `schema` in `serverSchema` (§9.2) | `null` |
+| `hello` | `response` | §10.4 offset sample; a 401, or an `as` other than the replica's account, sets `authPaused` and forgets `serverSchema`; a 200 served as the account records its `schema` in `serverSchema` (§9.2). From version 17 (§2.4 Product rails) a 200 whose `composition` is not a string stops the replica, and one naming another composition too: either applies nothing, no offset sample included, and holds the whole store stopped, in memory, until a 200 names the composition; a hello of another status leaves the stop as it is | `{stopped: 'composition-missing', expected}` or `{stopped: 'composition-mismatch', expected, served}`, `expected` being the registry's name, for a hello that stops the replica; else `null` |
 | `engineStart` | `backupGuard?` | §7.3, §7.11, D-2 | `{actor, reidentified, pendingSignIn?}` |
-| `pull` | `scopes?` | without `scopes`, reconciles and requests the replica’s resolved set; otherwise requests the given set. Uses stored cursors, leaving out a tree or overlay scope whose governing record's create is still in the outbox (§7.9) | the PullRequest, or `null` when no scope is left |
+| `pull` | `scopes?` | without `scopes`, reconciles and requests the replica’s resolved set; otherwise requests the given set. Uses stored cursors, leaving out a tree or overlay scope whose governing record's create is still in the outbox (§7.9). While a hello holds the store stopped (`hello`, below) it neither reconciles nor requests | the PullRequest, or `null` when no scope is left or the store is stopped |
 | `pullResponse` | `response`, `chunk?`, `settle?`, `dieAfter?` | §7.5, for the last `pull` | `[{scope, outcome}]`: `applied`, `partial` (a page `dieAfter` cut short), `unsettled` (a page applied whose settling `dieAfter` cut short), `outside` (a page for a scope outside the subscription set, which applies nothing and pulls nothing again: a known scope, or one the last `reconcile` left out), `stale`, `reset`, `gone`, `not-found`, or `ignored` (any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included, §7.9); `[]` for a 401, or a 200 whose `as` is not the replica's account, which sets `authPaused` (§9.1); `null` when the replica the last `pull` was made for is no longer the active one, and nothing applies (§7.12) |
 | `releaseJoined` | `scope` | §7.7 the puller's bound on a joined scope whose pulls keep failing: each projection into `scope` holding joined predictions is covered unchanged, and a command whose projections are then all covered resolves | `true` when one was released |
 | `frame` | `frame` | §7.5 step 3 | `applied`, `pull`, `gone`, `not-found`, `outside` (a frame for a scope outside the subscription set, as `pullResponse` defines it, which applies nothing), `ignored` (an unknown op, any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included), or `paused` (a frame whose `as` is not the replica's account sets `authPaused` and applies nothing, §9.1) |
@@ -1492,7 +1501,9 @@ scope's wait: `input: {events}`, each `{op: 'failed', scopes, status, now}`, `{o
 or pull answered `200`) or `{op: 'ended', scope}` (a page of the scope, or a release that committed), and
 `expect: {returns}`, the scope `failed` makes due or null, null for the others.
 `transport.json` covers one-intent 400 and 413, a halving 413, the 401 and 409 offset samples, a 409
-`account-mismatch`, a 200, 409 or hello served as another principal, hello and the schema it records or forgets, re-identify, an epoch
+`account-mismatch`, a 200, 409 or hello served as another principal, hello and the schema it records or forgets, the
+composition a hello names on either side of version 17 (`version`), a stop that holds push and pull until a
+hello names the composition, served as another principal or answered 401, re-identify, an epoch
 change, and process deaths between two result batches: the results recorded stand, the rest stay
 `sent` with `ackThrough` unmoved, and their resend is answered from the stored results. A replica that
 has never heard the server's epoch takes it with the first result, so after such a death a pull from a
