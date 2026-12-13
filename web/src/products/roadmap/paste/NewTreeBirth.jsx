@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useAuth } from '../../../shell/auth/AuthProvider.jsx';
-import { syncSession } from '../../../platform/sync/session.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { BirthFailure, ReplicaBirth } from '../room/ReplicaBirth.js';
 import { DEFAULT_KINDS } from '../model/Legend.js';
 import { parsePlan } from './planGrammar.js';
@@ -26,7 +26,8 @@ function openBorn(treeId) {
 // A plan is planted through the domain on the device's copy (room/ReplicaBirth.js).
 export function NewTreeBirth() {
   const { holdDeviceLine } = useAuth();
-  const copyRefused = useSyncExternalStore(syncSession.subscribe, () => syncSession.getSnapshot().error);
+  const session = useSyncSession('roadmap');
+  const copyRefused = useSyncExternalStore(session.subscribe, () => session.getSnapshot().error);
   const breakpoint = useWindowBand();
   const [name, setName] = useState('');
   const [phase, setPhase] = useState('naming'); // naming | planting | error
@@ -100,7 +101,7 @@ export function NewTreeBirth() {
     const title = name.trim();
     const root = { id: crypto.randomUUID?.() ?? `n-${Date.now()}`, label: title, icon: 'sparkles', color: DEFAULT_KINDS[0].hue, prerequisites: [] };
     try {
-      const { treeId, local } = await new ReplicaBirth().plant({ title, nodes: [root] });
+      const { treeId, local } = await new ReplicaBirth({ session }).plant({ title, nodes: [root] });
       if (local) track('birth', { local: true });
       else track('birth');
       openBorn(treeId);
@@ -117,7 +118,7 @@ export function NewTreeBirth() {
     if (phase === 'planting') return;
     setPhase('planting');
     try {
-      const { treeId, local } = await new ReplicaBirth().plant({ title: plan.title ?? '', nodes: plan.nodes, kinds: plan.kinds });
+      const { treeId, local } = await new ReplicaBirth({ session }).plant({ title: plan.title ?? '', nodes: plan.nodes, kinds: plan.kinds });
       if (local) track('birth', { import: true, steps: countBucket(plan.nodes.length), local: true });
       else track('birth', { import: true, steps: countBucket(plan.nodes.length) });
       openBorn(treeId);

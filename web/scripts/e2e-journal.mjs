@@ -60,31 +60,34 @@ async function check(name, run) {
 async function cookie(context, value = token) {
   await context.addCookies([{ name: 'wm_session', value, url: backend, httpOnly: true, sameSite: 'Lax' }]);
 }
+// The page's journal: the session of the replica the app opened for it (`window.wmSyncReplicas`, set in development) and
+// the journal's page functions.
 async function ready(page) {
+  await page.waitForFunction(() => window.wmSyncReplicas);
   await page.evaluate(async () => {
-    window.journal = { ...(await import('/src/platform/sync/session.js')), ...(await import('/src/products/journal/pages.js')) };
+    window.journal = { session: window.wmSyncReplicas.of('journal'), ...(await import('/src/products/journal/pages.js')) };
   });
-  try { await page.waitForFunction(() => window.journal.syncSession.getSnapshot().ready); }
+  try { await page.waitForFunction(() => window.journal.session.getSnapshot().ready); }
   catch (error) {
-    console.error(await page.evaluate(() => ({ session: { ready: journal.syncSession.snapshot.ready, error: journal.syncSession.snapshot.error },
-      document: document.readyState, online: navigator.onLine, engineClosed: journal.syncSession.engine?.closed })));
+    console.error(await page.evaluate(() => ({ session: { ready: journal.session.snapshot.ready, error: journal.session.snapshot.error },
+      document: document.readyState, online: navigator.onLine, engineClosed: journal.session.engine?.closed })));
     throw error;
   }
   await page.getByRole('textbox', { name: 'Write today' }).waitFor();
 }
 async function saved(page, text) {
   await page.waitForFunction(({ text, today }) => {
-    const engine = journal.syncSession.engine;
+    const engine = journal.session.engine;
     return engine && journal.pagesOf(engine).find((page) => page.day === today)?.body === text;
   }, { text, today });
 }
 async function converged(page, text) {
   try { await page.waitForFunction(({ text, today }) => {
-    const engine = journal.syncSession.engine;
+    const engine = journal.session.engine;
     return engine?.device.activeReplica.confirmedRow('self/journal', 'page', today)?.x.body.text === text
       && engine.device.activeReplica.entries('self/journal').length === 0;
   }, { text, today }); } catch (error) {
-    console.error(await page.evaluate(() => { const e = journal.syncSession.engine; return { session: journal.syncSession.snapshot.signedIn, state: e.getSnapshot(), leader: e.leader, closed: e.closed, started: e.started, base: e.transport.base, entries: e.device.activeReplica.outbox.map((entry) => ({ state: entry.state, command: entry.intent.cmd?.name })) }; }));
+    console.error(await page.evaluate(() => { const e = journal.session.engine; return { session: journal.session.snapshot.signedIn, state: e.getSnapshot(), leader: e.leader, closed: e.closed, started: e.started, base: e.transport.base, entries: e.device.activeReplica.outbox.map((entry) => ({ state: entry.state, command: entry.intent.cmd?.name })) }; }));
     throw error;
   }
   const result = await page.request.get(`${backend}/v1/journal/page/${today}`);
@@ -124,12 +127,12 @@ async function pendingAccount(context, label) {
   await converged(page, `confirmed ${label}`);
   await page.reload(); await ready(page);
   await converged(page, `confirmed ${label}`);
-  const epoch = await page.evaluate(() => journal.syncSession.engine.device.activeReplica.meta.serverEpoch);
+  const epoch = await page.evaluate(() => journal.session.engine.device.activeReplica.meta.serverEpoch);
   await page.route('**/v1/sync/push', (route) => route.fulfill({ status: 503,
     contentType: 'application/json', body: JSON.stringify({ epoch, retryAfterMs: 60000 }) }));
   await page.getByRole('textbox', { name: 'Write today' }).fill(`pending ${label}`);
   await saved(page, `pending ${label}`);
-  await page.waitForFunction(() => journal.syncSession.engine.device.activeReplica.entries('self/journal').length === 1);
+  await page.waitForFunction(() => journal.session.engine.device.activeReplica.entries('self/journal').length === 1);
   await page.getByRole('button', { name: `Account — Journal ${label}`, exact: true }).click();
   await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await page.getByRole('heading', { name: 'Account', exact: true }).waitFor();
@@ -212,7 +215,7 @@ try {
     try {
       const page = await first.newPage(); await page.goto(`${origin}/app/journal`); await ready(page);
       await page.evaluate(async (today) => {
-        const engine = journal.syncSession.engine;
+        const engine = journal.session.engine;
         for (const body of ['', ' \t\n\u00a0\u1680\u2000\ufeff', ' '.repeat(131073)]) {
           await journal.savePage(engine, { day: today, body, mood: 0, energy: 10, source: 'typed' });
           if (journal.pagesOf(engine).some(journal.isWritten) || engine.device.activeReplica.entries('self/journal').some((entry) => entry.intent.cmd)) throw new Error('unwritten day created a page');
@@ -222,11 +225,11 @@ try {
       await page.getByRole('textbox', { name: 'Write today' }).fill('A page to erase'); await converged(page, 'A page to erase');
       await cookie(second, secret);
       const observer = await second.newPage(); await observer.goto(`${origin}/app/journal`); await ready(observer); await converged(observer, 'A page to erase');
-      await page.evaluate((today) => journal.savePage(journal.syncSession.engine,
+      await page.evaluate((today) => journal.savePage(journal.session.engine,
         { day: today, body: '\n\u00a0', mood: 7, energy: 9, source: 'typed' }), today);
       await converged(page, '');
       await observer.reload(); await ready(observer); await converged(observer, '');
-      assert.deepEqual(await observer.evaluate(() => journal.pagesOf(journal.syncSession.engine).filter(journal.isWritten)), []);
+      assert.deepEqual(await observer.evaluate(() => journal.pagesOf(journal.session.engine).filter(journal.isWritten)), []);
       assert.equal(await observer.getByRole('textbox', { name: 'Write today' }).inputValue(), '');
       for (const endpoint of ['/v1/journal/pages', '/v1/journal/export']) {
         const response = await observer.request.get(`${backend}${endpoint}`);
@@ -242,13 +245,13 @@ try {
       const page = await context.newPage(); await page.goto(`${origin}/app/journal`); await ready(page);
       await page.getByRole('textbox', { name: 'Write today' }).fill('Temporary writing'); await saved(page, 'Temporary writing');
       await page.getByRole('textbox', { name: 'Write today' }).fill(' \n\u00a0');
-      await page.waitForFunction(() => !journal.pagesOf(journal.syncSession.engine).some(journal.isWritten));
+      await page.waitForFunction(() => !journal.pagesOf(journal.session.engine).some(journal.isWritten));
       await cookie(context); await page.reload(); await ready(page);
-      await page.waitForFunction(() => journal.syncSession.getSnapshot().signedIn);
+      await page.waitForFunction(() => journal.session.getSnapshot().signedIn);
       assert.equal(await page.getByText('Add to your account?', { exact: true }).count(), 0);
       await converged(page, 'offline page');
       assert.equal(await page.getByRole('textbox', { name: 'Write today' }).inputValue(), 'offline page');
-      assert.equal(await page.evaluate(() => journal.syncSession.engine.observe('self/journal').getSnapshot().drawn
+      assert.equal(await page.evaluate(() => journal.session.engine.observe('self/journal').getSnapshot().drawn
         .find((row) => row.t === 'journalState')?.f.firstPage?.[0]), 'retired');
     } finally { await context.close(); }
   });
@@ -269,7 +272,7 @@ try {
         await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
         await page.getByRole('dialog').getByRole('button', { name: 'Discard', exact: true }).click();
       }
-      await page.waitForFunction(() => journal.syncSession.getSnapshot().signedIn);
+      await page.waitForFunction(() => journal.session.getSnapshot().signedIn);
       const expected = 'offline page\n\nanonymous Add';
       await converged(page, expected);
     } finally { await context.close(); }
@@ -291,7 +294,7 @@ try {
       const page = await context.newPage(); await page.goto(`${origin}/app/journal`); await ready(page);
       await converged(page, owed);
       assert.equal(await page.evaluate((account) => localStorage.getItem(`wm.journal.v2.pages.u.${account}`), account), null);
-      assert.deepEqual(await page.evaluate(() => journal.pagesOf(journal.syncSession.engine).map((each) => each.day)), [today]);
+      assert.deepEqual(await page.evaluate(() => journal.pagesOf(journal.session.engine).map((each) => each.day)), [today]);
       await page.reload(); await ready(page); await converged(page, owed);
     } finally { await context.close(); }
   });
@@ -318,7 +321,7 @@ try {
       await question.waitFor({ state: 'hidden' });
       assert.equal(page.url(), settings, 'Cancel stays in settings');
       assert.equal((await page.request.get(`${backend}/v1/me`)).status(), 200, 'Cancel keeps this session');
-      assert.equal(await page.evaluate(() => journal.syncSession.getSnapshot().signedIn), true);
+      assert.equal(await page.evaluate(() => journal.session.getSnapshot().signedIn), true);
       const finishing = new Promise((resolve) => { release = resolve; });
       await page.route('**/v1/auth/logout', async (route) => { await finishing; await route.continue(); });
       const logout = page.waitForRequest((request) => request.url() === `${backend}/v1/auth/logout`);
@@ -328,12 +331,12 @@ try {
       await question.getByRole('button', { name: choice, exact: true }).click();
       await logout;
       assert.equal(page.url(), settings, 'navigation waits for credential cleanup');
-      assert.equal(await page.evaluate(() => journal.syncSession.getSnapshot().signedIn), true);
+      assert.equal(await page.evaluate(() => journal.session.getSnapshot().signedIn), true);
       release();
-      await page.waitForFunction(() => !journal.syncSession.getSnapshot().signedIn);
+      await page.waitForFunction(() => !journal.session.getSnapshot().signedIn);
       await page.waitForURL((url) => url.pathname === '/');
       const retained = await page.evaluate(async (id) => {
-        const { device } = await journal.syncSession.engine.store.read();
+        const { device } = await journal.session.engine.store.read();
         return { active: device.activeReplica.meta.state, accounts: device.replicas.filter((replica) => replica.meta.account === id)
           .map((replica) => ({ state: replica.meta.state, entries: replica.entries('self/journal').length })) };
       }, id);
@@ -401,7 +404,7 @@ try {
       await closing.getByText('Couldn’t finish closing your account on this device. Try again.').waitFor();
       assert.equal(page.url(), settings);
       assert.deepEqual(await page.evaluate(() => {
-        const engine = journal.syncSession.engine;
+        const engine = journal.session.engine;
         return { account: engine.device.activeReplica.meta.account, entries: engine.device.activeReplica.entries('self/journal').length,
           closing: engine.device.meta.closingAccount, signingOut: engine.signingOut };
       }), { account: id, entries: 1, closing: undefined, signingOut: false });
@@ -436,11 +439,11 @@ try {
       await deletion;
       assert.equal(page.url(), settings, 'closing waits for local sign-out to finish');
       assert.equal(await page.getByRole('dialog').count(), 0, 'account closure needs no Keep/Discard question');
-      assert.equal(await page.evaluate(() => journal.syncSession.getSnapshot().signedIn), true);
+      assert.equal(await page.evaluate(() => journal.session.getSnapshot().signedIn), true);
       release();
-      await page.waitForFunction(() => !journal.syncSession.getSnapshot().signedIn);
+      await page.waitForFunction(() => !journal.session.getSnapshot().signedIn);
       await page.waitForURL((url) => url.pathname === '/');
-      assert.equal(await page.evaluate(async (id) => (await journal.syncSession.engine.store.read()).device.replicas
+      assert.equal(await page.evaluate(async (id) => (await journal.session.engine.store.read()).device.replicas
         .filter((replica) => replica.meta.account === id).length, id), 0, 'the closed account has no device replica');
       assert.equal((await page.request.get(`${backend}/v1/me`)).status(), 401);
       await signOutArrived(signedOut);

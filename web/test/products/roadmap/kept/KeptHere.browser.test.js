@@ -21,7 +21,9 @@ import { createRoot } from 'react-dom/client';
 import '/src/styles/global.css';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { KeptHere } from '/src/products/roadmap/kept/KeptHere.jsx';
 import { KeptList } from '/src/products/roadmap/kept/KeptList.jsx';
 import { useOfferedAccountRows } from '/src/shell/ProductSessions.jsx';
@@ -42,14 +44,16 @@ const transport = {
 };
 window.events = [];
 window.issues = [];
-// The account's engine, bound and never started, so nothing but the page writes to it.
+// The account's engine, bound and never started, so nothing but the page writes to it, held by the page's one replica.
+const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
 window.engineReady = (async () => {
-  const engine = await BrowserSyncEngine.open({ name: 'kept-test', registry, transport, telemetry: { event() {}, failure() {} } });
+  const engine = await BrowserSyncEngine.open({ storeName: new StoreName('kept-test'), registry, transport, telemetry: { event() {}, failure() {} } });
   if (engine.device.activeReplica.meta.state !== 'bound') await engine.signIn('A');
-  syncSession.engine = engine;
-  syncSession.publish({ engine, ready: true, signedIn: true });
+  replicas.seat.engine = engine;
+  replicas.seat.publish({ engine, ready: true, signedIn: true });
   window.engine = engine;
 })();
+const provided = (element) => React.createElement(SyncReplicasContext.Provider, { value: replicas }, element);
 window.notice = (n, code = 'scope-dead') => ({ id: 'notice:g' + n + '/0', scope: 'tree/t_0000000000000001', code,
   content: { d: [{ t: 'node', id: 'n' + n, f: { label: ['Step ' + n, stamp], description: ['Words of step ' + n, stamp] } }] }, at: 1800000000000 });
 window.keep = (notices) => window.engine.write(null, (device) => { device.activeReplica.notices.push(...notices); });
@@ -57,7 +61,7 @@ window.keep = (notices) => window.engine.write(null, (device) => { device.active
 window.unrelated = (n) => window.engine.write(null, (device) => {
   device.activeReplica.deviceRows('roadmap')['landing:t_0000000000000009'] = { nodes: ['u' + n], edges: [], revived: [], names: [] };
 });
-window.mountHere = () => createRoot(document.getElementById('fixture')).render(React.createElement(KeptHere));
+window.mountHere = () => createRoot(document.getElementById('fixture')).render(provided(React.createElement(KeptHere)));
 // The list over the engine, its Discard answered by \`dismiss\`.
 window.mountList = (dismiss) => {
   const engine = window.engine;
@@ -102,7 +106,7 @@ function Menu() {
   return useOfferedAccountRows().map((row) => React.createElement('button', { key: row.label, className: 'menu-row', onClick: row.onSelect }, row.label));
 }
 window.mountMenu = () => createRoot(document.getElementById('fixture')).render(
-  React.createElement(React.Fragment, null, React.createElement(Menu), React.createElement(KeptHere)));
+  provided(React.createElement(React.Fragment, null, React.createElement(Menu), React.createElement(KeptHere))));
 window.entryReady = true;
 `;
 const sentry = 'export function captureError(kind, operation, stack, route, tags = {}) { window.issues.push({ operation, tags }); }';

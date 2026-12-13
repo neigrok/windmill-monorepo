@@ -272,15 +272,19 @@ public struct StepContext {
   var lastPull: (request: PullRequest?, replica: String)?
   var subscribed: [ScopeRef]?
   var opened: [ScopeRef] = []
-  // §2.4 Product rails: why a hello stopped the whole store, held in memory as the engine holds it. While it holds, `push` and
-  // `pull` send nothing and answer null; a 200 hello that names the composition clears it.
+  // §2.4 Product rails: why a hello stopped the whole store, held in memory as the engine holds it; and whether an engine
+  // start of a composition that names itself in hello still waits for a hello that names it. While either holds, `push` and
+  // `pull` send nothing and answer null; a 200 hello that names the composition ends both.
   var compositionStop: HelloStop?
+  var awaitsHello = false
 
   public init(registry: Registry, identities: QueuedIdentities, actor: Stamp.Actor) {
     self.registry = registry
     self.identities = identities
     self.actor = actor
   }
+
+  var holdsRequests: Bool { compositionStop != nil || awaitsHello }
 }
 
 public enum ClientSteps {
@@ -382,7 +386,7 @@ public enum ClientSteps {
       let read = try device.notices(of: step.member("product").asString())
       return ["notices": .array(read.notices.map(\.storedJSON)), "unread": JSON(Int64(read.unread))]
     case "push":
-      guard context.compositionStop == nil else {
+      guard !context.holdsRequests else {
         context.lastPush = nil
         return .null
       }
@@ -397,13 +401,18 @@ public enum ClientSteps {
     case "hello":
       let hello = try answer(step, HelloResponse.init(json:))
       let stop = try device.hello(hello, timing: timing)
-      if case .ok = hello { context.compositionStop = stop }
+      if case .ok = hello {
+        context.compositionStop = stop
+        if stop == nil { context.awaitsHello = false }
+      }
       return stop.map(json) ?? .null
     case "engineStart":
       let backup: BackupCopy = try step["backupGuard"].map { $0.isNull ? .missing : .held(try $0.asString()) } ?? .notKept
-      return json(try device.start(backup: backup, instance: &instance, identities: identities))
+      let start = try device.start(backup: backup, instance: &instance, identities: identities)
+      context.awaitsHello = context.registry.helloNamesComposition
+      return json(start)
     case "pull":
-      guard context.compositionStop == nil else {
+      guard !context.holdsRequests else {
         context.lastPull = nil
         return .null
       }

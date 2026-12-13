@@ -36,7 +36,7 @@ const NO_STEPS = Object.freeze([]);
 // `handles` its bag of live objects, `held` the Board's held delete. It answers what the room's doors, keys and layout
 // ask of Coach, and what Coach's screens draw.
 export function useRoomCoach(room) {
-  const replica = useSyncReplica();
+  const replica = useSyncReplica('roadmap');
   const engine = room ? replica?.engine ?? null : null;
   const turns = useMemo(() => (engine ? roadmapCoachOf(engine) : null), [engine]);
   const latest = useRef(room);

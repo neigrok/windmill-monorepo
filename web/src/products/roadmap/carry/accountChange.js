@@ -14,7 +14,6 @@ import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { FixedZone } from '../../../platform/domain-kit/time.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
-import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
 import { CARRY_LOCK, CarryNotes, OldStores } from './OldStores.js';
@@ -305,8 +304,8 @@ async function anonymousTrees(engine, stores) {
 // legend, the ledgers, the last place, what sharing left). The old stores stay for the carry-over, but where the
 // account's replica went with a Discard: then its question's Discard takes the old roadmaps it named, and a closure every
 // one whose row names the account. A Keep takes none. This runs again at the next start where it was cut short.
-export async function forgetReplicaRoom({ engine = syncSession.engine, previous = null, stores = new OldStores(), notes = new CarryNotes(),
-  track = beacon, report = reportRoadmapFailure } = {}) {
+export async function forgetReplicaRoom({ engine, previous = null, stores = new OldStores(), notes = new CarryNotes(),
+  track = beacon, report = reportRoadmapFailure }) {
   forgetToldNotices();
   forgetShareResidue();
   const anonymous = await anonymousTrees(engine, stores);

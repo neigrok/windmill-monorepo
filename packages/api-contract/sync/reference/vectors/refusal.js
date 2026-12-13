@@ -879,6 +879,13 @@ function transports() {
       const below = stepsVector('below composition version 17 a replica reads no composition: a hello naming another is taken', {
         device: base(), version: 16, steps: [naming('windmill', 16)],
       });
+      const unavailable = { op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
+        response: { status: 503, body: { serverTime: 9020, epoch: 'ep-1', error: 'unavailable' } } };
+      const awaited = stepsVector('from composition version 17 an engine start pushes and pulls nothing until a hello names its composition, and a hello of another status keeps it waiting', {
+        device: base(), version: 17, actors: ['r_cccccccccccc'],
+        steps: [rename('card0001', 'One', 5000), { op: 'engineStart', deviceNow: 5001 }, { op: 'push', deviceNow: 5040 }, pull,
+          unavailable, { op: 'push', deviceNow: 5040 }, pull, naming('probe', 17), { op: 'push', deviceNow: 5040 }, pull],
+      });
       const mismatch = { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' };
       assert.deepEqual(missing.expect.returns, [{ stopped: 'composition-missing', expected: 'probe' }]);
       assert.deepEqual(mismatched.expect.returns, [mismatch, null]);
@@ -889,7 +896,9 @@ function transports() {
       assert.equal(refused.expect.device.replicas[0].meta.authPaused, true);
       for (const stopped of [missing, mismatched, servedAsAnother]) assert.deepEqual(stopped.expect.device.replicas[0].meta, base().replicas[0].meta);
       for (const taken of [named, below]) assert.equal(taken.expect.device.replicas[0].meta.serverOffsetMs, 4000);
-      return [missing, mismatched, cleared, servedAsAnother, refused, named, below];
+      assert.deepEqual(awaited.expect.returns.slice(2, 8), [null, null, null, null, null, null]);
+      assert.ok(awaited.expect.returns[8] !== null && awaited.expect.returns[9] !== null, 'a hello naming the composition ends the wait');
+      return [missing, mismatched, cleared, servedAsAnother, refused, named, below, awaited];
     })(),
     stepsVector('a 409 re-identifies after taking an offset sample, and the instance takes a new actor', {
       device: base(),

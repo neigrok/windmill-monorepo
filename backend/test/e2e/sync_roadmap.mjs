@@ -79,7 +79,7 @@ const transport = new HttpTransport({ schema: registry.version, base, timers: gl
   } });
 // Backoffs draw zero and the device clock follows the wall clock, so every round may send and no stamp runs ahead of
 // the server's skew bound.
-const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: 'sync-roadmap', registry, transport, timers,
+const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry, transport, timers,
   draw: () => 0, now: () => timers.time, monotonic: () => timers.time, navigator: { onLine: true, locks: new FakeLocks() },
   document: null, window: null, telemetry: { limit: 100, event() {}, failure(operation) { failures.push(operation); } } });
 const leading = async () => {

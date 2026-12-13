@@ -1,16 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { syncSession } from '../../../src/platform/sync/session.js';
+import { SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { corpus } from '../../../src/products/journal/pages.js';
 import { registry } from '../../../src/platform/sync/schema.js';
-
-// The session holds `state` for this test alone.
-function holding(t, state) {
-  const previous = Object.fromEntries(Object.keys(state).map((key) => [key, syncSession[key]]));
-  t.after(() => Object.assign(syncSession, previous));
-  Object.assign(syncSession, state);
-}
+import { heldReplicas } from '../../platform/sync/fakes.js';
 
 // The corpus is the replica's written pages, read on the device: no request, and only for the account it holds.
 test('the corpus reads the replica for its own account, and makes no REST request', (t) => {
@@ -26,18 +21,20 @@ test('the corpus reads the replica for its own account, and makes no REST reques
     observe: () => ({ getSnapshot: () => snapshot, release() {} }), device: { activeReplica: {
     meta: { state: 'bound', account: 'A', serverOffsetMs: 0 }, confirmedRow: () => null,
   } } };
-  holding(t, { engine, snapshot: { ...syncSession.snapshot, engine, ready: true } });
+  const journal = heldReplicas(engine).of('journal');
   t.mock.method(globalThis, 'fetch', () => assert.fail('local pages used REST'));
 
-  assert.deepEqual(corpus({ account: 'A' }), { source: 'account', pages: [
+  assert.deepEqual(corpus(journal, { account: 'A' }), { source: 'account', pages: [
     { day: '2026-08-04', body: 'better', mood: 0, energy: null, source: 'typed', updatedAt: undefined },
   ] });
-  assert.deepEqual(corpus({ account: 'B' }), { pages: [], source: 'failed' }, 'another account’s pages are not this one’s');
+  assert.deepEqual(corpus(journal, { account: 'B' }), { pages: [], source: 'failed' }, 'another account’s pages are not this one’s');
+
   snapshot.firstPullComplete = false;
-  assert.equal(corpus({ account: 'A' }).source, 'failed', 'an account not yet read says so');
+  assert.equal(corpus(journal, { account: 'A' }).source, 'failed', 'an account not yet read says so');
 });
 
-test('the corpus is empty and failed before the engine is ready', (t) => {
-  holding(t, { snapshot: { ...syncSession.snapshot, ready: false } });
-  assert.deepEqual(corpus({ account: 'A' }), { pages: [], source: 'failed' });
+test('the corpus is empty and failed before the engine is ready', () => {
+  const journal = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['journal'] });
+
+  assert.deepEqual(corpus(journal, { account: 'A' }), { pages: [], source: 'failed' });
 });

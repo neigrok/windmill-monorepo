@@ -23,9 +23,13 @@ import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
 import { createGymApi } from '/src/products/gym/gymRuntime.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import '/src/styles/global.css';
+
+// The page's replicas, as the app's entry builds them; a test reaches their engine through \`window.replicas\`.
+const replicas = deviceReplicas();
+window.replicas = replicas;
 
 // The page's Web Audio and buzz, counted rather than heard, so a test can tell what a rest sounded.
 window.sounded = { tones: 0, buzzes: [] };
@@ -37,7 +41,7 @@ window.AudioContext = class {
 };
 navigator.vibrate = (ms) => { window.sounded.buzzes.push(ms); return true; };
 // Settings' Default rest or Rest sound, changed as its row changes it.
-window.restSetting = (change) => createGymApi(syncSession.engine).saveRestSetting(change);
+window.restSetting = (change) => createGymApi(replicas.seat.engine).saveRestSetting(change);
 
 window.seed = async ({ response, rows }) => {
   const timing = { send: { wall: Date.now(), mono: 0, boot: 'seed' }, recv: { wall: Date.now(), mono: 0, boot: 'seed' } };
@@ -51,11 +55,11 @@ window.seed = async ({ response, rows }) => {
   }, ['self/gym']);
   engine.close();
 };
-window.drawnSets = () => syncSession.engine.observe('self/gym').getSnapshot().drawn.filter((record) => record.t === 'set' && record.life?.[0] !== 'dead');
-window.engineOpen = () => Boolean(syncSession.engine);
+window.drawnSets = () => replicas.seat.engine.observe('self/gym').getSnapshot().drawn.filter((record) => record.t === 'set' && record.life?.[0] !== 'dead');
+window.engineOpen = () => Boolean(replicas.seat.engine);
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
 window.holdCommits = () => {
-  const engine = syncSession.engine;
+  const engine = replicas.seat.engine;
   const commit = engine.commit;
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -64,7 +68,7 @@ window.holdCommits = () => {
 };
 // This tab's next \`count\` rack settles, a write of device rows alone that names an offer, throw as a bug would.
 window.failSettles = (count) => {
-  const engine = syncSession.engine;
+  const engine = replicas.seat.engine;
   const commit = engine.commit.bind(engine);
   engine.commit = (scope, body, ...rest) => commit(scope, typeof body !== 'function' ? body : (views) => {
     const decided = body(views);
@@ -85,7 +89,7 @@ function Room() {
   return React.createElement(Shell, { location: { pathname: '/app/gym', hash, search: '' } });
 }
 window.mount = () => {
-  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, null,
+  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
     React.createElement(SignInDoorProvider, null, React.createElement(Room))));
 };
 window.entryReady = true;

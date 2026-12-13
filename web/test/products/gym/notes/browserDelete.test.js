@@ -18,15 +18,21 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { Notes } from '/src/products/gym/notes/Notes.jsx';
 import { Transient } from '/src/products/gym/GymApp.jsx';
 
+// The page's replicas, one session of the shared composition whose engine the room opens itself.
+const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+const replicas = new SyncReplicas([seat]);
+
 window.openRoom = async ({ response, now, seed }) => {
   const timing = { send: { wall: now, mono: now, boot: 'notes' }, recv: { wall: now, mono: now, boot: 'notes' } };
   window.failures = [];
-  window.engine = await BrowserSyncEngine.open({ name: 'notes-delete', registry,
+  window.engine = await BrowserSyncEngine.open({ storeName: new StoreName('notes-delete'), registry,
     now: () => now, monotonic: () => now, document: null, window: null,
     navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
     transport: { request: async () => ({ response, timing }) },
@@ -45,14 +51,14 @@ window.openRoom = async ({ response, now, seed }) => {
   }
   engine.observe('self/gym');
   await engine.start();
-  syncSession.publish({ engine, ready: true, signedIn: true, online: false, error: false });
+  seat.publish({ engine, ready: true, signedIn: true, online: false, error: false });
   function Room() {
     const log = useTrainingLog();
     return React.createElement(React.Fragment, null,
       React.createElement(Notes, { log }), React.createElement(Transient, { transient: log.transient }));
   }
   window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(React.createElement(Room));
+  reactRoot.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(Room)));
 };
 window.stallDelete = (fail) => {
   const commit = engine.commit.bind(engine);

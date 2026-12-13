@@ -9,6 +9,7 @@ import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { chromium } from 'playwright';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { registry } from '../../../src/platform/sync/schema.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { HttpTransport } from '../../../src/platform/sync/transport.js';
 import { createGymApi } from '../../../src/products/gym/gymRuntime.js';
 import { environment } from '../../platform/sync/fakes.js';
@@ -101,7 +102,7 @@ async function run() {
 
     // The phone is a second replica of the account and writes the way the native apps do: commands and
     // record changes pushed through the engine, never a gym REST door.
-    phone = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: 'stack-phone', registry, document: null, window: null,
+    phone = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName('stack-phone'), registry, document: null, window: null,
       telemetry: { event() {}, failure() {} },
       transport: new HttpTransport({ schema: registry.version, base, timers: globalThis,
         reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot: 'stack-phone' }),
@@ -269,10 +270,7 @@ async function run() {
       const goto = (hash) => page.goto(`${origin}/app/gym${hash}`);
       await goto('#/gym/routines');
       await page.getByRole('link', { name: 'Fixture Lower', exact: false }).first().waitFor();
-      await page.waitForFunction(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        return syncSession.engine?.live?.following?.has('self/gym');
-      });
+      await page.waitForFunction(() => window.wmSyncReplicas?.seat.engine?.live?.following?.has('self/gym'));
       const phoneStart = Date.now() - 60000;
       await phone.commit('self/gym', [], { cmd: { name: 'gym.start', args: { id: 'ses_fixture_phone', routineId: 'rt_fixture_main', startedAt: phoneStart, joinOpenSession: true } },
         predict: [{ op: 'create', t: 'session', id: 'ses_fixture_phone', f: { startedAt: phoneStart } }] });
@@ -313,9 +311,8 @@ async function run() {
       const recoveredSet = { id: 'set_fixture_recovery', exerciseId: 'bench-press', setNumber: 1,
         weightKg: 20, reps: 8, completedAt: imported.session.startedAt + 1, note: 'Recovered set' };
       await page.evaluate(async ({ id, startedAt, finishedAt, set }) => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
         const { createGymApi } = await import('/src/products/gym/gymRuntime.js');
-        await createGymApi(syncSession.engine).correctSession(id, { requestId: 'fix_fixture_recovery', startedAt, finishedAt,
+        await createGymApi(window.wmSyncReplicas.seat.engine).correctSession(id, { requestId: 'fix_fixture_recovery', startedAt, finishedAt,
           routineName: null, sets: [set], preserveOtherSets: true });
       }, { ...imported.session, set: recoveredSet });
       await waitUntil(async () => (await request(`/v1/gym/sessions/${importedId}`)).sets.length === imported.sets.length + 1,
@@ -350,9 +347,8 @@ async function run() {
       assert.equal(await page.locator('.gym-save-do').getAttribute('class'), 'gym-save-do is-inert');
       assert.equal(await page.getByLabel('Other day', { exact: true }).inputValue(), refusedDay);
       const beforeReload = await page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
         const { createGymApi } = await import('/src/products/gym/gymRuntime.js');
-        const receipt = createGymApi(syncSession.engine).workoutSave('backfill:rt_fixture_main');
+        const receipt = createGymApi(window.wmSyncReplicas.seat.engine).workoutSave('backfill:rt_fixture_main');
         return { status: receipt.status, draft: receipt.draft, overlapping: receipt.error.overlapping?.id };
       });
       assert.equal(beforeReload.status, 'refused');
@@ -360,9 +356,8 @@ async function run() {
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.locator('.gym-past-refusal').waitFor();
       const afterReload = await page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
         const { createGymApi } = await import('/src/products/gym/gymRuntime.js');
-        return createGymApi(syncSession.engine).workoutSave('backfill:rt_fixture_main').draft;
+        return createGymApi(window.wmSyncReplicas.seat.engine).workoutSave('backfill:rt_fixture_main').draft;
       });
       assert.deepEqual(afterReload, beforeReload.draft);
       assert.equal(await page.getByLabel('Other day', { exact: true }).inputValue(), refusedDay);
@@ -412,10 +407,7 @@ async function run() {
       await waitUntil(async () => await request('/v1/gym/routines/rt_fixture_remove') === null,
         { processes: [vite, backend], label: 'proposal removal convergence' });
       await page.getByRole('status').filter({ hasText: 'Applied · Fixture Removal · routine removed' }).waitFor();
-      await waitUntil(() => page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        return !syncSession.engine.device.activeReplica.deviceRows('gym')['rack:removalReceipts'];
-      }), { processes: [vite, backend], label: 'visible removal receipt acknowledgment' }); e2e++;
+      await waitUntil(() => page.evaluate(() => !window.wmSyncReplicas.seat.engine.device.activeReplica.deviceRows('gym')['rack:removalReceipts']), { processes: [vite, backend], label: 'visible removal receipt acknowledgment' }); e2e++;
       assert.ok(commandsSeen.includes('gym.applyProposal') && commandsSeen.includes('gym.dismissProposal'));
 
       await waitUntil(() => sql(`SELECT count(DISTINCT props->>'operation') FROM events WHERE user_id='${account}' AND name='gym_action' AND props->>'operation' IN ('routine-save','session-import','session-correct','bodyweight-save','preferences-save','proposal-apply','proposal-dismiss') AND props->>'outcome'='saved-local';`) === '7',
@@ -436,8 +428,7 @@ async function run() {
           && Boolean(await (await (await caches.open('windmill-shell-v2')).match('/offline-generation'))?.json());
       }), { processes: [vite, backend], label: 'offline shell warming' });
       await page.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        if (syncSession.engine.device.activeReplica.outbox.length) throw new Error('pending work before offline reload');
+        if (window.wmSyncReplicas.seat.engine.device.activeReplica.outbox.length) throw new Error('pending work before offline reload');
         await navigator.serviceWorker.ready;
       });
       await context.setOffline(true);
@@ -458,10 +449,10 @@ async function run() {
     }
     if (lastPage && !lastPage.isClosed()) {
       await lastPage.screenshot({ path: join(temporary, 'failure.png'), fullPage: true }).catch(() => {});
-      const sync = await lastPage.evaluate(async () => {
-        const { syncSession } = await import('/src/platform/sync/session.js');
-        const engine = syncSession.engine;
-        return { ready: syncSession.getSnapshot().ready, error: syncSession.getSnapshot().error,
+      const sync = await lastPage.evaluate(() => {
+        const seat = window.wmSyncReplicas.seat;
+        const engine = seat.engine;
+        return { ready: seat.getSnapshot().ready, error: seat.getSnapshot().error,
           replicaState: engine?.device.activeReplica.meta.state, online: engine?.online, leader: engine?.leader };
       }).catch(() => null);
       console.error(JSON.stringify({ browserErrors: pageErrors, url: lastPage.url(), sync }));

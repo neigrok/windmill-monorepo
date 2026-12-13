@@ -60,7 +60,7 @@ function columnClass(screen) {
 
 export function GymApp({ hash, inShell = false }) {
   const { user, status, signOut } = useAuth();
-  const replica = useSyncReplica();
+  const replica = useSyncReplica('gym');
   const { resolved: theme } = useAppearance();
   const openSignInDoor = useSignInDoor();
   const lendDoorSkin = useSignInDoorHost();

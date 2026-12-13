@@ -4,7 +4,7 @@ import { useGymApi } from './gymRuntime.js';
 
 export function useDomainRead(read, inputs = []) {
   const api = useGymApi();
-  const records = useSyncRecords('self/gym');
+  const records = useSyncRecords('gym', 'self/gym');
   const [refresh, redraw] = useState(0);
   const today = new Date().toDateString();
   const retry = useCallback(() => redraw((value) => value + 1), []);

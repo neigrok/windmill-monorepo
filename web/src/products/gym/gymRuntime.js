@@ -1057,8 +1057,8 @@ export function createGymApi(engine, { event = gymStep, recovered = gymRecovery,
 // Over the replica this tab draws, bound or anon, waiting for no account, and made again only when its binding changes;
 // `ready` once it has something to draw.
 export function useGymApi() {
-  const replica = useSyncReplica();
-  const records = useSyncRecords(SCOPE);
+  const replica = useSyncReplica('gym');
+  const records = useSyncRecords('gym', SCOPE);
   const ready = records.firstPullComplete || records.drawn.length > 0;
   return useMemo(() => replica ? { ...createGymApi(replica.engine), ready } : null, [replica, ready]);
 }

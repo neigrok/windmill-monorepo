@@ -16,7 +16,6 @@ import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js
 import { FixedZone } from '../../platform/domain-kit/time.js';
 import { hashText } from '../../platform/sync/core/encoding.js';
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { syncSession } from '../../platform/sync/session.js';
 import { track as trackEvent } from '../../telemetry/beacon.js';
 import { countBucket } from '../../telemetry/countBucket.js';
 import { captureError } from '../../telemetry/sentry.js';
@@ -285,13 +284,14 @@ export function forgetClosedAccount(account, { stores = new OldStores(), track =
   }
 }
 
-// A sign-out that finished, Keep or Discard (the shell's `forgetDevice`), forgets the pages the bundle before the engine
-// could not attribute, every store of them deleted whole, the entries that do not read and the first version's cached
-// copies among them: no account can be shown to own them (web-device-parity R-9), so the next person to sign in on this
-// browser is not offered them. The pages the journal's first bundle on the engine kept in the device's metadata and that
-// have not yet returned to storage (`returnLeftovers`) go first, so a carry run that returns them meanwhile returns them
-// into stores this then deletes. Answers how many pages went, as Settings would have listed them.
-export async function forgetUnclaimedPages({ engine = syncSession.engine, stores = new OldStores(), track = trackEvent, report = reportFailure } = {}) {
+// A sign-out that finished, Keep or Discard (the shell's `forgetDevice`, with the journal's engine), forgets the pages the
+// bundle before the engine could not attribute, every store of them deleted whole, the entries that do not read and the
+// first version's cached copies among them: no account can be shown to own them (web-device-parity R-9), so the next
+// person to sign in on this browser is not offered them. The pages the journal's first bundle on the engine kept in the
+// device's metadata and that have not yet returned to storage (`returnLeftovers`) go first, so a carry run that returns
+// them meanwhile returns them into stores this then deletes. Answers how many pages went, as Settings would have listed
+// them.
+export async function forgetUnclaimedPages({ engine, stores = new OldStores(), track = trackEvent, report = reportFailure }) {
   try {
     const kept = engine && !engine.closed ? engine.device.meta.journalUnclaimed ?? [] : [];
     if (kept.length > 0) await engine.write(null, (device) => { delete device.meta.journalUnclaimed; });
@@ -322,7 +322,7 @@ class RestoreRefused extends Error {}
 // through the domain's runner, its pages leaving their stores as it commits, a store keeping its entries that do not
 // read. An account that changed, or an act the domain refuses, ends the restore with the pages not yet written where they
 // were. Answers how many pages were restored: none where none waited any longer.
-export async function restoreUnclaimedPages(account, { engine = syncSession.engine, stores = new OldStores(), track = trackEvent, report = reportFailure } = {}) {
+export async function restoreUnclaimedPages(account, { engine, stores = new OldStores(), track = trackEvent, report = reportFailure }) {
   const restored = new Set();
   const tell = (outcome) => track('journal_unclaimed', { action: 'restore', outcome, pages: countBucket(restored.size) });
   try {

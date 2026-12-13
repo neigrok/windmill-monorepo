@@ -6,7 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSyncRecords } from '../../platform/sync/react.js';
 
 export function useGymRead(read, deps, { sync = false, ready = true } = {}) {
-  const records = useSyncRecords('self/gym');
+  const records = useSyncRecords('gym', 'self/gym');
   const [view, setView] = useState({ phase: 'loading' });
   const [attempt, setAttempt] = useState({ count: 0, inPlace: false });
 

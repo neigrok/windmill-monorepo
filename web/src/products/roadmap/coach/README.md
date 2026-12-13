@@ -24,7 +24,7 @@ with its reads alone.
 ## The page's Coach
 
 `roadmapCoachOf(engine)` answers the one `RoadmapCoach` of the page for the engine the page draws
-(`useSyncReplica().engine`, an account's or the browser's own signed out). It is bound to no screen: a turn goes on while
+(`useSyncReplica('roadmap').engine`, an account's or the browser's own signed out). It is bound to no screen: a turn goes on while
 the person moves between the Board, the Graph, a step and the Coach page. Its AI transport is told the seat that asks,
 the engine's `bound` or `anon`, so a signed-out page's pass request sends no cookie, and presents the page's one
 installation credential (`installationOf(API_BASE)`, `platform/ai/installation.js`), which a signed-out seat asks its

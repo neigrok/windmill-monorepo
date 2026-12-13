@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderHook, settle } from '../../gym/harness.mjs';
+import { provideReplicas, renderHook, settle } from '../../gym/harness.mjs';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
 import { savePage } from '../../../../src/products/journal/pages.js';
 import { MeaningModel, useSearch } from '../../../../src/products/journal/search/useSearch.js';
-import { environment } from '../../../platform/sync/fakes.js';
+import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
 import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
@@ -34,10 +33,9 @@ async function journalSeat(t) {
   };
   const engine = await BrowserSyncEngine.open(env.options);
   await engine.start();
-  const shell = { engine: syncSession.engine, snapshot: syncSession.snapshot };
-  syncSession.engine = engine;
-  syncSession.snapshot = { engine, ready: true, signedIn: false, online: true, error: false };
-  t.after(() => { Object.assign(syncSession, shell); engine.close(); });
+  t.after(() => engine.close());
+
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   return engine;
 }
 
@@ -60,10 +58,10 @@ function modelWorkers(t) {
 }
 
 // What one opening's meaning tells: its events, its Sentry reports with whether the stack holds the worker's frames, and
-// how often it recorded a first use. It reads the engine's connection unless `connection` says otherwise.
+// how often it recorded a first use. It reads the connection of the journal's engine unless `connection` says otherwise.
 function telling({ connection = null, happened = false, serviceWorker = null } = {}) {
   const told = { events: [], reports: [], recorded: 0 };
-  const open = () => new MeaningModel({ ...(connection ? { connection } : {}), serviceWorker,
+  const open = (session) => new MeaningModel({ connection: connection ?? (() => session.engine.getSnapshot().connection), serviceWorker,
     firstUse: { happened: () => happened, record: () => { told.recorded += 1; } },
     track: (name, props) => told.events.push([name, props]),
     report: (kind, operation, stack, route, tags) => told.reports.push([kind, operation, /neuralEmbedder\.js:\d+:\d+/.test(stack), route, tags]) });

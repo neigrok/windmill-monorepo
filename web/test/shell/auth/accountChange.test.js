@@ -2,6 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { DeviceSeat, ProductQuestions, SEAT_WILL_CHANGE_MS, restoredDeviceHolder } from '../../../src/shell/auth/accountChange.js';
+import { joinedSignOut } from '../../../src/shell/auth/replicaTransitions.js';
+import { SyncReplicas } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { FakeTimers, tick, until } from '../../platform/sync/fakes.js';
 
 const A = { id: 'u_A', email: 'a@example.com' };
@@ -12,8 +15,19 @@ function recorder(id) {
   return { product: { id, forgetDevice: (change) => calls.push(change) }, calls };
 }
 
+// One replica of the device as the seat and the questions reach it: serving the products `served`, its engine `engine`.
+function replica(served, engine = {}) {
+  return { products: served, engine, storeName: new StoreName(served.join('-') || 'nothing'), serves: (product) => served.includes(product),
+    subscribe: () => () => {}, getSnapshot: () => ({}) };
+}
+
+// The device's replicas when one replica serves every one of `products`.
+function servingAll(products, engine) {
+  return new SyncReplicas([replica(products.map((product) => product.id), engine)]);
+}
+
 test('a cold boot that cannot reach the server is nobody — no account, and not confirmed', () => {
-  const seat = new DeviceSeat([]);
+  const seat = new DeviceSeat([], servingAll([]));
 
   assert.deepEqual(seat.receive(undefined), { status: 'ghost', user: null, account: null, confirmed: false });
   assert.equal(seat.account, null);
@@ -21,7 +35,7 @@ test('a cold boot that cannot reach the server is nobody — no account, and not
 });
 
 test('one successful answer confirms the load, and that is when the account exists', () => {
-  const seat = new DeviceSeat([]);
+  const seat = new DeviceSeat([], servingAll([]));
 
   seat.receive(undefined);
   assert.deepEqual(seat.receive(A), { status: 'signed-in', user: A, account: A, confirmed: true });
@@ -30,7 +44,7 @@ test('one successful answer confirms the load, and that is when the account exis
 });
 
 test('a blip after confirmation changes nothing at all — the confirmed account stays', () => {
-  const seat = new DeviceSeat([]);
+  const seat = new DeviceSeat([], servingAll([]));
   seat.receive(A);
 
   assert.equal(seat.receive(undefined), null);
@@ -39,7 +53,7 @@ test('a blip after confirmation changes nothing at all — the confirmed account
 });
 
 test('a real 401 removes session authority and retains the previous device owner', () => {
-  const seat = new DeviceSeat([]);
+  const seat = new DeviceSeat([], servingAll([]));
   seat.receive(A);
 
   assert.deepEqual(seat.receive(null), { status: 'ghost', user: null, account: null, confirmed: true });
@@ -51,7 +65,7 @@ test('a real 401 removes session authority and retains the previous device owner
 test('a sign-out forgets the device — every product hears the same change', () => {
   const roadmap = recorder('roadmap');
   const journal = recorder('journal');
-  const seat = new DeviceSeat([roadmap.product, journal.product]);
+  const seat = new DeviceSeat([roadmap.product, journal.product], servingAll([roadmap.product, journal.product]));
   seat.receive(A);
 
   seat.receive(null, { signedOut: true });
@@ -61,7 +75,7 @@ test('a sign-out forgets the device — every product hears the same change', ()
 
 test('an account switch this tab only learned about forgets the device too', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
   seat.receive(A);
 
   seat.receive(B);
@@ -70,7 +84,7 @@ test('an account switch this tab only learned about forgets the device too', () 
 
 test('ghost → signed-in is the claim, not a change — nothing is forgotten', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
 
   seat.receive(null);
   seat.receive(A);
@@ -79,7 +93,7 @@ test('ghost → signed-in is the claim, not a change — nothing is forgotten', 
 
 test('the same account answering again is not a change', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
 
   seat.receive(A);
   seat.receive(A);
@@ -89,7 +103,7 @@ test('the same account answering again is not a change', () => {
 
 test('a boot with no network, then a real answer, forgets nothing — no account was ever handed out', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
 
   seat.receive(undefined);
   seat.receive(B);
@@ -98,7 +112,7 @@ test('a boot with no network, then a real answer, forgets nothing — no account
 
 test('a blip between two confirmed answers does not break the change that follows it', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
 
   seat.receive(A);
   seat.receive(undefined);
@@ -111,7 +125,8 @@ test('one product throwing neither stops the others nor throws at the caller —
   const rejecting = { id: 'rejecting', forgetDevice: async () => { throw new Error('deleteDatabase blocked'); } };
   const hanging = { id: 'hanging', forgetDevice: () => new Promise(() => {}) };
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([broken, rejecting, hanging, roadmap.product]);
+  const products = [broken, rejecting, hanging, roadmap.product];
+  const seat = new DeviceSeat(products, servingAll(products));
   seat.receive(A);
 
   const complaints = [];
@@ -129,7 +144,7 @@ test('one product throwing neither stops the others nor throws at the caller —
 });
 
 test('a product that keeps nothing on the device is simply skipped', () => {
-  const seat = new DeviceSeat([{ id: 'nothing-to-forget' }]);
+  const seat = new DeviceSeat([{ id: 'nothing-to-forget' }], servingAll([{ id: 'nothing-to-forget' }]));
   seat.receive(A);
   assert.deepEqual(seat.receive(B), { status: 'signed-in', user: B, account: B, confirmed: true });
 });
@@ -137,7 +152,7 @@ test('a product that keeps nothing on the device is simply skipped', () => {
 for (const returning of [A, B]) {
   test(`a lapse retains unsynced device work until ${returning.id} signs in`, () => {
     const roadmap = recorder('roadmap');
-    const seat = new DeviceSeat([roadmap.product]);
+    const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
     seat.receive(A);
     seat.receive(null);
     seat.receive(null);
@@ -153,7 +168,7 @@ for (const returning of [A, B]) {
 
 test('explicit sign-out after a lapse clears the remembered account and forgets once', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
   seat.receive(A);
   seat.receive(null);
   seat.receive(null, { signedOut: true });
@@ -166,7 +181,7 @@ test('explicit sign-out after a lapse clears the remembered account and forgets 
 
 test('restoring the durable holder grants no session authority and cannot replace a confirmed answer', () => {
   const roadmap = recorder('roadmap');
-  const seat = new DeviceSeat([roadmap.product]);
+  const seat = new DeviceSeat([roadmap.product], servingAll([roadmap.product]));
   seat.restoreHolder({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: A.id } } } });
   assert.deepEqual({ previous: seat.previousAccount, account: seat.account, confirmed: seat.confirmed, lapsed: seat.lapsed },
     { previous: A.id, account: null, confirmed: false, lapsed: false });
@@ -186,7 +201,7 @@ for (const guard of ['none', 'anon', 'dormant', 'closed', 'signingOut', 'signOut
     else if (guard === 'anon' || guard === 'dormant') engine.device.activeReplica.meta.state = guard;
     else if (guard === 'closed' || guard === 'signingOut') engine[guard] = true;
     else engine.device.meta[guard] = { account: A.id };
-    const seat = new DeviceSeat([]);
+    const seat = new DeviceSeat([], servingAll([]));
     seat.restoreHolder(engine);
     assert.equal(restoredDeviceHolder(engine), null);
     assert.deepEqual({ previous: seat.previousAccount, account: seat.account, confirmed: seat.confirmed, lapsed: seat.lapsed },
@@ -194,24 +209,48 @@ for (const guard of ['none', 'anon', 'dormant', 'closed', 'signingOut', 'signOut
   });
 }
 
-test('the seat tells the engine whose credential each read found, and a tell that throws is reported once a page while the reads go on', async () => {
+test('the seat tells every replica\'s engine whose credential each read found, and a tell that throws is reported once a page while the reads go on', async () => {
   const told = [], reported = [];
   let failing = false;
-  const engine = { credentialHeld: async (held) => {
-    told.push(held);
+  const engine = (name) => ({ credentialHeld: async (held) => {
+    told.push([name, held]);
     if (failing) throw new Error('store closed');
-  } };
-  const seat = new DeviceSeat([], { reportCredential: (error) => reported.push(error.message) });
-  await seat.tellCredential(engine, A);
-  await seat.tellCredential(engine, null);
-  await seat.tellCredential(engine, undefined);
+  } });
+  const replicas = new SyncReplicas([replica(['journal'], engine('shared')), replica(['probe'], engine('probe'))]);
+  const seat = new DeviceSeat([], replicas, { reportCredential: (error) => reported.push(error.message) });
+
+  await seat.tellCredential(A);
+  await seat.tellCredential(undefined);
   failing = true;
-  await seat.tellCredential(engine, null);
-  await seat.tellCredential(engine, B);
-  assert.deepEqual({ told, reported }, { told: ['u_A', null, undefined, null, 'u_B'], reported: ['store closed'] });
+  await seat.tellCredential(null);
+  await seat.tellCredential(B);
+
+  assert.deepEqual({ told, reported }, {
+    told: [['shared', 'u_A'], ['probe', 'u_A'], ['shared', undefined], ['probe', undefined], ['shared', null], ['probe', null],
+      ['shared', 'u_B'], ['probe', 'u_B']],
+    reported: ['store closed'],
+  });
 });
 
-test('before the seat changes each product’s hook runs in rail order, one at a time; one that throws or outlasts its bound is reported and the seat changes on', async () => {
+test('each product hears an account change with its own replica\'s engine, and a replica\'s cleanup reaches only its products', async () => {
+  const heard = [];
+  const product = (id) => ({ id, forgetDevice: (change, engine) => heard.push([id, change.next, engine]) });
+  const products = [product('roadmap'), product('journal'), product('probe')];
+  const shared = replica(['roadmap', 'journal'], 'shared engine');
+  const rails = replica(['probe'], 'probe engine');
+  const seat = new DeviceSeat(products, new SyncReplicas([shared, rails]));
+  seat.receive(A);
+
+  seat.receive(B);
+  await seat.finishDeviceCleanup({ previous: 'u_B', next: null }, rails);
+
+  assert.deepEqual(heard, [
+    ['roadmap', 'u_B', 'shared engine'], ['journal', 'u_B', 'shared engine'], ['probe', 'u_B', 'probe engine'],
+    ['probe', null, 'probe engine'],
+  ]);
+});
+
+test('before a replica\'s seat changes the hooks of the products it serves run in rail order, one at a time; one that throws or outlasts its bound is reported and the seat changes on', async () => {
   const timers = new FakeTimers();
   const ran = [], reported = [];
   const products = [
@@ -219,16 +258,19 @@ test('before the seat changes each product’s hook runs in rail order, one at a
     { id: 'journal', sync: { seatWillChange: async (engine) => { ran.push(['journal', engine]); throw new Error('journal hook'); } } },
     { id: 'hanging', sync: { seatWillChange: (engine) => { ran.push(['hanging', engine]); return new Promise(() => {}); } } },
     { id: 'gym', sync: { seatWillChange: (engine) => { ran.push(['gym', engine]); } } },
+    { id: 'probe', sync: { seatWillChange: (engine) => { ran.push(['probe', engine]); } } },
   ];
-  const seat = new DeviceSeat(products, { timers, reportWillChange: (product, outcome, error) => reported.push([product, outcome, error?.message ?? null]) });
+  const changing = replica(['roadmap', 'journal', 'hanging', 'gym'], 'engine');
+  const replicas = new SyncReplicas([changing, replica(['probe'], 'probe engine')]);
+  const seat = new DeviceSeat(products, replicas, { timers, reportWillChange: (product, outcome, error) => reported.push([product, outcome, error?.message ?? null]) });
   let changed = false;
-  const changing = seat.willChange('engine').then(() => { changed = true; });
+  const willChange = seat.willChange(changing).then(() => { changed = true; });
   await until(() => ran.length === 2);
   timers.advance(SEAT_WILL_CHANGE_MS - 1);
   for (let turn = 0; turn < 10; turn++) await tick();
   assert.deepEqual({ ran, changed }, { ran: [['journal', 'engine'], ['hanging', 'engine']], changed: false }, 'the next waits on the one before');
   timers.advance(1);
-  await changing;
+  await willChange;
   assert.deepEqual({ ran, reported, pending: timers.tasks.size }, {
     ran: [['journal', 'engine'], ['hanging', 'engine'], ['gym', 'engine']],
     reported: [['journal', 'failed', 'journal hook'], ['hanging', 'timeout', null]],
@@ -247,16 +289,18 @@ test('a product hook that throws is asked of as one that says nothing, and each 
   } };
   const wording = { id: 'wording', sync: { signOutWords: async () => ({ title: 'Sign out?' }) } };
   const reported = [];
+  const replicas = servingAll([broken, wording]);
   const questions = new ProductQuestions([broken, wording], (question, product, error) => reported.push([question, product, error]));
   const due = { kind: 'signed-out', product: 'broken', count: { page: 1 }, counted: ['p1'] };
-  const question = { complete: false, unsent: 0, ready: 0, sent: 0, counted: [] };
+  const question = joinedSignOut([{ session: replicas.seat, question: { complete: false, unsent: 0, ready: 0, sent: 0, counted: [] } }]);
   const answer = await questions.adoptionAnswer({}, due);
   const { onStep: told, ...words } = await questions.signInWords({}, due);
-  const { words: { onStep, ...worded }, ...signOut } = await questions.signOutWords({}, question);
+  const { words: { onStep, ...worded }, ...signOut } = await questions.signOutWords(question);
+  const alone = new ProductQuestions([broken], (asked, product, error) => reported.push([asked, product, error]));
   assert.deepEqual({
     answer, words, told: typeof told,
     signOut: { ...signOut, words: worded, told: typeof onStep },
-    alone: await new ProductQuestions([broken], (asked, product, error) => reported.push([asked, product, error])).signOutWords({}, question),
+    alone: await alone.signOutWords(question),
   }, { answer: undefined, told: 'function',
     words: { title: 'Add to your account?', lead: 'This browser has 1 page from before you signed in. Your account already has pages.',
       items: [{ label: '1 page' }], note: 'Add it, or discard it from this browser.',
@@ -275,11 +319,12 @@ test('a product whose sign-out notice or whose words\' steps throw is heard as o
   const drafting = { id: 'drafting', signOutNotice: () => notice,
     sync: { signOutWords: async () => ({ title: 'Sign out?', onStep: (step) => steps.push(step) }) } };
   const reported = [];
-  const questions = new ProductQuestions([broken, drafting, { id: 'quiet', signOutNotice: () => null }],
-    (question, product, error) => reported.push([question, product, error]));
+  const products = [broken, drafting, { id: 'quiet', signOutNotice: () => null }];
+  const replicas = servingAll(products);
+  const questions = new ProductQuestions(products, (question, product, error) => reported.push([question, product, error]));
   const notices = questions.signOutNotices();
   const signIn = await questions.signInWords({}, { kind: 'signed-out', product: 'broken', count: {}, counted: [] });
-  const signOut = await questions.signOutWords({}, { unsent: 0 });
+  const signOut = await questions.signOutWords(joinedSignOut([{ session: replicas.seat, question: { unsent: 0, counted: [] } }]));
   signIn.onStep('shown');
   signOut.words.onStep('keep');
   assert.deepEqual({ notices, steps, reported, titles: [signIn.title, signOut.words.title] },
@@ -291,8 +336,10 @@ test('what products say passes through unchanged, each step told back to it, and
   const said = { title: 'Add your pages?' };
   const journal = { id: 'journal', sync: { adoptionAnswer: () => 'add', signInWords: async () => ({ ...said, onStep: (step) => steps.push(step) }) } };
   const reported = [];
+  const replicas = servingAll([journal, { id: 'gym' }]);
   const questions = new ProductQuestions([journal, { id: 'gym' }], (question) => reported.push(question));
   const due = (product) => ({ kind: 'signed-out', product, count: {}, counted: ['one'] });
+  const signedOut = joinedSignOut([{ session: replicas.seat, question: { unsent: 0, counted: [] } }]);
   const { onStep, ...words } = await questions.signInWords({}, due('journal'));
   onStep('shown');
   const { onStep: quiet, ...shell } = await questions.signInWords({}, due('gym'));
@@ -300,7 +347,7 @@ test('what products say passes through unchanged, each step told back to it, and
   assert.deepEqual({
     journal: [await questions.adoptionAnswer({}, due('journal')), words],
     gym: [await questions.adoptionAnswer({}, due('gym')), shell],
-    signOut: await questions.signOutWords({}, { unsent: 0 }),
+    signOut: await questions.signOutWords(signedOut),
     steps,
     reported,
   }, {
@@ -308,7 +355,7 @@ test('what products say passes through unchanged, each step told back to it, and
     gym: [undefined, { title: 'Add to your account?',
       lead: 'This browser has 1 change from before you signed in. Your account already has work of its own.', items: [{ label: '1 change' }],
       note: 'Add it, or discard it from this browser.', discard: { title: 'Discard 1 change?', body: 'It is deleted from this browser. You can’t undo this.' } }],
-    signOut: { unsent: 0 }, steps: ['shown'], reported: [],
+    signOut: signedOut, steps: ['shown'], reported: [],
   });
 });
 
@@ -333,5 +380,35 @@ test('the shell asks in 7d’s words around what a product counts: kind by kind 
       items: [{ label: '2 pages' }, { label: '1 unsaved change' }], note: 'Add them, or discard them from this browser.',
       discard: { title: 'Discard 2 pages and 1 unsaved change?', body: 'They are deleted from this browser. You can’t undo this.' } },
     steps: ['add'],
+  });
+});
+
+test('a sign-out reaching two replicas asks once for the work they hold together, in the words of the product whose replica holds it all', async () => {
+  const worded = [];
+  const journal = { id: 'journal', sync: { signOutWords: (engine, question) => {
+    worded.push([engine, question.counted]);
+    return { title: 'Sign out of your pages?' };
+  } } };
+  const probe = { id: 'probe', sync: { signOutWords: (engine, question) => {
+    worded.push([engine, question.counted]);
+    return { title: 'Sign out of the probe?' };
+  } } };
+  const shared = replica(['journal'], 'shared engine');
+  const rails = replica(['probe'], 'probe engine');
+  const questions = new ProductQuestions([journal, probe]);
+  const sharedWork = { complete: false, unsent: 2, ready: 1, sent: 1, counted: ['j1', 'j2'], pending: 1 };
+  const railsWork = (unsent) => ({ complete: false, unsent, ready: unsent, sent: 0, counted: unsent ? ['p1'] : [] });
+
+  const both = await questions.signOutWords(joinedSignOut([{ session: shared, question: sharedWork }, { session: rails, question: railsWork(1) }]));
+  const sharedAlone = await questions.signOutWords(joinedSignOut([{ session: shared, question: sharedWork }, { session: rails, question: railsWork(0) }]));
+
+  assert.deepEqual({
+    both: { ...both, parts: both.parts.length },
+    sharedAlone: { title: sharedAlone.words.title, unsent: sharedAlone.unsent, counted: sharedAlone.counted },
+    worded,
+  }, {
+    both: { complete: false, unsent: 3, ready: 2, sent: 1, counted: ['j1', 'j2', 'p1'], pending: 1, parts: 2 },
+    sharedAlone: { title: 'Sign out of your pages?', unsent: 2, counted: ['j1', 'j2'] },
+    worded: [['shared engine', ['j1', 'j2']]],
   });
 });

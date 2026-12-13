@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
 import { OldStores, dropUnclaimedPages, restoreUnclaimedPages, unclaimedPages } from '../../../../src/products/journal/carry.js';
 import { SCOPE } from '../../../../src/products/journal/pages.js';
-import { environment } from '../../../platform/sync/fakes.js';
+import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
 import { journalRegistry } from '../../../platform/sync/oracle-adapters/journal.js';
-import { elementsOf, loadScreen, renderHook, textOf } from '../../gym/harness.mjs';
+import { elementsOf, loadScreen, provideReplicas, renderHook, textOf } from '../../gym/harness.mjs';
 
 const { UnclaimedPagesRow } = await loadScreen('products/journal/settings/UnclaimedPagesRow.jsx');
 const page = { day: '2026-09-27', body: 'private unsent words', mood: null, energy: null, source: 'typed', stamp: '' };
@@ -26,10 +25,7 @@ async function setup(t, pages = [page]) {
   const env = environment();
   env.options.registry = journalRegistry;
   const engine = await BrowserSyncEngine.open(env.options);
-  const previous = syncSession.engine;
-  syncSession.engine = engine;
   t.after(() => {
-    syncSession.engine = previous;
     engine.close();
     if (previousStorage) Object.defineProperty(globalThis, 'localStorage', previousStorage);
     else delete globalThis.localStorage;
@@ -39,6 +35,8 @@ async function setup(t, pages = [page]) {
     device.activeReplica.meta.account = 'A';
     device.activeReplica.meta.serverEpoch = 'ep-1';
   });
+
+  provideReplicas(t, heldReplicas(engine, { signedIn: true, account: 'A' }));
   const run = renderHook(t, () => UnclaimedPagesRow({ account: 'A' }));
   return { env, engine, data, run };
 }

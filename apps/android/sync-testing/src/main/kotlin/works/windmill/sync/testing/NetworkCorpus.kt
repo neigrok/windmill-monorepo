@@ -68,6 +68,10 @@ object NetworkCorpus {
             var lastPush: Json? = null
             var lastPull: Json? = null
             var pulledFor: String? = null
+            // §2.4 Product rails: an engine start of a composition that names itself in hello waits, as the engine's stop holds, for a 200
+            // hello that names it; while either holds, `push` and `pull` send nothing and answer null.
+            var awaitsHello = false
+            fun holdsRequests() = awaitsHello || engine.compositionStop != null
             val returns = input.member("steps").arr().map { step ->
                 wall = step["deviceNow"]?.long() ?: 0
                 val beforeGestures = gestures
@@ -100,15 +104,19 @@ object NetworkCorpus {
                         "releaseReversibleAct" -> Json.of(engine.releaseReversibleAct(step.member("actId").str()))
                         "dismiss" -> Json.of(engine.dismissNotice(step.member("id").str()))
                         "notices" -> ClientCorpus.notices(engine, step.member("product").str())
-                        // While a hello holds the store stopped (§2.4 Product rails), `push` and `pull` send nothing and answer null.
-                        "push" -> (if (engine.compositionStop == null) engine.nextPush(step["limit"]?.long(1)?.toInt() ?: Constants.PUSH_MAX_INTENTS) else null)
+                        "push" -> (if (!holdsRequests()) engine.nextPush(step["limit"]?.long(1)?.toInt() ?: Constants.PUSH_MAX_INTENTS) else null)
                             .also { lastPush = it } ?: Json.Null
                         // A response with no push in the vector answers one its device sent before a restart, from the active replica.
                         "pushResponse" -> engine.onPushResponse(lastPush ?: Json.objectOf("replica" to Json.of(engine.activeReplica()), "intents" to Json.array()), response(), timing,
                             step["dieAfter"]?.long(0)?.toInt() ?: Int.MAX_VALUE) ?: Json.Null
-                        "hello" -> engine.onHello(response(), timing)?.json ?: Json.Null
-                        "engineStart" -> engine.start(step["backupGuard"])
-                        "pull" -> if (engine.compositionStop != null) {
+                        "hello" -> {
+                            val response = response()
+                            val stop = engine.onHello(response, timing)
+                            if (response.status == 200 && stop == null) awaitsHello = false
+                            stop?.json ?: Json.Null
+                        }
+                        "engineStart" -> engine.start(step["backupGuard"]).also { awaitsHello = registry.helloNamesComposition }
+                        "pull" -> if (holdsRequests()) {
                             lastPull = null; pulledFor = null
                             Json.Null
                         } else {

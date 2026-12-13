@@ -9,7 +9,6 @@
 
 import { Fields } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
-import { syncSession } from '../../../platform/sync/session.js';
 import { track as beacon } from '../../../telemetry/beacon.js';
 import { stagedMarks } from '../demo/demoStage.js';
 import { ClearLanding, landingOf } from '../domain/landing.js';
@@ -79,7 +78,7 @@ export class ReplicaReading {
   // alone, and asks the server nothing. `demo` reads the sample roadmap at `#/demo` as every visitor reads it, a reader of
   // someone else's roadmap whoever's list holds it, showing the demo's staged marks (`stagedMarks`) where a reader is shown
   // its owner's.
-  constructor({ treeId, demo = false, room = null, say = () => {}, session = syncSession, timers = globalThis, report = reportRoadmapFailure, track = beacon,
+  constructor({ treeId, demo = false, room = null, say = () => {}, session, timers = globalThis, report = reportRoadmapFailure, track = beacon,
     toldRef = { current: false }, reported = new Set(), repository = treeId === null ? null : new HttpTreeRepository({ treeId,
       reportFailure: (operation, ...details) => {
         if (reported.has(operation)) return;

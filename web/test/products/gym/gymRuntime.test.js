@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { registry } from '../../../src/platform/sync/schema.js';
-import { environment, FakeTimers, tick, until } from '../../platform/sync/fakes.js';
+import { environment, FakeTimers, heldReplicas, tick, until } from '../../platform/sync/fakes.js';
 import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/accountChange.js';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
@@ -889,8 +889,9 @@ test('an older build\'s signed-out workouts holding sets past the load bound are
   }
   const reported = [];
   const products = [{ id: 'gym', sync: { seatWillChange: (moving) => createGymApi(moving, told).saveSignedOutWorkouts() } }];
-  await new DeviceSeat(products, { timers: new FakeTimers(), reportWillChange: (product, outcome) => reported.push([product, outcome]) })
-    .willChange(browser.engine);
+  const replicas = heldReplicas(browser.engine);
+  await new DeviceSeat(products, replicas, { timers: new FakeTimers(), reportWillChange: (product, outcome) => reported.push([product, outcome]) })
+    .willChange(replicas.seat);
   assert.equal((await browser.engine.signIn('A')).complete, true);
   const adoption = browser.runner.read(Session.scope, (read) => read.device('rack:adoption'));
   assert.deepEqual({ reported, account: browser.engine.getSnapshot().account, adoption: Object.keys(adoption ?? {}).sort(), saved: saved(),
@@ -925,7 +926,9 @@ for (const [stalled, lands] of [[1, false], [2, true]]) test(`a seat that change
   const timers = new FakeTimers();
   const reported = [];
   const products = [{ id: 'gym', sync: { seatWillChange: (moving) => createGymApi(moving, told).saveSignedOutWorkouts() } }];
-  const changing = new DeviceSeat(products, { timers, reportWillChange: (product, outcome) => reported.push([product, outcome]) }).willChange(engine);
+  const replicas = heldReplicas(engine);
+  const changing = new DeviceSeat(products, replicas, { timers, reportWillChange: (product, outcome) => reported.push([product, outcome]) })
+    .willChange(replicas.seat);
   await until(() => commits >= 1);
   for (let turn = 0; turn < 20; turn++) await tick();
   timers.advance(SEAT_WILL_CHANGE_MS);

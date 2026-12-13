@@ -5,7 +5,6 @@
 // then marked, its owner's marks. Nothing here asks the server, and the engine keeps no Undo of a birth.
 
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
-import { syncSession } from '../../../platform/sync/session.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Complete } from '../domain/progress.js';
 import { CreateRoadmap } from '../domain/roadmaps.js';
@@ -45,7 +44,7 @@ export class BirthFailure extends Error {
 }
 
 export class ReplicaBirth {
-  constructor({ session = syncSession, timers = globalThis, report = reportRoadmapFailure } = {}) {
+  constructor({ session, timers = globalThis, report = reportRoadmapFailure }) {
     this.session = session;
     this.timers = timers;
     this.report = report;

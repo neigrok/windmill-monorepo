@@ -7,14 +7,21 @@ import React from 'react';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { registry } from '../../../src/platform/sync/schema.js';
-import { syncSession } from '../../../src/platform/sync/session.js';
+import { SyncReplicasContext } from '../../../src/platform/sync/react.js';
 import { goneIds, hiddenIds } from '../../../src/products/gym/withheld.js';
-import { environment } from '../../platform/sync/fakes.js';
+import { environment, heldReplicas } from '../../platform/sync/fakes.js';
 
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
 
+// The replicas each test's renders reach their product's replica through, as the auth provider above the rooms provides.
+const providedReplicas = new WeakMap();
+export function provideReplicas(t, replicas) {
+  providedReplicas.set(t, replicas);
+}
+
 // Teardown is registered at mount: a thrown assertion would otherwise leave intervals holding the event loop open.
-// `context` answers any `useContext` whose provider is not mounted here, since no provider ever is.
+// `context` answers any `useContext` whose provider is not mounted here, since no provider ever is; the replicas are the
+// ones `provideReplicas` gave the test, or none.
 // `useSyncExternalStore` reads the snapshot and, unless `live`, never subscribes: a store's change is a
 // `redraw`. A `live` render subscribes the way React does, so a store that changes draws again.
 export function renderHook(t, run, { context = null, live = false } = {}) {
@@ -67,7 +74,10 @@ export function renderHook(t, run, { context = null, live = false } = {}) {
       queued.push(cell, effect);
     },
     useLayoutEffect(effect, deps) { dispatcher.useEffect(effect, deps); },
-    useContext(ctx) { return ctx._currentValue ?? context; },
+    useContext(ctx) {
+      if (ctx === SyncReplicasContext) return providedReplicas.get(t) ?? null;
+      return ctx._currentValue ?? context;
+    },
     useSyncExternalStore(subscribe, getSnapshot) {
       if (!live) return getSnapshot();
       const cell = cells[cursor] ?? (cells[cursor] = {});
@@ -186,10 +196,11 @@ export async function gymAccount(t, records = []) {
     replica.cursors['self/gym'] = { ...replica.cursorOf('self/gym'), booted: true };
   }, ['self/gym']);
   engine.observe('self/gym');
-  const session = { engine, ready: true, signedIn: true, account: 'A', online: true, error: false };
-  t.mock.method(syncSession, 'getSnapshot', () => session);
+  const replicas = heldReplicas(engine, { signedIn: true, account: 'A' });
+  provideReplicas(t, replicas);
   return {
     engine,
+    replicas,
     // What the account still owes the server: one line per outbox entry, its state then its change.
     owed: () => engine.device.activeReplica.entries().map(({ state, intent }) => {
       if (intent.cmd) return `${state} ${intent.cmd.name} ${intent.cmd.args.id ?? intent.cmd.args.sessionId ?? intent.cmd.args.proposalId}`;

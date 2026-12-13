@@ -1,12 +1,34 @@
 import { BrowserSyncEngine } from './engine.js';
 
-// The session owner supplies cookie cleanup and product preparation before networking starts.
-class SyncSession {
-  constructor() {
+// A session's snapshot before its owner opens it: no engine, and no account the shell has settled. `signedIn` stays null
+// until the shell's account answer says whether someone is signed in on this document, and `account` is the id of the
+// account it settled, null while there is none.
+export const UNOPENED_SESSION = Object.freeze({ engine: null, ready: false, signedIn: null, account: null, online: true, error: false });
+
+// One replica of the device: a composition's store, named `storeName`, synced with its rails at `base`, for the
+// `products` it serves. Its owner, the shell's auth provider, opens it with what it
+// supplies: cookie cleanup, and the products' preparation before networking starts.
+export class SyncSession {
+  constructor({ registry, storeName, base, products }) {
+    const strangers = products.filter((product) => !registry.products[product]);
+    if (strangers.length) throw new Error(`the composition ${registry.name} has no product ${strangers.join(', ')}`);
+    Object.assign(this, { registry, storeName, base, products });
     this.listeners = new Set();
-    // `signedIn` stays null until the shell's account answer says whether someone is signed in on this document, and
-    // `account` is the id of the account it settled, null while there is none.
-    this.snapshot = { engine: null, ready: false, signedIn: null, account: null, online: true, error: false };
+    this.snapshot = UNOPENED_SESSION;
+  }
+
+  serves(product) {
+    return this.products.includes(product);
+  }
+
+  // The account whose replica the open store holds active, or null while it holds the anon replica or is not open.
+  boundAccount() {
+    const meta = this.engine?.device.activeReplica.meta;
+    return meta?.state === 'bound' ? meta.account : null;
+  }
+
+  bound() {
+    return this.boundAccount() !== null;
   }
 
   subscribe = (listener) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
@@ -19,7 +41,7 @@ class SyncSession {
   open(options) {
     if (this.opening) return this.opening;
     this.opening = (async () => {
-      const engine = await BrowserSyncEngine.open(options);
+      const engine = await BrowserSyncEngine.open({ ...options, registry: this.registry, storeName: this.storeName, base: this.base });
       this.engine = engine;
       // A page in the back/forward cache stays ready: its rooms keep the replica and its observations as they stand, and
       // the engine holds their writes until it is restored. Only a restore that fails takes the rooms down.
@@ -47,4 +69,44 @@ class SyncSession {
   }
 }
 
-export const syncSession = new SyncSession();
+// The device's replicas, one per composition it syncs, each product served by exactly one of them. Every account change
+// reaches each of them, in order; the first, the `seat`, is the one the shell reads whose copy the browser shows.
+export class SyncReplicas {
+  constructor(sessions) {
+    const products = sessions.flatMap((session) => session.products);
+    const twice = products.filter((product, index) => products.indexOf(product) !== index);
+    if (twice.length) throw new Error(`a product is served by one replica alone: ${[...new Set(twice)].join(', ')} by two`);
+    const databases = sessions.map((session) => session.storeName.database());
+    const shared = databases.filter((database, index) => databases.indexOf(database) !== index);
+    if (shared.length) throw new Error(`a store holds one replica alone: ${[...new Set(shared)].join(', ')} by two`);
+    this.sessions = sessions;
+    this.seat = sessions[0];
+    this.listeners = new Set();
+    this.snapshots = Object.freeze(sessions.map((session) => session.getSnapshot()));
+    for (const session of sessions) session.subscribe(() => this.republish());
+  }
+
+  of(product) {
+    const session = this.sessions.find((candidate) => candidate.serves(product));
+    if (!session) throw new Error(`no replica serves ${product}`);
+    return session;
+  }
+
+  // The replicas whose open store holds an account's replica active, in order.
+  bound() {
+    return this.sessions.filter((session) => session.bound());
+  }
+
+  // What the shell settled for every replica alike: whether someone is signed in, and whose account.
+  publish(change) {
+    for (const session of this.sessions) session.publish(change);
+  }
+
+  // Every replica's session snapshot, in order: the same array while none changed.
+  subscribe = (listener) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
+  getSnapshot = () => this.snapshots;
+  republish() {
+    this.snapshots = Object.freeze(this.sessions.map((session) => session.getSnapshot()));
+    for (const listener of this.listeners) listener();
+  }
+}

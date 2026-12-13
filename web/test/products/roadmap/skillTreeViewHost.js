@@ -25,6 +25,7 @@ import { hello, pull } from '../../../../packages/api-contract/sync/reference/se
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 import { ActionRunner, EngineReplica } from '../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { CreateSubtree } from '../../../src/products/roadmap/domain/roadmaps.js';
@@ -115,7 +116,7 @@ class Device {
       request: async (endpoint, request) => ({ response: server.answer(endpoint, request, account), timing: { send: engine.reading(), recv: engine.reading() } }),
       openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
     };
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: `device-${randomUUID()}`, registry: roadmapRegistry,
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName(`device-${randomUUID()}`), registry: roadmapRegistry,
       transport, timers: globalThis, now: Date.now, monotonic: () => Math.floor(performance.now()),
       navigator: { onLine: true, locks: new FakeLocks(), storage: { persist: async () => true } }, document: null, window: null,
       telemetry: { event() {}, failure(operation) { console.warn(`the other device's engine failed: ${operation}`); } } });
@@ -163,7 +164,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { BoardQuery } from '/src/products/roadmap/board/Board.js';
 import { LABELS } from '/src/products/roadmap/copy.js';
 import { SkillTreeView } from '/src/products/roadmap/SkillTreeView.jsx';
@@ -223,11 +226,13 @@ const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wa
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-page': page, 'x-fixture-account': account ?? '' } })
     : Promise.reject(new TypeError('Failed to fetch'))) });
-const engine = await syncSession.open({ registry: new Registry(${registryJson}), transport, appVersion: '1',
+const registry = new Registry(${registryJson});
+const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const engine = await replicas.seat.open({ transport, appVersion: '1',
   credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
 if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
-syncSession.publish({ signedIn: Boolean(account) });
+replicas.seat.publish({ signedIn: Boolean(account) });
 for (const [scope, ops] of deviceSeed) await engine.commit(scope, ops, { atomic: true });
 const props = { treeId: tree, demo: params.has('demo'), replica: true };
 const content = params.has('shell')
@@ -239,7 +244,7 @@ function DraftNavigationHost() {
   return content;
 }
 const scope = new DocumentDataScope({ invalidate: () => stepDraftSession(document, { create: false })?.invalidate() });
-scope.reconcile(engine);
+scope.reconcile([engine]);
 window.draftScope = scope;
 window.draftStore = stepDraftSession(document);
 window.fixtureNavigate = navigate;
@@ -247,9 +252,9 @@ window.fixtureTheme = setAppearance;
 window.fixtureSignOut = () => requestNavigation({ key: 'fixture:signout', context: { kind: 'sign-out' }, run: () => { window.signOuts = (window.signOuts ?? 0) + 1; } });
 const root = createRoot(document.getElementById('root'));
 window.fixtureUnmount = () => root.unmount();
-root.render(React.createElement(ProductSessions, {
+root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement(ProductSessions, {
   dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }],
-}, params.has('draftNavigation') ? React.createElement(DraftNavigationHost) : params.has('sceneFailure') ? React.createElement(ErrorBoundary, null, content) : content));
+}, params.has('draftNavigation') ? React.createElement(DraftNavigationHost) : params.has('sceneFailure') ? React.createElement(ErrorBoundary, null, content) : content)));
 `;
 // The room's session, kept as `window.session` as the room stands it up.
 const session = `

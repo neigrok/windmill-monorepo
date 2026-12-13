@@ -37,28 +37,31 @@ import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
 import { AccountChrome } from '/src/shell/account/AccountChrome.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { SettingsPage } from '/src/shell/settings/SettingsPage.jsx';
-import { syncSession } from '/src/platform/sync/session.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 import { weightUnit } from '/src/products/gym/units.js';
 import '/src/styles/global.css';
+
+// The page's replicas, as the app's entry builds them.
+const replicas = deviceReplicas();
 
 function BrowsersOwn() {
   return React.createElement(AccountChrome, { width: 540, bare: true }, React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }));
 }
 window.mount = (signedIn) => {
   const neutral = signedIn ? { Component: SettingsPage } : { Component: BrowsersOwn };
-  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, null,
+  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
     React.createElement(EntitlementsProvider, null,
       React.createElement(SignInDoorProvider, null,
         React.createElement(Shell, { location: { pathname: '/app/settings', hash: '', search: '' }, neutral })))));
 };
-window.replica = () => syncSession.engine?.getSnapshot() ?? null;
-window.outbox = () => syncSession.engine.device.activeReplica.outbox.length;
-window.pulled = () => syncSession.engine.observe('self/gym').getSnapshot().firstPullComplete;
-window.prefs = () => syncSession.engine.observe('self/gym').getSnapshot().drawn.find((record) => record.t === 'prefs')?.f ?? null;
+window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+window.outbox = () => replicas.seat.engine.device.activeReplica.outbox.length;
+window.pulled = () => replicas.seat.engine.observe('self/gym').getSnapshot().firstPullComplete;
+window.prefs = () => replicas.seat.engine.observe('self/gym').getSnapshot().drawn.find((record) => record.t === 'prefs')?.f ?? null;
 window.unit = () => weightUnit();
 // This tab's engine writes break from here on, as a bug in one would.
-window.breakCommits = () => { syncSession.engine.commit = async () => { throw new Error('the write broke'); }; };
+window.breakCommits = () => { replicas.seat.engine.commit = async () => { throw new Error('the write broke'); }; };
 window.entryReady = true;
 `;
 

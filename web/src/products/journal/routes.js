@@ -71,10 +71,10 @@ export const journalRoutes = {
   settingsSections: { section: JournalSettingsSection, icon: BookOpen, exports: true, signedOut: true },
   // The old pages no account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave
   // with it (carry.js). Talk's standing goes with the account it was read for, at every account change (D-7).
-  forgetDevice: ({ previous, closed = false }) => {
+  forgetDevice: ({ previous, closed = false }, engine) => {
     new TalkStanding().forget();
     if (closed) forgetClosedAccount(previous);
-    return forgetUnclaimedPages();
+    return forgetUnclaimedPages({ engine });
   },
   landing: {
     head: journalLandingHead,

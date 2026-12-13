@@ -18,8 +18,8 @@ import { t } from '../i18n/settings/index.js';
 
 export function JournalSettingsSection({ id, title, track = trackEvent, report = captureError }) {
   const { account } = useAuth();
-  const replica = useSyncReplica();
-  const records = useSyncRecords(SCOPE);
+  const replica = useSyncReplica('journal');
+  const records = useSyncRecords('journal', SCOPE);
   const [attempt, setAttempt] = useState({ phase: 'idle' }); // idle | working | done, with its count and file | failed
   const exporting = useRef(false);
   const countReported = useRef(false);

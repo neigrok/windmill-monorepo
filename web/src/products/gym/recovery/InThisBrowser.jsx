@@ -11,7 +11,7 @@ import './recovery.css';
 // In this browser, and the room says so once, with the way to them. Another tab's save says nothing here.
 export function useRefusedStarts(log) {
   const api = useGymApi();
-  const { notices } = useSyncRecords('self/gym');
+  const { notices } = useSyncRecords('gym', 'self/gym');
   const asked = useRef(new Set());
   const { say } = log;
   useEffect(() => {
@@ -33,7 +33,7 @@ export function useRefusedStarts(log) {
 // above its filters below, so `placement` names which of the two this one is.
 export function InThisBrowser({ log, placement }) {
   const api = useGymApi();
-  const records = useSyncRecords('self/gym');
+  const records = useSyncRecords('gym', 'self/gym');
   // A read that fails is the runtime's to report (`gym-projection`); The log stands without the section.
   const copies = useMemo(() => {
     try { return api ? api.browserCopies() : []; } catch { return []; }

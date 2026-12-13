@@ -12,10 +12,16 @@ const fixture = `
   import { createRoot } from 'react-dom/client';
   import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
   import { registry } from '/src/platform/sync/schema.js';
-  import { syncSession } from '/src/platform/sync/session.js';
+  import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+  import { SyncReplicasContext } from '/src/platform/sync/react.js';
+  import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
   import { localDay } from '/src/products/journal/localDay.js';
-  let root;
+  let root, replicas;
+  // The page's rooms, under the replicas the open store is held by.
+  function draw(element) {
+    root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, element));
+  }
   // Offline but for a sign-in's hello, which answers as the account the test names (window.helloAs), holding nothing.
   function hello(endpoint) {
     if (endpoint !== 'hello' || !window.helloAs) throw new Error('offline');
@@ -25,18 +31,21 @@ const fixture = `
     timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
   }
   export async function open(name, { carry = false, legacy = null } = {}) {
-    const options = { name, registry,
+    const storeName = new StoreName(name);
+    replicas = new SyncReplicas([new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) })]);
+    window.replicas = replicas;
+    const options = { registry,
       transport: { request: hello, openLive() { throw new Error('offline'); } },
       telemetry: { failure() {}, event() {} } };
     if (carry) {
       if (legacy) localStorage.setItem('wm.journal.v2.pages.anon', JSON.stringify(legacy));
-      window.engine = await syncSession.open({ ...options, prepare: async (opened) => {
+      window.engine = await replicas.seat.open({ ...options, prepare: async (opened) => {
         opened.setOnline(false);
         const { CarryOver } = await import('/src/products/journal/carry.js');
         await new CarryOver(opened).start();
       } });
     } else {
-      window.engine = await BrowserSyncEngine.open(options);
+      window.engine = await BrowserSyncEngine.open({ ...options, storeName });
       engine.setOnline(false);
       await engine.start();
       await engine.write(null, (device) => {
@@ -50,8 +59,8 @@ const fixture = `
           x: { body: { text: 'account text', rev: 1, base: null } },
         });
       }, ['self/journal']);
-      syncSession.engine = engine;
-      syncSession.publish({ engine, ready: true, signedIn: true, online: false });
+      replicas.seat.engine = engine;
+      replicas.seat.publish({ engine, ready: true, signedIn: true, online: false });
     }
     const transact = engine.store.transact.bind(engine.store);
     engine.store.transact = (body, options) => transact((device) => {
@@ -72,18 +81,18 @@ const fixture = `
         React.createElement('output', { 'aria-label': 'History' }, JSON.stringify(page.history)));
     }
     root = createRoot(document.getElementById('editor'));
-    root.render(React.createElement(Editor));
+    draw(React.createElement(Editor));
   }
   export function unmountEditor() { root.unmount(); }
   // The Settings row, mounted afresh each time, as opening Settings mounts it.
   let shown = 0;
   export async function showUnclaimed(account) {
     const { UnclaimedPagesRow } = await import('/src/products/journal/settings/UnclaimedPagesRow.jsx');
-    root.render(React.createElement(UnclaimedPagesRow, { account, key: ++shown }));
+    draw(React.createElement(UnclaimedPagesRow, { account, key: ++shown }));
   }
   export async function showCanvas() {
     const { Canvas } = await import('/src/products/journal/Canvas.jsx');
-    root.render(React.createElement(Canvas));
+    draw(React.createElement(Canvas));
   }
   export async function showEchoCanvas() {
     const { Canvas } = await import('/src/products/journal/Canvas.jsx');
@@ -94,7 +103,7 @@ const fixture = `
       window.echoes = echoes;
       return React.createElement(Canvas, { echoes, flyTo });
     }
-    root.render(React.createElement(Journal));
+    draw(React.createElement(Journal));
   }
 `;
 const ready = (async () => {
@@ -235,11 +244,11 @@ test('Chromium: an untouched recovered draft follows a peer correction before a 
   await ready;
   const context = await browser.newContext();
   try {
-    const first = await open(context, 'w6_journal-recovered-peer-correction');
+    const first = await open(context, 'w6-journal-recovered-peer-correction');
     const draft = 'X'.repeat(131073);
     await first.getByRole('textbox', { name: 'Body' }).fill(draft);
     await first.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    const second = await open(context, 'w6_journal-recovered-peer-correction');
+    const second = await open(context, 'w6-journal-recovered-peer-correction');
     await body(second, draft);
     const corrected = 'corrected words in tab one';
     await first.getByRole('textbox', { name: 'Body' }).fill(corrected);
@@ -259,7 +268,7 @@ test('Chromium: an untouched recovered draft follows a peer correction before a 
       return Object.entries(engine.device.activeReplica.deviceRows('journal'))
         .some(([key, row]) => key.startsWith(EditorDraft.recoveryPrefix) && row.document.body === draft);
     }, draft), true);
-    await reopen(second, 'w6_journal-recovered-peer-correction');
+    await reopen(second, 'w6-journal-recovered-peer-correction');
     await body(second, corrected);
   } finally { await context.close(); }
 });
@@ -268,7 +277,7 @@ test('Chromium: recovered storage updates refresh untouched input while locally 
   await ready;
   const context = await browser.newContext();
   try {
-    const name = 'w6_journal-recovered-peer-update';
+    const name = 'w6-journal-recovered-peer-update';
     const first = await open(context, name);
     const initial = 'A'.repeat(131073);
     await first.getByRole('textbox', { name: 'Body' }).fill(initial);
@@ -308,7 +317,7 @@ test('Chromium: Canvas exposes the complete recovered draft beside the corrected
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const name = 'w6_journal-recovery-canvas';
+    const name = 'w6-journal-recovery-canvas';
     const first = await open(context, name, '2026-10-01T12:00:00Z');
     const original = 'preserved writing '.repeat(8000);
     await first.getByRole('textbox', { name: 'Body' }).fill(original);
@@ -340,7 +349,7 @@ test('Chromium: first offline open carries oversized writing from before the eng
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const name = 'w6_journal-legacy-offline-migration';
+    const name = 'w6-journal-legacy-offline-migration';
     const original = 'legacy writing '.repeat(10000);
     const legacy = Object.fromEntries([
       ['2026-10-01', original], ['2026-09-30', 'valid older page'],
@@ -348,8 +357,8 @@ test('Chromium: first offline open carries oversized writing from before the eng
     const page = await open(context, name, '2026-10-01T12:00:00Z', { carry: true, legacy });
     await body(page, original);
     assert.deepEqual(await page.evaluate(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      return { ready: syncSession.snapshot.ready, error: syncSession.snapshot.error, closed: engine.closed,
+      const { ready, error } = window.replicas.seat.getSnapshot();
+      return { ready, error, closed: engine.closed,
         legacy: localStorage.getItem('wm.journal.v2.pages.anon'),
         commands: engine.device.activeReplica.entries('self/journal').filter((entry) => entry.intent.cmd).map((entry) => entry.intent.cmd.args.body) };
     }), { ready: true, error: false, closed: false, legacy: null, commands: ['valid older page'] });
@@ -376,7 +385,7 @@ test('Chromium: a browser from before the engine carries each seat\'s owed pages
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const name = 'w6_journal-carry-seats';
+    const name = 'w6-journal-carry-seats';
     const page = (day, body, { owed = true, read = false, mood = null, energy = null } = {}) =>
       ({ [day]: { page: { day, body, mood, energy, source: 'typed', stamp: '1:0:legacy' }, needsPush: owed, read } });
     const stores = {
@@ -445,7 +454,7 @@ test('Chromium: notice cleanup failure after a durable save does not carry the p
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const page = await open(context, 'w6_journal-notice-cleanup-midnight', '2026-10-01T23:59:00Z');
+    const page = await open(context, 'w6-journal-notice-cleanup-midnight', '2026-10-01T23:59:00Z');
     await page.evaluate(async () => {
       const scope = 'self/journal';
       await engine.write(null, (device) => device.activeReplica.notices.push({

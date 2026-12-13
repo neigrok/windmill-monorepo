@@ -15,7 +15,7 @@ import { push } from '../../../../packages/api-contract/sync/reference/server/pu
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { environment, until, tick } from './fakes.js';
-import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
+import { OTHER, overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
 import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { composeRegistry } from '../../../../packages/api-contract/sync/reference/core/composition.js';
 import { Device, Replica } from '../../../../packages/api-contract/sync/reference/client/replica.js';
@@ -28,6 +28,18 @@ const readyHello = (env) => {
     schema: env.options.registry.version, minSchema: env.options.registry.minVersion } }, timing: { send: reading, recv: reading } };
 };
 const peer = async (env) => { const engine = await BrowserSyncEngine.open(env.options); await engine.start(); return engine; };
+// The reference server's hello for a rails registry (`rails`), naming the composition `served()` serves.
+const composedHello = (env, rails, served) => {
+  const request = env.transport.request.bind(env.transport);
+  env.transport.request = async (endpoint, body) => {
+    if (endpoint !== 'hello') return request(endpoint, body);
+    env.requests.push({ endpoint, request: body });
+    const now = env.timers.time;
+    const reading = { wall: now, mono: now, boot: 'test' };
+    const { status, body: answer } = hello({ state: env.state, registry: rails, account: env.transport.account, serverTime: now });
+    return { response: { status, body: { ...answer, composition: served() } }, timing: { send: reading, recv: reading } };
+  };
+};
 const open = async (env) => {
   const engine = await BrowserSyncEngine.open(env.options);
   engine.observe('self/probe');
@@ -82,15 +94,17 @@ test('a write an older bundle queued is drawn by declaration, and pushed and sto
   env.options.registry = new Registry(spec);
   env.state = new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') },
     rows: { 'acct:A/probe': [row({ t: 'card', id: 'card0000', life: ['alive', st(1)], born: st(1), f: { title: ['Old', st(1)], mood: ['tense', st(1)] }, seq: 1 })] } }));
+  let minimum = null;
   const request = env.transport.request.bind(env.transport);
   env.transport.request = async (endpoint, ...args) => {
     const result = await request(endpoint, ...args);
-    if (endpoint === 'hello') result.response.body.minSchema = current.version;
+    if (endpoint === 'hello' && minimum !== null) result.response.body.minSchema = minimum;
     return result;
   };
   const older = await open(env);
   env.transport.account = 'A'; await older.signIn('A'); await until(() => older.leader);
   await older.pull();
+  minimum = current.version;
   await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0000', f: { title: 'New', mood: 'glad' } }]);
   await older.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'Kept', mood: 'calm' } }]);
   await older.commit('self/probe', [{ op: 'update', t: 'card', id: 'card0001', f: { mood: 'glad' } }]);
@@ -176,6 +190,145 @@ test('only a 200 hello says the app is too old by its minSchema', async () => {
   assert.equal(engine.upgradeRequired, true);
   assert.equal(env.requests.filter(({ endpoint }) => endpoint === 'push').length, 0);
   engine.close();
+});
+
+test('from composition 17 a started engine says only hello until one names its composition; one naming another stops the whole store, filed once, until a retry names it', async () => {
+  const rails = registryAt(17);
+  const env = environment();
+  env.options.registry = rails;
+  env.transport.account = 'A';
+  let served = 'probe';
+  composedHello(env, rails, () => served);
+  const signedIn = await open(env);
+  await signedIn.signIn('A');
+  signedIn.close();
+
+  served = 'windmill';
+  const engine = await BrowserSyncEngine.open(env.options);
+  engine.observe('self/probe');
+  await engine.commit('self/probe', card());
+  env.requests.length = 0;
+  await engine.start();
+  await until(() => engine.leader);
+  const said = [];
+  env.timers.advance(0);
+  await until(() => engine.getSnapshot().compositionStop !== null);
+  said.push(env.requests.map(({ endpoint }) => endpoint));
+
+  // A hello the backoff let through would be reading the store by now.
+  env.timers.advance(400);
+  await until(() => !engine.gate.greeting);
+  said.push(env.requests.map(({ endpoint }) => endpoint));
+
+  env.timers.advance(100);
+  await until(() => env.requests.length === 2 && !engine.gate.greeting);
+  said.push(env.requests.map(({ endpoint }) => endpoint));
+
+  engine.setOnline(false);
+  engine.setOnline(true);
+  env.timers.advance(0);
+  await until(() => env.requests.length === 3 && !engine.gate.greeting);
+  said.push(env.requests.map(({ endpoint }) => endpoint));
+
+  engine.setVisible(false);
+  engine.setVisible(true);
+  env.timers.advance(0);
+  await until(() => env.requests.length === 4 && !engine.gate.greeting);
+  said.push(env.requests.map(({ endpoint }) => endpoint));
+
+  assert.deepEqual({ said, stop: engine.getSnapshot().compositionStop, filed: env.failures }, {
+    said: [['hello'], ['hello'], ['hello', 'hello'], ['hello', 'hello', 'hello'], ['hello', 'hello', 'hello', 'hello']],
+    stop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' },
+    filed: ['composition'],
+  });
+
+  served = 'probe';
+  env.timers.advance(60_000);
+  await until(() => engine.getSnapshot().compositionStop === null);
+  await until(() => {
+    env.timers.advance(0);
+    return env.requests.some(({ endpoint }) => endpoint === 'push') && !engine.sending;
+  });
+  const pushed = env.requests.filter(({ endpoint }) => endpoint === 'push').flatMap(({ request }) => request.intents).map(({ d }) => d.map(({ id }) => id));
+
+  assert.deepEqual({ stop: engine.getSnapshot().compositionStop, pushed, filed: env.failures },
+    { stop: null, pushed: [['card0001']], filed: ['composition'] });
+  engine.close();
+});
+
+test('the hello the sender says before a push stops the whole store as the gate\'s own does, and a sign-in the stop holds writes nothing and asks nothing', async () => {
+  const rails = registryAt(17);
+  const env = environment();
+  env.options.registry = rails;
+  env.transport.account = 'A';
+  let served = 'probe';
+  composedHello(env, rails, () => served);
+  const engine = await open(env);
+  await engine.signIn('A');
+  await until(() => engine.getSnapshot().compositionStop === null && !engine.gate.holds());
+
+  served = 'windmill';
+  await engine.commit('self/probe', card());
+  env.requests.length = 0;
+  await engine.send();
+  await until(() => !engine.sending);
+  const sent = env.requests.map(({ endpoint }) => endpoint);
+
+  const meta = structuredClone(engine.device.meta);
+  const writes = [];
+  const write = engine.write.bind(engine);
+  engine.write = (...args) => { writes.push(args[0]); return write(...args); };
+  const signedIn = await engine.signIn('A');
+  await engine.refresh();
+
+  assert.deepEqual({ sent, stop: engine.getSnapshot().compositionStop, signedIn, writes, asked: env.requests.length, meta: engine.device.meta,
+    filed: env.failures }, {
+    sent: ['hello'],
+    stop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' },
+    signedIn: { complete: false, compositionStop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' } },
+    writes: [],
+    asked: 1,
+    meta,
+    filed: ['composition'],
+  });
+  engine.close();
+});
+
+test('every tab of a store hears the stop its leader\'s hello heard, and its clear, and each files the stop once', async () => {
+  const rails = registryAt(17);
+  const env = environment();
+  env.options.registry = rails;
+  env.transport.account = 'A';
+  let served = 'windmill';
+  composedHello(env, rails, () => served);
+  const leader = await open(env);
+  env.timers.advance(0);
+  await until(() => leader.getSnapshot().compositionStop !== null);
+  const follower = await BrowserSyncEngine.open({ ...env.options, newActor: () => 'r_bbbbbbbbbbbb' });
+  await follower.start();
+
+  env.timers.advance(60_000);
+  await until(() => follower.getSnapshot().compositionStop !== null);
+  env.timers.advance(60_000);
+  await until(() => env.requests.length === 3 && !leader.gate.greeting);
+  const stopped = [leader, follower].map((engine) => engine.getSnapshot().compositionStop);
+  const filed = [...env.failures];
+
+  served = 'probe';
+  env.timers.advance(60_000);
+  await until(() => follower.getSnapshot().compositionStop === null);
+
+  const hellos = env.requests.filter(({ endpoint }) => endpoint === 'hello').length;
+  assert.deepEqual({ leaders: [leader.leader, Boolean(follower.leader)], stopped, filed, hellos,
+    cleared: [leader, follower].map((engine) => engine.getSnapshot().compositionStop) }, {
+    leaders: [true, false],
+    stopped: [{ stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' }, { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' }],
+    filed: ['composition', 'composition'],
+    hellos: 4,
+    cleared: [null, null],
+  });
+  leader.close();
+  follower.close();
 });
 
 // A bundle of a newer store version opening the device store closes it under this tab, which can keep nothing more.
@@ -1586,7 +1739,7 @@ for (const [left, gone] of [['no credential', true], ['another account\'s creden
     engine.close();
   });
 
-test('cancelling a pending sign-in drops it and owes the account\'s credential in one write, leaving the anon replica active with its work', async () => {
+test('cancelling a pending sign-in drops it and owes the account\'s credential in one write, leaving the anon replica active with its work; a store whose sign-in completed changes nothing', async () => {
   const env = environment();
   const cleared = [];
   env.options.credentials = { clear: async (account) => { cleared.push(account); return true; } };
@@ -1607,7 +1760,7 @@ test('cancelling a pending sign-in drops it and owes the account\'s credential i
   env.transport.account = 'A';
   assert.equal((await engine.signIn('A')).complete, true);
   const bound = structuredClone(engine.device.meta);
-  await assert.rejects(engine.cancelSignIn('A'), /no sign-in is pending/);
+  assert.equal(await engine.cancelSignIn('A'), false);
   assert.deepEqual({ meta: engine.device.meta, state: engine.device.activeReplica.meta.state }, { meta: bound, state: 'bound' });
   engine.close();
 });

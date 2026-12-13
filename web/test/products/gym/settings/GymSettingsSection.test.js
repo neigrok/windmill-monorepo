@@ -3,11 +3,10 @@ import assert from 'node:assert/strict';
 
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { registry } from '../../../../src/platform/sync/schema.js';
-import { syncSession } from '../../../../src/platform/sync/session.js';
 import { KG, LB, spellWeightsIn, weightUnit } from '../../../../src/products/gym/units.js';
 import { createGymApi } from '../../../../src/products/gym/gymRuntime.js';
-import { environment, until } from '../../../platform/sync/fakes.js';
-import { browserWith, confirmed, elementsOf, gymAccount, loadScreen, renderHook, settle, textOf } from '../harness.mjs';
+import { environment, heldReplicas, until } from '../../../platform/sync/fakes.js';
+import { browserWith, confirmed, elementsOf, gymAccount, loadScreen, provideReplicas, renderHook, settle, textOf } from '../harness.mjs';
 
 // Gym's section as Settings draws it over `engine` for the seat `auth` is: each row's label, purpose and what it says of its
 // last change, the Select, the Switch and the units bar as the section hands them their props (a child component is not
@@ -149,16 +148,16 @@ test('a lapsed session’s section, over the account’s copy with nobody signed
 test('a save still says Saved when the tab draws its replica again before the save ends, a new api over the same binding', async (t) => {
   browserWith();
   const { gym, screen, words, select } = await section(t, { restSeconds: 90 });
-  const session = syncSession.getSnapshot();
+  const session = gym.replicas.seat.getSnapshot();
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   const commit = gym.engine.commit.bind(gym.engine);
   t.mock.method(gym.engine, 'commit', async (...args) => { await held; return commit(...args); });
   select().onChange('120');
-  syncSession.getSnapshot.mock.mockImplementation(() => ({ ...session, ready: false }));
+  const suspended = t.mock.method(gym.replicas.seat, 'getSnapshot', () => ({ ...session, ready: false }));
   screen.redraw();
   assert.equal(screen.tree, null, 'no replica drawn, no section');
-  syncSession.getSnapshot.mock.mockImplementation(() => session);
+  suspended.mock.restore();
   screen.redraw();
   release();
   await settle();
@@ -190,7 +189,7 @@ test('signed out, the section runs on the browser’s own copy and leaves the ac
   env.options.registry = registry;
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
-  t.mock.method(syncSession, 'getSnapshot', () => ({ engine, ready: true, signedIn: false, account: null, online: true, error: false }));
+  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
   assert.equal(engine.getSnapshot().state, 'anon');
   const { words, choose, stored } = await drawn(t, engine, { status: 'ghost', user: null });
   assert.deepEqual(words(), ['Units', 'Default rest · For movements on Default', 'Rest sound · A tone and a buzz when rest is up']);

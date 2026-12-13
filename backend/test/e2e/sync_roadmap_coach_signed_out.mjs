@@ -91,7 +91,7 @@ async function browser(name, account = null) {
     } });
   // The engine draws as a browser does, since the domain mints ids from it, and the device clock follows the wall clock,
   // so no stamp runs ahead of the server's skew bound.
-  const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name, registry, transport, timers,
+  const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry, transport, timers,
     draw: (bound) => randomInt(bound), now: () => timers.time, monotonic: () => timers.time, navigator: { onLine: true, locks: new FakeLocks() },
     document: null, window: null, telemetry: { limit: 100, event() {}, failure(operation) { failures.push(operation); } } });
   if (account) await engine.signIn(account);

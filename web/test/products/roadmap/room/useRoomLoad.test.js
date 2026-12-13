@@ -1,13 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderHook, settle } from '../../gym/harness.mjs';
+import { provideReplicas, renderHook, settle } from '../../gym/harness.mjs';
 import { until } from '../../../platform/sync/fakes.js';
 import { build } from 'vite';
 import { dirname, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { confirmDeviceOwner } from '../../../../src/products/roadmap/persistence/LocalTreeRegistry.js';
-import { syncSession as platformSession } from '../../../../src/platform/sync/session.js';
+import { registry } from '../../../../src/platform/sync/schema.js';
+import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
+import { StoreName } from '../../../../src/platform/sync/store.js';
 import { BUILD_TARGET, catalogImports } from '../../../../scripts/catalogs.js';
 
 function roomProps(treeId) {
@@ -58,8 +60,12 @@ test('a room on the device’s copy tells once a visit why it cannot show its ro
   const previous = globalThis.window;
   globalThis.window = { location: { search: '', hash: '#/app/t_kept' }, localStorage: { getItem: () => null, setItem() {} } };
   t.after(() => { globalThis.window = previous; });
-  t.mock.method(platformSession, 'getSnapshot', () => ({ engine: null, ready: false, online: true, error: true }));
+
+  const platformSession = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  platformSession.publish({ error: true });
+  provideReplicas(t, new SyncReplicas([platformSession]));
   const readings = t.mock.method(platformSession, 'subscribe', () => () => {});
+
   let accountId = null;
   const props = roomProps('t_kept');
   const view = renderHook(t, () => captured.useRoomLoad({ ...props, accountId }));

@@ -1,6 +1,7 @@
 import { IndexedDBStore, StoreOpenFailure, WriterSlice, frozen } from './store.js';
 import { ProductNotices, ScopeObservation } from './observation.js';
 import { TabLeadership } from './leadership.js';
+import { CompositionGate } from './compositionGate.js';
 import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
 import { registry as composedRegistry } from './schema.js';
@@ -16,10 +17,10 @@ import { release, releaseAll, releaseDue, undo } from '../../../../packages/api-
 import { readInverseResult, requestInverse } from '../../../../packages/api-contract/sync/reference/client/inverse.js';
 import { releaseReversibleAct } from '../../../../packages/api-contract/sync/reference/client/journal.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
-import { cancelSignIn, engineStart, epochChange, signIn, signOut } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
+import { cancelSignIn, engineStart, epochChange, signIn, signOut, signOutFinishes } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, storedRows, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { decodesAsNotice, dismiss, unreadNotices } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
-import { applyPushResult, hasWorkToSend, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
+import { applyPushResult, hasWorkToSend, helloStop, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 import { Doubts, firstPullComplete, forgetClosedTrees, reconcile, subscribe, subscriptionsOf, unsubscribe } from '../../../../packages/api-contract/sync/reference/client/subscriptions.js';
 import { viewRecord } from '../../../../packages/api-contract/sync/reference/client/views.js';
 
@@ -164,6 +165,7 @@ export class BrowserSyncEngine {
     this.lifecycleGeneration = 0;
     this.started = false;
     this.upgradeRequired = false;
+    this.gate = new CompositionGate(registry, this.limits);
     this.revision = -1;
     // What the session owner last read of the replica its account's session last pushed for (`sessionReplica`).
     this.sessionRead = null;
@@ -173,7 +175,7 @@ export class BrowserSyncEngine {
     let store;
     try {
       store = options.store ?? await IndexedDBStore.open({ indexedDB: options.indexedDB, keyRange: options.keyRange,
-        name: options.name, newReplicaId: options.newReplicaId ?? replicaId });
+        name: options.storeName, newReplicaId: options.newReplicaId ?? replicaId });
       const engine = new BrowserSyncEngine({ ...options, store });
       await engine.refresh();
       return engine;
@@ -291,7 +293,7 @@ export class BrowserSyncEngine {
       binding: bindingOf(replica), authPaused: replica.meta.authPaused, upgradeRequired: this.upgradeRequired,
       pendingSignIn: structuredClone(device.meta.pendingSignIn ?? null),
       storeCleared: replica.meta.state === 'bound' && device.meta.storeCleared?.account === replica.meta.account,
-      connection: this.connection() });
+      connection: this.connection(), compositionStop: this.gate.stop });
     for (const observation of [...this.views.values(), ...this.noticeViews.values()]) observation.refresh(replica);
     const unread = unreadNotices(replica, this.registry);
     if (unread === 0) this.reportedUnread = 0;
@@ -405,27 +407,30 @@ export class BrowserSyncEngine {
     if (this.unreachable === !answered) return;
     this.unreachable = !answered;
     if (!told) this.coordination?.post({ type: 'connection', unreachable: this.unreachable });
-    this.tellConnection();
+    this.tellStatus();
   }
 
-  tellConnection() {
-    if (!this.snapshot || this.snapshot.connection === this.connection()) return;
-    this.snapshot = frozen({ ...this.snapshot, connection: this.connection() });
+  // The snapshot again, where what the engine holds in memory alone changed: its connection or its composition stop.
+  tellStatus() {
+    if (!this.snapshot) return;
+    if (this.snapshot.connection === this.connection() && this.snapshot.compositionStop === this.gate.stop) return;
+    this.snapshot = frozen({ ...this.snapshot, connection: this.connection(), compositionStop: this.gate.stop });
     this.notify(this.listeners);
   }
 
   async start() {
     if (this.started || this.closed) return;
     this.started = true;
+    this.gate.start(this.monotonic());
     // Every start, a restore's included, reaches each scope's head anew: what was pulled before it proves nothing now.
     this.startedAt = this.now();
     this.pulledWhole = { binding: null, scopes: new Set() };
-    try { this.coordination = new TabLeadership({ locks: this.navigator?.locks, store: this.store.version,
+    try { this.coordination = new TabLeadership({ locks: this.navigator?.locks, names: this.store.name.locks(this.store.version),
       visible: this.visible, ...this.leadershipOptions,
       readReplica: () => this.refresh(), onLeader: (leader) => {
         this.leader = leader;
         this.telemetry.event('sync-leader', { outcome: leader ? 'acquired' : 'released' });
-        if (leader) { this.kick(); this.armReconcile(); }
+        if (leader) { this.kick(); this.kickHello(); this.armReconcile(); }
         else { this.timers.clearTimeout(this.reconcileTimer); this.stopNetwork(); }
       }, onMessage: (message) => this.peerMessage(message),
       onFailure: (operation) => this.telemetry.failure(operation) }); }
@@ -447,6 +452,7 @@ export class BrowserSyncEngine {
     this.armHolds();
     await this.cleanupCredentials();
     this.kick();
+    this.kickHello();
     if (this.device.meta.pendingSignIn && this.online)
       this.signIn(this.device.meta.pendingSignIn.account).catch(() => {});
   }
@@ -470,6 +476,7 @@ export class BrowserSyncEngine {
       return;
     }
     if (message.type === 'connection') { this.answered(!message.unreachable, { told: true }); return; }
+    if (message.type === 'composition') { this.heardComposition(message.stop); return; }
     const previous = ['scopes', 'bye'].includes(message.type) ? this.scopes() : [];
     if (message.type === 'scopes') this.peerScopes.set(message.tab, new Set(message.scopes));
     if (message.type === 'bye') this.peerScopes.delete(message.tab);
@@ -758,8 +765,105 @@ export class BrowserSyncEngine {
   }
 
   canSync() {
-    return this.started && this.leader && !this.closed && this.online && !this.upgradeRequired
+    return this.started && this.leader && !this.closed && this.online && !this.upgradeRequired && !this.gate.holds()
       && !this.device.activeReplica.meta.authPaused && !this.signOutPaused(this.device);
+  }
+
+  // Why a hello stopped the whole store, held in memory alone, or null.
+  get compositionStop() {
+    return this.gate.stop;
+  }
+
+  // While the gate holds, the store sends no pull, push or live upgrade: only hello, which its leader says (`greet`).
+  mayGreet() {
+    return this.started && this.leader && !this.closed && this.online && !this.upgradeRequired;
+  }
+
+  // A start, a foreground and a reconnect each say hello at once; any other kick only re-arms the one waiting.
+  kickHello() {
+    this.gate.kick(this.monotonic());
+    this.scheduleHello();
+  }
+
+  scheduleHello() {
+    this.timers.clearTimeout(this.helloTimer);
+    if (!this.gate.holds() || this.gate.greeting || !this.mayGreet()) return;
+    this.helloTimer = this.timers.setTimeout(() => this.greet().catch(() => {}), Math.max(0, this.gate.dueAt() - this.monotonic()));
+  }
+
+  // The hello a held store says, alone. One that names the composition ends the hold and sends what waited; one that names
+  // another, or none, stops the store and applies nothing of itself. Any other answer, or none, is said again after a
+  // backoff, as the sender says its own.
+  async greet() {
+    if (!this.mayGreet() || !this.gate.due(this.monotonic())) return;
+    this.gate.greeting = true;
+    const binding = this.activeBinding();
+    let heard = 'nothing';
+    try {
+      const { response, timing } = await this.request('hello');
+      heard = await this.hearHello(response);
+      if (heard === 'named' || (heard === 'unnamed' && this.device.activeReplica.isUnauthenticated(response))) {
+        await this.write(null, (device, ctx) => { onHello(device.activeReplica, ctx, response, timing); }, [], { binding })
+          .catch((error) => { if (!(error instanceof ReplicaChanged)) throw error; });
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError' && !(error instanceof CommitError && error.kind === 'store') && this.mayGreet())
+        this.telemetry.failure('transport');
+    } finally {
+      this.gate.greeting = false;
+      if (heard === 'unnamed' || heard === 'nothing') this.gate.backoff(this.monotonic(), this.draw);
+      this.scheduleHello();
+    }
+  }
+
+  // What a hello's answer tells the store, for every hello it says (`greet`, `send`, `signIn`): `stopped` when it names
+  // another composition, or none, which stops the whole store; `upgrade` when the server needs a newer bundle; `named` for
+  // any other 200, which opens the gate; `unnamed` for an answer of another status, which leaves the gate as it stands.
+  async hearHello(response) {
+    if (response.status === 426) return 'upgrade';
+    const stop = helloStop(this.registry, response);
+    if (stop) {
+      this.stopComposition(stop);
+      return 'stopped';
+    }
+
+    this.validateResponse('hello', response);
+    if (response.status !== 200) return 'unnamed';
+    if (response.body.minSchema > this.registry.version) {
+      await this.upgrade();
+      return 'upgrade';
+    }
+
+    this.nameComposition();
+    return 'named';
+  }
+
+  // A hello stopped the whole store: the stop is filed once, as it begins, told to every tab of the store, and the store
+  // sends nothing but hello, after a backoff, until one names the composition.
+  stopComposition(stop) {
+    const began = this.gate.stopped(stop);
+    this.gate.backoff(this.monotonic(), this.draw);
+    this.stopNetwork();
+    this.tellStatus();
+    if (began) this.telemetry.failure('composition', stop);
+    this.coordination?.post({ type: 'composition', stop });
+    this.scheduleHello();
+  }
+
+  // A 200 hello named the composition: the gate opens, every tab hears a stop clear, and what waited is sent.
+  nameComposition() {
+    const cleared = this.gate.stop !== null;
+    const held = this.gate.named(this.monotonic());
+    this.tellStatus();
+    if (cleared) this.coordination?.post({ type: 'composition', stop: null });
+    if (held) this.kick();
+  }
+
+  // The leader's word on the store's composition: a stop its hello heard, which this tab files once as well, or its clear.
+  heardComposition(stop) {
+    if (stop === null) this.gate.named(this.monotonic());
+    else if (this.gate.stopped(stop)) this.telemetry.failure('composition', stop);
+    this.tellStatus();
   }
 
   signOutPaused(device) {
@@ -797,6 +901,7 @@ export class BrowserSyncEngine {
     this.wait.kick(this.monotonic());
     this.kickPull();
     this.scheduleSender();
+    this.scheduleHello();
   }
 
   // A round reads the store, so one is armed only while there is work to send, or while a sign-out's flush waits for
@@ -907,8 +1012,8 @@ export class BrowserSyncEngine {
       const epoch = seat.meta.serverEpoch;
       if (seat.meta.state !== 'bound' || seat.meta.authPaused || this.signOutPaused(before) || !hasWorkToSend(seat, this.registry)) return;
       const hello = await this.request('hello');
-      this.validateResponse('hello', hello.response);
-      if (hello.response.status === 200 && hello.response.body?.minSchema > this.registry.version) { await this.upgrade(); return; }
+      const heard = await this.hearHello(hello.response);
+      if (heard === 'stopped' || heard === 'upgrade') return;
       const current = (device) => this.canSync() && network === this.networkGeneration && lifecycle === this.lifecycleGeneration
         && device.meta.authGeneration === generation && device.activeReplica.storageHandle === seat.storageHandle
         && device.activeReplica.id === seat.id && device.activeReplica.meta.account === seat.meta.account
@@ -1269,7 +1374,10 @@ export class BrowserSyncEngine {
     }, delay);
   }
 
+  // Signs the store in as `account` with the answers given so far (`decisions`, `counted`). A store its composition's stop
+  // holds answers the stop, writing nothing and asking nothing: its own hello's retry, and no sign-in, is what clears it.
   async signIn(account, { decisions, counted } = {}) {
+    if (this.gate.stop) return { complete: false, compositionStop: this.gate.stop };
     let generation;
     const current = this.device.activeReplica.meta;
     if (current.state === 'bound' && current.account !== account) throw new CommitError('finish sign-out before changing accounts');
@@ -1287,8 +1395,9 @@ export class BrowserSyncEngine {
           for (const replica of device.replicas) releaseAll(replica, this.registry, ctx.ended);
       });
       const { response, timing } = await this.request('hello');
-      if (response.status === 426) return { complete: false, upgradeRequired: true };
-      this.validateResponse('hello', response);
+      const heard = await this.hearHello(response);
+      if (heard === 'upgrade') return { complete: false, upgradeRequired: true };
+      if (heard === 'stopped') return { complete: false, compositionStop: this.gate.stop };
       if (response.status !== 200 || response.body?.as !== account || !response.body.holdsRecords
         || Object.keys(this.registry.products).some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
         this.telemetry.failure('auth');
@@ -1321,11 +1430,14 @@ export class BrowserSyncEngine {
     }
   }
 
-  // Gives up the incomplete sign-in as `account` (engine.md §7.10): one write drops its record and owes the deletion of the
-  // account's credential, which `cleanupCredentials` runs. The anon replica stays active with its work.
+  // Gives up the sign-in of `account` the store holds: one write drops its record and owes the deletion of the account's
+  // credential, which `cleanupCredentials` runs, and the anon replica stays active with its work. It answers whether the
+  // store held one: a store whose sign-in another tab completed or gave up first changes nothing.
   async cancelSignIn(account) {
-    await this.write(null, (device) => {
+    return this.write(null, (device) => {
+      if (device.meta.pendingSignIn?.account !== account) return false;
       device.meta.clearCredential = cancelSignIn(device, account).credential;
+      return true;
     });
   }
 
@@ -1417,6 +1529,23 @@ export class BrowserSyncEngine {
       this.kick();
     }
     return result;
+  }
+
+  // What a sign-out's finish with `choice` and the work it pinned (`counted`) would answer, read from the store now in a
+  // transaction that commits nothing: the question as it stands, and whether that finish completes.
+  async previewSignOut({ choice, counted }) {
+    const read = { answer: null };
+    try {
+      await this.write(null, (device, ctx) => {
+        if (device.activeReplica.meta.state !== 'bound') throw new CommitError('sign-out requires a bound account');
+        const question = signOut(device, ctx);
+        read.answer = { ...question, complete: signOutFinishes({ choice, counted }, question) };
+        throw read;
+      });
+    } catch (error) {
+      if (error !== read) throw error;
+    }
+    return read.answer;
   }
 
   async cleanupCredentials() {
@@ -1648,9 +1777,10 @@ export class BrowserSyncEngine {
   setOnline(online) {
     if (this.online !== online) this.networkGeneration += 1;
     this.online = online;
-    this.tellConnection();
+    this.tellStatus();
     if (!online) { this.stopNetwork(); return; }
     this.kick();
+    this.kickHello();
     this.cleanupCredentials();
   }
 
@@ -1658,7 +1788,7 @@ export class BrowserSyncEngine {
     this.visible = visible;
     this.coordination?.setVisible(visible);
     this.timers.clearTimeout(this.leaveTimer);
-    if (visible) { this.kick(); return; }
+    if (visible) { this.kick(); this.kickHello(); return; }
     this.live.stop();
     this.timers.clearTimeout(this.fallbackTimer);
     this.fallbackAt = undefined;
@@ -1679,7 +1809,7 @@ export class BrowserSyncEngine {
     this.deferredFrames.clear();
     this.fallbackAt = undefined;
     for (const controller of this.inFlight) controller.abort();
-    for (const timer of ['senderTimer', 'pullTimer', 'fallbackTimer']) this.timers.clearTimeout(this[timer]);
+    for (const timer of ['senderTimer', 'pullTimer', 'fallbackTimer', 'helloTimer']) this.timers.clearTimeout(this[timer]);
   }
 
   close({ persisted = false } = {}) {

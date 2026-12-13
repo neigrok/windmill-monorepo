@@ -22,7 +22,7 @@ import EntitlementsProvider from '/src/shell/billing/EntitlementsProvider.jsx';
 import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { deviceReplicas } from '/src/shell/replicas.js';
 import { localDay } from '/src/products/journal/localDay.js';
 import '/src/styles/global.css';
 
@@ -60,8 +60,10 @@ function Seat() {
 }
 
 window.mount = () => {
-  window.replica = () => syncSession.engine?.getSnapshot() ?? null;
-  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, null,
+  const replicas = deviceReplicas();
+  window.replicas = replicas;
+  window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
+  createRoot(document.getElementById('root')).render(React.createElement(AuthProvider, { replicas },
     React.createElement(EntitlementsProvider, null, React.createElement(SignInDoorProvider, null, React.createElement(Seat),
       React.createElement(Shell, { location: { pathname: '/app/journal', hash: '#/journal', search: '' } })))));
 };
@@ -179,8 +181,7 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
       return window.canvasBefore.scrollTop;
     });
     const restored = await page.evaluate(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      const { engine } = syncSession;
+      const { engine } = window.replicas.seat;
       window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
       // The typed burst's save comes due while the engine is suspended.
       await new Promise((resolve) => setTimeout(resolve, 800));
@@ -195,11 +196,8 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
     });
     assert.deepEqual(restored, { suspended: { closed: true, entries: 0, sameCanvas: true }, sameCanvas: true, closed: false,
       scrollTop: before, typed: 'Typed before the page was cached' });
-    await page.waitForFunction(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      return syncSession.engine.device.activeReplica.entries('self/journal')
-        .some((entry) => entry.intent.cmd?.args.body === 'Typed before the page was cached');
-    });
+    await page.waitForFunction(() => window.replicas.seat.engine.device.activeReplica.entries('self/journal')
+      .some((entry) => entry.intent.cmd?.args.body === 'Typed before the page was cached'));
     assert.deepEqual(await page.evaluate(() => window.issues ?? []), []);
   });
 });
@@ -219,8 +217,7 @@ test('Chromium: a save the back/forward cache held while another tab signed A ou
     await visit(other, 'B', { signOutFirst: true });
     await other.close();
     const restored = await page.evaluate(async () => {
-      const { syncSession } = await import('/src/platform/sync/session.js');
-      const { engine } = syncSession;
+      const { engine } = window.replicas.seat;
       window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
       await engine.restoring;
       await new Promise((resolve) => setTimeout(resolve, 300));

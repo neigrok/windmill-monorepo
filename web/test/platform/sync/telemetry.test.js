@@ -39,6 +39,16 @@ test('a failure carries how many stored records a read could not decode as a bou
   assert.deepEqual(reported, [['storage', { reads_failed: '3' }], ['storage', { reads_failed: '1000' }], ['storage', {}], ['transport', {}]]);
 });
 
+test('a composition stop carries why it stopped and the composition the server named, each a bounded label, and nothing else', () => {
+  const reported = [];
+  const telemetry = syncTelemetry({ event() {}, failure: (operation, tags) => reported.push([operation, tags]) });
+  telemetry.failure('composition', { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' });
+  telemetry.failure('composition', { stopped: 'composition-missing', expected: 'probe', served: null });
+  telemetry.failure('composition', { stopped: 'Secret words', served: 'Not A Name' });
+  assert.deepEqual(reported, [['composition', { stopped: 'composition-mismatch', served: 'windmill' }], ['composition', { stopped: 'composition-missing' }],
+    ['composition', {}]]);
+});
+
 test('writer timings are a sample of each minute with an allowance of their own, which neither a step nor a failure spends', () => {
   let time = 0;
   const { telemetry, events, failures } = recorded({ limit: 1, writerLimit: 2, now: () => time });

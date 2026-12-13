@@ -19,7 +19,7 @@ import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
 import { PRODUCTS } from '/src/shell/products.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
-scope.reconcile({ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } });
+scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
 const product = PRODUCTS.find((each) => each.id === new URLSearchParams(location.search).get('product'));
 product.landing.page().then((page) => createRoot(document.getElementById('root'))
   .render(React.createElement(ProductSessions, { dataScope: scope.read, products: [] }, React.createElement(ProductLanding, { product, page }))));

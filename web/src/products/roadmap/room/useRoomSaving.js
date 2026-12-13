@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { syncSession as platformSync } from '../../../platform/sync/session.js';
+import { useSyncSession } from '../../../platform/sync/react.js';
 import { registerRoomStatus } from '../../../shell/roomStatus.js';
 import { track } from '../../../telemetry/beacon.js';
 import { countBucket } from '../../../telemetry/countBucket.js';
@@ -75,6 +75,7 @@ export function useRoadmapSyncStatus(session, clock = SYNC_CLOCK) {
 
 // What a room says about its saving: the device line and the Shell's status slot, with the events each emits.
 export function useRoomSaving({ treeId, syncSession, owner, status, lapsed, phone, openSignInDoor }) {
+  const platformSync = useSyncSession('roadmap');
   const { snapshot: syncSnapshot, state: syncState } = useRoadmapSyncStatus(syncSession?.treeId === treeId ? syncSession : null);
   const deviceEligible = status === 'ghost' && owner && syncSession?.treeId === treeId;
   const deviceKind = deviceEligible ? (lapsed ? 'lapsed' : 'anonymous') : null;
@@ -127,7 +128,7 @@ export function useRoomSaving({ treeId, syncSession, owner, status, lapsed, phon
       online = platformSync.getSnapshot().online;
       if (wasOnline && !online) roomStatusLease.current?.publish(OFFLINE_STATUS);
     });
-  }, [treeId, syncSession, syncEligible]);
+  }, [treeId, syncSession, syncEligible, platformSync]);
   useLayoutEffect(() => {
     const lease = roomStatusLease.current;
     if (!lease) return;

@@ -23,7 +23,7 @@ const none = () => null;
 // The page's Talk as the room reads it: the driver and what it published, whether another tab runs a take on today's page, and the
 // room's part in a take.
 export function useTalk({ today, covered }) {
-  const engine = useSyncReplica()?.engine ?? null;
+  const engine = useSyncReplica('journal')?.engine ?? null;
   const driver = engine ? talkDriverOf(engine) : null;
   const snapshot = useSyncExternalStore(driver?.subscribe ?? nothing, driver?.getSnapshot ?? none, none);
   const [elsewhere, setElsewhere] = useState(false);

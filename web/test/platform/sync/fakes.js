@@ -4,6 +4,8 @@ import { registry, product } from './oracle-adapters/fixtures.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
+import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
+import { StoreName } from '../../../src/platform/sync/store.js';
 
 export const tick = () => setImmediate();
 export async function until(condition, limit = 100) {
@@ -117,4 +119,13 @@ export function environment() {
     telemetry: { event: (name, props) => events.push({ name, props }), failure: (name) => failures.push(name) } };
   return { options, indexedDB, locks, channels, timers, transport, events, failures, requests, sockets,
     get persisted() { return persisted; }, get state() { return state; }, set state(value) { state = value; } };
+}
+
+// The device's replicas as an opened page holds them, for what reaches a product's replica through them: one session of
+// `engine`'s composition, serving each of its products, published as `snapshot` says over a ready one.
+export function heldReplicas(engine, snapshot = {}) {
+  const session = new SyncSession({ registry: engine.registry, storeName: StoreName.shared(), base: '', products: Object.keys(engine.registry.products) });
+  session.engine = engine;
+  session.publish({ engine, ready: true, ...snapshot });
+  return new SyncReplicas([session]);
 }

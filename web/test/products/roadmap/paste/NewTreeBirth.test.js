@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { navigationBrowser } from '../../../shell/navigationBrowser.mjs';
-import { browserWith, elementsOf, loadScreen, renderHook, textOf } from '../../gym/harness.mjs';
-import { syncSession } from '../../../../src/platform/sync/session.js';
+import { browserWith, elementsOf, loadScreen, provideReplicas, renderHook, textOf } from '../../gym/harness.mjs';
+import { registry } from '../../../../src/platform/sync/schema.js';
+import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
+import { StoreName } from '../../../../src/platform/sync/store.js';
 
 // The birth door over a browser whose copy opened, or could not (`refused`).
 function door(t, { status, refused }) {
@@ -20,9 +22,11 @@ function door(t, { status, refused }) {
   globalThis.window.innerWidth = 1440;
   globalThis.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: globalThis.window.localStorage });
-  const before = syncSession.getSnapshot();
-  syncSession.publish({ error: refused });
-  t.after(() => syncSession.publish({ error: before.error }));
+
+  const session = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  session.publish({ error: refused });
+  provideReplicas(t, new SyncReplicas([session]));
+
   const holds = { current: 0 };
   return { status, holds, holdDeviceLine: () => { holds.current += 1; return () => { holds.current -= 1; }; } };
 }

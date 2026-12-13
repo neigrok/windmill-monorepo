@@ -17,14 +17,20 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
 import { registry } from '/src/platform/sync/schema.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { useTrainingLog } from '/src/products/gym/useTrainingLog.js';
 import { LogList } from '/src/products/gym/Log.jsx';
 import { GymSettingsSection } from '/src/products/gym/settings/GymSettingsSection.jsx';
 
+// The page's replicas, one session of the shared composition whose engine the room opens itself.
+const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+const replicas = new SyncReplicas([seat]);
+
 window.openRoom = async ({ response, now, seed, settings }) => {
   const timing = { send: { wall: now, mono: now, boot: 'units' }, recv: { wall: now, mono: now, boot: 'units' } };
-  window.engine = await BrowserSyncEngine.open({ name: 'bodyweight-units', registry,
+  window.engine = await BrowserSyncEngine.open({ storeName: new StoreName('bodyweight-units'), registry,
     now: () => now, monotonic: () => now, document: null, window: null,
     navigator: { onLine: false, locks: navigator.locks, storage: navigator.storage },
     transport: { request: async () => ({ response, timing }) },
@@ -41,10 +47,11 @@ window.openRoom = async ({ response, now, seed, settings }) => {
   }
   engine.observe('self/gym');
   await engine.start();
-  syncSession.publish({ engine, ready: true, signedIn: true, online: false, error: false });
+  seat.publish({ engine, ready: true, signedIn: true, online: false, error: false });
   function Room() { return React.createElement(LogList, { log: useTrainingLog(), hash: '#/gym/log?only=bodyweight' }); }
   window.reactRoot = createRoot(document.getElementById('root'));
-  reactRoot.render(settings ? React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }) : React.createElement(Room));
+  reactRoot.render(React.createElement(SyncReplicasContext.Provider, { value: replicas },
+    settings ? React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }) : React.createElement(Room)));
 };
 window.incomingUnits = (units) => engine.write(null, (device) => {
   device.activeReplica.putConfirmed('self/gym', { t: 'prefs', id: 'prefs', seq: 3, f: { units: [units, '2:0:srv'] } });

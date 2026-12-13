@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { corpus, SCOPE } from '../pages.js';
-import { useSyncRecords } from '../../../platform/sync/react.js';
-import { syncSession } from '../../../platform/sync/session.js';
+import { useSyncRecords, useSyncSession } from '../../../platform/sync/react.js';
 import { captureError } from '../../../telemetry/sentry.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { SearchIndex } from './searchIndex.js';
@@ -18,15 +17,16 @@ const firstUseHere = {
   record() { try { globalThis.localStorage?.setItem(MEANING_USED_KEY, 'used'); } catch { /* offline, it is a first time again */ } },
 };
 
-// The engine's word on the connection, an unreachable server included, and the browser's where no engine is open.
-const engineConnection = () => syncSession.engine?.getSnapshot()?.connection
+// The word on the connection of the journal's engine, held by `session`, an unreachable server included, and the
+// browser's where no engine is open.
+const engineConnection = (session) => () => session.engine?.getSnapshot()?.connection
   ?? (globalThis.navigator?.onLine === false ? 'offline' : 'online');
 
 // Search by meaning for one opening of search: its model comes up once, in one worker, however often the pages change,
 // and how that went is told once. Offline, a browser where it never came up needs a connection the first time; one where
 // it came up before and is kept no longer (the browser refused or dropped the weights) answers in words alone.
 export class MeaningModel {
-  constructor({ embedder = () => new NeuralEmbedder(), connection = engineConnection, firstUse = firstUseHere,
+  constructor({ embedder = () => new NeuralEmbedder(), connection, firstUse = firstUseHere,
     serviceWorker = globalThis.navigator?.serviceWorker ?? null, track = trackEvent, report = captureError } = {}) {
     Object.assign(this, { connection, firstUse, serviceWorker, track, report, embedder: null, disposed: false, refusalTold: false });
     // The service worker says when the browser would not keep the weights it just served (public/sw.js).
@@ -77,8 +77,9 @@ export class MeaningModel {
   }
 }
 
-export function useSearch(active, account = null, openMeaning = () => new MeaningModel()) {
-  const records = useSyncRecords(SCOPE);
+export function useSearch(active, account = null, openMeaning = (session) => new MeaningModel({ connection: engineConnection(session) })) {
+  const session = useSyncSession('journal');
+  const records = useSyncRecords('journal', SCOPE);
   const build = useRef(0);
   const activeIndexRef = useRef(null);
   const meaningRef = useRef(null);
@@ -94,14 +95,14 @@ export function useSearch(active, account = null, openMeaning = () => new Meanin
   // One opening of search, one meaning model: declared before the index so it is open when the first index is built.
   useEffect(() => {
     if (!active) return undefined;
-    const meaning = openMeaning();
+    const meaning = openMeaning(session);
     meaningRef.current = meaning;
     return () => {
       build.current++;
       meaning.dispose();
       if (meaningRef.current === meaning) meaningRef.current = null;
     };
-  }, [active]);
+  }, [active, session]);
 
   useEffect(() => {
     if (!active) return;
@@ -117,7 +118,7 @@ export function useSearch(active, account = null, openMeaning = () => new Meanin
     const meaning = meaningRef.current;
     (async () => {
       setIndexing(true);
-      const read = corpus({ account });
+      const read = corpus(session, { account });
       setSource(read.source);
 
       const lexical = new SearchIndex(new LexicalEmbedder());
@@ -140,7 +141,7 @@ export function useSearch(active, account = null, openMeaning = () => new Meanin
       setMode('neural');
       setVersion((v) => v + 1);
     })();
-  }, [active, account, records]);
+  }, [active, session, account, records]);
 
   const search = useCallback(async (text) => {
     const index = activeIndexRef.current;

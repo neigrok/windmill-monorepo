@@ -198,7 +198,7 @@ function staleLine(stale, movements) {
 // refuse for a load under a movement's floor draws, before anyone asks.
 export function WorkoutProposalCard({ id, movements }) {
   const api = useGymApi();
-  const { notices } = useSyncRecords('self/gym');
+  const { notices } = useSyncRecords('gym', 'self/gym');
   const card = useDomainRead((read) => workoutCard(read, id, notices), [id, notices]).data;
   const { busy, failure, decide, settled } = useDecision((verb) => (verb === 'apply' ? api.applyWorkoutProposal(id) : api.dismissWorkoutProposal(id)));
   if (!card) return null;

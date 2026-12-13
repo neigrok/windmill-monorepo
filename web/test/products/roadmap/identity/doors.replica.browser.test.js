@@ -23,7 +23,9 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
-import { syncSession } from '/src/platform/sync/session.js';
+import { SyncReplicasContext } from '/src/platform/sync/react.js';
+import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
+import { StoreName } from '/src/platform/sync/store.js';
 import { SkillTreeApp } from '/src/products/roadmap/SkillTreeApp.jsx';
 import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
 import '/src/styles/global.css';
@@ -31,10 +33,12 @@ const params = new URLSearchParams(location.search);
 const boot = crypto.randomUUID();
 const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }), fetch });
+const registry = new Registry(${registryJson});
+const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
 // The device's copy, opened ${LATE_MS} ms after the door, signed out, with the browser's own roadmaps on it.
 async function openCopy() {
   await new Promise((later) => setTimeout(later, ${LATE_MS}));
-  const engine = await syncSession.open({ registry: new Registry(${registryJson}), transport, appVersion: '1',
+  const engine = await replicas.seat.open({ transport, appVersion: '1',
     credentials: { clear: async () => {} }, telemetry: { event() {}, failure() {} } });
   for (const [tree, title] of [['${SAIL}', 'Learn to sail'], ['${ROW}', 'Learn to row']]) {
     await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
@@ -43,11 +47,11 @@ async function openCopy() {
     await new Promise((settle) => setTimeout(settle, 20));
   }
   window.copyOpened = true;
-  syncSession.publish({ signedIn: false });
+  replicas.seat.publish({ signedIn: false });
 }
 openCopy();
 const door = params.get('door') === 'bare' ? React.createElement(SkillTreeApp, { replica: true }) : React.createElement(YourRoadmaps);
-createRoot(document.getElementById('root')).render(door);
+createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, door));
 `;
 
 const plugin = { name: 'roadmap-doors-host', enforce: 'pre',

@@ -76,12 +76,13 @@ async function open(context, name, { newer = false } = {}) {
   await page.goto(`${origin}/sync-test`);
   await page.evaluate(async ({ name, newer, registryPath, referencePath }) => {
     const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
-    const { IndexedDBStore, STORE_VERSION } = await import('/src/platform/sync/store.js');
+    const { IndexedDBStore, STORE_VERSION, StoreName } = await import('/src/platform/sync/store.js');
     const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
     const probe = await (await fetch(`/@fs${registryPath}`)).json();
+    const storeName = new StoreName(name);
     window.requests = 0; window.failures = []; window.events = []; window.steps = [];
-    const store = newer ? await IndexedDBStore.open({ name, version: STORE_VERSION + 1, newReplicaId: () => 'rp_00000000000000000000000000000001' }) : undefined;
-    window.engine = await BrowserSyncEngine.open({ name, store, registry: new Registry(probe),
+    const store = newer ? await IndexedDBStore.open({ name: storeName, version: STORE_VERSION + 1, newReplicaId: () => 'rp_00000000000000000000000000000001' }) : undefined;
+    window.engine = await BrowserSyncEngine.open({ storeName, store, registry: new Registry(probe),
       transport: { request() { window.requests++; throw new Error('offline'); }, openLive() { throw new Error('offline'); } },
       telemetry: { failure: (name) => window.failures.push(name), event: (name, { outcome }) => window.steps.push(`${name}:${outcome}`) } });
     engine.onEvent((event) => events.push(event));
@@ -108,10 +109,10 @@ for (const abort of [false, true]) test(`Chromium: every real v1 row survives ${
     await page.goto(`${origin}/sync-test`);
     const { records, expected } = versionOneFixture();
     const result = await page.evaluate(async ({ records, abort }) => {
-      const { IndexedDBStore } = await import('/src/platform/sync/store.js');
-      const name = 'migration';
+      const { IndexedDBStore, StoreName } = await import('/src/platform/sync/store.js');
+      const name = new StoreName('migration');
       const database = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 1);
+        const request = indexedDB.open(name.database(), 1);
         request.onupgradeneeded = () => request.result.createObjectStore('records', { keyPath: 'key' });
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -149,7 +150,7 @@ for (const abort of [false, true]) test(`Chromium: every real v1 row survives ${
         try { interrupted.transaction('records'); } catch (error) { closed = error.name; }
         if (closed !== 'InvalidStateError') throw new Error('an aborted upgrade left its connection open');
         const original = await new Promise((resolve, reject) => {
-          const request = indexedDB.open(name, 1);
+          const request = indexedDB.open(name.database(), 1);
           request.onsuccess = () => resolve(request.result);
           request.onerror = () => reject(request.error);
         });
@@ -184,11 +185,11 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
     await page.goto(`${origin}/sync-test`);
     const { records, expected } = versionOneFixture();
     const result = await page.evaluate(async ({ records }) => {
-      const { IndexedDBStore, STORE_VERSION } = await import('/src/platform/sync/store.js');
+      const { IndexedDBStore, STORE_VERSION, StoreName } = await import('/src/platform/sync/store.js');
       const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
-      const name = 'blocked-migration';
+      const name = new StoreName('blocked-migration');
       const database = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 1);
+        const request = indexedDB.open(name.database(), 1);
         request.onupgradeneeded = () => request.result.createObjectStore('records', { keyPath: 'key' });
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
@@ -215,7 +216,7 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
       database.close();
       let request, abandoned, blocked;
       try {
-        await BrowserSyncEngine.open({ name, newReplicaId, telemetry: { failure: (operation) => failures.push(operation), event() {} },
+        await BrowserSyncEngine.open({ storeName: name, newReplicaId, telemetry: { failure: (operation) => failures.push(operation), event() {} },
           indexedDB: { open(name, version) {
             request = indexedDB.open(name, version);
             request.addEventListener('blocked', () => { releaseInspection = true; });
@@ -232,7 +233,7 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
       let closed;
       try { abandoned.transaction('records'); } catch (error) { closed = error.name; }
       const original = await new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, 1);
+        const request = indexedDB.open(name.database(), 1);
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => reject(request.error);
       });
@@ -248,7 +249,7 @@ test('Chromium: a blocked open abandons its upgrade, preserves v1 rows and relea
       const stores = await Promise.all([1, 2].map(() => IndexedDBStore.open({ name, newReplicaId })));
       const snapshots = await Promise.all(stores.map(async (store) => (await store.read()).device.toJSON()));
       await new Promise((resolve, reject) => {
-        const request = indexedDB.open(name, STORE_VERSION + 1);
+        const request = indexedDB.open(name.database(), STORE_VERSION + 1);
         request.onsuccess = () => { request.result.close(); resolve(); };
         request.onerror = () => reject(request.error);
         request.onblocked = () => reject(new Error('retry connections did not close on versionchange'));
@@ -270,7 +271,8 @@ test('Chromium: version 4 closes a version-three tab, drops the generation index
     await page.goto(`${origin}/sync-test`);
     const result = await page.evaluate(async ({ registryPath, referencePath }) => {
       const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
-      const { syncSession } = await import('/src/platform/sync/session.js');
+      const { SyncSession } = await import('/src/platform/sync/session.js');
+      const { StoreName } = await import('/src/platform/sync/store.js');
       const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
       const registry = new Registry(await (await fetch(`/@fs${registryPath}`)).json());
       const failures = [];
@@ -291,12 +293,13 @@ test('Chromium: version 4 closes a version-three tab, drops the generation index
         transaction.onabort = () => reject(transaction.error);
       });
 
-      const source = await BrowserSyncEngine.open({ ...options, name: 'source' });
+      const source = await BrowserSyncEngine.open({ ...options, storeName: new StoreName('source') });
       await source.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]);
       const stored = await contents(source.store.database);
       const device = JSON.stringify((await source.store.read()).device.toJSON());
       source.close();
-      const older = await opened('older-bundle', 3, (database) => {
+      const olderBundle = new StoreName('older-bundle');
+      const older = await opened(olderBundle.database(), 3, (database) => {
         database.createObjectStore('records', { keyPath: 'key' });
         const rows = database.createObjectStore('rows', { keyPath: 'key' });
         rows.createIndex('generation', 'generation');
@@ -312,16 +315,17 @@ test('Chromium: version 4 closes a version-three tab, drops the generation index
       let olderClosed = false;
       older.onversionchange = () => { olderClosed = true; older.close(); };
 
-      const engine = await BrowserSyncEngine.open({ ...options, name: 'older-bundle' });
+      const engine = await BrowserSyncEngine.open({ ...options, storeName: olderBundle });
       const upgraded = await contents(engine.store.database);
       const sameDevice = JSON.stringify((await engine.store.read()).device.toJSON()) === device;
       engine.close();
       const stale = { open: (name) => indexedDB.open(name, 3) };
-      const refused = await syncSession.open({ ...options, name: 'older-bundle', indexedDB: stale }).then(() => 'opened', (error) => error.operation);
-      const kept = await opened('older-bundle');
+      const session = new SyncSession({ registry, storeName: olderBundle, base: '', products: ['probe'] });
+      const refused = await session.open({ ...options, indexedDB: stale }).then(() => 'opened', (error) => error.operation);
+      const kept = await opened(olderBundle.database());
       try {
         return { olderClosed, upgraded: { version: upgraded.version, indexes: upgraded.indexes,
-          same: JSON.stringify([upgraded.records, upgraded.rows]) === JSON.stringify([stored.records, stored.rows]) }, sameDevice, refused, session: { error: syncSession.getSnapshot().error, ready: syncSession.getSnapshot().ready }, failures,
+          same: JSON.stringify([upgraded.records, upgraded.rows]) === JSON.stringify([stored.records, stored.rows]) }, sameDevice, refused, session: { error: session.getSnapshot().error, ready: session.getSnapshot().ready }, failures,
           kept: JSON.stringify(await contents(kept)) === JSON.stringify(upgraded) };
       } finally { kept.close(); }
     }, { registryPath, referencePath });
@@ -373,7 +377,7 @@ test('Chromium: two real tabs elect one leader, fan out durable observations, ha
     await pages[first].waitForFunction(() => observation.getSnapshot().drawn.length === 1);
     assert.equal(await pages[first].evaluate(() => engine.device.activeReplica.outbox[0].state), 'held');
     const held = await pages[first].evaluate(() => navigator.locks.query());
-    assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync@')).length, 1);
+    assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync/tabs@')).length, 1);
     await pages[first].close();
     await pages[second].waitForFunction(() => engine.leader);
     const replacement = await open(context, 'tabs');
@@ -461,7 +465,7 @@ test('Chromium: the engine reopens IndexedDB while the browser is offline withou
     const after = await page.evaluate(async () => {
       const Constructor = engine.constructor, registry = engine.registry, transport = engine.transport;
       engine.close();
-      window.engine = await Constructor.open({ name: 'offline-browser', registry, transport, telemetry: { event() {}, failure() {} } });
+      window.engine = await Constructor.open({ storeName: engine.store.name, registry, transport, telemetry: { event() {}, failure() {} } });
       window.observation = engine.observe('self/probe');
       await engine.start();
       return { rows: observation.getSnapshot().drawn, online: engine.online, requests };
@@ -503,7 +507,7 @@ test('Chromium: a real bfcache restore reopens the engine and keeps existing obs
     assert.equal(await page.evaluate(() => engine === originalEngine && observation === originalObservation), true);
     assert.deepEqual(await page.evaluate(() => observation.getSnapshot().drawn.map((row) => row.id)), ['card0001']);
     const held = await page.evaluate(() => navigator.locks.query());
-    assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync@')).length, 1);
+    assert.equal(held.held.filter((lock) => lock.name.startsWith('wm-sync/bfcache-restore@')).length, 1);
     await gesture(page, 'card0002');
     assert.deepEqual(await page.evaluate(() => observed.at(-1)), ['card0001', 'card0002']);
     assert.equal(await page.evaluate(() => engine.store.closed), false);
@@ -694,14 +698,14 @@ test('Chromium: a newer store version leads at once over older tabs, which reloa
     // The older tabs let go of their locks as their stores close, each in its own task: wait out that turn, not longer.
     const { store, replica, locks } = await newer.evaluate(async () => {
       const store = engine.store.version, replica = engine.activeReplica();
-      const expected = [`wm-sync@${store}:${replica}`, `wm-tab@${store}`].join();
+      const expected = [`wm-sync/superseded@${store}:${replica}`, `wm-tab/superseded@${store}`].join();
       const held = async () => (await navigator.locks.query()).held.map(({ name }) => name).filter((name) => name.startsWith('wm-')).sort();
       for (const deadline = performance.now() + 2000; (await held()).join() !== expected && performance.now() < deadline;) {
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
       return { store, replica, locks: await held() };
     });
-    assert.deepEqual(locks, [`wm-sync@${store}:${replica}`, `wm-tab@${store}`]);
+    assert.deepEqual(locks, [`wm-sync/superseded@${store}:${replica}`, `wm-tab/superseded@${store}`]);
     assert.deepEqual(await newer.evaluate(() => observation.getSnapshot().drawn.map(({ id }) => id)), ['card0001']);
     const stepped = await Promise.all(older.map((page) => page.evaluate(() => ({ closed: engine.closed,
       upgradeRequired: engine.getSnapshot().upgradeRequired, superseded: engine.getSnapshot().superseded,
@@ -746,7 +750,7 @@ test('Chromium: a persisted 426 blocks hello after a missed broadcast and reload
     const upgraded = await reloaded.evaluate(async () => {
       const Constructor = engine.constructor, registry = engine.registry, transport = engine.transport;
       engine.close();
-      window.engine = await Constructor.open({ name: 'persisted-upgrade', appVersion: '2', registry, transport,
+      window.engine = await Constructor.open({ storeName: engine.store.name, appVersion: '2', registry, transport,
         telemetry: { event() {}, failure() {} } });
       return engine.signIn('A');
     });
