@@ -70322,6 +70322,58 @@
             },
             {
               "t": "session",
+              "id": "other00001",
+              "life": [
+                "alive",
+                "1760000000002:0:srv"
+              ],
+              "born": "1760000000002:0:srv",
+              "f": {
+                "closedBy": [
+                  "finish",
+                  "1760000000002:0:srv"
+                ],
+                "finishedAt": [
+                  1759999941000,
+                  "1760000000002:0:srv"
+                ],
+                "historyRoutineId": [
+                  "routine0001",
+                  "1760000000002:0:srv"
+                ],
+                "plan": [
+                  {
+                    "routine": "Lower A",
+                    "entries": [
+                      {
+                        "exerciseId": "back-squat",
+                        "restSeconds": 180,
+                        "sets": [
+                          {
+                            "reps": 5,
+                            "weightKg": 80
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "1760000000002:0:srv"
+                ],
+                "routineId": [
+                  "routine0001",
+                  "1760000000002:0:srv"
+                ],
+                "startedAt": [
+                  1759999939000,
+                  "1760000000002:0:srv"
+                ]
+              },
+              "seq": 3,
+              "rc": 1760000000000,
+              "ru": 1760000000000
+            },
+            {
+              "t": "session",
               "id": "session0001",
               "life": [
                 "alive",
@@ -70451,58 +70503,6 @@
                 "setNumber": 2
               },
               "seq": 6,
-              "rc": 1760000000000,
-              "ru": 1760000000000
-            },
-            {
-              "t": "session",
-              "id": "other00001",
-              "life": [
-                "alive",
-                "1760000000002:0:srv"
-              ],
-              "born": "1760000000002:0:srv",
-              "f": {
-                "closedBy": [
-                  "finish",
-                  "1760000000002:0:srv"
-                ],
-                "finishedAt": [
-                  1759999941000,
-                  "1760000000002:0:srv"
-                ],
-                "historyRoutineId": [
-                  "routine0001",
-                  "1760000000002:0:srv"
-                ],
-                "plan": [
-                  {
-                    "routine": "Lower A",
-                    "entries": [
-                      {
-                        "exerciseId": "back-squat",
-                        "restSeconds": 180,
-                        "sets": [
-                          {
-                            "reps": 5,
-                            "weightKg": 80
-                          }
-                        ]
-                      }
-                    ]
-                  },
-                  "1760000000002:0:srv"
-                ],
-                "routineId": [
-                  "routine0001",
-                  "1760000000002:0:srv"
-                ],
-                "startedAt": [
-                  1759999939000,
-                  "1760000000002:0:srv"
-                ]
-              },
-              "seq": 3,
               "rc": 1760000000000,
               "ru": 1760000000000
             }

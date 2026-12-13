@@ -263,14 +263,13 @@ function sessions() {
     ],
     ...extra,
   });
-  const twoSets = gymState({
-    rows: { [GYM_A]: [EXERCISE, ROUTINE, FINISHED, SET, rec('set', 'set00000002', { stamp: s(T + 4), seq: 6, f: { sessionId: 'session0001', exerciseId: 'back-squat', weightKg: 60, reps: 8, note: 'easy', completedAt: T + 300_000 }, v: { setNumber: 2 } })], [GYM_B]: [] },
+  const secondSet = rec('set', 'set00000002', { stamp: s(T + 4), seq: 6, f: { sessionId: 'session0001', exerciseId: 'back-squat', weightKg: 60, reps: 8, note: 'easy', completedAt: T + 300_000 }, v: { setNumber: 2 } });
+  const twoSets = gymState({ rows: { [GYM_A]: [EXERCISE, ROUTINE, FINISHED, SET, secondSet], [GYM_B]: [] } });
+  const overlappingSession = rec('session', 'other00001', {
+    stamp: `${T + 2}:0:srv`, seq: 3,
+    f: { routineId: 'routine0001', historyRoutineId: 'routine0001', plan: { routine: 'Lower A', entries: SQUAT }, startedAt: T - 61_000, finishedAt: T - 59_000, closedBy: 'finish' },
   });
-  const overlapping = structuredClone(twoSets);
-  const overlap = structuredClone(FINISHED);
-  overlap.id = 'other00001'; overlap.f.startedAt[0] = T - 61_000; overlap.f.finishedAt[0] = T - 59_000;
-  overlapping.rows[GYM_A].push(overlap);
-  overlapping.scopes[GYM_A].digest = replaceRow(overlapping.scopes[GYM_A].digest, undefined, overlap);
+  const overlapping = gymState({ rows: { [GYM_A]: [EXERCISE, ROUTINE, FINISHED, SET, secondSet, overlappingSession], [GYM_B]: [] } });
   return [
     admitted('a start naming a routine freezes its plan and records historyRoutineId', { state: base(), intent: start('session0002', { routineId: 'routine0001' }) }),
     admitted('a start naming a routine that is gone starts with routineId and plan null', { state: base({ spent: { [GYM_A]: [{ t: 'routine', id: 'routine0009', born: s(T), lifeStamp: s(T + H), seq: 6 }] } }), intent: start('session0002', { routineId: 'routine0009' }) }),

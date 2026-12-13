@@ -89,7 +89,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
 | `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
-| `sync_probe` | the probe product's binding (test-only) | `sync_server`, `sync_core` |
+| `sync_probe` | the probe product's binding, and its storage over the memory store (test-only) | `sync_server`, `sync_memory`, `sync_core` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
@@ -104,8 +104,8 @@ packages/sync/
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
-    server/src/      engine.rs principal.rs refusal.rs
-                     ports/       store.rs clock.rs product.rs publisher.rs
+    server/src/      engine.rs refusal.rs errors.rs
+                     ports/       store.rs clock.rs product.rs publisher.rs principal.rs
                      admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs
                                   check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs working.rs
                      actions/     push.rs pull.rs hello.rs call.rs sweep.rs
@@ -114,8 +114,9 @@ packages/sync/
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      migrate.rs  (+ migrations/*.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
-    memory/src/      store.rs state.rs
-    probe/src/       binding.rs rules.rs commands.rs
+    memory/src/      store.rs tables.rs state.rs errors.rs
+    probe/src/       binding.rs tables.rs memory.rs rules.rs commands.rs elsewhere.rs projection.rs
+                     errors.rs
     conformance/     src/ (runner, families, budgets)  tests/ (one binary)
   check-dependencies.sh
 ```
@@ -197,13 +198,15 @@ create table sync.scopes (
   key         text collate "C" not null unique,
   kind        sync.scope_kind not null,            -- product | tree | overlay
   owner       text collate "C" not null,
-  governed_by bigint references sync.scopes (id),  -- an overlay's tree
+  tree        text collate "C",                    -- a tree's or an overlay's tree id, from its key
+  governor_scope bigint references sync.scopes (id), -- a tree's governing record: its scope,
+  governor_type  text collate "C",                 -- and its type; its id is the tree id
   state       sync.scope_state not null,           -- alive | dead
   seq         bigint not null,
   counters    jsonb  not null,                     -- alive rows per capped type
   digest      bytea  not null check (octet_length(digest) = 32),
   open        boolean not null,                    -- the scope opens to readers (D-4)
-  clock_ms    bigint not null,                     -- the greatest server stamp written here
+  clock_ms    bigint not null,                     -- the greatest ms of a server stamp stored here
   dead_at     bigint,
   created_at  bigint not null
 );
@@ -215,7 +218,7 @@ create table sync.rows (
   seq      bigint not null,
   state    sync.row_state not null,                -- present | dead | spent
   wire     bytea not null,                         -- exactly what a page carries for this row
-  body     bytea,                                  -- the full record, iff a dead row keeps fields
+  body     bytea,                                  -- the full record, iff dead and revivable
   hash     bytea check (octet_length(hash) = 32),  -- h(wire), iff the row counts in the digest
   rc       bigint not null,
   ru       bigint not null,
@@ -223,6 +226,7 @@ create table sync.rows (
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
+create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
 create table sync.text_revisions (...);  -- engine.md §6.11 bases with their archive metadata (§6.4),
                                          -- keyed (scope_id, type, id, field, rev)
@@ -232,7 +236,10 @@ create table sync.requests (...);        -- (account, request_id) and its parts
 ```
 
 - **`body`** is set only for a dead row of a revivable type, which keeps its fields while its page
-  form is thin. A row is loaded for a join as `coalesce(body, wire)`.
+  form is thin. A row is loaded for a join as `coalesce(body, wire)`. A dead row of a type that does
+  not revive keeps no field, so its thin `wire` is the whole record.
+- **Governors.** An overlay's tree is read from its key. A tree keeps the address of the record that
+  governs it, whose id is the tree's own id.
 - **`spent` rows** count as absent for `rc`: a keyed record that becomes alive again over its spent
   row takes `rc := serverNow`, as a new row does.
 
@@ -274,36 +281,71 @@ port method that does I/O returns `impl Future + Send`, never an `async fn` in a
 
 ```rust
 pub trait Store: Send + Sync + 'static {
-    type Write<'a>: WriteTransaction where Self: 'a;
-    type Read<'a>: ReadTransaction where Self: 'a;
+    type Write: WriteTransaction;
+    type Read: ReadTransaction;
 
-    fn write(&self) -> impl Future<Output = Result<Self::Write<'_>, StoreFault>> + Send;
-    fn read(&self) -> impl Future<Output = Result<Self::Read<'_>, StoreFault>> + Send;   // REPEATABLE READ
+    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
+    fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;   // REPEATABLE READ
 }
 ```
 
-- **Write transaction.** It exposes one repository per table: scopes, rows, revisions, replicas,
-  results, requests, accounts and meta. Each repository reads and locks only its own table, and every
-  call takes every key at once, as `= any($1)` or `unnest`.
-  - **Global ids.** `rows.holders(type, ids)` finds a global id in any scope through `rows_global`.
-  - **Batch.** A `Batch` collects every write of an admission, the product's projection writes
-    included (§6.4). `commit(batch)` issues one statement per table it touches, then commits.
-- **Read transaction.** It exposes the scope heads and the three reads engine.md §6.7 needs, each
-  streaming stored `wire` bytes in feed order until a byte budget:
-  - `boot_page(scope, as_of, after, budget)`: rows with `seq ≤ as_of` that are present or dead of a
-    derived type;
-  - `boot_total(scope, as_of)`: those rows counted;
-  - `live_page(scope, after, budget)`: every row, dead ones thin.
+- **Owned transactions.** A transaction borrows nothing of the store. A PostgreSQL write is an
+  `sqlx::Transaction<'static, Postgres>` begun on the pool, and a memory write holds an `Arc` of the
+  store's committed tables. So the engine bounds a binding by `S::Write` with no higher-ranked
+  lifetime, and an admission's future is `Send`, which the engine's runtime (§7.5) needs to spawn it.
+  `sync_probe` pins this with an admission's port calls over the memory store, run in a future that
+  must be `Send`.
 
-  For products there are the typed range reads `rows(scope, type)` and `rows_by_ids(scope, type, ids)`,
-  which return decoded `Record`s.
-- **Static dispatch.** The engine is generic over `S: Store`. `sync_postgres` and `sync_memory` are its
-  two implementations.
+- **Write transaction.** It exposes one repository per table: meta, scopes, rows, revisions,
+  replicas, results and requests. Each repository reads and locks only its own table, every call
+  takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
+  `find_by_type`, `find_by_fields`, `find_holders`, `lock`. Admission writes no account, so a write
+  transaction has no accounts repository: accounts are the platform's (§9.4), and a read transaction
+  reads them for a page's header.
+  - **Global ids.** `rows.find_holders(type, ids)` finds a global id in any scope through
+    `rows_global`. `rows.lock_ids(type, ids)` takes transaction advisory locks on global ids in
+    ascending order (engine.md §6.1 step 3.6), so a fresh id stays held while no row holds it yet.
+  - **Insert, then lock.** Two writes happen ahead of the commit, because a row must exist before it
+    can be locked. `scopes.lock(&ScopeLocks)` takes a lock pass in ascending key order, each scope in
+    the strongest `LockMode` asked of it, and inserts the head a `ScopeLock` carries when its scope is
+    absent (`insert … on conflict do nothing`, then `select … for <mode>`).
+    `replicas.bind(replica, account)` does the same for a replica and answers `Bound { replica,
+    inserted }`. Two pushes that bind one new replica both succeed, and neither resets its `last_n`.
+  - **Batch.** A `Batch` collects every other engine write of an admission. It holds one uniform
+    write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
+    a replica). A replica's results and their prune are one write, which prunes through its mark and
+    then puts. `commit(batch)` issues one statement per table it touches, then commits. Deleting
+    scopes and their rows (G3–G5) comes with retention (§9.3).
+- **Product storage.** A product's tables are not the store's. Each product defines its own async
+  storage trait, and each store's write transaction implements it in the product's crate: the
+  probe's `ProbeTables` (receipts, copies, branches) for `sync_memory`'s `MemoryWrite`. The library's
+  ports never name a product table (§6.4).
+- **Read transaction.** It exposes the scope heads, the accounts a page header names, the clock
+  floor (§6.2), and the three reads engine.md §6.7 needs, each streaming stored `wire` bytes in feed
+  order until a byte budget:
+  - `read_boot_page(scope, &BootPosition, budget)`: rows with `seq ≤ as_of` that are present, or
+    dead or spent of a derived type. A `BootPosition` refuses a mark past its `as_of`;
+  - `count_boot_rows(scope, as_of)`: those rows counted;
+  - `read_live_page(scope, &FeedMark, budget)`: every row, dead ones thin.
+
+  For products there are the typed range reads `find_rows(scope, type)` and
+  `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s.
+- **Faults.** `StoreFault` names §7.3's classes, each with the adapter's `AdapterReport`: transient
+  `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`; fault
+  `StatementTimeout`, `Adapter` (any other failure of the adapter's own) and a stored row the engine
+  cannot read back. The memory store's lost race is `Serialization`, and its poisoned mutex a fault.
+- **Static dispatch.** The engine is generic over `S: Store`, and over a binding whose parts implement
+  `Rules<S::Write>`, `Commands<S::Write>`, `Elsewhere<S::Write>` and `Projection<S::Write>`.
+  `sync_postgres` and `sync_memory` are its two implementations.
 
 ### §6.2 Clock, ids and publication
 
-- `Clock` gives wall time in milliseconds. The engine owns the one `Hlc` of its process (R-10) and seeds
-  it at startup from `max(clock_ms)` over `sync.scopes`, so a restart never stamps below what is stored.
+- `Clock` gives wall time in milliseconds. The engine owns the one `Hlc` of its process (R-10).
+  Every scope keeps `clock_ms`, the greatest ms of a server stamp it stores, which apply raises with
+  each stamp it writes there. `ScopeHead::with_server_stamp` takes a `ServerStamp`, which only a
+  stamp of the server's own actor builds, so no replica's stamp raises the floor. At startup the engine reads the `ClockFloor`, `max(clock_ms)` over
+  `sync.scopes`, and seeds its `Hlc` at `(max + 1, 0)`, so a restart never stamps at or below a
+  stored stamp, whatever the wall clock says.
 - `Entropy` gives random bytes for an epoch and for any id the server mints at random.
 - `Publisher` takes committed frames (§8.3). The in-process live hub implements it. It is the boundary
   engine.md §6.1 step 3.1 names `ChangeFeed`, and a later multi-process relay plugs in there.
@@ -312,54 +354,96 @@ pub trait Store: Send + Sync + 'static {
 
 Doors resolve the credentials engine.md §9.1 lists into a `Principal` through the service's
 `Credentials` port: an account with its session, or anonymous. The library applies §9.1's rules about
-which credentials a request sent and how many, then asks the port to resolve each token. It never
-learns how a token is stored. A `Principal` carries its session id, so the live hub can close what a
-revocation ends (§8.4).
+which credentials a request sent and how many, then asks the port to resolve each token, which
+answers a `Session` (its id, its account and when it expires) or none, and fails with its own
+`CredentialsFault`. It never learns how a token is stored. A `Principal` carries its session id, so
+the live hub can close what a revocation ends (§8.4).
 
 ### §6.4 The product binding
 
-A product plugs in through one `Binding`, composed of named traits rather than a trait hierarchy:
+A product plugs in through one `Binding`, composed of named traits rather than a trait hierarchy.
+Each is generic over `T`, the store's write transaction, which the product bounds by its own storage
+trait (§6.1):
 
 ```rust
-pub struct Binding<S: Store, P: Projection<S>> {
-    pub registry: Registry,
-    pub rules: Box<dyn Rules>,                      // engine.md §6.1 steps 8 and 10, Appendix A
-    pub commands: Vec<Box<dyn Command>>,            // one per product command
-    pub elsewhere: Box<dyn Elsewhere>,              // ids the product holds outside every scope (§4.2)
-    pub projection: P,                              // product tables in the admitting transaction
+pub struct Binding<R, C, E, P> {
+    registry: Arc<Registry>,
+    rules: R,                                       // engine.md §6.1 steps 8 and 10, Appendix A
+    commands: C,                                    // every product command, one dispatching trait
+    elsewhere: E,                                   // ids the product holds outside every scope (§4.2)
+    projection: P,                                  // product read models in the admitting transaction
 }
 
-pub trait Rules: Send + Sync {
-    fn declare<'a>(&'a self, intent: &'a IntentView<'_>, reader: &'a mut Locked<'_>)
-        -> BoxFuture<'a, Result<Declared, Refusal>>;
-    fn check<'a>(&'a self, joined: &'a mut Joined<'_>) -> BoxFuture<'a, Result<(), Refusal>>;
+pub trait Locked<T>: Send {
+    fn storage(&mut self) -> &mut T;                // the transaction, as the product's storage
+    fn declared(&self, scope: &ScopeKey) -> bool;
+    fn is_readable(&mut self, scope: &ScopeKey) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+    fn find_scopes(&mut self, keys: &[ScopeKey]) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+    fn find_rows(&mut self, scope: &ScopeKey, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+    fn find_stored(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
+    fn find_id_states(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
+    fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
-pub trait Command: Send + Sync {
-    fn id(&self) -> CommandId;
-    fn declare<'a>(&'a self, args: &'a Json, reader: &'a mut Locked<'_>) -> BoxFuture<'a, Result<Declared, Refusal>>;
-    fn replay<'a>(&'a self, args: &'a Json, reader: &'a mut Locked<'_>) -> BoxFuture<'a, Result<Option<Replay>, Refusal>>;
-    fn run<'a>(&'a self, args: &'a Json, scope: &'a mut CommandScope<'_>) -> BoxFuture<'a, Result<CommandOutcome, Refusal>>;
+pub trait Rules<T>: Send + Sync {
+    fn declare<L: Locked<T>>(&self, intent: &IntentView<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn check<L: Locked<T>>(&self, intent: &IntentView<'_>, joined: &[Change], locked: &mut L) -> impl Future<Output = Result<Effects, RuleError>> + Send;
 }
 
-pub trait Projection<S: Store>: Send + Sync {
+pub trait Commands<T>: Send + Sync {
+    fn declare<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
+    fn replays<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<bool, RuleError>> + Send;
+    fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
+}
+
+pub trait Elsewhere<T>: Send + Sync {
+    fn held<L: Locked<T>>(&self, type_id: TypeId, ids: &[RecordId], locked: &mut L) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send;
+}
+
+pub trait Projection<T>: Send + Sync {
     type Writes: Send;
     fn project(&self, committed: &Committed) -> Self::Writes;                            // pure
-    fn write(&self, tx: &mut S::Write<'_>, writes: Self::Writes) -> impl Future<Output = Result<(), StoreFault>> + Send;
-    fn scope_purged(&self, tx: &mut S::Write<'_>, scope: &ScopeKey) -> impl Future<Output = Result<(), StoreFault>> + Send;
-    fn account_erased(&self, tx: &mut S::Write<'_>, account: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send;
+    fn write(&self, writes: Self::Writes, storage: &mut T) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 ```
 
-- **Locked state only.** `Locked`, `Joined` and `CommandScope` give a product the rows and staged
-  changes of the scopes the admission has locked, decoded, and they are async because a rule or a
-  command reads rows on demand, as engine.md §6.4 lets it. A read is confined to scopes already locked:
+- **Product storage.** A rule, a command and the projection reach the product's tables through
+  `Locked::storage()` or the `storage` they are handed, which is the admitting transaction itself. So
+  a product's writes commit or roll back with the engine's, and the library names no product table.
+  `sync_memory` holds a product's tables as one opaque copy-on-write value of the product's own type,
+  seeded and dumped through its `ProductSection`.
+- **Locked state only.** `Locked` gives a product the heads, rows, stored records (a spent id as the
+  thin record it died in) and id states of the scopes the admission has locked, staged changes
+  included, decoded, whether a scope was declared, and whether the caller may read a tree, by the
+  engine's access rule, so no product repeats it. It is async because a rule or a command reads rows
+  on demand, as engine.md §6.4 lets it. A read is confined to scopes already locked, and to trees the
+  caller can read (INV-7(e)):
   - a product never adds a scope after the lock pass (§6.1 step 8, §6.3);
   - a read outside the locked set is a technical contract failure (§6.6), never a new lock;
-  - a fresh global id that a command's arguments or `check` reveal is locked on demand (§6.1 step 3.6).
-- **Projections.** `project` is pure and turns the committed changes into the product's writes. Its
-  `write` adds them to the `Batch`, one statement per product table, so the statement budget counts
-  them.
+  - a fresh global id that a command's arguments or `check` reveal is locked on demand, by
+    `find_id_states` or `lock_ids` (§6.1 step 3.6). `Elsewhere::held` reads under that lock, inside
+    the admitting transaction.
+- **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
+  (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
+  and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed `ServerDelta`s by
+  scope. A `CommandOutcome` carries its effects, its D-20 write map as a list of `WriteEntry`s, and
+  its detail.
+- **Server stamps.** Each stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`: `Minted`
+  where step 9 mints it (engine.md §10.3), which the JS reference writes as a null stamp, and
+  `Carried` where the product keeps a stored stamp, as `probe.copy` keeps its source rows' stamps and
+  roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
+  may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), its text,
+  `archiveNonempty` and archive metadata, checked as a text field of the type's own.
+- **Commands.** `Commands` is one dispatching trait. When the binding is built, a `CommandTable`
+  resolves the registry's command ids into the product's own `ProductCommand` enum, refusing a
+  registry command the product leaves unbound and a product command the registry does not declare
+  (`BindingError`), so a dispatch is an exhaustive match.
+- **Projections.** `project` is pure and turns `Committed`, the admission's origin, server time,
+  changes and created and killed scopes, into the product's writes. `write` puts them through the
+  product's storage in the admitting transaction, so the statement budget counts them. Its hooks for
+  a purged scope and an erased account come with §9.3 and §9.4.
+- **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
+  registry declares when it is made.
 - **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
   library prunes by it in the admitting transaction.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library
@@ -641,10 +725,14 @@ Each claimed file runs against both stores:
 
 The state's parts are split across the engine:
 - `clock` seeds the engine's `Hlc` and is read back from it;
-- `product` is the probe binding's own tables;
-- revisions carry their metadata.
+- `product` is the probe's own tables, through its storage trait and the memory store's
+  `ProductSection`; a product's own files keep their section as written, under the registry the
+  contract holds for the file's directory;
+- revisions carry their metadata;
+- every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
-So a PostgreSQL run seeds and compares exactly what a memory run does.
+So a PostgreSQL run seeds and compares exactly what a memory run does. Every server state the corpus
+writes round-trips through the memory store's codec, none pinned.
 
 ### §12.2 The JS reference as oracle
 
@@ -669,6 +757,11 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   against a tree's death, with zero deadlocks outside the step-15 cases engine.md allows;
 - a fault injected at every statement of an admission, after which nothing is written and nothing is
   published.
+
+The memory store serializes its writers globally instead: of two overlapping commits the first wins
+and the other fails transient, and a transaction that wrote nothing commits without moving the store
+on. So admission's lock order and blocking are tested on PostgreSQL only, and the memory store's own
+stress test pins that it loses no update and never shows a torn commit.
 
 ### §12.5 Budgets
 

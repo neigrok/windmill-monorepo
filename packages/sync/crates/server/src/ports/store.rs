@@ -1,0 +1,1199 @@
+use std::collections::BTreeMap;
+use std::future::Future;
+use std::sync::Arc;
+
+use sync_core::clock::EpochMs;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::digest::{Digest, PayloadDigest, RowHash};
+use sync_core::errors::IdError;
+use sync_core::id::{
+    AccountId, FieldId, ProductName, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
+    ScopePlace, TreeId, TypeId,
+};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object};
+use sync_core::limits::ByteCount;
+use sync_core::record::Record;
+use sync_core::row::Row;
+use sync_core::seq::{IntentNumber, Seq};
+use sync_core::stamp::ServerStamp;
+
+use crate::errors::{FaultCause, PositionError, StoreFault};
+use crate::ports::clock::ClockFloor;
+
+// The engine's storage: a write from an admission's locks to its commit, or a read, each owned.
+pub trait Store: Send + Sync + 'static {
+    type Write: WriteTransaction;
+    type Read: ReadTransaction;
+
+    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
+    fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;
+}
+
+// One repository per engine table, each taking every key at once; product storage is the product's.
+pub trait WriteTransaction: Send {
+    type Meta<'t>: MetaRepository
+    where
+        Self: 't;
+    type Scopes<'t>: ScopeRepository
+    where
+        Self: 't;
+    type Rows<'t>: RowRepository
+    where
+        Self: 't;
+    type Revisions<'t>: RevisionRepository
+    where
+        Self: 't;
+    type Replicas<'t>: ReplicaRepository
+    where
+        Self: 't;
+    type Results<'t>: ResultRepository
+    where
+        Self: 't;
+    type Requests<'t>: RequestRepository
+    where
+        Self: 't;
+
+    fn meta(&mut self) -> Self::Meta<'_>;
+    fn scopes(&mut self) -> Self::Scopes<'_>;
+    fn rows(&mut self) -> Self::Rows<'_>;
+    fn revisions(&mut self) -> Self::Revisions<'_>;
+    fn replicas(&mut self) -> Self::Replicas<'_>;
+    fn results(&mut self) -> Self::Results<'_>;
+    fn requests(&mut self) -> Self::Requests<'_>;
+
+    fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
+}
+
+pub trait MetaRepository: Send {
+    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
+}
+
+pub trait ScopeRepository: Send {
+    // The heads as stored, locking none: a governing id's tree, read for its id state.
+    fn find(
+        &mut self,
+        keys: &[ScopeKey],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // One pass in key order, each scope in its mode, inserting an absent scope's head to create.
+    fn lock(
+        &mut self,
+        locks: &ScopeLocks,
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // Every overlay a dying tree governs, locked for its death in ascending key order.
+    fn lock_governed(
+        &mut self,
+        trees: &[ScopeKey],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+}
+
+pub trait RowRepository: Send {
+    // The rows at these addresses, present, dead or spent, locked for the admission.
+    fn lock(
+        &mut self,
+        rows: &[RowAddress],
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+
+    // A global id's advisory lock, taken in ascending id order, before any scope holds the id.
+    fn lock_ids(
+        &mut self,
+        type_id: TypeId,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // Where a global id is held, in any scope, spent ids included.
+    fn find_holders(
+        &mut self,
+        type_id: TypeId,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<Vec<RowAddress>, StoreFault>> + Send;
+
+    // Every row of one type in a locked scope, in id order: a serial's peers and a rule's reads.
+    fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+}
+
+pub trait RevisionRepository: Send {
+    // Every kept revision of these text fields: the bases a merge reads, and what a prune keeps.
+    fn find_by_fields(
+        &mut self,
+        fields: &[TextField],
+    ) -> impl Future<Output = Result<Vec<Revision>, StoreFault>> + Send;
+}
+
+pub trait ReplicaRepository: Send {
+    // The replica bound to its account, inserted when new, then locked, in one statement.
+    fn bind(
+        &mut self,
+        replica: &ReplicaId,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Bound, StoreFault>> + Send;
+
+    // A bound replica, locked: the row a fault's own transaction re-checks.
+    fn lock(
+        &mut self,
+        replica: &ReplicaId,
+    ) -> impl Future<Output = Result<Option<Replica>, StoreFault>> + Send;
+}
+
+pub trait ResultRepository: Send {
+    fn find(
+        &mut self,
+        keys: &[ResultKey],
+    ) -> impl Future<Output = Result<Vec<StoredResult>, StoreFault>> + Send;
+}
+
+pub trait RequestRepository: Send {
+    // The request row, under the request's own lock.
+    fn lock(
+        &mut self,
+        key: &RequestKey,
+    ) -> impl Future<Output = Result<Option<Request>, StoreFault>> + Send;
+}
+
+// One snapshot: the heads, the pages and totals a pull reads, and the typed reads products make.
+pub trait ReadTransaction: Send {
+    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send;
+
+    fn find_accounts(
+        &mut self,
+        ids: &[AccountId],
+    ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send;
+
+    fn find_scopes(
+        &mut self,
+        keys: &[ScopeKey],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+
+    // The greatest server stamp's ms any scope stores, which the engine's clock starts above.
+    fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send;
+
+    // Rows with `seq <= as_of` that are present, or dead or spent of a derived type, past the mark.
+    fn read_boot_page(
+        &mut self,
+        scope: &ScopeKey,
+        position: &BootPosition,
+        budget: ByteCount,
+    ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send;
+
+    // The rows a boot at `as_of` keeps, counted.
+    fn count_boot_rows(
+        &mut self,
+        scope: &ScopeKey,
+        as_of: Seq,
+    ) -> impl Future<Output = Result<u64, StoreFault>> + Send;
+
+    // Every row after the mark, dead ones thin.
+    fn read_live_page(
+        &mut self,
+        scope: &ScopeKey,
+        after: &FeedMark,
+        budget: ByteCount,
+    ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send;
+
+    // The type's present and dead rows of the scope, decoded, in id order.
+    fn find_rows(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+
+    fn find_rows_by_ids(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+}
+
+// The store's epoch: every cursor names it, and a reset follows its change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Epoch(Box<str>);
+
+impl Epoch {
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// An owner's display name, which a tree page's header shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Account {
+    id: AccountId,
+    name: Box<str>,
+}
+
+impl Account {
+    pub fn new(id: AccountId, name: &str) -> Self {
+        Self {
+            id,
+            name: name.into(),
+        }
+    }
+
+    pub fn id(&self) -> &AccountId {
+        &self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ScopeState {
+    Alive,
+    Dead { at: EpochMs },
+}
+
+impl ScopeState {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Alive => "alive",
+            Self::Dead { .. } => "dead",
+        }
+    }
+}
+
+// A scope's row, built per kind: an account's scopes are the account's, a tree its governor's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeHead {
+    key: ScopeKey,
+    owner: AccountId,
+    governor: Option<RowAddress>,
+    state: ScopeState,
+    seq: Seq,
+    counters: BTreeMap<TypeId, u64>,
+    digest: Digest,
+    open: bool,
+    clock_ms: u64,
+}
+
+impl ScopeHead {
+    pub fn product(account: AccountId, product: ProductName) -> Self {
+        let key = ScopeKey::named(&ScopePlace::Product {
+            account: account.clone(),
+            product,
+        });
+        Self::created(key, account, None)
+    }
+
+    // A tree, governed by the record of the governor type that bears the tree's id.
+    pub fn tree(
+        tree: TreeId,
+        owner: AccountId,
+        governing_scope: ScopeKey,
+        governor: TypeId,
+    ) -> Result<Self, IdError> {
+        let id = RecordId::new(&Json::String(tree.as_str().into()))?;
+        let governor = RowAddress::new(governing_scope, RecordKey::new(governor, id));
+
+        let key = ScopeKey::named(&ScopePlace::Tree(tree));
+        Ok(Self::created(key, owner, Some(governor)))
+    }
+
+    pub fn overlay(account: AccountId, tree: TreeId) -> Self {
+        let key = ScopeKey::named(&ScopePlace::Overlay {
+            account: account.clone(),
+            tree,
+        });
+        Self::created(key, account, None)
+    }
+
+    // Alive at seq 0 with digest 0, as every scope is created.
+    fn created(key: ScopeKey, owner: AccountId, governor: Option<RowAddress>) -> Self {
+        Self {
+            key,
+            owner,
+            governor,
+            state: ScopeState::Alive,
+            seq: Seq::ZERO,
+            counters: BTreeMap::new(),
+            digest: Digest::ZERO,
+            open: false,
+            clock_ms: 0,
+        }
+    }
+
+    pub fn with_seq(self, seq: Seq) -> Self {
+        Self { seq, ..self }
+    }
+
+    pub fn with_counter(mut self, type_id: TypeId, count: u64) -> Self {
+        self.counters.insert(type_id, count);
+        self
+    }
+
+    pub fn with_digest(self, digest: Digest) -> Self {
+        Self { digest, ..self }
+    }
+
+    pub fn with_open(self, open: bool) -> Self {
+        Self { open, ..self }
+    }
+
+    // A server stamp written here: the scope keeps the greatest ms, which the clock floor reads.
+    pub fn with_server_stamp(self, stamp: &ServerStamp) -> Self {
+        Self {
+            clock_ms: self.clock_ms.max(stamp.stamp().ms()),
+            ..self
+        }
+    }
+
+    pub fn killed(self, at: EpochMs) -> Self {
+        Self {
+            state: ScopeState::Dead { at },
+            ..self
+        }
+    }
+
+    pub fn key(&self) -> &ScopeKey {
+        &self.key
+    }
+
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
+    }
+
+    // The record that governs a tree; an overlay is governed by the tree its key names.
+    pub fn governor(&self) -> Option<&RowAddress> {
+        self.governor.as_ref()
+    }
+
+    pub fn state(&self) -> ScopeState {
+        self.state
+    }
+
+    pub fn seq(&self) -> Seq {
+        self.seq
+    }
+
+    // A capped type's alive records; a type the scope never held reads 0.
+    pub fn counter(&self, type_id: TypeId) -> u64 {
+        self.counters.get(&type_id).copied().unwrap_or(0)
+    }
+
+    pub fn counters(&self) -> &BTreeMap<TypeId, u64> {
+        &self.counters
+    }
+
+    pub fn digest(&self) -> Digest {
+        self.digest
+    }
+
+    pub fn open(&self) -> bool {
+        self.open
+    }
+
+    pub fn clock_ms(&self) -> u64 {
+        self.clock_ms
+    }
+}
+
+// How a lock pass holds a scope row, weakest first: guarded, read, written, dying.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LockMode {
+    KeyShare,
+    Share,
+    NoKeyUpdate,
+    Update,
+}
+
+// One scope of a lock pass: its mode, and the head to insert first when the scope is absent.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScopeLock {
+    mode: LockMode,
+    created: Option<ScopeHead>,
+}
+
+impl ScopeLock {
+    pub fn mode(&self) -> LockMode {
+        self.mode
+    }
+
+    pub fn created(&self) -> Option<&ScopeHead> {
+        self.created.as_ref()
+    }
+}
+
+// A lock pass: each scope once, in ascending key order, in the strongest mode asked of it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScopeLocks {
+    locks: BTreeMap<ScopeKey, ScopeLock>,
+}
+
+impl ScopeLocks {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn lock(&mut self, key: ScopeKey, mode: LockMode) {
+        let lock = self.locks.entry(key).or_insert(ScopeLock {
+            mode,
+            created: None,
+        });
+        lock.mode = lock.mode.max(mode);
+    }
+
+    // Inserts the head when its scope is absent, then locks the scope.
+    pub fn create(&mut self, head: ScopeHead, mode: LockMode) {
+        let lock = self.locks.entry(head.key().clone()).or_insert(ScopeLock {
+            mode,
+            created: None,
+        });
+        lock.mode = lock.mode.max(mode);
+        lock.created = Some(head);
+    }
+
+    pub fn locks(&self) -> &BTreeMap<ScopeKey, ScopeLock> {
+        &self.locks
+    }
+}
+
+// Where a row lives: its scope, its type and its id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RowAddress {
+    scope: ScopeKey,
+    key: RecordKey,
+}
+
+impl RowAddress {
+    pub fn new(scope: ScopeKey, key: RecordKey) -> Self {
+        Self { scope, key }
+    }
+
+    pub fn scope(&self) -> &ScopeKey {
+        &self.scope
+    }
+
+    pub fn key(&self) -> &RecordKey {
+        &self.key
+    }
+}
+
+// Beside its wire: a present row's hash, a dead revivable row's body, or nothing for a spent id.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RowState {
+    Present {
+        hash: RowHash,
+        rc: EpochMs,
+        ru: EpochMs,
+    },
+    Dead {
+        body: Option<Canonical>,
+        rc: EpochMs,
+        ru: EpochMs,
+    },
+    Spent,
+}
+
+// A row as the store keeps it: exactly the bytes a page carries, in its place in the scope's feed.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredRow {
+    address: RowAddress,
+    type_decl: Arc<TypeDecl>,
+    seq: Seq,
+    wire: Canonical,
+    state: RowState,
+}
+
+impl StoredRow {
+    // An alive row stores its page form and its hash, a dead one its thin form and its body if any.
+    pub fn new(scope: ScopeKey, row: &Row) -> Self {
+        let type_decl = Arc::clone(row.type_decl());
+        let address = RowAddress::new(scope, RecordKey::new(type_decl.id(), row.id().clone()));
+        let page_form = row.page_form();
+
+        let state = match page_form.hash() {
+            Some(hash) => RowState::Present {
+                hash,
+                rc: row.rc(),
+                ru: row.ru(),
+            },
+            None => RowState::Dead {
+                body: row.body(),
+                rc: row.rc(),
+                ru: row.ru(),
+            },
+        };
+
+        Self {
+            address,
+            type_decl,
+            seq: row.seq(),
+            wire: page_form.canonical().clone(),
+            state,
+        }
+    }
+
+    // An id that died where its type keeps no dead rows: the thin form it died in.
+    pub fn spent(
+        scope: ScopeKey,
+        type_decl: Arc<TypeDecl>,
+        id: RecordId,
+        seq: Seq,
+        thin: Canonical,
+    ) -> Self {
+        Self {
+            address: RowAddress::new(scope, RecordKey::new(type_decl.id(), id)),
+            type_decl,
+            seq,
+            wire: thin,
+            state: RowState::Spent,
+        }
+    }
+
+    pub fn address(&self) -> &RowAddress {
+        &self.address
+    }
+
+    pub fn type_decl(&self) -> &Arc<TypeDecl> {
+        &self.type_decl
+    }
+
+    pub fn seq(&self) -> Seq {
+        self.seq
+    }
+
+    pub fn wire(&self) -> &Canonical {
+        &self.wire
+    }
+
+    pub fn state(&self) -> &RowState {
+        &self.state
+    }
+
+    // h(row) for the digest: an alive row's stored hash, none for a dead or spent one.
+    pub fn hash(&self) -> Option<RowHash> {
+        match &self.state {
+            RowState::Present { hash, .. } => Some(*hash),
+            RowState::Dead { .. } | RowState::Spent => None,
+        }
+    }
+
+    // The form the record decodes from: a dead row's body when it keeps one, else its wire.
+    pub fn record_form(&self) -> &Canonical {
+        match &self.state {
+            RowState::Dead {
+                body: Some(body), ..
+            } => body,
+            RowState::Present { .. } | RowState::Dead { body: None, .. } | RowState::Spent => {
+                &self.wire
+            }
+        }
+    }
+
+    // The record as stored: a row in its place, or the thin record a spent id died in.
+    pub fn stored(&self) -> Result<Stored, StoreFault> {
+        let json = Json::parse(self.record_form().as_str().as_bytes()).map_err(|error| {
+            StoreFault::Fault(FaultCause::RowNotJson {
+                row: Box::new(self.address.clone()),
+                type_name: self.type_decl.name().into(),
+                error,
+            })
+        })?;
+        let record = Record::decode(&self.type_decl, &json).map_err(|error| {
+            StoreFault::Fault(FaultCause::RowUndecodable {
+                row: Box::new(self.address.clone()),
+                type_name: self.type_decl.name().into(),
+                error,
+            })
+        })?;
+
+        let id = self.address.key().id().clone();
+        match &self.state {
+            RowState::Present { rc, ru, .. } | RowState::Dead { rc, ru, .. } => {
+                Ok(Stored::Row(Row::new(id, record, self.seq, *rc, *ru)))
+            }
+            RowState::Spent => Ok(Stored::Spent(Spent::new(id, record, self.seq))),
+        }
+    }
+
+    // The record in its place; a spent id is no row.
+    pub fn row(&self) -> Result<Option<Row>, StoreFault> {
+        match self.stored()? {
+            Stored::Row(row) => Ok(Some(row)),
+            Stored::Spent(_) => Ok(None),
+        }
+    }
+}
+
+// A record as a scope stores it: a row, or a spent id.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Stored {
+    Row(Row),
+    Spent(Spent),
+}
+
+// An id spent where its type keeps no dead rows: the thin record it died in, and that death's seq.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spent {
+    id: RecordId,
+    record: Record,
+    seq: Seq,
+}
+
+impl Spent {
+    pub fn new(id: RecordId, record: Record, seq: Seq) -> Self {
+        Self { id, record, seq }
+    }
+
+    pub fn id(&self) -> &RecordId {
+        &self.id
+    }
+
+    pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    pub fn seq(&self) -> Seq {
+        self.seq
+    }
+}
+
+// A text field of one row, whose superseded heads the revision table keeps.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TextField {
+    row: RowAddress,
+    field: FieldId,
+}
+
+impl TextField {
+    pub fn new(row: RowAddress, field: FieldId) -> Self {
+        Self { row, field }
+    }
+
+    pub fn row(&self) -> &RowAddress {
+        &self.row
+    }
+
+    pub fn field(&self) -> FieldId {
+        self.field
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RevisionKey {
+    field: TextField,
+    rev: Seq,
+}
+
+impl RevisionKey {
+    pub fn new(field: TextField, rev: Seq) -> Self {
+        Self { field, rev }
+    }
+
+    pub fn field(&self) -> &TextField {
+        &self.field
+    }
+
+    pub fn rev(&self) -> Seq {
+        self.rev
+    }
+}
+
+// A superseded text head under its rev, with the metadata its binding archived it with.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Revision {
+    key: RevisionKey,
+    text: Box<str>,
+    archive: Object,
+}
+
+impl Revision {
+    pub fn new(key: RevisionKey, text: &str, archive: Object) -> Self {
+        Self {
+            key,
+            text: text.into(),
+            archive,
+        }
+    }
+
+    pub fn key(&self) -> &RevisionKey {
+        &self.key
+    }
+
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn archive(&self) -> &Object {
+        &self.archive
+    }
+}
+
+// A replica bound to its account, and the last intent the store admitted from it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replica {
+    id: ReplicaId,
+    account: AccountId,
+    last_n: IntentNumber,
+}
+
+impl Replica {
+    pub fn new(id: ReplicaId, account: AccountId) -> Self {
+        Self {
+            id,
+            account,
+            last_n: IntentNumber::ZERO,
+        }
+    }
+
+    pub fn with_last_n(self, last_n: IntentNumber) -> Self {
+        Self { last_n, ..self }
+    }
+
+    pub fn id(&self) -> &ReplicaId {
+        &self.id
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub fn last_n(&self) -> IntentNumber {
+        self.last_n
+    }
+}
+
+// A replica as a push's bind found it: inserted by this bind, or already bound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bound {
+    replica: Replica,
+    inserted: bool,
+}
+
+impl Bound {
+    pub fn new(replica: Replica, inserted: bool) -> Self {
+        Self { replica, inserted }
+    }
+
+    pub fn replica(&self) -> &Replica {
+        &self.replica
+    }
+
+    pub fn inserted(&self) -> bool {
+        self.inserted
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ResultKey {
+    replica: ReplicaId,
+    n: IntentNumber,
+}
+
+impl ResultKey {
+    pub fn new(replica: ReplicaId, n: IntentNumber) -> Self {
+        Self { replica, n }
+    }
+
+    pub fn replica(&self) -> &ReplicaId {
+        &self.replica
+    }
+
+    pub fn n(&self) -> IntentNumber {
+        self.n
+    }
+}
+
+// A replica intent's answer against its digest: none while it faults, the faults counted.
+#[derive(Clone, Debug, PartialEq)]
+pub struct StoredResult {
+    key: ResultKey,
+    digest: PayloadDigest,
+    result: Option<Json>,
+    faults: u64,
+}
+
+impl StoredResult {
+    pub fn new(key: ResultKey, digest: PayloadDigest, result: Option<Json>, faults: u64) -> Self {
+        Self {
+            key,
+            digest,
+            result,
+            faults,
+        }
+    }
+
+    pub fn key(&self) -> &ResultKey {
+        &self.key
+    }
+
+    pub fn digest(&self) -> PayloadDigest {
+        self.digest
+    }
+
+    pub fn result(&self) -> Option<&Json> {
+        self.result.as_ref()
+    }
+
+    pub fn faults(&self) -> u64 {
+        self.faults
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct RequestKey {
+    account: AccountId,
+    id: RequestId,
+}
+
+impl RequestKey {
+    pub fn new(account: AccountId, id: RequestId) -> Self {
+        Self { account, id }
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub fn id(&self) -> &RequestId {
+        &self.id
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum RequestState {
+    Running,
+    Done(Json),
+}
+
+// The result of a call's k-th admit, stored as its part `requestId#k`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RequestPart {
+    k: u64,
+    result: Json,
+}
+
+impl RequestPart {
+    pub fn new(k: u64, result: Json) -> Self {
+        Self { k, result }
+    }
+
+    pub fn k(&self) -> u64 {
+        self.k
+    }
+
+    pub fn result(&self) -> &Json {
+        &self.result
+    }
+}
+
+// A server call deduplicated by its account and requestId: its digest, its lease and its parts.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Request {
+    key: RequestKey,
+    digest: PayloadDigest,
+    state: RequestState,
+    started_at: EpochMs,
+    parts: Vec<RequestPart>,
+}
+
+impl Request {
+    pub fn new(key: RequestKey, digest: PayloadDigest, started_at: EpochMs) -> Self {
+        Self {
+            key,
+            digest,
+            state: RequestState::Running,
+            started_at,
+            parts: Vec::new(),
+        }
+    }
+
+    pub fn with_part(mut self, part: RequestPart) -> Self {
+        self.parts.push(part);
+        self
+    }
+
+    pub fn with_started_at(self, started_at: EpochMs) -> Self {
+        Self { started_at, ..self }
+    }
+
+    pub fn done(self, result: Json) -> Self {
+        Self {
+            state: RequestState::Done(result),
+            ..self
+        }
+    }
+
+    pub fn key(&self) -> &RequestKey {
+        &self.key
+    }
+
+    pub fn digest(&self) -> PayloadDigest {
+        self.digest
+    }
+
+    pub fn state(&self) -> &RequestState {
+        &self.state
+    }
+
+    pub fn started_at(&self) -> EpochMs {
+        self.started_at
+    }
+
+    pub fn parts(&self) -> &[RequestPart] {
+        &self.parts
+    }
+}
+
+// A point in a scope's feed (seq, type, id bytes): a row's place, or the end of a seq.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FeedMark {
+    seq: Seq,
+    key: Option<RecordKey>,
+}
+
+impl FeedMark {
+    pub fn new(seq: Seq, key: Option<RecordKey>) -> Self {
+        Self { seq, key }
+    }
+
+    pub fn seq(&self) -> Seq {
+        self.seq
+    }
+
+    pub fn key(&self) -> Option<&RecordKey> {
+        self.key.as_ref()
+    }
+}
+
+// Where a boot read stands: the seq it reads as of, and the mark it resumes after, never past it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BootPosition {
+    as_of: Seq,
+    after: Option<FeedMark>,
+}
+
+impl BootPosition {
+    pub fn new(as_of: Seq, after: Option<FeedMark>) -> Result<Self, PositionError> {
+        if let Some(mark) = &after
+            && mark.seq() > as_of
+        {
+            return Err(PositionError::new(as_of, mark.seq()));
+        }
+
+        Ok(Self { as_of, after })
+    }
+
+    pub fn as_of(&self) -> Seq {
+        self.as_of
+    }
+
+    pub fn after(&self) -> Option<&FeedMark> {
+        self.after.as_ref()
+    }
+}
+
+// Stored wire bytes in feed order, taking rows while they fit the budget, and always the first.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedPage {
+    budget: ByteCount,
+    wire: String,
+    bytes: usize,
+    last: Option<FeedMark>,
+    next: Option<Seq>,
+}
+
+impl FeedPage {
+    pub fn new(budget: ByteCount) -> Self {
+        Self {
+            budget,
+            wire: String::new(),
+            bytes: 0,
+            last: None,
+            next: None,
+        }
+    }
+
+    // Takes the row and answers true, or past the budget marks where the scan resumes: false.
+    pub fn offer(&mut self, row: &StoredRow) -> bool {
+        let row_bytes = row.wire().as_str().len();
+        if self.last.is_some() && self.bytes + row_bytes > self.budget.get() {
+            self.next = Some(row.seq());
+            return false;
+        }
+
+        if self.last.is_some() {
+            self.wire.push(',');
+        }
+        self.wire.push_str(row.wire().as_str());
+        self.bytes += row_bytes;
+        self.last = Some(FeedMark::new(row.seq(), Some(row.address().key().clone())));
+        true
+    }
+
+    pub fn wire(&self) -> &str {
+        &self.wire
+    }
+
+    // The last row's place, none on an empty page.
+    pub fn last(&self) -> Option<&FeedMark> {
+        self.last.as_ref()
+    }
+
+    // The seq of the first row past the page, none when the scan ended within it.
+    pub fn next(&self) -> Option<Seq> {
+        self.next
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TableWrite<T> {
+    Put(T),
+    Delete,
+}
+
+// A replica's results written at once: it prunes through its mark first, then puts its results.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ResultWrite {
+    pruned_through: Option<IntentNumber>,
+    results: BTreeMap<IntentNumber, StoredResult>,
+}
+
+impl ResultWrite {
+    pub fn put(&mut self, result: StoredResult) {
+        self.results.insert(result.key().n(), result);
+    }
+
+    pub fn prune(&mut self, through: IntentNumber) {
+        self.pruned_through = self.pruned_through.max(Some(through));
+    }
+
+    pub fn pruned_through(&self) -> Option<IntentNumber> {
+        self.pruned_through
+    }
+
+    pub fn results(&self) -> &BTreeMap<IntentNumber, StoredResult> {
+        &self.results
+    }
+}
+
+// A transaction's engine writes, one per key of each table, so a commit issues one per table.
+#[derive(Debug, Default, PartialEq)]
+pub struct Batch {
+    scopes: BTreeMap<ScopeKey, ScopeHead>,
+    rows: BTreeMap<RowAddress, StoredRow>,
+    revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
+    replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
+    results: BTreeMap<ReplicaId, ResultWrite>,
+    requests: BTreeMap<RequestKey, Request>,
+}
+
+impl Batch {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn put_scope(&mut self, head: ScopeHead) {
+        self.scopes.insert(head.key().clone(), head);
+    }
+
+    pub fn put_row(&mut self, row: StoredRow) {
+        self.rows.insert(row.address().clone(), row);
+    }
+
+    pub fn keep_revision(&mut self, revision: Revision) {
+        self.revisions.insert(revision.key().clone(), TableWrite::Put(revision));
+    }
+
+    pub fn drop_revision(&mut self, key: RevisionKey) {
+        self.revisions.insert(key, TableWrite::Delete);
+    }
+
+    pub fn put_replica(&mut self, replica: Replica) {
+        self.replicas.insert(*replica.id(), TableWrite::Put(replica));
+    }
+
+    pub fn drop_replica(&mut self, replica: ReplicaId) {
+        self.replicas.insert(replica, TableWrite::Delete);
+    }
+
+    pub fn put_result(&mut self, result: StoredResult) {
+        self.results.entry(*result.key().replica()).or_default().put(result);
+    }
+
+    pub fn prune_results(&mut self, replica: ReplicaId, through: IntentNumber) {
+        self.results.entry(replica).or_default().prune(through);
+    }
+
+    pub fn put_request(&mut self, request: Request) {
+        self.requests.insert(request.key().clone(), request);
+    }
+
+    pub fn is_empty(&self) -> bool {
+        let engine_rows = self.scopes.is_empty() && self.rows.is_empty();
+        let kept = self.revisions.is_empty() && self.replicas.is_empty();
+        let answered = self.results.is_empty() && self.requests.is_empty();
+        engine_rows && kept && answered
+    }
+
+    pub fn scopes(&self) -> &BTreeMap<ScopeKey, ScopeHead> {
+        &self.scopes
+    }
+
+    pub fn rows(&self) -> &BTreeMap<RowAddress, StoredRow> {
+        &self.rows
+    }
+
+    pub fn revisions(&self) -> &BTreeMap<RevisionKey, TableWrite<Revision>> {
+        &self.revisions
+    }
+
+    pub fn replicas(&self) -> &BTreeMap<ReplicaId, TableWrite<Replica>> {
+        &self.replicas
+    }
+
+    pub fn results(&self) -> &BTreeMap<ReplicaId, ResultWrite> {
+        &self.results
+    }
+
+    pub fn requests(&self) -> &BTreeMap<RequestKey, Request> {
+        &self.requests
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_lock_pass_holds_each_scope_once_in_the_strongest_mode_asked_with_the_head_to_create() {
+        let john = AccountId::new("John Doe").unwrap();
+        let tree = TreeId::new("b_00000001").unwrap();
+        let overlay = ScopeHead::overlay(john, tree.clone());
+        let tree = ScopeKey::named(&ScopePlace::Tree(tree));
+
+        let mut locks = ScopeLocks::new();
+        locks.lock(tree.clone(), LockMode::Update);
+        locks.lock(tree, LockMode::KeyShare);
+        locks.create(overlay.clone(), LockMode::KeyShare);
+        locks.lock(overlay.key().clone(), LockMode::NoKeyUpdate);
+
+        let held: Vec<String> = locks
+            .locks()
+            .iter()
+            .map(|(key, lock)| {
+                let creates = lock.created().map(|head| head.key().as_str());
+                format!("{key} {:?} creates {creates:?}", lock.mode())
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [
+                r#"acct:John Doe/overlay/b_00000001 NoKeyUpdate creates Some("acct:John Doe/overlay/b_00000001")"#,
+                "tree:b_00000001 Update creates None",
+            ]
+        );
+    }
+}

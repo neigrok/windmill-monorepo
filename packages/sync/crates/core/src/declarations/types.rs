@@ -6,7 +6,7 @@ use crate::declarations::identity::{IdSpace, Identity, IdentityKind};
 use crate::declarations::leaves::Leaf;
 use crate::declarations::names::{FieldNames, Name, Names};
 use crate::declarations::reader::Members;
-use crate::errors::{IdError, RegistryError, Violation};
+use crate::errors::{IdError, RecordError, RecordFault, RegistryError, Violation};
 use crate::id::{FieldId, ProductId, SeededId, TypeId};
 use crate::json::Json;
 
@@ -383,6 +383,19 @@ impl TypeDecl {
     pub fn declares(&self, field: &FieldDecl) -> bool {
         let own = self.field_by_id(field.id());
         own.is_some_and(|own| ptr::eq(own, field))
+    }
+
+    // A field this declaration owns passes; any other is refused, named with this type.
+    pub fn check_own(&self, field: &FieldDecl) -> Result<(), RecordError> {
+        if self.declares(field) {
+            return Ok(());
+        }
+
+        let fault = RecordFault::ForeignField {
+            type_name: self.name.clone(),
+            field: field.name().into(),
+        };
+        Err(RecordError::new("", fault))
     }
 
     pub fn retired(&self) -> &[Box<str>] {

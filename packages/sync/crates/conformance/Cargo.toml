@@ -6,6 +6,9 @@ publish.workspace = true
 
 [dependencies]
 sync_core = { path = "../core" }
+sync_memory = { path = "../memory" }
+sync_probe = { path = "../probe" }
+sync_server = { path = "../server" }
 
 [lints]
 workspace = true

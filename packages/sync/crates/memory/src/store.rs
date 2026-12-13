@@ -1,0 +1,945 @@
+use std::collections::BTreeSet;
+use std::future::{Future, ready};
+use std::ops;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::limits::ByteCount;
+use sync_core::row::Row;
+use sync_core::seq::Seq;
+use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::ports::clock::ClockFloor;
+use sync_server::ports::store::{
+    Account, Batch, BootPosition, Epoch, FeedMark, FeedPage, ReadTransaction, RowAddress,
+    ScopeHead, Store, WriteTransaction,
+};
+
+use crate::tables::{
+    Feed, Inserted, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable,
+    RevisionTable, RowTable, Tables,
+};
+
+// The store in memory: snapshot reads, and the first of two overlapping commits wins.
+pub struct MemoryStore<P> {
+    committed: Arc<CommittedTables<P>>,
+}
+
+impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
+    pub fn new(tables: Tables<P>) -> Self {
+        Self {
+            committed: Arc::new(CommittedTables::new(tables)),
+        }
+    }
+
+    pub fn snapshot(&self) -> Result<Tables<P>, StoreFault> {
+        self.committed.snapshot()
+    }
+}
+
+impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
+    type Write = MemoryWrite<P>;
+    type Read = MemoryRead<P>;
+
+    fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send {
+        let committed = Arc::clone(&self.committed);
+        let began = self.snapshot().map(|tables| MemoryWrite::new(committed, tables));
+        ready(began)
+    }
+
+    fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send {
+        let began = self.snapshot().map(MemoryRead::new);
+        ready(began)
+    }
+}
+
+// The tables as last committed, shared by the store and every write transaction it began.
+pub struct CommittedTables<P> {
+    tables: Mutex<Tables<P>>,
+}
+
+impl<P: Clone + Send + Sync + 'static> CommittedTables<P> {
+    pub const ADAPTER: &str = "memory";
+
+    pub fn new(tables: Tables<P>) -> Self {
+        Self {
+            tables: Mutex::new(tables),
+        }
+    }
+
+    pub fn snapshot(&self) -> Result<Tables<P>, StoreFault> {
+        let tables = self.locked()?;
+        Ok(tables.clone())
+    }
+
+    // The tables under the mutex, which a commit that panicked leaves poisoned: a fault.
+    fn locked(&self) -> Result<MutexGuard<'_, Tables<P>>, StoreFault> {
+        self.tables.lock().map_err(|_| {
+            let report = AdapterReport::new(
+                Self::ADAPTER,
+                "a commit panicked and left the tables poisoned",
+            );
+            StoreFault::Fault(FaultCause::Adapter(report))
+        })
+    }
+
+    // A transaction that wrote nothing commits as is; one that wrote loses to any later commit.
+    pub fn commit(
+        &self,
+        began_at: u64,
+        inserted: &Inserted,
+        batch: &Batch,
+        product: Option<Arc<P>>,
+    ) -> Result<(), StoreFault> {
+        if inserted.is_empty() && batch.is_empty() && product.is_none() {
+            return Ok(());
+        }
+
+        let mut tables = self.locked()?;
+        if tables.commit() != began_at {
+            let detail = format!(
+                "a transaction begun at commit {began_at} met commit {}",
+                tables.commit()
+            );
+            let report = AdapterReport::new(Self::ADAPTER, &detail);
+            return Err(StoreFault::Transient(TransientCause::Serialization(report)));
+        }
+
+        tables.insert(inserted);
+        tables.apply(batch);
+        if let Some(product) = product {
+            tables.replace_product(product);
+        }
+        tables.advance();
+        Ok(())
+    }
+}
+
+// A write transaction over the snapshot it began on, the rows it inserted, and the product's table.
+pub struct MemoryWrite<P> {
+    committed: Arc<CommittedTables<P>>,
+    tables: Tables<P>,
+    inserted: Inserted,
+    product_written: bool,
+}
+
+impl<P: Clone + Send + Sync + 'static> MemoryWrite<P> {
+    pub fn new(committed: Arc<CommittedTables<P>>, tables: Tables<P>) -> Self {
+        Self {
+            committed,
+            tables,
+            inserted: Inserted::default(),
+            product_written: false,
+        }
+    }
+
+    // The product's table as this transaction sees it, its own writes included.
+    pub fn product(&self) -> &P {
+        self.tables.product()
+    }
+
+    // The product's table for a write, which the commit installs whole.
+    pub fn product_mut(&mut self) -> &mut P {
+        self.product_written = true;
+        self.tables.product_mut()
+    }
+}
+
+impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
+    type Meta<'t>
+        = &'t MetaTable
+    where
+        Self: 't;
+    type Scopes<'t>
+        = MemoryScopes<'t>
+    where
+        Self: 't;
+    type Rows<'t>
+        = &'t RowTable
+    where
+        Self: 't;
+    type Revisions<'t>
+        = &'t RevisionTable
+    where
+        Self: 't;
+    type Replicas<'t>
+        = MemoryReplicas<'t>
+    where
+        Self: 't;
+    type Results<'t>
+        = &'t ResultTable
+    where
+        Self: 't;
+    type Requests<'t>
+        = &'t RequestTable
+    where
+        Self: 't;
+
+    fn meta(&mut self) -> Self::Meta<'_> {
+        self.tables.meta()
+    }
+
+    fn scopes(&mut self) -> Self::Scopes<'_> {
+        MemoryScopes::new(self.tables.scopes(), &mut self.inserted)
+    }
+
+    fn rows(&mut self) -> Self::Rows<'_> {
+        self.tables.rows()
+    }
+
+    fn revisions(&mut self) -> Self::Revisions<'_> {
+        self.tables.revisions()
+    }
+
+    fn replicas(&mut self) -> Self::Replicas<'_> {
+        MemoryReplicas::new(self.tables.replicas(), &mut self.inserted)
+    }
+
+    fn results(&mut self) -> Self::Results<'_> {
+        self.tables.results()
+    }
+
+    fn requests(&mut self) -> Self::Requests<'_> {
+        self.tables.requests()
+    }
+
+    // The snapshot goes before the batch applies, so no table is copied for this transaction.
+    fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        let began_at = self.tables.commit();
+        let product = self.product_written.then(|| Arc::clone(self.tables.shared_product()));
+        let Self {
+            committed,
+            tables,
+            inserted,
+            ..
+        } = self;
+        drop(tables);
+
+        ready(committed.commit(began_at, &inserted, &batch, product))
+    }
+}
+
+// A read transaction over the snapshot it began on.
+pub struct MemoryRead<P> {
+    tables: Tables<P>,
+}
+
+impl<P: Clone + Send + Sync + 'static> MemoryRead<P> {
+    pub fn new(tables: Tables<P>) -> Self {
+        Self { tables }
+    }
+
+    pub fn tables(&self) -> &Tables<P> {
+        &self.tables
+    }
+
+    pub fn product(&self) -> &P {
+        self.tables.product()
+    }
+}
+
+impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
+    fn find_epoch(&mut self) -> impl Future<Output = Result<Epoch, StoreFault>> + Send {
+        ready(Ok(self.tables.meta().epoch().clone()))
+    }
+
+    fn find_accounts(
+        &mut self,
+        ids: &[AccountId],
+    ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send {
+        ready(Ok(self.tables.accounts().find(ids)))
+    }
+
+    fn find_scopes(
+        &mut self,
+        keys: &[ScopeKey],
+    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
+        ready(Ok(self.tables.scopes().find(keys)))
+    }
+
+    fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {
+        ready(Ok(self.tables.scopes().clock_floor()))
+    }
+
+    fn read_boot_page(
+        &mut self,
+        scope: &ScopeKey,
+        position: &BootPosition,
+        budget: ByteCount,
+    ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send {
+        let through = ops::Bound::Included(position.as_of());
+        let page = FeedPage::new(budget);
+        let page = self.tables.rows().page(scope, position.after(), through, Feed::Boot, page);
+
+        ready(Ok(page))
+    }
+
+    fn count_boot_rows(
+        &mut self,
+        scope: &ScopeKey,
+        as_of: Seq,
+    ) -> impl Future<Output = Result<u64, StoreFault>> + Send {
+        ready(Ok(self.tables.rows().count(scope, as_of, Feed::Boot)))
+    }
+
+    fn read_live_page(
+        &mut self,
+        scope: &ScopeKey,
+        after: &FeedMark,
+        budget: ByteCount,
+    ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send {
+        let through = ops::Bound::Unbounded;
+        let page = FeedPage::new(budget);
+        let page = self.tables.rows().page(scope, Some(after), through, Feed::Live, page);
+
+        ready(Ok(page))
+    }
+
+    fn find_rows(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send {
+        let stored = self.tables.rows().find_by_type(scope, type_id);
+        let decoded: Result<Vec<Option<Row>>, StoreFault> =
+            stored.iter().map(|row| row.row()).collect();
+
+        ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
+    }
+
+    fn find_rows_by_ids(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+        ids: &[RecordId],
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send {
+        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
+        let addresses = wanted
+            .into_iter()
+            .map(|id| RowAddress::new(scope.clone(), RecordKey::new(type_id, id.clone())));
+        let stored = addresses.filter_map(|address| self.tables.rows().find(&address));
+        let decoded: Result<Vec<Option<Row>>, StoreFault> = stored.map(|row| row.row()).collect();
+
+        ready(decoded.map(|rows| rows.into_iter().flatten().collect()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::pin::pin;
+    use std::slice;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::task::{Context, Poll, Waker};
+    use std::thread;
+
+    use sync_core::declarations::registry::Registry;
+    use sync_core::digest::PayloadDigest;
+    use sync_core::id::{ProductName, ReplicaId, ScopePlace, TreeId};
+    use sync_core::jcs::Canonical;
+    use sync_core::json::{Json, Object};
+    use sync_core::seq::IntentNumber;
+    use sync_server::errors::PositionError;
+    use sync_server::ports::store::{
+        LockMode, ReplicaRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+        RevisionRepository, RowRepository, ScopeLocks, ScopeRepository, StoredResult, StoredRow,
+        TextField,
+    };
+
+    use super::*;
+    use crate::state::{KeptSection, ServerState};
+    use crate::tables::AccountTable;
+
+    // The memory store's futures are ready at once.
+    fn finished<F: Future>(future: F) -> F::Output {
+        let mut context = Context::from_waker(Waker::noop());
+        match pin!(future).poll(&mut context) {
+            Poll::Ready(output) => output,
+            Poll::Pending => unreachable!("a memory store future is ready when made"),
+        }
+    }
+
+    fn probe_registry() -> Arc<Registry> {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let document = Json::parse(document).unwrap();
+        Arc::new(Registry::load(&document).unwrap())
+    }
+
+    fn empty_store() -> MemoryStore<KeptSection> {
+        let tables = Tables::new(
+            Epoch::new("ep-1"),
+            AccountTable::default(),
+            KeptSection::default(),
+        );
+        MemoryStore::new(tables)
+    }
+
+    fn seeded(state: &[u8]) -> ServerState<KeptSection> {
+        let state = Json::parse(state).unwrap();
+        ServerState::seeded(&state, probe_registry()).unwrap()
+    }
+
+    fn probe_scope(account: &str) -> ScopeHead {
+        let account = AccountId::new(account).unwrap();
+        ScopeHead::product(account, ProductName::new("probe").unwrap())
+    }
+
+    #[test]
+    fn a_transaction_reads_its_snapshot_and_of_two_overlapping_writers_only_the_first_commits() {
+        let store = empty_store();
+        let created = probe_scope("John Doe");
+        let scope = created.key().clone();
+
+        let abandoned = finished(store.write()).unwrap();
+        drop(abandoned);
+
+        let mut before = finished(store.read()).unwrap();
+        let mut first = finished(store.write()).unwrap();
+        let mut second = finished(store.write()).unwrap();
+
+        let mut first_batch = Batch::new();
+        first_batch.put_scope(created.clone().with_seq(Seq::new(1).unwrap()));
+        let mut second_batch = Batch::new();
+        second_batch.put_scope(created.with_seq(Seq::new(2).unwrap()));
+
+        let first_sees = finished(first.scopes().find(slice::from_ref(&scope))).unwrap();
+        let first_commit = finished(first.commit(first_batch));
+        let second_sees = finished(second.scopes().find(slice::from_ref(&scope))).unwrap();
+        let second_commit = finished(second.commit(second_batch));
+
+        let before_sees = finished(before.find_scopes(slice::from_ref(&scope))).unwrap();
+        let mut after = finished(store.read()).unwrap();
+        let after_sees = finished(after.find_scopes(&[scope])).unwrap();
+        let after_seqs: Vec<u64> = after_sees.iter().map(|head| head.seq().get()).collect();
+
+        let lost = AdapterReport::new("memory", "a transaction begun at commit 0 met commit 1");
+        assert_eq!(first_sees, []);
+        assert_eq!(first_commit, Ok(()));
+        assert_eq!(second_sees, []);
+        assert_eq!(
+            second_commit,
+            Err(StoreFault::Transient(TransientCause::Serialization(lost)))
+        );
+        assert_eq!(before_sees, []);
+        assert_eq!(after_seqs, [1]);
+    }
+
+    #[test]
+    fn a_transaction_that_writes_nothing_commits_without_moving_the_store_on() {
+        let store = empty_store();
+        let idle = finished(store.write()).unwrap();
+        let writer = finished(store.write()).unwrap();
+
+        let mut batch = Batch::new();
+        batch.put_scope(probe_scope("John Doe"));
+
+        let idle_commit = finished(idle.commit(Batch::new()));
+        let writer_commit = finished(writer.commit(batch));
+
+        assert_eq!(idle_commit, Ok(()));
+        assert_eq!(writer_commit, Ok(()));
+        assert_eq!(store.snapshot().unwrap().commit(), 1);
+    }
+
+    #[test]
+    fn concurrent_writers_lose_no_update_and_readers_never_see_a_torn_commit() {
+        let store = Arc::new(empty_store());
+        let left = probe_scope("John Doe");
+        let right = probe_scope("Jane Doe");
+        let keys = [left.key().clone(), right.key().clone()];
+        let commits = Arc::new(AtomicU64::new(0));
+
+        let writers: Vec<thread::JoinHandle<()>> = (0..8)
+            .map(|_| {
+                let store = Arc::clone(&store);
+                let left = left.clone();
+                let right = right.clone();
+                let keys = keys.clone();
+                let commits = Arc::clone(&commits);
+                thread::spawn(move || {
+                    let mut done = 0;
+                    let mut attempt = 0;
+                    while done < 500 {
+                        attempt += 1;
+                        let mut write = finished(store.write()).unwrap();
+                        let heads = finished(write.scopes().find(&keys)).unwrap();
+                        let seq = heads.first().map_or(0, |head| head.seq().get());
+                        assert!(heads.iter().all(|head| head.seq().get() == seq));
+
+                        if attempt % 7 == 3 {
+                            drop(write);
+                            continue;
+                        }
+                        thread::yield_now();
+
+                        let next = Seq::new(seq + 1).unwrap();
+                        let mut batch = Batch::new();
+                        batch.put_scope(left.clone().with_seq(next));
+                        batch.put_scope(right.clone().with_seq(next));
+                        match finished(write.commit(batch)) {
+                            Ok(()) => {
+                                done += 1;
+                                commits.fetch_add(1, Ordering::Relaxed);
+                            }
+                            Err(StoreFault::Transient(TransientCause::Serialization(_))) => {}
+                            Err(other) => panic!("a commit faulted: {other}"),
+                        }
+                    }
+                })
+            })
+            .collect();
+
+        let readers: Vec<thread::JoinHandle<()>> = (0..4)
+            .map(|_| {
+                let store = Arc::clone(&store);
+                let keys = keys.clone();
+                thread::spawn(move || {
+                    let mut last = 0;
+                    for _ in 0..20_000 {
+                        let mut read = finished(store.read()).unwrap();
+                        let heads = finished(read.find_scopes(&keys)).unwrap();
+                        let seqs: Vec<u64> = heads.iter().map(|head| head.seq().get()).collect();
+                        let Some(seq) = seqs.first().copied() else {
+                            continue;
+                        };
+
+                        assert_eq!(
+                            seqs,
+                            [seq, seq],
+                            "a read saw one commit's scopes torn apart"
+                        );
+                        assert!(
+                            seq >= last,
+                            "a later snapshot went back to seq {seq} from {last}"
+                        );
+                        last = seq;
+                    }
+                })
+            })
+            .collect();
+
+        for handle in writers.into_iter().chain(readers) {
+            handle.join().unwrap();
+        }
+
+        let mut read = finished(store.read()).unwrap();
+        let heads = finished(read.find_scopes(&keys)).unwrap();
+        let seqs: Vec<u64> = heads.iter().map(|head| head.seq().get()).collect();
+        assert_eq!(seqs, [4000, 4000]);
+        assert_eq!(commits.load(Ordering::Relaxed), 4000);
+    }
+
+    #[test]
+    fn two_pushes_binding_one_new_replica_neither_fault_nor_reset_its_last_n() {
+        let store = empty_store();
+        let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let account = AccountId::new("John Doe").unwrap();
+
+        let mut first = finished(store.write()).unwrap();
+        let mut second = finished(store.write()).unwrap();
+        let first_bound = finished(first.replicas().bind(&replica, &account)).unwrap();
+        let second_bound = finished(second.replicas().bind(&replica, &account)).unwrap();
+
+        let mut batch = Batch::new();
+        batch.put_replica(first_bound.replica().clone().with_last_n(IntentNumber::new(1).unwrap()));
+        let first_commit = finished(first.commit(batch));
+        let second_commit = finished(second.commit(Batch::new()));
+
+        let mut retry = finished(store.write()).unwrap();
+        let retried = finished(retry.replicas().bind(&replica, &account)).unwrap();
+
+        let mut batch = Batch::new();
+        batch.drop_replica(replica);
+        finished(retry.commit(batch)).unwrap();
+        let mut after_drop = finished(store.write()).unwrap();
+        let rebound = finished(after_drop.replicas().bind(&replica, &account)).unwrap();
+
+        let lost = AdapterReport::new("memory", "a transaction begun at commit 0 met commit 1");
+        assert!(first_bound.inserted());
+        assert!(second_bound.inserted());
+        assert_eq!(first_commit, Ok(()));
+        assert_eq!(
+            second_commit,
+            Err(StoreFault::Transient(TransientCause::Serialization(lost)))
+        );
+        assert!(!retried.inserted());
+        assert_eq!(retried.replica().last_n().get(), 1);
+        assert!(rebound.inserted());
+        assert_eq!(rebound.replica().last_n().get(), 0);
+    }
+
+    #[test]
+    fn a_lock_pass_inserts_an_absent_scope_which_its_own_reads_see_and_its_commit_keeps() {
+        let store = empty_store();
+        let created = probe_scope("John Doe");
+        let stored = probe_scope("Jane Doe").with_seq(Seq::new(4).unwrap());
+        let keys = [created.key().clone(), stored.key().clone()];
+
+        let mut batch = Batch::new();
+        batch.put_scope(stored.clone());
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut locks = ScopeLocks::new();
+        locks.create(created.clone(), LockMode::Update);
+        locks.create(probe_scope("Jane Doe"), LockMode::Update);
+        let mut write = finished(store.write()).unwrap();
+        let locked = finished(write.scopes().lock(&locks)).unwrap();
+        let seen = finished(write.scopes().find(&keys)).unwrap();
+        finished(write.commit(Batch::new())).unwrap();
+
+        let mut read = finished(store.read()).unwrap();
+        let committed = finished(read.find_scopes(&keys)).unwrap();
+
+        let both = [stored, created];
+        assert_eq!(locked, both);
+        assert_eq!(seen, both);
+        assert_eq!(committed, both);
+    }
+
+    #[test]
+    fn a_restarted_clock_stamps_above_every_server_stamp_any_scope_stores() {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {
+                    "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 2,
+                        "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000"},
+                    "tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1,
+                        "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                        "governedBy": "acct:John Doe/probe#board#b_00000001"}
+                },
+                "rows": {"tree:b_00000001": [
+                    {"t": "meta", "id": "meta", "f": {"visibility": ["public", "5000:3:srv"]}, "seq": 1, "rc": 1000, "ru": 5000}
+                ]},
+                "spent": {"acct:John Doe/probe": [
+                    {"t": "card", "id": "card0002", "born": "1500:0:r_aaaaaaaaaaaa", "lifeStamp": "6000:0:srv", "seq": 2},
+                    {"t": "card", "id": "card0003", "born": "1500:0:r_aaaaaaaaaaaa", "lifeStamp": "3000:0:srv", "seq": 1},
+                    {"t": "card", "id": "card0004", "born": "1500:0:r_aaaaaaaaaaaa", "lifeStamp": "7000:0:r_aaaaaaaaaaaa", "seq": 2}
+                ]}
+            }"#,
+        );
+
+        let mut read = finished(state.store().read()).unwrap();
+        let floor = finished(read.find_clock_floor()).unwrap();
+        let mut clock = floor.clock().unwrap();
+        let stamp = clock.tick(1000).unwrap();
+
+        assert_eq!(floor, ClockFloor::new(6000));
+        assert_eq!(stamp.to_string(), "6001:1:srv");
+    }
+
+    #[test]
+    fn a_feed_page_runs_in_feed_order_after_its_mark_within_its_budget_and_a_boot_keeps_dead_rows_of_derived_types_only()
+     {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 3,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "rows": {"tree:b_00000001": [
+                    {"t": "link", "id": "oak", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], "seq": 2, "rc": 1500, "ru": 2000},
+                    {"t": "meta", "id": "meta", "f": {"title": ["Plan", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000},
+                    {"t": "tag", "id": "ash", "life": ["alive", "1500:0:r_aaaaaaaaaaaa"], "born": "1500:0:r_aaaaaaaaaaaa",
+                     "f": {"label": ["Ash", "1500:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1500, "ru": 1500},
+                    {"t": "tag", "id": "elm", "life": ["dead", "2600:0:r_aaaaaaaaaaaa"], "born": "2100:0:r_aaaaaaaaaaaa",
+                     "seq": 3, "rc": 2100, "ru": 2600}
+                ]},
+                "spent": {"tree:b_00000001": [
+                    {"t": "tag", "id": "fir", "born": "2200:0:r_aaaaaaaaaaaa", "lifeStamp": "2700:0:r_aaaaaaaaaaaa", "seq": 3}
+                ]}
+            }"#,
+        );
+        let registry = state.registry();
+        let tree = ScopeKey::parse("tree:b_00000001").unwrap();
+        let link = registry.type_id("link").unwrap();
+        let tag = registry.type_id("tag").unwrap();
+        let oak = RecordKey::new(link, RecordId::new(&Json::String("oak".into())).unwrap());
+        let fir = RecordKey::new(tag, RecordId::new(&Json::String("fir".into())).unwrap());
+
+        let meta = r#"{"f":{"title":["Plan","1000:0:r_aaaaaaaaaaaa"]},"id":"meta","rc":1000,"ru":1000,"seq":1,"t":"meta"}"#;
+        let ash = r#"{"born":"1500:0:r_aaaaaaaaaaaa","f":{"label":["Ash","1500:0:r_aaaaaaaaaaaa"]},"id":"ash","life":["alive","1500:0:r_aaaaaaaaaaaa"],"rc":1500,"ru":1500,"seq":2,"t":"tag"}"#;
+        let elm = r#"{"born":"2100:0:r_aaaaaaaaaaaa","id":"elm","life":["dead","2600:0:r_aaaaaaaaaaaa"],"seq":3,"t":"tag"}"#;
+        let fir_wire = r#"{"born":"2200:0:r_aaaaaaaaaaaa","id":"fir","life":["dead","2700:0:r_aaaaaaaaaaaa"],"seq":3,"t":"tag"}"#;
+        let oak_wire = r#"{"id":"oak","life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":2,"t":"link"}"#;
+
+        let mut read = finished(state.store().read()).unwrap();
+        let unbounded = ByteCount::new(1_000_000);
+        let first_row_only = ByteCount::new(1);
+        let meta_and_ash_exactly = ByteCount::new(meta.len() + ash.len());
+
+        let whole = BootPosition::new(Seq::new(3).unwrap(), None).unwrap();
+        let early = BootPosition::new(Seq::new(2).unwrap(), None).unwrap();
+        let boot = finished(read.read_boot_page(&tree, &whole, unbounded)).unwrap();
+        let early_boot = finished(read.read_boot_page(&tree, &early, unbounded)).unwrap();
+        let fitting_boot =
+            finished(read.read_boot_page(&tree, &whole, meta_and_ash_exactly)).unwrap();
+        let boot_rows = finished(read.count_boot_rows(&tree, Seq::new(3).unwrap())).unwrap();
+
+        let after_meta = FeedMark::new(Seq::new(1).unwrap(), None);
+        let after_oak = FeedMark::new(Seq::new(2).unwrap(), Some(oak.clone()));
+        let live = finished(read.read_live_page(&tree, &after_meta, first_row_only)).unwrap();
+        let rest = finished(read.read_live_page(&tree, &after_oak, unbounded)).unwrap();
+
+        assert_eq!(boot.wire(), format!("{meta},{ash},{elm},{fir_wire}"));
+        assert_eq!(boot.next(), None);
+        assert_eq!(early_boot.wire(), format!("{meta},{ash}"));
+        assert_eq!(fitting_boot.wire(), format!("{meta},{ash}"));
+        assert_eq!(fitting_boot.next(), Seq::new(3));
+        assert_eq!(boot_rows, 4);
+
+        assert_eq!(live.wire(), oak_wire);
+        assert_eq!(live.last(), Some(&after_oak));
+        assert_eq!(live.next(), Seq::new(2));
+        assert_eq!(rest.wire(), format!("{ash},{elm},{fir_wire}"));
+        assert_eq!(
+            rest.last(),
+            Some(&FeedMark::new(Seq::new(3).unwrap(), Some(fir)))
+        );
+        assert_eq!(rest.next(), None);
+    }
+
+    #[test]
+    fn a_boot_never_reads_past_its_as_of() {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "rows": {"tree:b_00000001": [
+                    {"t": "meta", "id": "meta", "f": {"title": ["Plan", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}
+                ]}
+            }"#,
+        );
+        let tree = ScopeKey::parse("tree:b_00000001").unwrap();
+        let past_as_of = FeedMark::new(Seq::new(3).unwrap(), None);
+
+        let refused = BootPosition::new(Seq::new(2).unwrap(), Some(past_as_of.clone()));
+        let at_as_of = BootPosition::new(Seq::new(3).unwrap(), Some(past_as_of.clone()));
+        let tables = state.store().snapshot().unwrap();
+        let through = ops::Bound::Included(Seq::new(2).unwrap());
+        let page = FeedPage::new(ByteCount::new(1_000_000));
+        let page = tables.rows().page(&tree, Some(&past_as_of), through, Feed::Boot, page);
+
+        assert_eq!(
+            refused,
+            Err(PositionError::new(
+                Seq::new(2).unwrap(),
+                Seq::new(3).unwrap()
+            ))
+        );
+        assert!(at_as_of.is_ok());
+        assert_eq!(page.wire(), "");
+        assert_eq!(page.last(), None);
+    }
+
+    #[test]
+    fn a_rewritten_row_leaves_its_old_place_in_the_feed() {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "rows": {"tree:b_00000001": [
+                    {"t": "meta", "id": "meta", "f": {"title": ["Plan", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}
+                ]}
+            }"#,
+        );
+        let tree = ScopeKey::parse("tree:b_00000001").unwrap();
+        let rewritten = r#"{"f":{"title":["Big plan","2000:0:r_aaaaaaaaaaaa"]},"id":"meta","rc":1000,"ru":2000,"seq":2,"t":"meta"}"#;
+
+        let rewritten_row = Row::decode(
+            state.registry(),
+            &Json::parse(rewritten.as_bytes()).unwrap(),
+        );
+        let mut batch = Batch::new();
+        batch.put_row(StoredRow::new(tree.clone(), &rewritten_row.unwrap()));
+        let write = finished(state.store().write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut read = finished(state.store().read()).unwrap();
+        let from_start = FeedMark::new(Seq::ZERO, None);
+        let live = finished(read.read_live_page(&tree, &from_start, ByteCount::new(1_000_000)));
+
+        assert_eq!(live.unwrap().wire(), rewritten);
+    }
+
+    #[test]
+    fn a_dead_row_of_a_revivable_type_reads_back_from_its_body() {
+        let state = seeded(
+            br#"{
+                "epoch": "ep-1",
+                "clock": {"ms": 10000, "counter": 0},
+                "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 2,
+                    "counters": {}, "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                    "governedBy": "acct:John Doe/probe#board#b_00000001"}},
+                "rows": {"tree:b_00000001": [
+                    {"t": "tag", "id": "elm", "life": ["dead", "2600:0:r_aaaaaaaaaaaa"], "born": "2100:0:r_aaaaaaaaaaaa",
+                     "f": {"label": ["Elm", "2100:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 2100, "ru": 2600}
+                ]}
+            }"#,
+        );
+        let tree = ScopeKey::parse("tree:b_00000001").unwrap();
+        let tag = state.registry().type_id("tag").unwrap();
+
+        let mut read = finished(state.store().read()).unwrap();
+        let rows = finished(read.find_rows(&tree, tag)).unwrap();
+
+        let full_forms: Vec<Canonical> = rows.iter().map(Row::full_form).collect();
+        let elm = r#"{"born":"2100:0:r_aaaaaaaaaaaa","f":{"label":["Elm","2100:0:r_aaaaaaaaaaaa"]},"id":"elm","life":["dead","2600:0:r_aaaaaaaaaaaa"],"rc":2100,"ru":2600,"seq":2,"t":"tag"}"#;
+        assert_eq!(
+            full_forms,
+            [Canonical::new(&Json::parse(elm.as_bytes()).unwrap())]
+        );
+    }
+
+    #[test]
+    fn a_tree_locks_every_overlay_it_governs_stored_or_inserted_by_its_lock_pass_and_no_other() {
+        let store = empty_store();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let big_tree = TreeId::new("b_00000001").unwrap();
+        let small_tree = TreeId::new("b_00000002").unwrap();
+
+        let mut batch = Batch::new();
+        batch.put_scope(ScopeHead::overlay(john.clone(), big_tree.clone()));
+        batch.put_scope(ScopeHead::overlay(john, small_tree));
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut locks = ScopeLocks::new();
+        locks.create(
+            ScopeHead::overlay(jane, big_tree.clone()),
+            LockMode::NoKeyUpdate,
+        );
+        let mut write = finished(store.write()).unwrap();
+        finished(write.scopes().lock(&locks)).unwrap();
+
+        let big_tree = ScopeKey::named(&ScopePlace::Tree(big_tree));
+        let governed = finished(write.scopes().lock_governed(&[big_tree])).unwrap();
+
+        let keys: Vec<&str> = governed.iter().map(|head| head.key().as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "acct:Jane Doe/overlay/b_00000001",
+                "acct:John Doe/overlay/b_00000001"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_write_prunes_a_replicas_results_through_its_mark_before_it_puts_its_own() {
+        let store = empty_store();
+        let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let digest = PayloadDigest::parse(
+            "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+        )
+        .unwrap();
+        let result = |n: u64, text: &str| {
+            let key = ResultKey::new(replica, IntentNumber::new(n).unwrap());
+            StoredResult::new(key, digest, Some(Json::String(text.into())), 0)
+        };
+
+        let mut batch = Batch::new();
+        batch.put_result(result(1, "First"));
+        batch.put_result(result(2, "Second"));
+        batch.put_result(result(3, "Third"));
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut batch = Batch::new();
+        batch.put_result(result(1, "First again"));
+        batch.prune_results(replica, IntentNumber::new(2).unwrap());
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut write = finished(store.write()).unwrap();
+        let keys: Vec<ResultKey> =
+            (1..=3).map(|n| ResultKey::new(replica, IntentNumber::new(n).unwrap())).collect();
+        let kept = finished(write.results().find(&keys)).unwrap();
+
+        let answers: Vec<Option<&Json>> = kept.iter().map(StoredResult::result).collect();
+        assert_eq!(
+            answers,
+            [
+                Some(&Json::String("First again".into())),
+                Some(&Json::String("Third".into()))
+            ]
+        );
+    }
+
+    #[test]
+    fn a_text_field_reads_its_own_revisions_and_a_dropped_one_is_gone() {
+        let store = empty_store();
+        let registry = probe_registry();
+        let card = registry.type_decl("card").unwrap();
+        let scope = probe_scope("John Doe").key().clone();
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let row = RowAddress::new(scope, RecordKey::new(card.id(), id));
+        let title = TextField::new(row.clone(), card.field("title").unwrap().id());
+        let body = TextField::new(row, card.field("body").unwrap().id());
+        let revision = |field: &TextField, rev: u64, text: &str| {
+            let key = RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
+            Revision::new(key, text, Object::default())
+        };
+
+        let mut batch = Batch::new();
+        batch.keep_revision(revision(&title, 1, "Big task"));
+        batch.keep_revision(revision(&title, 2, "Bigger task"));
+        batch.keep_revision(revision(&body, 1, "Original body"));
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut write = finished(store.write()).unwrap();
+        let bodies = finished(write.revisions().find_by_fields(slice::from_ref(&body))).unwrap();
+
+        let mut batch = Batch::new();
+        batch.drop_revision(RevisionKey::new(title.clone(), Seq::new(1).unwrap()));
+        finished(write.commit(batch)).unwrap();
+        let mut write = finished(store.write()).unwrap();
+        let kept = finished(write.revisions().find_by_fields(&[title, body])).unwrap();
+
+        let body_texts: Vec<&str> = bodies.iter().map(Revision::text).collect();
+        let kept_texts: Vec<&str> = kept.iter().map(Revision::text).collect();
+        assert_eq!(body_texts, ["Original body"]);
+        assert_eq!(kept_texts, ["Original body", "Bigger task"]);
+    }
+
+    #[test]
+    fn a_spent_id_is_held_where_it_died_and_reads_as_no_row() {
+        let registry = probe_registry();
+        let card = registry.type_decl("card").unwrap();
+        let store = empty_store();
+        let scope = probe_scope("John Doe").key().clone();
+        let spent_id = RecordId::new(&Json::String("card0002".into())).unwrap();
+        let address = RowAddress::new(scope.clone(), RecordKey::new(card.id(), spent_id.clone()));
+        let thin = r#"{"born":"1500:0:r_aaaaaaaaaaaa","id":"card0002","life":["dead","1700:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
+
+        let thin = Canonical::new(&Json::parse(thin.as_bytes()).unwrap());
+        let spent = StoredRow::spent(
+            scope.clone(),
+            Arc::clone(card),
+            spent_id.clone(),
+            Seq::new(2).unwrap(),
+            thin,
+        );
+        let mut batch = Batch::new();
+        batch.put_row(spent);
+        let write = finished(store.write()).unwrap();
+        finished(write.commit(batch)).unwrap();
+
+        let mut write = finished(store.write()).unwrap();
+        let holders = finished(write.rows().find_holders(card.id(), slice::from_ref(&spent_id)));
+        let mut read = finished(store.read()).unwrap();
+        let rows = finished(read.find_rows_by_ids(&scope, card.id(), &[spent_id])).unwrap();
+
+        assert_eq!(holders.unwrap(), [address]);
+        assert_eq!(rows, []);
+    }
+}

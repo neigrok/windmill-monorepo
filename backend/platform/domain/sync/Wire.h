@@ -78,7 +78,7 @@ Json::Value refusedResult(const Refused&);
 inline constexpr std::size_t kAccountIdBytes = 64;
 
 // §9.1: an account id is at most ACCOUNT_ID_BYTES bytes of UTF-8 and holds no character jcs escapes (a control
-// character, '"' or '\').
+// character, '"' or '\') and no '/', which ends the account in a scope key.
 bool isAccountId(std::string_view id);
 
 // §9.1 Principal as every answer from authentication on, and every change, gone and not-found frame, carries it:

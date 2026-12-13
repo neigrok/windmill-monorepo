@@ -1,0 +1,288 @@
+use std::error::Error;
+use std::fmt;
+
+use sync_core::errors::{JsonError, RecordError};
+use sync_core::jcs::Canonical;
+use sync_core::seq::Seq;
+
+use crate::ports::store::RowAddress;
+use crate::refusal::Refusal;
+
+// A store's failure in the engine's classes: transient, which the caller retries, or a fault.
+#[derive(Debug, PartialEq)]
+pub enum StoreFault {
+    Transient(TransientCause),
+    Fault(FaultCause),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum TransientCause {
+    Deadlock(AdapterReport),
+    Serialization(AdapterReport),
+    LockTimeout(AdapterReport),
+    Connection(AdapterReport),
+    Pool(AdapterReport),
+    Shutdown(AdapterReport),
+}
+
+#[derive(Debug, PartialEq)]
+pub enum FaultCause {
+    StatementTimeout(AdapterReport),
+    Adapter(AdapterReport),
+    RowNotJson {
+        row: Box<RowAddress>,
+        type_name: Box<str>,
+        error: JsonError,
+    },
+    RowUndecodable {
+        row: Box<RowAddress>,
+        type_name: Box<str>,
+        error: RecordError,
+    },
+}
+
+// What a store's adapter said of a failure: its name and its words, such as a SQLSTATE.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdapterReport {
+    adapter: &'static str,
+    detail: Box<str>,
+}
+
+impl AdapterReport {
+    pub fn new(adapter: &'static str, detail: &str) -> Self {
+        Self {
+            adapter,
+            detail: detail.into(),
+        }
+    }
+
+    pub fn adapter(&self) -> &'static str {
+        self.adapter
+    }
+
+    pub fn detail(&self) -> &str {
+        &self.detail
+    }
+}
+
+impl fmt::Display for AdapterReport {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}: {}", self.adapter, self.detail)
+    }
+}
+
+impl fmt::Display for StoreFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transient(TransientCause::Deadlock(report)) => {
+                write!(formatter, "transient deadlock ({report})")
+            }
+            Self::Transient(TransientCause::Serialization(report)) => {
+                write!(formatter, "transient serialization failure ({report})")
+            }
+            Self::Transient(TransientCause::LockTimeout(report)) => {
+                write!(formatter, "transient lock timeout ({report})")
+            }
+            Self::Transient(TransientCause::Connection(report)) => {
+                write!(formatter, "transient connection failure ({report})")
+            }
+            Self::Transient(TransientCause::Pool(report)) => {
+                write!(formatter, "transient pool exhaustion ({report})")
+            }
+            Self::Transient(TransientCause::Shutdown(report)) => {
+                write!(formatter, "transient shutdown ({report})")
+            }
+            Self::Fault(FaultCause::StatementTimeout(report)) => {
+                write!(formatter, "fault: statement timeout ({report})")
+            }
+            Self::Fault(FaultCause::Adapter(report)) => write!(formatter, "fault: {report}"),
+            Self::Fault(FaultCause::RowNotJson {
+                row,
+                type_name,
+                error,
+            }) => write!(
+                formatter,
+                "fault: the stored {type_name} row {} in {} is not JSON: {error}",
+                row.key().id().canonical().as_str(),
+                row.scope()
+            ),
+            Self::Fault(FaultCause::RowUndecodable {
+                row,
+                type_name,
+                error,
+            }) => write!(
+                formatter,
+                "fault: the stored {type_name} row {} in {} is no {type_name} record: {error}",
+                row.key().id().canonical().as_str(),
+                row.scope()
+            ),
+        }
+    }
+}
+
+impl Error for StoreFault {}
+
+// The service's sessions failed to answer, so a request cannot learn who it is served as.
+#[derive(Debug, PartialEq)]
+pub struct CredentialsFault {
+    report: AdapterReport,
+}
+
+impl CredentialsFault {
+    pub fn new(report: AdapterReport) -> Self {
+        Self { report }
+    }
+
+    pub fn report(&self) -> &AdapterReport {
+        &self.report
+    }
+}
+
+impl fmt::Display for CredentialsFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the sessions did not resolve a token ({})",
+            self.report
+        )
+    }
+}
+
+impl Error for CredentialsFault {}
+
+// A boot read whose resume mark lies past the seq the boot reads as of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PositionError {
+    as_of: Seq,
+    mark: Seq,
+}
+
+impl PositionError {
+    pub fn new(as_of: Seq, mark: Seq) -> Self {
+        Self { as_of, mark }
+    }
+}
+
+impl fmt::Display for PositionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a boot as of seq {} cannot resume after seq {}",
+            self.as_of.get(),
+            self.mark.get()
+        )
+    }
+}
+
+impl Error for PositionError {}
+
+// A product whose commands and registry disagree, found when its binding is built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BindingError {
+    UnboundCommand(Box<str>),
+    UndeclaredCommand(Box<str>),
+}
+
+impl fmt::Display for BindingError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnboundCommand(name) => write!(
+                formatter,
+                "the registry declares the command {name:?}, which the product does not run"
+            ),
+            Self::UndeclaredCommand(name) => write!(
+                formatter,
+                "the product runs the command {name:?}, which its registry does not declare"
+            ),
+        }
+    }
+}
+
+impl Error for BindingError {}
+
+// A refusal code no product of the registry declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProductCodeError {
+    code: Box<str>,
+}
+
+impl ProductCodeError {
+    pub fn new(code: &str) -> Self {
+        Self { code: code.into() }
+    }
+}
+
+impl fmt::Display for ProductCodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{:?} is no refusal code a product of the registry declares",
+            self.code
+        )
+    }
+}
+
+impl Error for ProductCodeError {}
+
+// Why a product's rule or command stopped: its refusal, or a read of the store that failed.
+#[derive(Debug, PartialEq)]
+pub enum RuleError {
+    Refused(Refusal),
+    Store(StoreFault),
+}
+
+impl From<StoreFault> for RuleError {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl fmt::Display for RuleError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => {
+                let code = refusal.code().name();
+                let Some(detail) = refusal.detail() else {
+                    return write!(formatter, "refused {code}");
+                };
+                let detail = Canonical::new(detail);
+                write!(formatter, "refused {code} with detail {}", detail.as_str())
+            }
+            Self::Store(fault) => {
+                write!(formatter, "a product's read of the store failed: {fault}")
+            }
+        }
+    }
+}
+
+impl Error for RuleError {}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::json::Json;
+
+    use super::*;
+    use crate::refusal::RefusalCode;
+
+    #[test]
+    fn a_rule_error_names_its_refusal_with_any_detail_and_the_fault_of_its_read() {
+        let detail = Json::String("the probe's rules arrive with admission".into());
+        let report = AdapterReport::new("memory", "a commit panicked and left the tables poisoned");
+        let errors = [
+            RuleError::Refused(Refusal::new(RefusalCode::NotFound)),
+            RuleError::Refused(Refusal::new(RefusalCode::Internal).with_detail(detail)),
+            RuleError::Store(StoreFault::Fault(FaultCause::Adapter(report))),
+        ];
+
+        let messages = errors.map(|error| error.to_string());
+
+        assert_eq!(
+            messages,
+            [
+                "refused not-found",
+                r#"refused internal with detail "the probe's rules arrive with admission""#,
+                "a product's read of the store failed: fault: memory: a commit panicked and left the tables poisoned",
+            ]
+        );
+    }
+}

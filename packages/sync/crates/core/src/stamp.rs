@@ -129,6 +129,24 @@ impl fmt::Display for Stamp {
     }
 }
 
+// A stamp of the server's own actor, the only kind a scope's clock floor counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ServerStamp(Stamp);
+
+impl ServerStamp {
+    pub fn new(stamp: Stamp) -> Option<Self> {
+        if *stamp.actor() != Actor::SERVER {
+            return None;
+        }
+
+        Some(Self(stamp))
+    }
+
+    pub fn stamp(&self) -> &Stamp {
+        &self.0
+    }
+}
+
 // Bytes past the length stay zero and an actor holds no zero byte, so the derived order is bytewise.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Actor {
@@ -138,6 +156,15 @@ pub struct Actor {
 
 impl Actor {
     pub const MAX_BYTES: usize = 64;
+
+    // `srv`, the actor of every stamp the server mints.
+    pub const SERVER: Self = {
+        let mut bytes = [0; Self::MAX_BYTES];
+        bytes[0] = b's';
+        bytes[1] = b'r';
+        bytes[2] = b'v';
+        Self { bytes, length: 3 }
+    };
 
     const EMPTY: Self = Self {
         bytes: [0; Self::MAX_BYTES],
@@ -174,6 +201,13 @@ impl Actor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_server_actor_is_srv_as_any_parsed_actor() {
+        let parsed = Actor::new("srv").unwrap();
+
+        assert_eq!(Actor::SERVER, parsed);
+    }
 
     #[test]
     fn a_stamp_orders_by_ms_then_counter_then_actor_bytes() {

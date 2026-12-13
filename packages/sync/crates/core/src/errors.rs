@@ -236,6 +236,7 @@ pub enum IdError {
     ProductName(Box<str>),
     Tree(Box<str>),
     ScopeRef(Box<str>),
+    ScopeKey(Box<str>),
     Anonymous(Box<str>),
     Device(Box<str>),
     DeriveBound,
@@ -263,7 +264,7 @@ impl fmt::Display for IdError {
             }
             Self::Account(text) => write!(
                 formatter,
-                "{text:?} is no account id: 1 to {} bytes with no control character, quote or backslash",
+                "{text:?} is no account id: 1 to {} bytes with no control character, quote, backslash or slash",
                 ACCOUNT_ID_BYTES.get()
             ),
             Self::Replica(text) => {
@@ -293,6 +294,10 @@ impl fmt::Display for IdError {
             Self::ScopeRef(text) => write!(
                 formatter,
                 "{text:?} is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"
+            ),
+            Self::ScopeKey(text) => write!(
+                formatter,
+                "{text:?} is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>"
             ),
             Self::Anonymous(scope) => {
                 write!(

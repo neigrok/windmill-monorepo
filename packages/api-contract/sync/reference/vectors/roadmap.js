@@ -68,8 +68,8 @@ const subtreeMeta = (root, tree, step, depth, reach, stamp, reached = stamp) => 
 });
 
 // The owner A's account: a public root R whose step `ownership` owns the standing subtree S, whose step `lifetimes`
-// owns S2; R's deleted step `macros` owns H, which does not stand; a private root Y whose step `rust` opens R; and the
-// dead roadmap Z. B reads R and has marked a step of it.
+// owns S2; R's deleted step `macros` owns H, which does not stand; a private root Y whose step `rust` opens R and whose
+// step `gone`'s pointer is deleted, keeping no field (G1); and the dead roadmap Z. B reads R and has marked a step of it.
 function world() {
   return {
     [ACCOUNT]: {
@@ -108,7 +108,7 @@ function world() {
     [`acct:A/overlay/${Y}`]: {
       scope: overlay('A', Y),
       rows: [rec('pointer', 'rust', 1, { life: ['alive', a(1500)], f: { opens: [R, a(1500)] } }),
-        rec('pointer', 'gone', 2, { life: ['dead', a(1800)], f: { opens: [R, a(1500)] } })],
+        rec('pointer', 'gone', 2, { life: ['dead', a(1800)] })],
     },
     [`acct:B/overlay/${R}`]: { scope: overlay('B', R), rows: [rec('progress', 'basics', 1, { f: { mark: [MARK, b(1300)] } })] },
   };

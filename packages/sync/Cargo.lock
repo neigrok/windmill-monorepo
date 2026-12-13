@@ -191,6 +191,9 @@ name = "sync_conformance"
 version = "0.0.0"
 dependencies = [
  "sync_core",
+ "sync_memory",
+ "sync_probe",
+ "sync_server",
 ]
 
 [[package]]
@@ -201,6 +204,30 @@ dependencies = [
  "proptest",
  "ryu-js",
  "sha2",
+]
+
+[[package]]
+name = "sync_memory"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
+ "sync_server",
+]
+
+[[package]]
+name = "sync_probe"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
+ "sync_memory",
+ "sync_server",
+]
+
+[[package]]
+name = "sync_server"
+version = "0.0.0"
+dependencies = [
+ "sync_core",
 ]
 
 [[package]]

@@ -4,17 +4,30 @@ set -euo pipefail
 
 # The crates of the design's table that exist, one per line.
 BUILT_CRATES='sync_core
+sync_server
+sync_memory
+sync_probe
 sync_conformance'
 
 # The crates of the design's table still to come. One that lands moves to BUILT_CRATES with its edges.
-CRATES_TO_COME='sync_server
-sync_postgres
-sync_http
-sync_memory
-sync_probe'
+CRATES_TO_COME='sync_postgres
+sync_http'
 
 # Every edge allowed between the built crates, counting normal and build dependencies.
-ALLOWED_EDGES='sync_conformance -> sync_core'
+ALLOWED_EDGES='sync_server -> sync_core
+sync_memory -> sync_server
+sync_memory -> sync_core
+sync_probe -> sync_server
+sync_probe -> sync_memory
+sync_probe -> sync_core
+sync_conformance -> sync_core
+sync_conformance -> sync_server
+sync_conformance -> sync_memory
+sync_conformance -> sync_probe'
+
+# Crates outside the workspace each built crate but sync_core may depend on, one `crate -> dependency`
+# per line. The design allows sync_server tokio and tracing, each added with its first use.
+OUTSIDE_ALLOWED_EDGES=''
 
 # Crates sync_core may depend on outside its tests, one per line. Each addition is a reviewed decision.
 CORE_ALLOWED_CRATES='ryu-js
@@ -43,6 +56,13 @@ workspace_edges="$(jq -r '
 core_dependencies="$(jq -r '
   [.packages[] | select(.name == "sync_core")
    | .dependencies[] | select(.kind != "dev") | .name]
+  | unique[]' <<<"$metadata")"
+
+outside_edges="$(jq -r '
+  [.packages[].name] as $crates
+  | [.packages[] | select(.name != "sync_core") | .name as $crate
+     | .dependencies[] | select(.kind != "dev" and (.name | IN($crates[]) | not))
+     | "\($crate) -> \(.name)"]
   | unique[]' <<<"$metadata")"
 
 broken=0
@@ -74,6 +94,14 @@ while IFS= read -r dependency; do
     broken=1
   fi
 done <<<"$core_dependencies"
+
+while IFS= read -r edge; do
+  [[ -n "$edge" ]] || continue
+  if ! grep -qxF "$edge" <<<"$OUTSIDE_ALLOWED_EDGES"; then
+    echo "check-dependencies.sh: $edge, but a crate past sync_core depends outside the workspace only through OUTSIDE_ALLOWED_EDGES" >&2
+    broken=1
+  fi
+done <<<"$outside_edges"
 
 if (( broken )); then
   exit 1

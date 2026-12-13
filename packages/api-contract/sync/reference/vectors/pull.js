@@ -238,6 +238,7 @@ function hellos() {
     helloed('an account holding an alive primary record holds records', { state: state(), account: 'A' }),
     helloed('a sent credential that resolves to no account answers 401', { state: state(), account: null, credential: 'unresolved' }),
     helloed('a credential that resolves to an account id over ACCOUNT_ID_BYTES answers 401', { state: state(), account: 'a'.repeat(65) }),
+    helloed('a credential that resolves to an account id holding / answers 401, since a scope key\'s / ends its account', { state: state(), account: 'A/overlay' }),
     helloed('an account holding only a non-primary record holds none', { state: withRun, account: 'B' }),
     helloed('an account whose primary records are dead holds none', { state: deadCard, account: 'B' }),
     helloed('a kept dead row of a primary type is not visible, so the account holds none', { state: deadBoard, account: 'B' }),

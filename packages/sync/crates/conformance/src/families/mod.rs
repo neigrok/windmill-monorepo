@@ -7,4 +7,5 @@ pub mod jcs;
 pub mod join;
 pub mod registry;
 pub mod stamp;
+pub mod state;
 pub mod text;

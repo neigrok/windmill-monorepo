@@ -47,6 +47,30 @@ impl Serial {
     }
 }
 
+// A replica's count of its intents: an intent's n from one on, and the last n admitted from zero on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct IntentNumber(u64);
+
+impl IntentNumber {
+    pub const ZERO: Self = Self(0);
+
+    pub fn new(value: u64) -> Option<Self> {
+        if value > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(value))
+    }
+
+    pub fn parse(value: &Json) -> Option<Self> {
+        value.as_number().and_then(Number::safe_count).map(Self)
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
