@@ -1,9 +1,10 @@
 use std::error::Error;
 use std::fmt;
 
-use sync_core::errors::{JsonError, RecordError};
+use sync_core::errors::{JsonError, RecordError, StampError};
+use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
-use sync_core::seq::Seq;
+use sync_core::seq::{IntentNumber, Seq};
 
 use crate::ports::store::RowAddress;
 use crate::refusal::Refusal;
@@ -38,6 +39,13 @@ pub enum FaultCause {
         row: Box<RowAddress>,
         type_name: Box<str>,
         error: RecordError,
+    },
+    Clock(StampError),
+    UndeclaredEffect {
+        scope: Box<ScopeKey>,
+    },
+    UnconfinedRead {
+        scope: Box<ScopeKey>,
     },
 }
 
@@ -115,6 +123,17 @@ impl fmt::Display for StoreFault {
                 "fault: the stored {type_name} row {} in {} is no {type_name} record: {error}",
                 row.key().id().canonical().as_str(),
                 row.scope()
+            ),
+            Self::Fault(FaultCause::Clock(error)) => {
+                write!(formatter, "fault: the server clock cannot tick: {error}")
+            }
+            Self::Fault(FaultCause::UndeclaredEffect { scope }) => write!(
+                formatter,
+                "fault: the product's effects reach {scope}, which its rules and command never declared"
+            ),
+            Self::Fault(FaultCause::UnconfinedRead { scope }) => write!(
+                formatter,
+                "fault: the product read {scope}, which is neither declared, locked nor a readable tree"
             ),
         }
     }
@@ -256,6 +275,84 @@ impl fmt::Display for RuleError {
 }
 
 impl Error for RuleError {}
+
+// Why an admission gave no answer, by §6.6: a transient failure, a fault, or a replica out of step.
+#[derive(Debug, PartialEq)]
+pub enum AdmitError {
+    Transient(StoreFault),
+    Faulted {
+        fault: StoreFault,
+        count: FaultCount,
+    },
+    ReplicaForeign {
+        replica: ReplicaId,
+        bound_to: AccountId,
+    },
+    Forked {
+        replica: ReplicaId,
+        n: IntentNumber,
+    },
+    Gap {
+        replica: ReplicaId,
+        n: IntentNumber,
+        last_n: IntentNumber,
+    },
+}
+
+// A fault's count on its replica's result row, or the failure that kept it from being counted.
+#[derive(Debug, PartialEq)]
+pub enum FaultCount {
+    Counted(u64),
+    Uncounted(Box<StoreFault>),
+}
+
+impl fmt::Display for AdmitError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transient(fault) => {
+                write!(
+                    formatter,
+                    "the admission rolled back and recorded nothing: {fault}"
+                )
+            }
+            Self::Faulted {
+                fault,
+                count: FaultCount::Counted(faults),
+            } => write!(
+                formatter,
+                "the admission faulted, {faults} time(s) so far: {fault}"
+            ),
+            Self::Faulted {
+                fault,
+                count: FaultCount::Uncounted(counting),
+            } => write!(
+                formatter,
+                "the admission faulted ({fault}) and counting the fault failed too: {counting}"
+            ),
+            Self::ReplicaForeign { replica, bound_to } => write!(
+                formatter,
+                "the replica {} is bound to the account {}",
+                replica.as_str(),
+                bound_to.as_str()
+            ),
+            Self::Forked { replica, n } => write!(
+                formatter,
+                "the replica {} sent intent {} again, but no stored result matches it",
+                replica.as_str(),
+                n.get()
+            ),
+            Self::Gap { replica, n, last_n } => write!(
+                formatter,
+                "the replica {} sent intent {} after its last admitted intent {}",
+                replica.as_str(),
+                n.get(),
+                last_n.get()
+            ),
+        }
+    }
+}
+
+impl Error for AdmitError {}
 
 #[cfg(test)]
 mod tests {

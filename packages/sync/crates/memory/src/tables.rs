@@ -5,14 +5,15 @@ use std::sync::Arc;
 
 use sync_core::declarations::identity::IdentityKind;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, Bound, Epoch, FeedMark, FeedPage, MetaRepository, Replica, ReplicaRepository,
-    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, RowState, ScopeHead, ScopeLocks,
-    ScopeRepository, StoredResult, StoredRow, TableWrite, TextField,
+    Account, Batch, Bound, Epoch, FeedMark, FeedPage, HeldScope, MetaRepository, Replica,
+    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
+    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState, ScopeHead,
+    ScopeLocks, ScopeRepository, SerialGroup, Stored, StoredResult, StoredRow, TableWrite,
+    TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -303,11 +304,11 @@ impl ScopeRepository for MemoryScopes<'_> {
     fn lock(
         &mut self,
         locks: &ScopeLocks,
-    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
-        let mut heads = Vec::new();
+    ) -> impl Future<Output = Result<Vec<HeldScope>, StoreFault>> + Send {
+        let mut held = Vec::new();
         for (key, lock) in locks.locks() {
             if let Some(head) = self.head(key) {
-                heads.push(head.clone());
+                held.push(HeldScope::new(head.clone(), false));
                 continue;
             }
 
@@ -315,10 +316,10 @@ impl ScopeRepository for MemoryScopes<'_> {
                 continue;
             };
             self.inserted.insert_scope(created.clone());
-            heads.push(created.clone());
+            held.push(HeldScope::new(created.clone(), true));
         }
 
-        ready(Ok(heads))
+        ready(Ok(held))
     }
 
     // The overlays stored and those this transaction's lock passes inserted, as one key order.
@@ -471,6 +472,35 @@ impl RowTable {
         rows.map(|rows| rows.find_by_type(type_id)).unwrap_or_default()
     }
 
+    // Each group's greatest serial among the alive rows of its scope and type sharing its next values.
+    pub fn find_max_serials(
+        &self,
+        groups: &[SerialGroup],
+    ) -> Result<BTreeMap<SerialGroup, Serial>, StoreFault> {
+        let mut greatest = BTreeMap::new();
+        for group in groups {
+            for stored in self.find_by_type(group.scope(), group.type_id()) {
+                let Stored::Row(row) = stored.stored()? else {
+                    continue;
+                };
+                let record = row.record();
+                let Some(serial) = record.type_decl().field_by_id(group.field()) else {
+                    continue;
+                };
+                let Some(value) = record.serial(serial) else {
+                    continue;
+                };
+                if !record.is_alive() || record.serial_next(serial) != *group.next() {
+                    continue;
+                }
+
+                let max = greatest.entry(group.clone()).or_insert(value);
+                *max = value.max(*max);
+            }
+        }
+        Ok(greatest)
+    }
+
     // Where a global id is held: every scope with a row of it, present, dead or spent.
     pub fn find_key_holders(&self, key: &RecordKey) -> Vec<RowAddress> {
         let scopes = self.holders.get(key).into_iter().flatten();
@@ -522,22 +552,26 @@ impl RowRepository for &RowTable {
 
     fn lock_ids(
         &mut self,
-        _type_id: TypeId,
-        _ids: &[RecordId],
+        _keys: &[RecordKey],
     ) -> impl Future<Output = Result<(), StoreFault>> + Send {
         ready(Ok(()))
     }
 
     fn find_holders(
         &mut self,
-        type_id: TypeId,
-        ids: &[RecordId],
+        keys: &[RecordKey],
     ) -> impl Future<Output = Result<Vec<RowAddress>, StoreFault>> + Send {
-        let wanted: BTreeSet<&RecordId> = ids.iter().collect();
-        let keys = wanted.into_iter().map(|id| RecordKey::new(type_id, id.clone()));
-        let held = keys.flat_map(|key| self.find_key_holders(&key)).collect();
+        let wanted: BTreeSet<&RecordKey> = keys.iter().collect();
+        let held = wanted.into_iter().flat_map(|key| self.find_key_holders(key)).collect();
 
         ready(Ok(held))
+    }
+
+    fn find_max_serials(
+        &mut self,
+        groups: &[SerialGroup],
+    ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send {
+        ready(RowTable::find_max_serials(self, groups))
     }
 
     fn find_by_type(
@@ -581,17 +615,25 @@ impl RevisionTable {
                 }
             }
         }
+
+        for (field, latest) in batch.revision_prunes() {
+            let kept: Vec<RevisionKey> =
+                self.find_by_field(field).map(|revision| revision.key().clone()).collect();
+            let past_latest = kept.len().saturating_sub(*latest);
+            for key in kept.into_iter().take(past_latest) {
+                self.revisions.remove(&key);
+            }
+        }
     }
 }
 
 impl RevisionRepository for &RevisionTable {
-    fn find_by_fields(
+    fn find(
         &mut self,
-        fields: &[TextField],
+        keys: &[RevisionKey],
     ) -> impl Future<Output = Result<Vec<Revision>, StoreFault>> + Send {
-        let wanted: BTreeSet<&TextField> = fields.iter().collect();
-        let kept =
-            wanted.into_iter().flat_map(|field| self.find_by_field(field)).cloned().collect();
+        let wanted: BTreeSet<&RevisionKey> = keys.iter().collect();
+        let kept = wanted.into_iter().filter_map(|key| self.revisions.get(key)).cloned().collect();
 
         ready(Ok(kept))
     }

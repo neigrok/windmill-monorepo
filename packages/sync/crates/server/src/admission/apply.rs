@@ -1,0 +1,263 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use sync_core::declarations::registry::Registry;
+use sync_core::id::ScopeKey;
+use sync_core::jcs::Canonical;
+use sync_core::limits::LIVE_INLINE_BYTES;
+use sync_core::seq::Seq;
+
+use crate::admission::caps::Counts;
+use crate::admission::working::{HeldRow, Working};
+use crate::ports::product::{Change, RevisionsKept};
+use crate::ports::publisher::Frame;
+use crate::ports::store::{Batch, Epoch, ScopeHead, TextField};
+
+// Steps 13 and 14: the batch to commit, the changes a projection reads, the frames to publish.
+#[derive(Debug)]
+pub struct Applied {
+    batch: Batch,
+    changes: Vec<Change>,
+    frames: Vec<Frame>,
+}
+
+impl Applied {
+    // Each scope with a changed record advances once: seq, counters, rows, digest and clock floor.
+    pub fn new(
+        working: &Working,
+        counts: &Counts,
+        registry: &Registry,
+        revisions_kept: RevisionsKept,
+        epoch: &Epoch,
+    ) -> Self {
+        let mut batch = Batch::new();
+        let mut changes = Vec::new();
+        let mut heads: BTreeMap<ScopeKey, ScopeHead> = BTreeMap::new();
+        let mut written: BTreeMap<ScopeKey, Vec<Canonical>> = BTreeMap::new();
+
+        for record in working.records().in_order().filter(|record| record.changed()) {
+            let scope = record.address().scope();
+            let Some(head) = heads.remove(scope).or_else(|| working.head(scope).cloned()) else {
+                unreachable!("a changed record's scope is one the admission locked");
+            };
+
+            let held = working.row(record.address());
+            let after = working.staged_row(record);
+            let stored = working.stored_row(record, &after);
+            let digest = head.digest().apply(held.and_then(HeldRow::hash), stored.hash());
+            let head = head.with_seq(after.seq()).with_digest(digest);
+            let head = match after.record().latest_server_stamp() {
+                Some(stamp) => head.with_server_stamp(&stamp),
+                None => head,
+            };
+            let head = match after.record().opens(registry) {
+                Some(open) => head.with_open(open),
+                None => head,
+            };
+
+            for revision in record.archived() {
+                batch.keep_revision(revision.clone());
+            }
+            let archived_fields: BTreeSet<&TextField> =
+                record.archived().iter().map(|revision| revision.key().field()).collect();
+            match revisions_kept {
+                RevisionsKept::All => {}
+                RevisionsKept::Latest(latest) => {
+                    for field in archived_fields {
+                        batch.prune_revisions(field.clone(), latest);
+                    }
+                }
+            }
+
+            written.entry(scope.clone()).or_default().push(stored.wire().clone());
+            batch.put_row(stored);
+            let before = held.and_then(HeldRow::row).cloned();
+            changes.push(Change::new(scope.clone(), before, after));
+            heads.insert(scope.clone(), head);
+        }
+
+        for (scope, types) in counts.scopes() {
+            let Some(head) = heads.remove(scope) else {
+                continue;
+            };
+            let head = types.iter().fold(head, |head, (type_id, count)| {
+                head.with_counter(*type_id, *count)
+            });
+            heads.insert(scope.clone(), head);
+        }
+
+        let origin = working.intent().scope();
+        let origin_first = heads.get(origin).into_iter();
+        let others = heads.values().filter(|head| head.key() != origin);
+        let frames = origin_first
+            .chain(others)
+            .map(|head| Frame::Change {
+                scope: head.key().clone(),
+                epoch: epoch.clone(),
+                seq: head.seq(),
+                digest: head.digest(),
+                open: head.open(),
+                rows: Self::inline_rows(written.get(head.key()).map_or(&[], Vec::as_slice)),
+            })
+            .collect();
+
+        for created in working.created() {
+            if heads.contains_key(created) {
+                continue;
+            }
+            let Some(head) = working.head(created) else {
+                unreachable!("a created scope's head is the one the admission inserted");
+            };
+            batch.put_scope(head.clone());
+        }
+        for head in heads.into_values() {
+            batch.put_scope(head);
+        }
+
+        Self {
+            batch,
+            changes,
+            frames,
+        }
+    }
+
+    // `rows` as a frame inlines them: the jcs array of the rows as stored, given up once past the bound.
+    pub fn inline_rows(rows: &[Canonical]) -> Option<Box<str>> {
+        let mut array = String::from("[");
+        for (index, row) in rows.iter().enumerate() {
+            if index > 0 {
+                array.push(',');
+            }
+            array.push_str(row.as_str());
+            if array.len() >= LIVE_INLINE_BYTES.get() {
+                return None;
+            }
+        }
+        array.push(']');
+        Some(array.into())
+    }
+
+    pub fn batch(&self) -> &Batch {
+        &self.batch
+    }
+
+    pub fn changes(&self) -> &[Change] {
+        &self.changes
+    }
+
+    pub fn frames(&self) -> &[Frame] {
+        &self.frames
+    }
+
+    // The origin scope's seq after the admission, the one an `ok` names.
+    pub fn seq(&self, working: &Working) -> Seq {
+        let origin = working.intent().scope();
+        let applied = self.batch.scopes().get(origin).map(ScopeHead::seq);
+        let locked = working.head(origin).map(ScopeHead::seq);
+        applied.or(locked).unwrap_or(Seq::ZERO)
+    }
+
+    pub fn into_parts(self) -> (Batch, Vec<Change>, Vec<Frame>) {
+        (self.batch, self.changes, self.frames)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::clock::EpochMs;
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, ProductName, ReplicaId};
+    use sync_core::json::Json;
+    use sync_core::limits::MAX_RECORD_BYTES;
+    use sync_core::row::Row;
+    use sync_core::seq::IntentNumber;
+
+    use super::*;
+    use crate::admission::join::JoinPass;
+    use crate::admission::{identity, shape};
+    use crate::ports::product::Origin;
+    use crate::ports::store::{HeldScope, RowState, StoredRow};
+
+    #[test]
+    fn a_scope_advances_once_for_all_its_changes_and_stores_a_killed_spent_record_thin() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let origin = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let server_now = EpochMs::new(1_000_000).unwrap();
+        let intent = Json::parse(
+            br#"{"scope": "self/probe", "d": [
+                {"t": "card", "id": "card0001", "born": "1000:0:r_aaaaaaaaaaaa", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"]},
+                {"t": "card", "id": "card0002", "born": "2000:0:r_aaaaaaaaaaaa", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+                 "f": {"title": ["Small task", "2000:0:r_aaaaaaaaaaaa"]}}]}"#,
+        )
+        .unwrap();
+        let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
+
+        let card = registry.type_decl("card").unwrap().id();
+        let head = ScopeHead::product(john, ProductName::new("probe").unwrap())
+            .with_seq(Seq::new(4).unwrap())
+            .with_counter(card, 1);
+        let scope = head.key().clone();
+        let row = Json::parse(
+            br#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+                "born": "1000:0:r_aaaaaaaaaaaa", "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]},
+                "seq": 4, "rc": 1000, "ru": 1000}"#,
+        )
+        .unwrap();
+        let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
+
+        let working = Working::new(intent, server_now)
+            .with_locked(vec![HeldScope::new(head, false)])
+            .with_rows(vec![row])
+            .unwrap();
+        let identified = identity::apply(&working).unwrap();
+        let working = JoinPass::new(working.with_identified(identified), None, MAX_RECORD_BYTES)
+            .run()
+            .unwrap();
+        let counts = Counts::new(&working).unwrap();
+
+        let applied = Applied::new(
+            &working,
+            &counts,
+            &registry,
+            RevisionsKept::All,
+            &Epoch::new("ep-1"),
+        );
+
+        let heads: Vec<(u64, u64)> = applied
+            .batch()
+            .scopes()
+            .values()
+            .map(|head| (head.seq().get(), head.counter(card)))
+            .collect();
+        let rows: Vec<(u64, bool)> = applied
+            .batch()
+            .rows()
+            .values()
+            .map(|row| {
+                let spent = match row.state() {
+                    RowState::Spent => true,
+                    RowState::Present { .. } | RowState::Dead { .. } => false,
+                };
+                (row.seq().get(), spent)
+            })
+            .collect();
+        let frames: Vec<(ScopeKey, u64)> = applied
+            .frames()
+            .iter()
+            .map(|frame| match frame {
+                Frame::Change { scope, seq, .. } => (scope.clone(), seq.get()),
+                Frame::Death { .. } => {
+                    unreachable!("an admission without a tree death sends no death frame")
+                }
+            })
+            .collect();
+        assert_eq!(heads, [(5, 1)]);
+        assert_eq!(rows, [(5, true), (5, false)]);
+        assert_eq!(frames, [(scope, 5)]);
+        assert_eq!(applied.seq(&working), Seq::new(5).unwrap());
+    }
+}

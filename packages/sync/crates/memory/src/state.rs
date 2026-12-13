@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use sync_core::clock::{EpochMs, Hlc};
+use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::{Digest, PayloadDigest};
 use sync_core::id::{
@@ -13,7 +13,6 @@ use sync_core::number::Number;
 use sync_core::record::{Part, Record};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
-use sync_core::stamp::Actor;
 use sync_server::ports::store::{
     Account, Batch, Epoch, Replica, Request, RequestKey, RequestPart, RequestState, ResultKey,
     Revision, RevisionKey, RowAddress, RowState, ScopeHead, ScopeState, Stored, StoredResult,
@@ -53,7 +52,7 @@ impl ProductSection for KeptSection {
 pub struct ServerState<P> {
     registry: Arc<Registry>,
     store: MemoryStore<P>,
-    clock: Hlc,
+    clock: ServerClock,
 }
 
 impl<P: ProductSection> ServerState<P> {
@@ -92,7 +91,7 @@ impl<P: ProductSection> ServerState<P> {
         "result",
     ];
 
-    pub fn new(registry: Arc<Registry>, store: MemoryStore<P>, clock: Hlc) -> Self {
+    pub fn new(registry: Arc<Registry>, store: MemoryStore<P>, clock: ServerClock) -> Self {
         Self {
             registry,
             store,
@@ -108,7 +107,7 @@ impl<P: ProductSection> ServerState<P> {
         &self.store
     }
 
-    pub fn clock(&self) -> &Hlc {
+    pub fn clock(&self) -> &ServerClock {
         &self.clock
     }
 
@@ -264,7 +263,7 @@ impl<P: ProductSection> ServerState<P> {
         Ok(Canonical::new(&Json::Object(Object::new(state.collect()))))
     }
 
-    pub fn decode_clock(clock: StateObject<'_>) -> Result<Hlc, StateError> {
+    pub fn decode_clock(clock: StateObject<'_>) -> Result<ServerClock, StateError> {
         let clock = clock.only(&["ms", "counter"])?;
         let ms = clock.count("ms")?;
         let counter = clock.count("counter")?;
@@ -277,10 +276,10 @@ impl<P: ProductSection> ServerState<P> {
             ));
         };
 
-        Hlc::new(ms, counter, Actor::SERVER).map_err(|error| clock.fault(StateFault::Stamp(error)))
+        ServerClock::new(ms, counter).map_err(|error| clock.fault(StateFault::Stamp(error)))
     }
 
-    pub fn clock_json(clock: &Hlc) -> Json {
+    pub fn clock_json(clock: &ServerClock) -> Json {
         let members = BTreeMap::from([
             (Box::from("ms"), Json::Number(Number::count(clock.ms()))),
             (
@@ -434,7 +433,7 @@ impl<P: ProductSection> ServerState<P> {
             .map_err(|error| scope.fault(StateFault::Id(error)))
     }
 
-    // A head after one of its rows: open once a row opens it, its clock past the row's srv stamps.
+    // A head after one of its rows: open as its opener row says, its clock past the row's srv stamps.
     pub fn head_after(
         head: ScopeHead,
         stored: &StoredRow,
@@ -450,10 +449,12 @@ impl<P: ProductSection> ServerState<P> {
 
         let opens = match head.key().place() {
             ScopePlace::Tree(_) => record.opens(registry),
-            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
+            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => None,
         };
-        let open = head.open() || opens;
-        let head = head.with_open(open);
+        let head = match opens {
+            Some(open) => head.with_open(open),
+            None => head,
+        };
 
         let Some(stamp) = record.latest_server_stamp() else {
             return Ok(head);
@@ -1057,7 +1058,7 @@ mod tests {
         let counters: Vec<u64> = tables.scopes().all().map(|head| head.counter(card)).collect();
 
         let mut clock = *seeded.clock();
-        let next_stamp = clock.tick(5000).unwrap();
+        let next_stamp = clock.tick(EpochMs::new(5000).unwrap()).unwrap();
 
         let mut expected = state.as_object().unwrap().members().to_vec();
         expected.retain(|(name, _)| !["revisions", "requests"].contains(&&**name));
@@ -1078,7 +1079,7 @@ mod tests {
         assert_eq!(clock_ms, [1700, 2000]);
         assert_eq!(tables.scopes().clock_floor(), ClockFloor::new(2000));
         assert_eq!(counters, [1, 0]);
-        assert_eq!(next_stamp.to_string(), "10000:3:srv");
+        assert_eq!(next_stamp.stamp().to_string(), "10000:3:srv");
     }
 
     #[test]

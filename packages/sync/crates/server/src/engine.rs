@@ -1,0 +1,221 @@
+use std::sync::{Arc, Mutex, PoisonError};
+
+use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::errors::StampError;
+use sync_core::limits::{ByteCount, MAX_RECORD_BYTES};
+use sync_core::stamp::ServerStamp;
+
+use crate::admission::gates::Gates;
+use crate::admission::join::Observed;
+use crate::ports::clock::Clock;
+use crate::ports::product::Binding;
+use crate::ports::publisher::Publisher;
+
+// The engine of one process: its store, bound product, one clock, gates and blocking runtime.
+pub struct Engine<S, R, C, E, P, Rt> {
+    store: S,
+    binding: Binding<R, C, E, P>,
+    publisher: Arc<dyn Publisher>,
+    runtime: Rt,
+    clock: EngineClock,
+    gates: Gates,
+    record_bound: ByteCount,
+}
+
+impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
+    // `clock` is the one the store's `ClockFloor` seeds, or the one a corpus state names.
+    pub fn new(
+        store: S,
+        binding: Binding<R, C, E, P>,
+        clock: ServerClock,
+        wall: Arc<dyn Clock>,
+        publisher: Arc<dyn Publisher>,
+        runtime: Rt,
+    ) -> Self {
+        Self {
+            store,
+            binding,
+            publisher,
+            runtime,
+            clock: EngineClock::new(clock, wall),
+            gates: Gates::new(),
+            record_bound: MAX_RECORD_BYTES,
+        }
+    }
+
+    pub fn with_record_bound(self, record_bound: ByteCount) -> Self {
+        Self {
+            record_bound,
+            ..self
+        }
+    }
+
+    pub fn store(&self) -> &S {
+        &self.store
+    }
+
+    pub fn binding(&self) -> &Binding<R, C, E, P> {
+        &self.binding
+    }
+
+    pub fn publisher(&self) -> &dyn Publisher {
+        &*self.publisher
+    }
+
+    pub fn runtime(&self) -> &Rt {
+        &self.runtime
+    }
+
+    pub fn clock(&self) -> &EngineClock {
+        &self.clock
+    }
+
+    pub fn gates(&self) -> &Gates {
+        &self.gates
+    }
+
+    pub fn record_bound(&self) -> ByteCount {
+        self.record_bound
+    }
+}
+
+// R-10 and §10.2: the process's one server clock and the serverNow it hands out, both forward only.
+pub struct EngineClock {
+    wall: Arc<dyn Clock>,
+    state: Mutex<ClockState>,
+}
+
+// The clock as the last tick left it, and the greatest serverNow handed out so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClockState {
+    clock: ServerClock,
+    server_now: EpochMs,
+}
+
+impl ClockState {
+    pub fn new(clock: ServerClock, server_now: EpochMs) -> Self {
+        Self { clock, server_now }
+    }
+
+    pub fn clock(&self) -> ServerClock {
+        self.clock
+    }
+
+    pub fn server_now(&self) -> EpochMs {
+        self.server_now
+    }
+}
+
+impl EngineClock {
+    pub fn new(clock: ServerClock, wall: Arc<dyn Clock>) -> Self {
+        Self {
+            wall,
+            state: Mutex::new(ClockState::new(clock, EpochMs::ZERO)),
+        }
+    }
+
+    pub fn current(&self) -> ServerClock {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner).clock()
+    }
+
+    // A request's serverNow, read once: the wall clock, never behind one handed out before.
+    pub fn server_now(&self) -> EpochMs {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+        let server_now = self.wall.now().max(state.server_now());
+        *state = ClockState::new(state.clock(), server_now);
+        server_now
+    }
+
+    // §10.3: observe what the pass could lose to, then tick once at the admission's `serverNow`.
+    pub fn mint(
+        &self,
+        observed: &Observed,
+        server_now: EpochMs,
+    ) -> Result<ServerStamp, StampError> {
+        let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
+
+        let mut clock = state.clock();
+        for stamp in observed.stamps() {
+            clock.observe(stamp);
+        }
+        let stamp = clock.tick(server_now)?;
+
+        *state = ClockState::new(clock, state.server_now());
+        Ok(stamp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::declarations::registry::Registry;
+    use sync_core::id::{AccountId, ProductName};
+    use sync_core::json::Json;
+
+    use super::*;
+    use crate::admission::working::Working;
+    use crate::admission::{identity, shape};
+    use crate::ports::product::Origin;
+    use crate::ports::store::{HeldScope, ScopeHead};
+
+    struct SteppedWall {
+        now: Mutex<EpochMs>,
+    }
+
+    impl SteppedWall {
+        fn new(now: EpochMs) -> Self {
+            Self {
+                now: Mutex::new(now),
+            }
+        }
+
+        fn set(&self, now: EpochMs) {
+            *self.now.lock().unwrap() = now;
+        }
+    }
+
+    impl Clock for SteppedWall {
+        fn now(&self) -> EpochMs {
+            *self.now.lock().unwrap()
+        }
+    }
+
+    #[test]
+    fn server_now_and_minted_stamps_stay_put_when_the_wall_steps_back() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let later = EpochMs::new(2_000).unwrap();
+        let earlier = EpochMs::new(1_000).unwrap();
+
+        let intent = Json::parse(
+            br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
+                "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
+        )
+        .unwrap();
+        let origin = Origin::Server { request: None };
+        let intent = shape::check(&registry, &john, &origin, &intent, later).unwrap();
+        let head = ScopeHead::product(john, ProductName::new("probe").unwrap());
+        let working = Working::new(intent, later).with_locked(vec![HeldScope::new(head, false)]);
+        let identified = identity::apply(&working).unwrap();
+        let working = working.with_identified(identified);
+        let observed = Observed::new(&working).unwrap();
+
+        let wall = Arc::new(SteppedWall::new(later));
+        let clock = EngineClock::new(
+            ServerClock::new(500, 0).unwrap(),
+            Arc::clone(&wall) as Arc<dyn Clock>,
+        );
+        let first_now = clock.server_now();
+        wall.set(earlier);
+        let second_now = clock.server_now();
+
+        let first = clock.mint(&observed, second_now).unwrap();
+        let second = clock.mint(&observed, earlier).unwrap();
+
+        let stamps = [first, second].map(|minted| minted.stamp().to_json());
+        let expected = ["2000:0:srv", "2000:1:srv"].map(|stamp| Json::String(stamp.into()));
+        assert_eq!([first_now, second_now], [later, later]);
+        assert_eq!(stamps, expected);
+        assert_eq!(clock.current(), ServerClock::new(2_000, 1).unwrap());
+    }
+}

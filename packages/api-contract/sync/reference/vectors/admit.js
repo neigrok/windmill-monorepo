@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { CONSTANTS } from '../core/constants.js';
+import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
 import { scopedResponseBytes } from '../core/receipts.js';
 import { admit } from '../server/admit.js';
@@ -432,6 +433,17 @@ function identity() {
     spent: { [PROBE_A]: [{ t: 'day', id: '2026-09-02', lifeStamp: s(1200), seq: 2 }] },
   });
   const cmd = (d) => probe(d);
+  const governingCreates = [
+    admitted('a governing create onto none applies and inserts its tree scope', { state: base, intent: cmd([create('board', 'b_0000000a', s(5000))]) }),
+    admitted('a server-origin governing create onto none applies and inserts its tree scope', { state: base, origin: SERVER_A, intent: cmd([create('board', 'b_0000000b', null)]) }),
+  ];
+  for (const { input, expect } of governingCreates) {
+    const board = input.intent.d[0].id;
+    assert.equal(expect.result.s, 'ok');
+    assert.deepEqual(expect.state.scopes[`tree:${board}`], {
+      kind: 'tree', owner: 'A', governedBy: `${PROBE_A}#board#${board}`, state: 'alive', seq: 0, digest: ZERO_DIGEST, counters: {},
+    });
+  }
   return [
     admitted('create onto none applies', { state: base, intent: cmd([create('card', 'card0005', s(5000), { title: 'New' })]) }),
     admitted('create onto a global id alive in another account is id-taken', { state: base, intent: cmd([create('card', 'cardbbbb', s(5000), { title: 'Mine' })]) }),
@@ -462,6 +474,7 @@ function identity() {
     admitted('revive of dead with another born is unknown-record', { state: spentCard, intent: cmd([{ t: 'card', id: 'card0002', born: s(1400), life: ['alive', s(5000)] }]) }),
     admitted('revive of a dead revivable type brings back its kept fields', { state: deadTag, intent: intent(`tree/${BOARD}`, [{ t: 'tag', id: 'elm', born: s(2100), life: ['alive', s(5000)] }]) }),
     admitted('create onto a dead revivable record with equal born is ok without a change', { state: deadTag, intent: intent(`tree/${BOARD}`, [create('tag', 'elm', s(2100), { label: 'Elm' })]) }),
+    ...governingCreates,
     admitted('create of a governing id whose tree another record governs is id-taken', { state: orphanScope, intent: cmd([create('board', 'b_000000aa', s(5000))]) }),
     admitted('create of a governing id alive in another account is id-taken', { state: tree, origin: B, intent: cmd([create('board', BOARD, s(5000, 0, OTHER))]) }),
     admitted('a keyed put onto none creates it', { state: tree, intent: intent(`tree/${BOARD}`, [{ t: 'link', id: ['ash', 'oak'], life: ['alive', s(5000)] }]) }),
@@ -738,6 +751,27 @@ function serial() {
     spent: { [PROBE_A]: [{ t: 'lap', id: 'lap00002', born: s(1300), lifeStamp: s(1400), seq: 4 }] },
   });
   const newLap = (id, runId, stamp = s(5000)) => create('lap', id, stamp, { runId, at: 5000, weight: 1 });
+  // A stored lap whose runId register is absent (no admission writes one: the parent rule refuses it), numbered 7.
+  const runless = serverState({
+    scopes: { [PROBE_A]: productScope('A') },
+    rows: {
+      [PROBE_A]: [
+        run('run00001', {}),
+        lap('lap00001', { seq: 3, no: 1 }),
+        row({ t: 'lap', id: 'lap00007', life: ['alive', s(1300)], born: s(1300), f: { at: [1300, s(1300)], weight: [10, s(1300)] }, v: { no: 7 }, seq: 4 }),
+      ],
+    },
+    productState: { receipts: { [PROBE_A]: { run00001: 'run00001' } } },
+  });
+  // B's scope holds a lap numbered 9 whose runId names A's run00001: peers are of the new record's own scope.
+  const elsewhere = serverState({
+    scopes: { [PROBE_A]: productScope('A'), [PROBE_B]: productScope('B') },
+    rows: {
+      [PROBE_A]: [run('run00001', {}), lap('lap00001', { seq: 3, no: 1 })],
+      [PROBE_B]: [lap('lapbbbb9', { born: s(1300, 0, OTHER), seq: 1, no: 9 })],
+    },
+    productState: { receipts: { [PROBE_A]: { run00001: 'run00001' } } },
+  });
   return [
     admitted('a new lap takes 1 + the highest number of its run', { state: withLaps, intent: probe([newLap('lap00009', 'run00001')]) }),
     admitted('two new laps of one run number in admission order', { state: withLaps, intent: probe([newLap('lap00009', 'run00001'), newLap('lap00008', 'run00001')]) }),
@@ -748,6 +782,16 @@ function serial() {
     }),
     admitted('a dead lap no longer counts toward the maximum', { state: deadTop, intent: probe([newLap('lap00009', 'run00001')]) }),
     admitted('a replayed create of a numbered lap keeps its number', { state: withLaps, intent: probe([{ ...newLap('lap00002', 'run00001', s(1200)), f: { runId: ['run00001', s(1200)], at: [1200, s(1200)], weight: [10, s(1200)] } }]) }),
+    admitted('a lap the same intent deletes still counts with its stored number', {
+      state: withLaps,
+      intent: probe([{ t: 'lap', id: 'lap00002', born: s(1200), life: ['dead', s(5000)] }, newLap('lap00009', 'run00001')]),
+    }),
+    admitted('a stored lap without a runId is no peer of a new lap of a run', { state: runless, intent: probe([newLap('lap00009', 'run00001')]) }),
+    admitted('a new lap without a runId is parent-dead before step 11, so absent never meets absent', {
+      state: runless,
+      intent: probe([{ ...newLap('lap00009', 'run00001'), f: { at: [5000, s(5000)], weight: [1, s(5000)] } }]),
+    }),
+    admitted('a lap of another scope holding the same runId is no peer', { state: elsewhere, intent: probe([newLap('lap00009', 'run00001')]) }),
   ];
 }
 

@@ -367,7 +367,7 @@ std::vector<SerialWanted> ChangeSet::serialsWanted() const {
 }
 
 void ChangeSet::assignSerials(const std::map<std::string, std::optional<std::int64_t>>& storedMaxima) {
-  std::vector<const Row*> numbered;
+  std::vector<const Change*> numbered;
   for (Change& change : changes_) {
     if (!change.isNew || !change.after.alive()) continue;
     for (const auto& [name, field] : change.type->fields) {
@@ -375,15 +375,16 @@ void ChangeSet::assignSerials(const std::map<std::string, std::optional<std::int
       SerialWanted serial{change.scope, change.type, name, {}};
       for (const std::string& next : field.serialNext) serial.match[next] = valueOf(change.after.lattice, next);
       std::int64_t highest = storedMaxima.at(serial.key()).value_or(0);
-      for (const Row* peer : numbered) {
+      for (const Change* earlier : numbered) {
+        const Row& peer = earlier->after;
         const bool sameRun = std::all_of(field.serialNext.begin(), field.serialNext.end(),
-                                         [&](const std::string& next) { return jcs(valueOf(peer->lattice, next)) == jcs(valueOf(change.after.lattice, next)); });
-        if (peer->t != change.after.t || !peer->alive() || peer->id == change.after.id || !sameRun) continue;
-        if (const auto value = peer->v.find(name); value != peer->v.end()) highest = std::max(highest, value->second.asInt64());
+                                         [&](const std::string& next) { return jcs(valueOf(peer.lattice, next)) == jcs(valueOf(change.after.lattice, next)); });
+        if (earlier->scope != change.scope || peer.t != change.after.t || !peer.alive() || peer.id == change.after.id || !sameRun) continue;
+        if (const auto value = peer.v.find(name); value != peer.v.end()) highest = std::max(highest, value->second.asInt64());
       }
       change.after.v[name] = Json::Int64(highest + 1);
     }
-    numbered.push_back(&change.after);
+    numbered.push_back(&change);
   }
 }
 

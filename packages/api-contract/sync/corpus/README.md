@@ -861,7 +861,12 @@ admission mints one stamp per intent by §10.3 and puts it there and in the writ
 | `references.json` | E-8 through admission: `probe.sprout` creates its child with its `parent`, answers the subtree a step owns, admits a step in an absent tree, keeps the same step id in another tree apart, and refuses a taken proposed child; malformed typed leaves (a number, outside the tag pattern, empty, no board id) in arguments and in a nested `parent` are `invalid` with the state unchanged; a null `parent` names nothing; `probe.adopt` creates, answers a labelled tag of its own tree only, and refuses a taken id |
 
 The parent rule is checked against the joined records of the intent, so a lap under a run the same
-intent creates is admitted and a lap under a run it deletes is `parent-dead`.
+intent creates is admitted and a lap under a run it deletes is `parent-dead`, as is a lap without a `runId`.
+
+Step 11 numbers a new record above its peers, the alive records of its scope and type that hold its
+`serialNext` registers: the rows stored before the intent (a row the intent deletes or rewrites counts
+with its stored serial), then the records numbered before it in the same admission. An absent register
+matches only an absent one, and null only null.
 
 ### admit/record-bound.json (server)
 

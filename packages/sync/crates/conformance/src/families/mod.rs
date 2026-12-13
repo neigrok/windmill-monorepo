@@ -1,3 +1,4 @@
+pub mod admit;
 pub mod constants;
 pub mod derive;
 pub mod digest;

@@ -90,6 +90,14 @@ impl RecordId {
     pub fn canonical(&self) -> &Canonical {
         &self.0
     }
+
+    // The id as the value a refusal's detail or a write map names it by.
+    pub fn to_json(&self) -> Json {
+        let Ok(id) = Json::parse(self.0.as_str().as_bytes()) else {
+            unreachable!("an id holds the canonical text of the value it was made from");
+        };
+        id
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

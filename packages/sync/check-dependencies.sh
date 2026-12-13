@@ -27,7 +27,7 @@ sync_conformance -> sync_probe'
 
 # Crates outside the workspace each built crate but sync_core may depend on, one `crate -> dependency`
 # per line. The design allows sync_server tokio and tracing, each added with its first use.
-OUTSIDE_ALLOWED_EDGES=''
+OUTSIDE_ALLOWED_EDGES='sync_server -> tokio'
 
 # Crates sync_core may depend on outside its tests, one per line. Each addition is a reviewed decision.
 CORE_ALLOWED_CRATES='ryu-js

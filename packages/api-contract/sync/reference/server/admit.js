@@ -47,6 +47,13 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// Two registers hold one value: an absent register matches only an absent one, and null, a value,
+// only null.
+function sameRegisterValue(a, b) {
+  if (a === undefined || b === undefined) return a === b;
+  return sameJson(a[0], b[0]);
+}
+
 // §6.1 step 2: a delta of a `wholePut` type carries a life; an alive one carries every client-written
 // lattice field, every register at the life's stamp (null alike from a server origin), and a dead one no
 // field register, so a losing delete plants nothing.
@@ -541,38 +548,41 @@ class Admission {
     return { texts, revisions };
   }
 
-  // Step 10's parent rule, over the joined records: a create or update whose parent is not alive; a
-  // parent created in the same intent counts. The reference is read as the join wrote it, before G1
-  // drops a dead record's fields.
+  // Step 10's parent rule, over the joined records: a create or update whose parent is not alive, or
+  // whose reference is absent; a parent created in the same intent counts. The reference is read as the
+  // join wrote it, before G1 drops a dead record's fields.
   checkParents() {
     for (const change of this.changes) {
       if (change.op !== 'create' && change.op !== 'update') continue;
       const name = change.type.parentField;
       if (!name) continue;
-      const record = this.records.get(`${change.scopeKey}|${recordKey(change.delta.t, change.delta.id)}`).after;
       const ref = change.type.field(name).ref;
       const parentId = this.records.get(`${change.scopeKey}|${recordKey(change.delta.t, change.delta.id)}`).joinedFields?.[name]?.[0];
+      if (parentId === undefined) throw new Refusal('parent-dead');
       const parent = this.records.get(`${change.scopeKey}|${recordKey(ref, parentId)}`)?.after ?? this.work.stored(change.scopeKey, ref, parentId);
       if (!parent || !isAlive(parent)) throw new Refusal('parent-dead');
     }
   }
 
-  // Step 11: a new alive record's serial field numbers 1 + the maximum over alive records sharing its
-  // serialNext values, in admission order; a value the command supplies is kept.
+  // Step 11: a new alive record's serial field numbers 1 + the maximum over its peers, the alive records
+  // of its scope and type that hold its serialNext registers: the rows stored before this admission (one
+  // it deletes or rewrites with its stored values), then the records numbered earlier in it. A value the
+  // command supplies is kept.
   assignSerials() {
     const numbered = [];
     for (const record of this.records.values()) {
       if (!record.isNew || !isAlive(record.after)) continue;
-      const { after, type } = record;
+      const { after, type, scopeKey } = record;
       for (const name of type.serialFieldNames) {
         if (after.v?.[name] !== undefined) continue;
         const next = type.field(name).serialNext;
-        const peers = [...this.work.rowsOf(record.scopeKey), ...numbered]
+        const earlier = numbered.filter((other) => other.scopeKey === scopeKey).map((other) => other.after);
+        const peers = [...this.work.rowsOf(scopeKey), ...earlier]
           .filter((row) => row.t === after.t && isAlive(row) && !sameJson(row.id, after.id))
-          .filter((row) => next.every((field) => sameJson(row.f?.[field]?.[0], after.f?.[field]?.[0])));
+          .filter((row) => next.every((field) => sameRegisterValue(row.f?.[field], after.f?.[field])));
         after.v = { ...(after.v ?? {}), [name]: 1 + Math.max(0, ...peers.map((row) => row.v?.[name] ?? 0)) };
       }
-      numbered.push(after);
+      numbered.push(record);
     }
   }
 

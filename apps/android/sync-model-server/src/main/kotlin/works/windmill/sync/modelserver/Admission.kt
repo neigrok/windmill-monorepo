@@ -194,7 +194,7 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             for ((place, record) in touched) {
                 if (record.ops.none { it in listOf("create", "update") }) continue
                 val parent = registry.type(place.key.type)?.fields?.values?.firstOrNull { it.parent } ?: continue
-                val target = parent.ref ?: continue; val id = record.fields[parent.name]?.value as? Json.Str ?: continue
+                val target = parent.ref ?: continue; val id = record.fields[parent.name]?.value as? Json.Str ?: throw Refusal("parent-dead")
                 val parentScope = registry.scopeOfType(target, place.scope.ref)?.let { ScopeKey.resolve(it, state.scopes.getValue(scope.text).owner) } ?: throw Refusal("parent-dead")
                 val parentPlace = Place(parentScope, RecordKey(target, RecordID(id)))
                 if (!(touched[parentPlace]?.row?.isAlive ?: lock(parentPlace).isAlive)) throw Refusal("parent-dead")

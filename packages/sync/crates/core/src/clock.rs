@@ -1,13 +1,15 @@
 use crate::errors::StampError;
 use crate::json::Json;
 use crate::number::Number;
-use crate::stamp::{Actor, Stamp};
+use crate::stamp::{Actor, ServerStamp, Stamp};
 
 // A wall-clock time in milliseconds since the Unix epoch: a safe integer from zero on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct EpochMs(u64);
 
 impl EpochMs {
+    pub const ZERO: Self = Self(0);
+
     pub fn new(ms: u64) -> Option<Self> {
         if ms > Number::MAX_SAFE_COUNT {
             return None;
@@ -75,6 +77,41 @@ impl Hlc {
     pub fn observe(&mut self, stamp: &Stamp) {
         let observed = stamp.with_actor(*self.last.actor());
         self.last = self.last.max(observed);
+    }
+}
+
+// The server's one clock (R-10): an Hlc under the server's actor, so each stamp it ticks is a server stamp.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServerClock {
+    hlc: Hlc,
+}
+
+impl ServerClock {
+    pub fn new(ms: u64, counter: u32) -> Result<Self, StampError> {
+        let hlc = Hlc::new(ms, counter, Actor::SERVER)?;
+
+        Ok(Self { hlc })
+    }
+
+    pub fn ms(&self) -> u64 {
+        self.hlc.ms()
+    }
+
+    pub fn counter(&self) -> u32 {
+        self.hlc.counter()
+    }
+
+    pub fn tick(&mut self, phys_now: EpochMs) -> Result<ServerStamp, StampError> {
+        let stamp = self.hlc.tick(phys_now.get())?;
+        let Some(stamp) = ServerStamp::new(stamp) else {
+            unreachable!("the server clock ticks under the server's actor");
+        };
+
+        Ok(stamp)
+    }
+
+    pub fn observe(&mut self, stamp: &Stamp) {
+        self.hlc.observe(stamp);
     }
 }
 
