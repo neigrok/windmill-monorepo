@@ -1,0 +1,270 @@
+use std::slice;
+
+use futures_util::future::join_all;
+use sqlx::Row;
+use sync_core::id::{
+    AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, ScopePlace, TreeId,
+};
+use sync_core::json::Json;
+use sync_core::seq::Seq;
+use sync_postgres::errors::store_fault;
+use sync_postgres::scopes::ScopeColumns;
+use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
+use sync_server::ports::store::{
+    Batch, HeldScope, LockMode, ReadTransaction, Replica, ReplicaRepository, RequestKey,
+    RequestRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository, Store,
+    WriteTransaction,
+};
+
+use crate::database::{probe_registry, probe_scope, row_write, with_store};
+
+// A lock's outcome in a word, so whole lists compare: it passed, or waited out the lock timeout.
+fn verdict<T>(outcome: Result<T, StoreFault>) -> String {
+    let Err(fault) = outcome else {
+        return "passes".to_string();
+    };
+
+    let report = AdapterReport::new("postgres", "55P03 canceling statement due to lock timeout");
+    if fault == StoreFault::Transient(TransientCause::LockTimeout(report)) {
+        return "waits".to_string();
+    }
+    fault.to_string()
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn lock_modes_conflict_as_engine_md_orders_them() {
+    with_store("lock_modes", async |store, _pool| {
+        let pairs = [
+            (LockMode::KeyShare, LockMode::NoKeyUpdate),
+            (LockMode::KeyShare, LockMode::Update),
+            (LockMode::Share, LockMode::NoKeyUpdate),
+            (LockMode::NoKeyUpdate, LockMode::NoKeyUpdate),
+            (LockMode::NoKeyUpdate, LockMode::KeyShare),
+        ];
+        let heads = ["Ann Doe", "Bob Doe", "Cid Doe", "Dee Doe", "Eve Doe"].map(probe_scope);
+
+        let mut batch = Batch::new();
+        for head in &heads {
+            batch.put_scope(head.clone());
+        }
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut holders = Vec::new();
+        for (head, (held, _)) in heads.iter().zip(pairs) {
+            let mut locks = ScopeLocks::new();
+            locks.lock(head.key().clone(), held);
+            let mut holder = store.write().await.unwrap();
+            holder.scopes().lock(&locks).await.unwrap();
+            holders.push(holder);
+        }
+
+        let waiters = heads.iter().zip(pairs).map(|(head, (held, asked))| {
+            let store = &store;
+            async move {
+                let mut locks = ScopeLocks::new();
+                locks.lock(head.key().clone(), asked);
+                let mut waiter = store.write().await.unwrap();
+                let outcome = verdict(waiter.scopes().lock(&locks).await);
+                format!("{held:?} then {asked:?}: {outcome}")
+            }
+        });
+        let outcomes = join_all(waiters).await;
+
+        assert_eq!(
+            outcomes,
+            [
+                "KeyShare then NoKeyUpdate: passes",
+                "KeyShare then Update: waits",
+                "Share then NoKeyUpdate: waits",
+                "NoKeyUpdate then NoKeyUpdate: waits",
+                "NoKeyUpdate then KeyShare: passes",
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_lock_pass_locks_in_key_byte_order_whatever_order_it_is_given() {
+    with_store("lock_order", async |store, pool| {
+        let registry = probe_registry();
+        let lower = probe_scope("ann doe");
+        let upper = probe_scope("Zed Doe");
+
+        let mut batch = Batch::new();
+        batch.put_scope(lower.clone());
+        batch.put_scope(upper.clone());
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut columns = ScopeColumns::new(&registry);
+        columns.push(lower.key(), None);
+        columns.push(upper.key(), None);
+        let pass = sqlx::query(
+            "select (held.head).key
+             from sync.lock_scopes($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                  as held",
+        );
+        let locked = columns.bind(pass).bind(["key share", "key share"]).fetch_all(&pool).await;
+        let locked: Vec<String> = locked.unwrap().iter().map(|row| row.get("key")).collect();
+
+        assert_eq!(locked, ["acct:Zed Doe/probe", "acct:ann doe/probe"]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn every_lock_a_write_takes_is_held_in_its_mode_until_the_write_ends() {
+    with_store("held_locks", async |store, _pool| {
+        let registry = probe_registry();
+        let card = registry.type_id("card").unwrap();
+        let board = registry.type_id("board").unwrap();
+
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let request = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
+
+        let product = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let scope = product.key().clone();
+        let tree_id = TreeId::new("b_00000001").unwrap();
+        let tree = ScopeHead::tree(tree_id.clone(), john.clone(), scope.clone(), board).unwrap();
+        let tree_key = tree.key().clone();
+        let overlay = ScopeHead::overlay(jane, tree_id);
+        let overlay_key = overlay.key().clone();
+
+        let big_task = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+        let card_id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let address = RowAddress::new(scope.clone(), RecordKey::new(card, card_id));
+
+        let mut batch = Batch::new();
+        batch.put_scope(product);
+        batch.put_scope(tree);
+        batch.put_scope(overlay);
+        batch.put_row(row_write(&registry, &scope, big_task));
+        batch.put_replica(Replica::new(replica, john.clone()));
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut holder = store.write().await.unwrap();
+        holder.replicas().bind(&replica, &john).await.unwrap();
+        holder.requests().lock(&request).await.unwrap();
+        holder.rows().lock(slice::from_ref(&address)).await.unwrap();
+        holder.scopes().lock_governed(slice::from_ref(&tree_key)).await.unwrap();
+
+        let mut binder = store.write().await.unwrap();
+        let mut request_locker = store.write().await.unwrap();
+        let mut row_locker = store.write().await.unwrap();
+        let mut row_reader = store.write().await.unwrap();
+        let mut overlay_reader = store.write().await.unwrap();
+
+        let mut overlay_share = ScopeLocks::new();
+        overlay_share.lock(overlay_key, LockMode::KeyShare);
+        let second_bind = async { binder.replicas().bind(&replica, &john).await };
+        let second_request_lock = async { request_locker.requests().lock(&request).await };
+        let second_row_lock = async { row_locker.rows().lock(slice::from_ref(&address)).await };
+        let row_share = async {
+            let shared = sqlx::query("select 1 from sync.rows for key share");
+            shared.execute(row_reader.connection()).await.map_err(store_fault)
+        };
+        let overlay_share = async { overlay_reader.scopes().lock(&overlay_share).await };
+        let (bound, request_locked, row_locked, row_shared, overlay_shared) = tokio::join!(
+            second_bind,
+            second_request_lock,
+            second_row_lock,
+            row_share,
+            overlay_share
+        );
+
+        assert_eq!(
+            [
+                format!("a second bind of the replica {}", verdict(bound)),
+                format!("a second lock of the request {}", verdict(request_locked)),
+                format!("a second lock of the row {}", verdict(row_locked)),
+                format!("a key share on the row {}", verdict(row_shared)),
+                format!("a key share on the governed overlay {}", verdict(overlay_shared)),
+            ],
+            [
+                "a second bind of the replica waits",
+                "a second lock of the request waits",
+                "a second lock of the row waits",
+                "a key share on the row passes",
+                "a key share on the governed overlay waits",
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_lock_pass_inserts_an_absent_scope_which_its_own_reads_see_and_its_commit_keeps() {
+    with_store("lock_pass_insert", async |store, _pool| {
+        let created = probe_scope("John Doe");
+        let stored = probe_scope("Jane Doe").with_seq(Seq::new(4).unwrap());
+        let keys = [created.key().clone(), stored.key().clone()];
+
+        let mut batch = Batch::new();
+        batch.put_scope(stored.clone());
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut locks = ScopeLocks::new();
+        locks.create(created.clone(), LockMode::Update);
+        locks.create(probe_scope("Jane Doe"), LockMode::Update);
+        let mut write = store.write().await.unwrap();
+        let locked = write.scopes().lock(&locks).await.unwrap();
+        let seen = write.scopes().find(&keys).await.unwrap();
+        write.commit(Batch::new()).await.unwrap();
+
+        let mut read = store.read().await.unwrap();
+        let committed = read.find_scopes(&keys).await.unwrap();
+
+        let both = [stored.clone(), created.clone()];
+        assert_eq!(
+            locked,
+            [HeldScope::new(stored, false), HeldScope::new(created, true)]
+        );
+        assert_eq!(seen, both);
+        assert_eq!(committed, both);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_tree_locks_every_overlay_it_governs_stored_or_inserted_by_its_lock_pass_and_no_other() {
+    with_store("governed", async |store, _pool| {
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let big_tree = TreeId::new("b_00000001").unwrap();
+        let small_tree = TreeId::new("b_00000002").unwrap();
+
+        let mut batch = Batch::new();
+        batch.put_scope(ScopeHead::overlay(john.clone(), big_tree.clone()));
+        batch.put_scope(ScopeHead::overlay(john, small_tree));
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut locks = ScopeLocks::new();
+        locks.create(
+            ScopeHead::overlay(jane, big_tree.clone()),
+            LockMode::NoKeyUpdate,
+        );
+        let mut write = store.write().await.unwrap();
+        write.scopes().lock(&locks).await.unwrap();
+
+        let big_tree = ScopeKey::named(&ScopePlace::Tree(big_tree));
+        let governed = write.scopes().lock_governed(&[big_tree]).await.unwrap();
+
+        let keys: Vec<&str> = governed.iter().map(|head| head.key().as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "acct:Jane Doe/overlay/b_00000001",
+                "acct:John Doe/overlay/b_00000001"
+            ]
+        );
+    })
+    .await;
+}

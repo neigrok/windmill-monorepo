@@ -210,13 +210,15 @@ export class Registry {
     return this.type(t)?.governs === 'tree' ? [`tree/${id}`, `self/overlay/${id}`] : [];
   }
 
-  // `self/<product>`, `self/overlay/<T>`, `tree/<T>`, `device/<product>` → a registry scope kind.
+  // `self/<product>`, `self/overlay/<T>`, `tree/<T>`, `device/<product>` → a registry scope kind, where `<T>` is
+  // non-empty and holds neither `/` nor U+0000 (D-4); any other text names no scope.
   scopeKindOf(ref) {
     if (typeof ref !== 'string') return null;
     const parts = ref.split('/');
+    const isTreeId = (tree) => tree !== '' && !tree.includes('\u0000');
     if (parts.length === 2 && parts[0] === 'self' && Object.hasOwn(this.products, parts[1])) return `product:${parts[1]}`;
-    if (parts.length === 3 && parts[0] === 'self' && parts[1] === 'overlay' && parts[2] !== '') return 'overlay';
-    if (parts.length === 2 && parts[0] === 'tree' && parts[1] !== '') return 'tree';
+    if (parts.length === 3 && parts[0] === 'self' && parts[1] === 'overlay' && isTreeId(parts[2])) return 'overlay';
+    if (parts.length === 2 && parts[0] === 'tree' && isTreeId(parts[1])) return 'tree';
     if (parts.length === 2 && parts[0] === 'device' && Object.hasOwn(this.products, parts[1])) return 'device';
     return null;
   }

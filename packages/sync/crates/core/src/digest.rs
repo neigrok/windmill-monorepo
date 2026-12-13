@@ -19,6 +19,11 @@ impl RowHash {
         &self.0
     }
 
+    // 64 lowercase hexadecimal characters, as a store reads a kept hash back.
+    pub fn parse(hex: &str) -> Result<Self, DigestError> {
+        Ok(Self(PayloadDigest::parse(hex)?.0))
+    }
+
     // Most significant first.
     pub fn limbs(&self) -> [u64; 4] {
         let mut limbs = [0; 4];
@@ -225,7 +230,8 @@ mod tests {
     }
 
     #[test]
-    fn a_payload_digest_is_the_sha256_of_its_canonical_text_written_in_lowercase_hex() {
+    fn a_payload_digest_and_a_row_hash_are_the_sha256_of_a_canonical_text_written_in_lowercase_hex()
+    {
         let empty = Canonical::new(&Json::parse(b"{}").unwrap());
         let written = "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a";
 
@@ -233,12 +239,15 @@ mod tests {
         let parsed = PayloadDigest::parse(written);
         let refused = PayloadDigest::parse(&written.to_uppercase());
 
+        let row_hash = RowHash::parse(written);
+
         assert_eq!(digest.to_string(), written);
         assert_eq!(parsed, Ok(digest));
         assert_eq!(
             refused,
             Err(DigestError::NotLowercaseHex { at: 5, found: 'F' })
         );
+        assert_eq!(row_hash, Ok(RowHash::new(&empty)));
     }
 
     #[test]

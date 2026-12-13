@@ -42,7 +42,8 @@ impl Applied {
 
             let held = working.row(record.address());
             let after = working.staged_row(record);
-            let stored = working.stored_row(record, &after);
+            let row_write = working.row_write(record, &after);
+            let stored = row_write.stored_row();
             let digest = head.digest().apply(held.and_then(HeldRow::hash), stored.hash());
             let head = head.with_seq(after.seq()).with_digest(digest);
             let head = match after.record().latest_server_stamp() {
@@ -69,7 +70,7 @@ impl Applied {
             }
 
             written.entry(scope.clone()).or_default().push(stored.wire().clone());
-            batch.put_row(stored);
+            batch.put_row(row_write);
             let before = held.and_then(HeldRow::row).cloned();
             changes.push(Change::new(scope.clone(), before, after));
             heads.insert(scope.clone(), head);
@@ -175,7 +176,7 @@ mod tests {
     use crate::admission::join::JoinPass;
     use crate::admission::{identity, shape};
     use crate::ports::product::Origin;
-    use crate::ports::store::{HeldScope, RowState, StoredRow};
+    use crate::ports::store::{HeldScope, RowState, RowWrite, StoredRow};
 
     #[test]
     fn a_scope_advances_once_for_all_its_changes_and_stores_a_killed_spent_record_thin() {
@@ -237,6 +238,7 @@ mod tests {
             .batch()
             .rows()
             .values()
+            .map(RowWrite::stored_row)
             .map(|row| {
                 let spent = match row.state() {
                     RowState::Spent => true,

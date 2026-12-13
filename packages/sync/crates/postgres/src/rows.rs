@@ -1,0 +1,565 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::Query;
+use sqlx::{PgConnection, Postgres, Row};
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::limits::ByteCount;
+use sync_core::row::Row as SyncRow;
+use sync_core::seq::{Seq, Serial};
+use sync_server::errors::StoreFault;
+use sync_server::ports::store::{
+    Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, RowAddress, RowRepository, RowState,
+    RowWrite, SerialGroup, StoredRow,
+};
+
+use crate::columns::Column;
+use crate::errors::store_fault;
+
+// Every scope's rows, present, dead and spent, in `sync.rows`, each scope's in its feed order.
+pub struct PgRows<'t> {
+    connection: &'t mut PgConnection,
+    registry: &'t Registry,
+}
+
+impl<'t> PgRows<'t> {
+    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+        Self {
+            connection,
+            registry,
+        }
+    }
+
+    // The feed's rows after the mark and through `through`, offered as stored until the page stops.
+    pub async fn read_page(
+        &mut self,
+        scope: &ScopeKey,
+        after: Option<&FeedMark>,
+        through: Option<Seq>,
+        feed: Feed,
+        budget: ByteCount,
+    ) -> Result<FeedPage, StoreFault> {
+        let after_key = after.and_then(FeedMark::key);
+        let after_type = after_key.map(|key| self.registry.type_decl_by_id(key.type_id()).name());
+        let after_id = after_key.map(|key| key.id().canonical().as_str().as_bytes());
+
+        let rows = sqlx::query(
+            "select seq, type, id, wire from sync.read_feed($1, $2, $3, $4, $5, $6, $7)",
+        )
+        .bind(scope.as_str())
+        .bind(after.map(|mark| mark.seq().get().cast_signed()))
+        .bind(after_type)
+        .bind(after_id)
+        .bind(through.map(|seq| seq.get().cast_signed()))
+        .bind(feed.dead_kept(self.registry))
+        .bind(i64::try_from(budget.get()).unwrap_or(i64::MAX))
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut page = FeedPageBuilder::new(budget);
+        let mut last = None;
+        for row in &rows {
+            let seq: i64 = row.try_get("seq").map_err(store_fault)?;
+            let wire: Vec<u8> = row.try_get("wire").map_err(store_fault)?;
+
+            let seq = Column::new("sync.rows.seq").seq(seq)?;
+            let wire = Column::new("sync.rows.wire").text(wire)?;
+            if !page.offer(seq, &wire) {
+                break;
+            }
+            last = Some(row);
+        }
+
+        let last_key = last.map(|row| RowColumns::decode_key(self.registry, row)).transpose()?;
+        Ok(page.finish(last_key))
+    }
+
+    // The scope's rows a feed through `through` keeps, counted.
+    pub async fn count(
+        &mut self,
+        scope: &ScopeKey,
+        through: Seq,
+        feed: Feed,
+    ) -> Result<u64, StoreFault> {
+        let counted: i64 = sqlx::query_scalar(
+            "select count(*)
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+               and r.seq <= $2
+               and (r.state = 'present' or r.type = any($3::text[]))",
+        )
+        .bind(scope.as_str())
+        .bind(through.get().cast_signed())
+        .bind(feed.dead_kept(self.registry))
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(Column::new("count(sync.rows)").count(counted)?)
+    }
+
+    // The type's present and dead rows of the scope, decoded, in id order; with ids, only theirs.
+    pub async fn find_rows(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+        ids: Option<&[RecordId]>,
+    ) -> Result<Vec<SyncRow>, StoreFault> {
+        let ids: Option<Vec<&[u8]>> =
+            ids.map(|ids| ids.iter().map(|id| id.canonical().as_str().as_bytes()).collect());
+
+        let rows = sqlx::query(
+            "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+               and r.type = $2 and r.state <> 'spent'
+               and ($3::bytea[] is null or r.id = any($3::bytea[]))
+             order by r.id",
+        )
+        .bind(scope.as_str())
+        .bind(self.registry.type_decl_by_id(type_id).name())
+        .bind(ids)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut decoded = Vec::new();
+        for row in &rows {
+            let stored = RowColumns::decode(self.registry, row)?;
+            if let Some(row) = stored.row()? {
+                decoded.push(row);
+            }
+        }
+
+        Ok(decoded)
+    }
+
+    // Every row, by scope, type and id, as a server state writes them: each decoded for its peers.
+    pub async fn find_all(&mut self) -> Result<Vec<RowWrite>, StoreFault> {
+        let rows = sqlx::query(
+            "select s.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from sync.rows r
+             join sync.scopes s on s.id = r.scope_id
+             order by s.key, r.type, r.id",
+        )
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut writes = Vec::new();
+        for row in &rows {
+            let stored = RowColumns::decode(self.registry, row)?;
+            writes.push(RowWrite::decoded(stored)?);
+        }
+
+        Ok(writes)
+    }
+
+    // The batch's rows, each over its stored one in a scope stored or written, and its serials.
+    pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
+        if batch.rows().is_empty() {
+            return Ok(());
+        }
+
+        let mut columns = RowColumns::new();
+        let mut serials = SerialColumns::new();
+        for write in batch.rows().values() {
+            columns.push(write.stored_row());
+            serials.push(write);
+        }
+
+        let write = sqlx::query(
+            "with written as (
+               select * from unnest($1::text[], $2::text[], $3::bytea[], $4::bigint[], $5::text[],
+                                    $6::bytea[], $7::bytea[], $8::bytea[], $9::bigint[],
+                                    $10::bigint[])
+                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru)
+             ),
+             numbered as (
+               select * from unnest($11::text[], $12::text[], $13::bytea[], $14::text[],
+                                    $15::bytea[], $16::bigint[])
+                 as n(scope, type, id, field, next, serial)
+             ),
+             unnumbered as (
+               delete from sync.row_serials v
+               using written w
+               where v.scope_id = (select s.id from sync.scopes s where s.key = w.scope)
+                 and v.type = w.type and v.id = w.id
+                 and not exists (
+                   select from numbered n
+                   where n.scope = w.scope and n.type = w.type and n.id = w.id
+                     and n.field = v.field
+                 )
+             ),
+             renumbered as (
+               insert into sync.row_serials (scope_id, type, id, field, grp, serial)
+               select (select s.id from sync.scopes s where s.key = n.scope), n.type, n.id,
+                      n.field, sha256(n.next), n.serial
+               from numbered n
+               on conflict (scope_id, type, id, field) do update set
+                 grp = excluded.grp, serial = excluded.serial
+             )
+             insert into sync.rows (scope_id, type, id, seq, state, wire, body, hash, rc, ru)
+             select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.seq,
+                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru
+             from written w
+             on conflict (scope_id, type, id) do update set
+               seq = excluded.seq, state = excluded.state, wire = excluded.wire,
+               body = excluded.body, hash = excluded.hash, rc = excluded.rc, ru = excluded.ru",
+        );
+        let write = columns.bind(write);
+        serials.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
+
+        Ok(())
+    }
+}
+
+impl RowRepository for PgRows<'_> {
+    // Each row once, locked in scope, type and id byte order.
+    async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
+        let wanted: BTreeSet<&RowAddress> = rows.iter().collect();
+        let scopes: Vec<&str> = wanted.iter().map(|row| row.scope().as_str()).collect();
+        let types: Vec<&str> = wanted
+            .iter()
+            .map(|row| self.registry.type_decl_by_id(row.key().type_id()).name())
+            .collect();
+        let ids: Vec<&[u8]> =
+            wanted.iter().map(|row| row.key().id().canonical().as_str().as_bytes()).collect();
+
+        let locked = sqlx::query(
+            "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
+             join sync.rows r
+               on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                  and r.type = k.type and r.id = k.id
+             order by k.scope collate \"C\", r.type, r.id
+             for no key update of r",
+        )
+        .bind(scopes)
+        .bind(types)
+        .bind(ids)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        locked.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+    }
+
+    // Each id's lock in the lock keys' order, so overlapping writers queue, never deadlock.
+    async fn lock_ids(&mut self, keys: &[RecordKey]) -> Result<(), StoreFault> {
+        let types: Vec<&str> =
+            keys.iter().map(|key| self.registry.type_decl_by_id(key.type_id()).name()).collect();
+        let ids: Vec<&str> = keys.iter().map(|key| key.id().canonical().as_str()).collect();
+
+        sqlx::query(
+            "select pg_advisory_xact_lock(lock_key)
+             from unnest(array(
+               select distinct hashtextextended('id ' || k.type || ' ' || k.id, 0)
+               from unnest($1::text[], $2::text[]) as k(type, id)
+               order by 1
+             )) as lock_key",
+        )
+        .bind(types)
+        .bind(ids)
+        .execute(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        Ok(())
+    }
+
+    // Each key once, in key order, then its holders in scope order.
+    async fn find_holders(&mut self, keys: &[RecordKey]) -> Result<Vec<RowAddress>, StoreFault> {
+        let wanted: BTreeSet<&RecordKey> = keys.iter().collect();
+        let types: Vec<&str> =
+            wanted.iter().map(|key| self.registry.type_decl_by_id(key.type_id()).name()).collect();
+        let ids: Vec<&[u8]> =
+            wanted.iter().map(|key| key.id().canonical().as_str().as_bytes()).collect();
+
+        let holders = sqlx::query(
+            "select (select s.key from sync.scopes s where s.id = r.scope_id) as scope, r.type, r.id
+             from unnest($1::text[], $2::bytea[]) with ordinality as k(type, id, at)
+             join sync.rows r on r.type = k.type and r.id = k.id
+             order by k.at, scope",
+        )
+        .bind(types)
+        .bind(ids)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut addresses = Vec::new();
+        for holder in &holders {
+            let scope: String = holder.try_get("scope").map_err(store_fault)?;
+
+            let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
+            let key = RowColumns::decode_key(self.registry, holder)?;
+            addresses.push(RowAddress::new(scope, key));
+        }
+
+        Ok(addresses)
+    }
+
+    // Each group once, its greatest entry one index probe away; a group with none is left out.
+    async fn find_max_serials(
+        &mut self,
+        groups: &[SerialGroup],
+    ) -> Result<BTreeMap<SerialGroup, Serial>, StoreFault> {
+        let wanted: BTreeSet<&SerialGroup> = groups.iter().collect();
+
+        let mut scopes = Vec::new();
+        let mut types = Vec::new();
+        let mut fields = Vec::new();
+        let mut nexts = Vec::new();
+        for group in &wanted {
+            let type_decl = self.registry.type_decl_by_id(group.type_id());
+            let Some(field) = type_decl.field_by_id(group.field()) else {
+                unreachable!("a serial group's field is a field of its type");
+            };
+
+            scopes.push(group.scope().as_str());
+            types.push(type_decl.name());
+            fields.push(field.name());
+            nexts.push(group.next().as_str().as_bytes());
+        }
+
+        let found = sqlx::query(
+            "select peer.serial
+             from unnest($1::text[], $2::text[], $3::text[], $4::bytea[])
+                  with ordinality as g(scope, type, field, next, at)
+             left join lateral (
+               select v.serial from sync.row_serials v
+               where v.scope_id = (select s.id from sync.scopes s where s.key = g.scope)
+                 and v.type = g.type and v.field = g.field and v.grp = sha256(g.next)
+               order by v.serial desc
+               limit 1
+             ) as peer on true
+             order by g.at",
+        )
+        .bind(scopes)
+        .bind(types)
+        .bind(fields)
+        .bind(nexts)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let mut greatest = BTreeMap::new();
+        for (group, row) in wanted.into_iter().zip(&found) {
+            let serial: Option<i64> = row.try_get("serial").map_err(store_fault)?;
+
+            let Some(serial) = serial else {
+                continue;
+            };
+            let serial = Column::new("sync.row_serials.serial").serial(serial)?;
+            greatest.insert(group.clone(), serial);
+        }
+
+        Ok(greatest)
+    }
+
+    async fn find_by_type(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<Vec<StoredRow>, StoreFault> {
+        let rows = sqlx::query(
+            "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $1) and r.type = $2
+             order by r.id",
+        )
+        .bind(scope.as_str())
+        .bind(self.registry.type_decl_by_id(type_id).name())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+    }
+}
+
+// Stored rows as `sync.rows`' columns, one array each for an `unnest`, and read back from them.
+#[derive(Default)]
+pub struct RowColumns<'r> {
+    scopes: Vec<&'r str>,
+    types: Vec<&'r str>,
+    ids: Vec<&'r [u8]>,
+    seqs: Vec<i64>,
+    states: Vec<&'static str>,
+    wires: Vec<&'r [u8]>,
+    bodies: Vec<Option<&'r [u8]>>,
+    hashes: Vec<Option<[u8; 32]>>,
+    created: Vec<Option<i64>>,
+    updated: Vec<Option<i64>>,
+}
+
+impl<'r> RowColumns<'r> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // A row's wire and body as their canonical bytes; spent, it keeps no times.
+    pub fn push(&mut self, row: &'r StoredRow) {
+        self.scopes.push(row.address().scope().as_str());
+        self.types.push(row.type_decl().name());
+        self.ids.push(row.address().key().id().canonical().as_str().as_bytes());
+        self.seqs.push(row.seq().get().cast_signed());
+        self.wires.push(row.wire().as_str().as_bytes());
+
+        match row.state() {
+            RowState::Present { hash, rc, ru } => {
+                self.states.push("present");
+                self.bodies.push(None);
+                self.hashes.push(Some(*hash.bytes()));
+                self.created.push(Some(rc.get().cast_signed()));
+                self.updated.push(Some(ru.get().cast_signed()));
+            }
+            RowState::Dead { body, rc, ru } => {
+                self.states.push("dead");
+                self.bodies.push(body.as_ref().map(|body| body.as_str().as_bytes()));
+                self.hashes.push(None);
+                self.created.push(Some(rc.get().cast_signed()));
+                self.updated.push(Some(ru.get().cast_signed()));
+            }
+            RowState::Spent => {
+                self.states.push("spent");
+                self.bodies.push(None);
+                self.hashes.push(None);
+                self.created.push(None);
+                self.updated.push(None);
+            }
+        }
+    }
+
+    // The ten arrays in the column order of `sync.rows`, from the query's first parameter.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query
+            .bind(self.scopes)
+            .bind(self.types)
+            .bind(self.ids)
+            .bind(self.seqs)
+            .bind(self.states)
+            .bind(self.wires)
+            .bind(self.bodies)
+            .bind(self.hashes)
+            .bind(self.created)
+            .bind(self.updated)
+    }
+
+    // A stored row as kept: its wire and body checked canonical, its hash read, not recomputed.
+    pub fn decode(registry: &Registry, row: &PgRow) -> Result<StoredRow, StoreFault> {
+        let scope: String = row.try_get("scope").map_err(store_fault)?;
+        let type_name: String = row.try_get("type").map_err(store_fault)?;
+        let id: Vec<u8> = row.try_get("id").map_err(store_fault)?;
+        let seq: i64 = row.try_get("seq").map_err(store_fault)?;
+        let state: String = row.try_get("state").map_err(store_fault)?;
+        let wire: Vec<u8> = row.try_get("wire").map_err(store_fault)?;
+        let body: Option<Vec<u8>> = row.try_get("body").map_err(store_fault)?;
+        let hash: Option<String> = row.try_get("hash").map_err(store_fault)?;
+        let rc: Option<i64> = row.try_get("rc").map_err(store_fault)?;
+        let ru: Option<i64> = row.try_get("ru").map_err(store_fault)?;
+
+        let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
+        let type_decl = Column::new("sync.rows.type").type_decl(registry, &type_name)?;
+        let id = Column::new("sync.rows.id").record_id(&id)?;
+        let seq = Column::new("sync.rows.seq").seq(seq)?;
+        let wire = Column::new("sync.rows.wire").canonical(&wire)?;
+
+        let state = match (state.as_str(), rc, ru) {
+            ("present", Some(rc), Some(ru)) => {
+                let Some(hash) = hash else {
+                    unreachable!("sync.rows keeps the hash of every present row");
+                };
+                RowState::Present {
+                    hash: Column::new("sync.rows.hash").row_hash(&hash)?,
+                    rc: Column::new("sync.rows.rc").epoch_ms(rc)?,
+                    ru: Column::new("sync.rows.ru").epoch_ms(ru)?,
+                }
+            }
+            ("dead", Some(rc), Some(ru)) => {
+                let body = body.map(|body| Column::new("sync.rows.body").canonical(&body));
+                RowState::Dead {
+                    body: body.transpose()?,
+                    rc: Column::new("sync.rows.rc").epoch_ms(rc)?,
+                    ru: Column::new("sync.rows.ru").epoch_ms(ru)?,
+                }
+            }
+            ("spent", None, None) => RowState::Spent,
+            (state, rc, ru) => {
+                unreachable!("sync.rows keeps no {state} row with rc {rc:?} and ru {ru:?}")
+            }
+        };
+
+        let type_decl = Arc::clone(type_decl);
+        Ok(StoredRow::loaded(scope, type_decl, id, seq, wire, state))
+    }
+
+    // A row's key, from its type and id columns alone.
+    pub fn decode_key(registry: &Registry, row: &PgRow) -> Result<RecordKey, StoreFault> {
+        let type_name: String = row.try_get("type").map_err(store_fault)?;
+        let id: Vec<u8> = row.try_get("id").map_err(store_fault)?;
+
+        let type_id = Column::new("sync.rows.type").type_id(registry, &type_name)?;
+        let id = Column::new("sync.rows.id").record_id(&id)?;
+        Ok(RecordKey::new(type_id, id))
+    }
+}
+
+// Row writes' peer serials as `sync.row_serials`' columns, each with its group's next to digest.
+#[derive(Default)]
+pub struct SerialColumns<'r> {
+    scopes: Vec<&'r str>,
+    types: Vec<&'r str>,
+    ids: Vec<&'r [u8]>,
+    fields: Vec<&'r str>,
+    nexts: Vec<&'r [u8]>,
+    serials: Vec<i64>,
+}
+
+impl<'r> SerialColumns<'r> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, write: &'r RowWrite) {
+        let row = write.stored_row();
+        let type_decl = row.type_decl();
+        for peer in write.peer_serials() {
+            let Some(field) = type_decl.field_by_id(peer.field()) else {
+                unreachable!("a row's peer serials are fields of its type");
+            };
+
+            self.scopes.push(row.address().scope().as_str());
+            self.types.push(type_decl.name());
+            self.ids.push(row.address().key().id().canonical().as_str().as_bytes());
+            self.fields.push(field.name());
+            self.nexts.push(peer.next().as_str().as_bytes());
+            self.serials.push(peer.serial().get().cast_signed());
+        }
+    }
+
+    // The six arrays in the column order of `sync.row_serials`, after the rows' ten.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query
+            .bind(self.scopes)
+            .bind(self.types)
+            .bind(self.ids)
+            .bind(self.fields)
+            .bind(self.nexts)
+            .bind(self.serials)
+    }
+}

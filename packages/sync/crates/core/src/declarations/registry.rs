@@ -359,8 +359,8 @@ impl Registry {
         self.types.get(index)
     }
 
-    // An id this registry interned and its declarations hold; never an id a value carries.
-    pub(in crate::declarations) fn type_decl_by_id(&self, id: TypeId) -> &TypeDecl {
+    // The type of an id this registry issued, as its declarations and the rows read through it hold.
+    pub fn type_decl_by_id(&self, id: TypeId) -> &TypeDecl {
         &self.types[id.index()]
     }
 

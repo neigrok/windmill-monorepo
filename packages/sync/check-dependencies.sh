@@ -5,29 +5,35 @@ set -euo pipefail
 # The crates of the design's table that exist, one per line.
 BUILT_CRATES='sync_core
 sync_server
+sync_postgres
 sync_memory
 sync_probe
 sync_conformance'
 
 # The crates of the design's table still to come. One that lands moves to BUILT_CRATES with its edges.
-CRATES_TO_COME='sync_postgres
-sync_http'
+CRATES_TO_COME='sync_http'
 
 # Every edge allowed between the built crates, counting normal and build dependencies.
 ALLOWED_EDGES='sync_server -> sync_core
+sync_postgres -> sync_server
+sync_postgres -> sync_core
 sync_memory -> sync_server
 sync_memory -> sync_core
 sync_probe -> sync_server
 sync_probe -> sync_memory
+sync_probe -> sync_postgres
 sync_probe -> sync_core
 sync_conformance -> sync_core
 sync_conformance -> sync_server
 sync_conformance -> sync_memory
+sync_conformance -> sync_postgres
 sync_conformance -> sync_probe'
 
 # Crates outside the workspace each built crate but sync_core may depend on, one `crate -> dependency`
-# per line. The design allows sync_server tokio and tracing, each added with its first use.
-OUTSIDE_ALLOWED_EDGES='sync_server -> tokio'
+# per line. The design allows sync_server tracing too, added with its first use.
+OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
+sync_probe -> sqlx
+sync_server -> tokio'
 
 # Crates sync_core may depend on outside its tests, one per line. Each addition is a reviewed decision.
 CORE_ALLOWED_CRATES='ryu-js

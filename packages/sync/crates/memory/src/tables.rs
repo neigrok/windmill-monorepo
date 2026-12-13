@@ -3,17 +3,18 @@ use std::future::{Future, ready};
 use std::ops::{self, RangeBounds};
 use std::sync::Arc;
 
-use sync_core::declarations::identity::IdentityKind;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
+use sync_core::limits::ByteCount;
+use sync_core::record::PeerSerial;
 use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, Bound, Epoch, FeedMark, FeedPage, HeldScope, MetaRepository, Replica,
-    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
-    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowState, ScopeHead,
-    ScopeLocks, ScopeRepository, SerialGroup, Stored, StoredResult, StoredRow, TableWrite,
-    TextField,
+    Account, Batch, Bound, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, HeldScope,
+    MetaRepository, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, StoredResult, StoredRow,
+    TableWrite, TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -72,7 +73,7 @@ impl<P: Clone> Tables<P> {
         if !batch.rows().is_empty() {
             Arc::make_mut(&mut self.rows).apply(batch);
         }
-        if !batch.revisions().is_empty() {
+        if !batch.revisions().is_empty() || !batch.revision_prunes().is_empty() {
             Arc::make_mut(&mut self.revisions).apply(batch);
         }
         if !batch.replicas().is_empty() {
@@ -336,43 +337,51 @@ impl ScopeRepository for MemoryScopes<'_> {
     }
 }
 
-// One scope's rows by type and id, and its feed: each seq's rows by type, then by id bytes.
+// One scope's rows by type and id as last written, and its feed: each seq's rows by type and id.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
-    by_type: BTreeMap<TypeId, BTreeMap<RecordId, StoredRow>>,
+    by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
     feed: BTreeMap<Seq, BTreeSet<RecordKey>>,
 }
 
 impl ScopeRows {
     // A row takes its place in the feed at its seq, leaving the place its earlier write held.
-    pub fn insert(&mut self, row: StoredRow) {
-        let key = row.address().key().clone();
+    pub fn insert(&mut self, write: RowWrite) {
+        let key = write.stored_row().address().key().clone();
 
         let typed = self.by_type.entry(key.type_id()).or_default();
-        if let Some(stored) = typed.get(key.id()) {
-            let at_seq = self.feed.entry(stored.seq()).or_default();
+        if let Some(earlier) = typed.get(key.id()) {
+            let earlier_seq = earlier.stored_row().seq();
+            let at_seq = self.feed.entry(earlier_seq).or_default();
             at_seq.remove(&key);
             if at_seq.is_empty() {
-                self.feed.remove(&stored.seq());
+                self.feed.remove(&earlier_seq);
             }
         }
 
-        self.feed.entry(row.seq()).or_default().insert(key.clone());
-        typed.insert(key.id().clone(), row);
+        self.feed.entry(write.stored_row().seq()).or_default().insert(key.clone());
+        typed.insert(key.id().clone(), write);
     }
 
     pub fn row(&self, key: &RecordKey) -> Option<&StoredRow> {
-        self.by_type.get(&key.type_id())?.get(key.id())
+        let write = self.by_type.get(&key.type_id())?.get(key.id())?;
+        Some(write.stored_row())
     }
 
-    // Every row, by type and then by the bytes of its id.
-    pub fn all(&self) -> impl Iterator<Item = &StoredRow> {
+    // Every row as last written, by type and then by the bytes of its id.
+    pub fn all(&self) -> impl Iterator<Item = &RowWrite> {
         self.by_type.values().flat_map(BTreeMap::values)
     }
 
     pub fn find_by_type(&self, type_id: TypeId) -> Vec<StoredRow> {
-        let typed = self.by_type.get(&type_id);
-        typed.into_iter().flat_map(BTreeMap::values).cloned().collect()
+        let typed = self.by_type.get(&type_id).into_iter().flat_map(BTreeMap::values);
+        typed.map(|write| write.stored_row().clone()).collect()
+    }
+
+    // The serials the type's rows hold as peers, as their writes named them.
+    pub fn peer_serials(&self, type_id: TypeId) -> impl Iterator<Item = &PeerSerial> {
+        let typed = self.by_type.get(&type_id).into_iter().flat_map(BTreeMap::values);
+        typed.flat_map(RowWrite::peer_serials)
     }
 
     // The kept rows after the mark through `through`, while the page takes; none past `through`.
@@ -381,7 +390,7 @@ impl ScopeRows {
         after: Option<&FeedMark>,
         through: ops::Bound<Seq>,
         feed: Feed,
-        mut page: FeedPage,
+        budget: ByteCount,
     ) -> FeedPage {
         let from = match after {
             None => ops::Bound::Unbounded,
@@ -390,7 +399,9 @@ impl ScopeRows {
         };
         let up_to_through = (ops::Bound::Unbounded, through);
         let in_range = self.feed.range((from, ops::Bound::Unbounded));
-        for (seq, keys) in in_range.take_while(|(seq, _)| up_to_through.contains(*seq)) {
+        let mut page = FeedPageBuilder::new(budget);
+        let mut last_key = None;
+        'scan: for (seq, keys) in in_range.take_while(|(seq, _)| up_to_through.contains(*seq)) {
             let within = match after.and_then(FeedMark::key) {
                 Some(key) if after.map(FeedMark::seq) == Some(*seq) => ops::Bound::Excluded(key),
                 Some(_) | None => ops::Bound::Unbounded,
@@ -403,43 +414,20 @@ impl ScopeRows {
                 if !feed.keeps(row) {
                     continue;
                 }
-                if !page.offer(row) {
-                    return page;
+                if !page.offer(row.seq(), row.wire().as_str()) {
+                    break 'scan;
                 }
+                last_key = Some(key);
             }
         }
 
-        page
+        page.finish(last_key.cloned())
     }
 
     pub fn count(&self, through: Seq, feed: Feed) -> u64 {
         let keys = self.feed.range(..=through).flat_map(|(_, keys)| keys);
         let kept = keys.filter_map(|key| self.row(key)).filter(|row| feed.keeps(row));
         kept.fold(0, |count, _| count + 1)
-    }
-}
-
-// Which rows a feed read keeps: a live page every row, a boot present rows and derived dead ones.
-#[derive(Clone, Copy)]
-pub enum Feed {
-    Live,
-    Boot,
-}
-
-impl Feed {
-    pub fn keeps(self, row: &StoredRow) -> bool {
-        let boot_keeps_dead = match row.type_decl().identity().kind() {
-            IdentityKind::Derived => true,
-            IdentityKind::Minted | IdentityKind::Keyed | IdentityKind::Singleton => false,
-        };
-
-        match (self, row.state()) {
-            (Self::Live, RowState::Present { .. } | RowState::Dead { .. } | RowState::Spent) => {
-                true
-            }
-            (Self::Boot, RowState::Present { .. }) => true,
-            (Self::Boot, RowState::Dead { .. } | RowState::Spent) => boot_keeps_dead,
-        }
     }
 }
 
@@ -451,11 +439,11 @@ pub struct RowTable {
 }
 
 impl RowTable {
-    pub fn insert(&mut self, row: StoredRow) {
-        let scope = row.address().scope().clone();
-        let key = row.address().key().clone();
+    pub fn insert(&mut self, write: RowWrite) {
+        let scope = write.stored_row().address().scope().clone();
+        let key = write.stored_row().address().key().clone();
 
-        self.scopes.entry(scope.clone()).or_default().insert(row);
+        self.scopes.entry(scope.clone()).or_default().insert(write);
         self.holders.entry(key).or_default().insert(scope);
     }
 
@@ -472,33 +460,24 @@ impl RowTable {
         rows.map(|rows| rows.find_by_type(type_id)).unwrap_or_default()
     }
 
-    // Each group's greatest serial among the alive rows of its scope and type sharing its next values.
-    pub fn find_max_serials(
-        &self,
-        groups: &[SerialGroup],
-    ) -> Result<BTreeMap<SerialGroup, Serial>, StoreFault> {
+    // Each group's greatest serial among the peer serials of its scope's rows of its type.
+    pub fn find_max_serials(&self, groups: &[SerialGroup]) -> BTreeMap<SerialGroup, Serial> {
         let mut greatest = BTreeMap::new();
         for group in groups {
-            for stored in self.find_by_type(group.scope(), group.type_id()) {
-                let Stored::Row(row) = stored.stored()? else {
-                    continue;
-                };
-                let record = row.record();
-                let Some(serial) = record.type_decl().field_by_id(group.field()) else {
-                    continue;
-                };
-                let Some(value) = record.serial(serial) else {
-                    continue;
-                };
-                if !record.is_alive() || record.serial_next(serial) != *group.next() {
+            let Some(rows) = self.scopes.get(group.scope()) else {
+                continue;
+            };
+
+            for peer in rows.peer_serials(group.type_id()) {
+                if peer.field() != group.field() || peer.next() != group.next() {
                     continue;
                 }
 
-                let max = greatest.entry(group.clone()).or_insert(value);
-                *max = value.max(*max);
+                let max = greatest.entry(group.clone()).or_insert(peer.serial());
+                *max = peer.serial().max(*max);
             }
         }
-        Ok(greatest)
+        greatest
     }
 
     // Where a global id is held: every scope with a row of it, present, dead or spent.
@@ -513,12 +492,12 @@ impl RowTable {
         after: Option<&FeedMark>,
         through: ops::Bound<Seq>,
         feed: Feed,
-        page: FeedPage,
+        budget: ByteCount,
     ) -> FeedPage {
         let Some(rows) = self.scopes.get(scope) else {
-            return page;
+            return FeedPageBuilder::new(budget).finish(None);
         };
-        rows.page(after, through, feed, page)
+        rows.page(after, through, feed, budget)
     }
 
     pub fn count(&self, scope: &ScopeKey, through: Seq, feed: Feed) -> u64 {
@@ -533,8 +512,8 @@ impl RowTable {
     }
 
     pub fn apply(&mut self, batch: &Batch) {
-        for row in batch.rows().values() {
-            self.insert(row.clone());
+        for write in batch.rows().values() {
+            self.insert(write.clone());
         }
     }
 }
@@ -571,7 +550,7 @@ impl RowRepository for &RowTable {
         &mut self,
         groups: &[SerialGroup],
     ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send {
-        ready(RowTable::find_max_serials(self, groups))
+        ready(Ok(RowTable::find_max_serials(self, groups)))
     }
 
     fn find_by_type(

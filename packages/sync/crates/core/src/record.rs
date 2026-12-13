@@ -704,6 +704,22 @@ impl Record {
         LifeState::new(self.lattices.life()) == LifeState::Alive
     }
 
+    // An alive record's set serials, each with its group's next values; a dead record holds none.
+    pub fn peer_serials(&self) -> Vec<PeerSerial> {
+        if !self.is_alive() {
+            return Vec::new();
+        }
+
+        let mut peers = Vec::new();
+        for field in self.type_decl().serial_fields() {
+            let Some(serial) = self.serial(field) else {
+                continue;
+            };
+            peers.push(PeerSerial::new(field.id(), self.serial_next(field), serial));
+        }
+        peers
+    }
+
     // A serial's peer group: the JCS of `{serialNext field: value}`, an absent register left out.
     pub fn serial_next(&self, serial: &FieldDecl) -> Canonical {
         let next: &[FieldId] = match serial.kind() {
@@ -815,6 +831,36 @@ impl Record {
         self.write_part(Part::Texts, &mut record);
 
         record.finish()
+    }
+}
+
+// A serial a record holds as a peer of its group: the field, the group's next values, the serial.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PeerSerial {
+    field: FieldId,
+    next: Canonical,
+    serial: Serial,
+}
+
+impl PeerSerial {
+    pub fn new(field: FieldId, next: Canonical, serial: Serial) -> Self {
+        Self {
+            field,
+            next,
+            serial,
+        }
+    }
+
+    pub fn field(&self) -> FieldId {
+        self.field
+    }
+
+    pub fn next(&self) -> &Canonical {
+        &self.next
+    }
+
+    pub fn serial(&self) -> Serial {
+        self.serial
     }
 }
 

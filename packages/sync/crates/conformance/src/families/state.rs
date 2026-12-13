@@ -5,11 +5,13 @@ use sync_core::declarations::registry::Registry;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_memory::state::{KeptSection, ServerState};
+use sync_postgres::store::PgStore;
 use sync_probe::memory::MemoryProbeTables;
 
 use crate::corpus::{CorpusFile, Document};
 use crate::errors::CorpusError;
 use crate::names::{CorpusPath, EntryName};
+use crate::postgres::PgServerState;
 use crate::probe::{CONTRACT, load_probe_registry, load_registry};
 
 // The product whose registry reads a file's states: its directory's, kept as written, or the probe.
@@ -56,6 +58,27 @@ impl StateProduct {
             Err(error) => format!("refused: {error}"),
         }
     }
+
+    // The state seeded into an empty PostgreSQL store and dumped back, or the refusal instead.
+    pub async fn round_trip_postgres(
+        &self,
+        registry: &Arc<Registry>,
+        store: &PgStore,
+        state: &Json,
+    ) -> String {
+        let registry = Arc::clone(registry);
+        let dumped = match self {
+            Self::Probe => {
+                PgServerState::<MemoryProbeTables>::round_trip(state, registry, store).await
+            }
+            Self::Kept(_) => PgServerState::<KeptSection>::round_trip(state, registry, store).await,
+        };
+
+        match dumped {
+            Ok(dumped) => dumped.as_str().to_string(),
+            Err(error) => format!("refused: {error}"),
+        }
+    }
 }
 
 // A state a corpus file writes at one entry: a vector's input or expectation, or a script line's.
@@ -87,7 +110,7 @@ impl<'j> WrittenState<'j> {
     }
 }
 
-// One server state of a corpus file, as written and as the memory store wrote it back.
+// One server state of a corpus file, as written and as a store wrote it back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoundTrip {
     entry: EntryName,
@@ -121,8 +144,26 @@ impl RoundTrip {
     }
 }
 
-// Every server state a file writes: an object with an epoch and a clock, at any vector or line.
+// Every server state a file writes, as the memory store writes it back.
 pub fn round_trips(file: &CorpusFile) -> Result<Vec<RoundTrip>, CorpusError> {
+    let server_states = server_states(file);
+    if server_states.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let product = StateProduct::new(file.path());
+    let registry = product.registry()?;
+
+    let round_trips = server_states.into_iter().map(|written| {
+        let expected = Canonical::new(written.state()).as_str().to_string();
+        let answered = product.round_trip(&registry, written.state());
+        RoundTrip::new(written.entry().clone(), expected, answered)
+    });
+    Ok(round_trips.collect())
+}
+
+// Every server state a file writes: an object with an epoch and a clock, at any vector or line.
+pub fn server_states(file: &CorpusFile) -> Vec<WrittenState<'_>> {
     let mut written = Vec::new();
     match file.document() {
         Document::Vectors(vectors) => {
@@ -156,19 +197,5 @@ pub fn round_trips(file: &CorpusFile) -> Result<Vec<RoundTrip>, CorpusError> {
         Document::Constants(_) => {}
     }
 
-    let server_states: Vec<WrittenState<'_>> =
-        written.into_iter().filter(WrittenState::is_server_state).collect();
-    if server_states.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let product = StateProduct::new(file.path());
-    let registry = product.registry()?;
-
-    let round_trips = server_states.into_iter().map(|written| {
-        let expected = Canonical::new(written.state()).as_str().to_string();
-        let answered = product.round_trip(&registry, written.state());
-        RoundTrip::new(written.entry().clone(), expected, answered)
-    });
-    Ok(round_trips.collect())
+    written.into_iter().filter(WrittenState::is_server_state).collect()
 }

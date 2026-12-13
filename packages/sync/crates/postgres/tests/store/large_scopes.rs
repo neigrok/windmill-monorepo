@@ -1,0 +1,244 @@
+use std::collections::BTreeMap;
+
+use sqlx::{PgConnection, PgPool, Row as _};
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{RecordId, RecordKey, ScopeKey};
+use sync_core::json::{Json, Object};
+use sync_core::row::Row;
+use sync_core::seq::Seq;
+use sync_postgres::store::PgStore;
+use sync_server::ports::store::{
+    Batch, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite,
+    ScopeHead, SerialGroup, Store, TextField, WriteTransaction,
+};
+
+use crate::database::{probe_registry, probe_scope, with_store};
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousands_of_small_ones()
+{
+    let mut beside_few_large = Vec::new();
+    with_store("few_large_scopes", async |store, pool| {
+        beside_few_large = keyed_reads_beside(&store, &pool, 4, 1000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("thousands_of_small_scopes", async |store, pool| {
+        beside_thousands_small = keyed_reads_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let only_their_keys = [
+        "rows.lock of two laps: rows 2",
+        "find_rows of two laps: rows 2",
+        "find_by_type of John's two cards: rows 2",
+        "find_holders of a lap and a card: rows 2",
+        "find_max_serials of two groups, one asked twice: row_serials 2",
+        "revisions.find of two titles: text_revisions 2",
+        "rows write of one renumbered lap: row_serials 3, rows 1",
+        "revisions write of one put and its prune: text_revisions 4",
+    ];
+    assert_eq!(beside_few_large, only_their_keys);
+    assert_eq!(beside_thousands_small, only_their_keys);
+}
+
+// John's 2000 laps and titles beside other scopes of `each`, analyzed, then his keyed reads.
+async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) -> Vec<String> {
+    let registry = probe_registry();
+    let card = registry.type_decl("card").unwrap();
+    let lap = |scope: &ScopeKey, n: u64| {
+        let run = match n % 2 {
+            0 => "run00001",
+            _ => "run00002",
+        };
+        let row = format!(
+            r#"{{"t": "lap", "id": "lap{n:05}", "life": ["alive", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["{run}", "1200:0:r_aaaaaaaaaaaa"]}},
+                "v": {{"no": {n}}}, "seq": 1, "rc": 1200, "ru": 1300}}"#
+        );
+        let row = Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
+        RowWrite::new(scope.clone(), &row)
+    };
+    let title = |scope: &ScopeKey, n: u64| {
+        let id = RecordId::new(&Json::String(format!("card{n:05}").into())).unwrap();
+        let row = RowAddress::new(scope.clone(), RecordKey::new(card.id(), id));
+        TextField::new(row, card.field("title").unwrap().id())
+    };
+    let filled = |head: ScopeHead, size: u64, batch: &mut Batch| {
+        for n in 1..=size {
+            batch.put_row(lap(head.key(), n));
+            for rev in 1..=3 {
+                let key = RevisionKey::new(title(head.key(), n), Seq::new(rev).unwrap());
+                batch.keep_revision(Revision::new(key, "Big task", Object::default()));
+            }
+        }
+        batch.put_scope(head);
+    };
+
+    let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+    let mut batch = Batch::new();
+    filled(john.clone(), 2000, &mut batch);
+    for card_id in ["card90001", "card90002"] {
+        let row = format!(
+            r#"{{"t": "card", "id": "{card_id}", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                "f": {{"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1, "rc": 1000, "ru": 1000}}"#
+        );
+        let row = Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
+        batch.put_row(RowWrite::new(john.key().clone(), &row));
+    }
+    store.write().await.unwrap().commit(batch).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let jane = probe_scope(&format!("Jane Doe {user:04}")).with_seq(Seq::new(1).unwrap());
+            filled(jane, each, &mut batch);
+        }
+        store.write().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    keyed_reads(store, &registry, john.key()).await
+}
+
+// Each keyed port call in one write, with the index entries and table scans it read; none commits.
+async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> Vec<String> {
+    let lap_type = registry.type_decl("lap").unwrap();
+    let card = registry.type_decl("card").unwrap();
+    let id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+    let lap_key = |n: &str| RecordKey::new(lap_type.id(), id(n));
+    let lap_address = |n: &str| RowAddress::new(john.clone(), lap_key(n));
+    let title = |n: &str| {
+        let row = RowAddress::new(john.clone(), RecordKey::new(card.id(), id(n)));
+        TextField::new(row, card.field("title").unwrap().id())
+    };
+    let lap = |n: u64, no: u64| {
+        let row = format!(
+            r#"{{"t": "lap", "id": "lap{n:05}", "life": ["alive", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["run00001", "1200:0:r_aaaaaaaaaaaa"]}},
+                "v": {{"no": {no}}}, "seq": 2, "rc": 1200, "ru": 1400}}"#
+        );
+        Row::decode(registry, &Json::parse(row.as_bytes()).unwrap()).unwrap()
+    };
+    let group = |run: &str| {
+        let lap_no = lap_type.field("no").unwrap();
+        let row = format!(
+            r#"{{"t": "lap", "id": "lap00000", "life": ["alive", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["{run}", "1200:0:r_aaaaaaaaaaaa"]}},
+                "seq": 1, "rc": 1200, "ru": 1300}}"#
+        );
+        let row = Row::decode(registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
+        SerialGroup::new(john.clone(), row.record(), lap_no)
+    };
+
+    let mut write = store.write().await.unwrap();
+    let mut reads = Vec::new();
+
+    let before = index_reads(write.connection()).await;
+    write.rows().lock(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("rows.lock of two laps: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    let ids = [id("lap01000"), id("lap01999")];
+    write.rows().find_rows(john, lap_type.id(), Some(&ids)).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("find_rows of two laps: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    write.rows().find_by_type(john, card.id()).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("find_by_type of John's two cards: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    let card_key = RecordKey::new(card.id(), id("card90001"));
+    write.rows().find_holders(&[lap_key("lap01999"), card_key]).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("find_holders of a lap and a card: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    let groups = [group("run00001"), group("run00002"), group("run00001")];
+    write.rows().find_max_serials(&groups).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!(
+        "find_max_serials of two groups, one asked twice: {read}"
+    ));
+
+    let before = index_reads(write.connection()).await;
+    let revisions = [
+        RevisionKey::new(title("card01000"), Seq::new(2).unwrap()),
+        RevisionKey::new(title("card01999"), Seq::new(3).unwrap()),
+    ];
+    write.revisions().find(&revisions).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("revisions.find of two titles: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    let mut batch = Batch::new();
+    batch.put_row(RowWrite::new(john.clone(), &lap(1000, 4000)));
+    write.rows().write(&batch).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("rows write of one renumbered lap: {read}"));
+
+    let before = index_reads(write.connection()).await;
+    let mut batch = Batch::new();
+    let put = RevisionKey::new(title("card01999"), Seq::new(4).unwrap());
+    batch.keep_revision(Revision::new(put, "Bigger task", Object::default()));
+    batch.prune_revisions(title("card01999"), 3);
+    write.revisions().write(&batch).await.unwrap();
+    let after = index_reads(write.connection()).await;
+    let read = read_between(&before, &after);
+    reads.push(format!("revisions write of one put and its prune: {read}"));
+
+    reads
+}
+
+// Each table keyed by scope id: the entries its indexes returned and its sequential scans, so far.
+async fn index_reads(connection: &mut PgConnection) -> BTreeMap<String, (i64, i64)> {
+    let counted = sqlx::query(
+        "select t.relname::text as relation,
+                (select coalesce(sum(pg_stat_get_xact_tuples_returned(x.indexrelid)), 0)::bigint
+                 from pg_index x where x.indrelid = t.oid) as entries,
+                pg_stat_get_xact_numscans(t.oid) as scans
+         from pg_class t
+         join pg_namespace n on n.oid = t.relnamespace
+         where n.nspname = 'sync' and t.relname in ('rows', 'row_serials', 'text_revisions')",
+    )
+    .fetch_all(connection)
+    .await
+    .unwrap();
+
+    counted
+        .iter()
+        .map(|row| (row.get("relation"), (row.get("entries"), row.get("scans"))))
+        .collect()
+}
+
+// What a call read between two counts: each table's index entries, and its scans if any.
+fn read_between(
+    before: &BTreeMap<String, (i64, i64)>,
+    after: &BTreeMap<String, (i64, i64)>,
+) -> String {
+    let mut read = Vec::new();
+    for (table, (entries, scans)) in after {
+        let (entries_before, scans_before) = before[table];
+
+        if entries > &entries_before {
+            read.push(format!("{table} {}", entries - entries_before));
+        }
+        if scans > &scans_before {
+            read.push(format!("{table} scanned {}", scans - scans_before));
+        }
+    }
+    read.join(", ")
+}

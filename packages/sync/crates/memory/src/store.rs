@@ -10,13 +10,13 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, FeedMark, FeedPage, ReadTransaction, RowAddress,
+    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, RowAddress,
     ScopeHead, Store, WriteTransaction,
 };
 
 use crate::tables::{
-    Feed, Inserted, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable,
-    RevisionTable, RowTable, Tables,
+    Inserted, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable, RevisionTable,
+    RowTable, Tables,
 };
 
 // The store in memory: snapshot reads, and the first of two overlapping commits wins.
@@ -267,8 +267,7 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         budget: ByteCount,
     ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send {
         let through = ops::Bound::Included(position.as_of());
-        let page = FeedPage::new(budget);
-        let page = self.tables.rows().page(scope, position.after(), through, Feed::Boot, page);
+        let page = self.tables.rows().page(scope, position.after(), through, Feed::Boot, budget);
 
         ready(Ok(page))
     }
@@ -288,8 +287,7 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         budget: ByteCount,
     ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send {
         let through = ops::Bound::Unbounded;
-        let page = FeedPage::new(budget);
-        let page = self.tables.rows().page(scope, Some(after), through, Feed::Live, page);
+        let page = self.tables.rows().page(scope, Some(after), through, Feed::Live, budget);
 
         ready(Ok(page))
     }
@@ -341,7 +339,7 @@ mod tests {
     use sync_server::errors::PositionError;
     use sync_server::ports::store::{
         HeldScope, LockMode, ReplicaRepository, ResultKey, ResultRepository, Revision, RevisionKey,
-        RevisionRepository, RowRepository, ScopeLocks, ScopeRepository, StoredResult, StoredRow,
+        RevisionRepository, RowRepository, RowWrite, ScopeLocks, ScopeRepository, StoredResult,
         TextField,
     };
 
@@ -726,8 +724,8 @@ mod tests {
         let at_as_of = BootPosition::new(Seq::new(3).unwrap(), Some(past_as_of.clone()));
         let tables = state.store().snapshot().unwrap();
         let through = ops::Bound::Included(Seq::new(2).unwrap());
-        let page = FeedPage::new(ByteCount::new(1_000_000));
-        let page = tables.rows().page(&tree, Some(&past_as_of), through, Feed::Boot, page);
+        let budget = ByteCount::new(1_000_000);
+        let page = tables.rows().page(&tree, Some(&past_as_of), through, Feed::Boot, budget);
 
         assert_eq!(
             refused,
@@ -763,7 +761,7 @@ mod tests {
             &Json::parse(rewritten.as_bytes()).unwrap(),
         );
         let mut batch = Batch::new();
-        batch.put_row(StoredRow::new(tree.clone(), &rewritten_row.unwrap()));
+        batch.put_row(RowWrite::new(tree.clone(), &rewritten_row.unwrap()));
         let write = finished(state.store().write()).unwrap();
         finished(write.commit(batch)).unwrap();
 
@@ -935,7 +933,7 @@ mod tests {
         let thin = r#"{"born":"1500:0:r_aaaaaaaaaaaa","id":"card0002","life":["dead","1700:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
 
         let thin = Canonical::new(&Json::parse(thin.as_bytes()).unwrap());
-        let spent = StoredRow::spent(
+        let spent = RowWrite::spent(
             scope.clone(),
             Arc::clone(card),
             spent_id.clone(),

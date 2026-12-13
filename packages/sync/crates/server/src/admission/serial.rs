@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use sync_core::declarations::fields::FieldKind;
 use sync_core::seq::Serial;
 
 use crate::admission::working::{Numbered, Records};
@@ -11,10 +10,7 @@ pub fn groups(records: &Records) -> Vec<SerialGroup> {
     let mut groups = Vec::new();
     for record in records.in_order().filter(|record| record.is_numbered()) {
         let after = record.after();
-        for field in after.type_decl().fields() {
-            let FieldKind::Serial(_) = field.kind() else {
-                continue;
-            };
+        for field in after.type_decl().serial_fields() {
             if after.serial(field).is_none() {
                 groups.push(SerialGroup::new(
                     record.address().scope().clone(),
@@ -34,10 +30,7 @@ pub fn assign(records: &Records, stored: &BTreeMap<SerialGroup, Serial>) -> Vec<
 
     for record in records.in_order().filter(|record| record.is_numbered()) {
         let after = record.after();
-        for field in after.type_decl().fields() {
-            let FieldKind::Serial(_) = field.kind() else {
-                continue;
-            };
+        for field in after.type_decl().serial_fields() {
             let group = SerialGroup::new(record.address().scope().clone(), after, field);
             if let Some(carried) = after.serial(field) {
                 let max = greatest.entry(group).or_insert(carried);

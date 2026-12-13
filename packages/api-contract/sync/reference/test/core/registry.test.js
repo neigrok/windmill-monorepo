@@ -207,6 +207,10 @@ test('scope references map to registry scope kinds', () => {
     ['self/probe', 'self/overlay/b_00000001', 'tree/b_00000001', 'device/probe', 'self/gym', 'tree/', 'self/overlay/', 'other/x'].map((ref) => registry.scopeKindOf(ref)),
     ['product:probe', 'overlay', 'tree', 'device', null, null, null, null],
   );
+  assert.deepEqual(
+    ['tree/b_0000\u000001', 'self/overlay/b_0000\u000001', 'tree/b_0000/0001', 'self/overlay/b_0000/0001'].map((ref) => registry.scopeKindOf(ref)),
+    [null, null, null, null],
+  );
   assert.deepEqual(['self/probe', 'tree/b_00000001', 'self/overlay/b_00000001', 'device/probe'].map((ref) => registry.productOfRef(ref)), ['probe', 'probe', 'probe', 'probe']);
 });
 

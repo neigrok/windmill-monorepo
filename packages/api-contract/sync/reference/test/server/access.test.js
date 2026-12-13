@@ -6,11 +6,12 @@ import { overlayScope, productScope, registry, row, serverState, treeScope } fro
 
 test('wire references map to server keys for the principal', () => {
   assert.deepEqual(
-    ['self/probe', 'self/overlay/b_00000001', 'tree/b_00000001', 'device/probe', 'self/other', 'tree/', 'self'].map((ref) => scopeKeyOf(registry, ref, 'A')),
+    ['self/probe', 'self/overlay/b_00000001', 'tree/b_00000001', 'device/probe', 'self/other', 'tree/', 'self', 'tree/b_0000\u000001'].map((ref) => scopeKeyOf(registry, ref, 'A')),
     [
       { key: 'acct:A/probe', kind: 'product', product: 'probe', owner: 'A' },
       { key: 'acct:A/overlay/b_00000001', kind: 'overlay', tree: 'b_00000001', owner: 'A' },
       { key: 'tree:b_00000001', kind: 'tree', tree: 'b_00000001' },
+      null,
       null,
       null,
       null,
