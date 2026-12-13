@@ -89,7 +89,7 @@ AuthService::CodeCompletion AuthService::completeCode(const std::string& rawEmai
     const auto target = unlessFinal(repo_.findUserByEmail(*email), now);
     const auto session = tokens_.mint();
     const auto result = repo_.redeemAppleTicket(ticketDigest, now, target ? std::optional<UserId>{target->id} : std::nullopt,
-                                               "", session.digest, sessionExpiry(now), ctx.userAgent, ctx.ip, stored->linkDigest);
+                                               "", session.digest, sessionExpiry(now), ctx.userAgent, stored->linkDigest);
     if (result.outcome == AppleTicketOutcome::codeRefused)
       return {CodeVerdict::noLiveCode, std::nullopt, ""};
     if (result.outcome != AppleTicketOutcome::completed)
@@ -147,7 +147,7 @@ AuthService::AppleStart AuthService::beginApple(const ProviderIdentity& identity
   if (!user && trust != AddressTrust::unusable) user = unlessFinal(repo_.findUserByEmail(identity.email), now);
   if (user) {
     const auto session = tokens_.mint();
-    const auto signedIn = repo_.signInApple(identity, user->id, session.digest, sessionExpiry(now), ctx.userAgent, ctx.ip, now);
+    const auto signedIn = repo_.signInApple(identity, user->id, session.digest, sessionExpiry(now), ctx.userAgent, now);
     if (!signedIn) return {};
     return {ProviderSignIn{SignedIn{*signedIn, session.secret}, false,
         subjectOnly ? isPrivateRelay(user->email) : trust == AddressTrust::appOnly}};
@@ -171,7 +171,7 @@ AuthService::AppleCreation AuthService::createApple(const std::string& ticket, c
   const auto session = tokens_.mint();
   const auto result = repo_.redeemAppleTicket(digest, now, std::nullopt,
       stored->identity.name.empty() ? nameFromEmail(stored->identity.email) : stored->identity.name,
-      session.digest, sessionExpiry(now), ctx.userAgent, ctx.ip);
+      session.digest, sessionExpiry(now), ctx.userAgent);
   if (result.outcome != AppleTicketOutcome::completed) return {result.outcome, std::nullopt};
   return {result.outcome, ProviderSignIn{SignedIn{*result.user, session.secret}, result.created, stored->identity.relayEmail}};
 }
@@ -294,7 +294,7 @@ bool AuthService::erase(const UserId& userId, UnixMs now, const std::string& doo
 
 AuthService::SignedIn AuthService::mintSession(const User& user, const SessionContext& ctx, UnixMs now) {
   const MintedToken session = tokens_.mint();
-  repo_.insertSession(session.digest, user.id, sessionExpiry(now), ctx.userAgent, ctx.ip, now);
+  repo_.insertSession(session.digest, user.id, sessionExpiry(now), ctx.userAgent, now);
   return SignedIn{user, session.secret};
 }
 
@@ -322,7 +322,7 @@ void AuthService::touch(const std::string& digest, const SessionContext& ctx) {
   WriteObservation observation{"auth.session.refresh", "platform", "server-origin"};
   WriteContext context{observation};
   try {
-    if (repo_.refreshSession(digest, sessionExpiry(now), now, ctx.userAgent, ctx.ip)) {
+    if (repo_.refreshSession(digest, sessionExpiry(now), now, ctx.userAgent)) {
       observation.wrote();
       observation.finish();
     } else observation.skip();
@@ -358,7 +358,7 @@ std::vector<SessionView> AuthService::listSessions(const UserId& userId, const s
   std::vector<SessionView> views;
   for (const SessionRow& row : repo_.listSessions(userId))
     views.push_back(SessionView{row.id, row.userAgent, effectiveLastSeen(row.lastSeenMs, row.createdAtMs),
-                                row.createdAtMs, row.ip, row.tokenHash == currentDigest});
+                                row.createdAtMs, row.tokenHash == currentDigest});
   return views;
 }
 

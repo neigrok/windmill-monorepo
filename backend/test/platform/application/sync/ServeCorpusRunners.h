@@ -249,7 +249,7 @@ inline Json::Value credentialsVector(AuthRepository& repo, const Json::Value& in
     const std::optional<User> existing = repo.findUserByEmail(address);
     const User user = existing ? *existing : repo.createUser(address, alias);
     repo.deleteSession(tokens.digestOf(token));
-    repo.insertSession(tokens.digestOf(token), user.id, clock.now + 1'000'000, "", "", clock.now);
+    repo.insertSession(tokens.digestOf(token), user.id, clock.now + 1'000'000, "", clock.now);
     aliases[user.id.str()] = alias;
   }
 

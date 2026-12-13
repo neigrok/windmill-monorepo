@@ -548,9 +548,9 @@ TEST(sync_service_push_records_its_replica_for_its_session_tells_a_session_it_ca
     }
   };
   const auto sessions = std::make_shared<Sessions>();
-  sessions->insertSession("d-ann", world.account("A"), 2'000'000, "", "", 1'000'000);
-  sessions->insertSession("d-bob", world.account("B"), 2'000'000, "", "", 1'000'000);
-  sessions->insertSession("d-gone", world.account("A"), 2'000'000, "", "", 1'000'000);
+  sessions->insertSession("d-ann", world.account("A"), 2'000'000, "", 1'000'000);
+  sessions->insertSession("d-bob", world.account("B"), 2'000'000, "", 1'000'000);
+  sessions->insertSession("d-gone", world.account("A"), 2'000'000, "", 1'000'000);
   struct Reporter : FailureReporter {
     std::vector<std::string> writes;
     void report(const std::string&, const std::string&, const std::string&) override {}

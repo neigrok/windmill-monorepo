@@ -90,6 +90,27 @@ delete from users where id='00000000-0000-4000-8000-000000000044';
 select string_agg(account_id::text || ':' || attempts, ',') from owed_subscription_unbinds;
 """]).strip(), "00000000-0000-4000-8000-000000000044:0")
 
+    def test_every_address_a_session_stored_is_blanked_and_the_rest_of_its_row_is_unchanged(self):
+        self.apply_schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        command([*query, """
+insert into users(id,email) values('00000000-0000-4000-8000-0000000000a1','signed-in@example.invalid');
+insert into sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) values
+  ('session-with-address','00000000-0000-4000-8000-0000000000a1',9000000000000,'Firefox/128','203.0.113.7',1),
+  ('session-without-address','00000000-0000-4000-8000-0000000000a1',9000000000000,'iPhone','',2);
+"""])
+        addresses = "select token_hash||' ip='||ip from sessions order by token_hash;"
+        kept_rows = "select (to_jsonb(t)-'ip')::text from sessions t order by token_hash;"
+        self.assertEqual("session-with-address ip=203.0.113.7\nsession-without-address ip=\n",
+                         command([*query, addresses]))
+        before = command([*query, kept_rows])
+        self.assertEqual(2, len(before.splitlines()))
+        for attempt in (1, 2):
+            with self.subTest(attempt=attempt):
+                self.apply_schema()
+                self.assertEqual("session-with-address ip=\nsession-without-address ip=\n", command([*query, addresses]))
+                self.assertEqual(before, command([*query, kept_rows]))
+
     def test_load_upgrade_preserves_signed_zero_and_absence_and_has_stable_finite_cent_checks(self):
         self.apply_schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]

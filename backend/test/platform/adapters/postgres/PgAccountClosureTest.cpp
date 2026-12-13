@@ -40,8 +40,8 @@ struct ClosureDatabase {
         account.str(), other.str());
     tx.exec("INSERT INTO oauth_clients(client_id,redirect_uris) VALUES('closure-test-client',ARRAY['https://client.example/callback']) ON CONFLICT DO NOTHING");
     tx.commit();
-    auth.insertSession("closure-session", account, now + 1000000, "", "", now);
-    auth.insertSession("closure-other", other, now + 1000000, "", "", now);
+    auth.insertSession("closure-session", account, now + 1000000, "", now);
+    auth.insertSession("closure-other", other, now + 1000000, "", now);
     oauth->insertCode("closure-code", {"closure-test-client", account, "https://client.example/callback", "challenge", "resource", "", now + 1000000}, "closure-session", now);
     oauth->insertToken("closure-token", "closure-refresh", {"closure-test-client", account, "resource", "", now + 1000000}, now + 2000000, now);
     keys->insert("closure-key", account, "Laptop", now, "closure-session");
@@ -158,7 +158,7 @@ TEST(pg_account_closure_failure_rolls_back_receipt_credentials_and_account_toget
 TEST(pg_account_closure_serializes_pre_authenticated_operations_without_extending_grace) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
-  h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+  h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", h.now);
   auto otherOperation = h.operation;
   otherOperation.operationId = "a2200000-0000-4000-8000-000000000002";
   std::barrier start{3};
@@ -201,7 +201,7 @@ TEST(pg_account_closure_historical_receipt_does_not_reclose_a_restored_account_a
   ClosureDatabase h;
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
-  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", "", h.now + 1000);
+  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", h.now + 1000);
   CHECK_EQ(h.close(h.auth, h.operation, "closure-restored", h.now + 1000).receipt, h.expected());
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
   CHECK(h.auth.findSession("closure-restored").has_value());
@@ -223,7 +223,7 @@ TEST(pg_account_closure_expiry_and_retention_never_admit_an_old_operation_again)
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
   const auto expiredAt = h.expected().expiresAt;
-  h.auth.insertSession("closure-restored", h.account, expiredAt + 1000000, "", "", expiredAt);
+  h.auth.insertSession("closure-restored", h.account, expiredAt + 1000000, "", expiredAt);
   CHECK_EQ(h.auth.closureReceipt(h.account, h.operation, expiredAt - 1), h.expected());
   CHECK_EQ(h.auth.closureReceipt(h.account, h.operation, expiredAt), ClosureReceipt{});
   CHECK_EQ(h.close(h.auth, h.operation, "closure-restored", expiredAt).receipt, ClosureReceipt{});
@@ -258,7 +258,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   CHECK_FALSE(h.oauth->findAccessToken("late-refresh"));
   CHECK_EQ(h.oauth->rotateRefreshToken("late-code-refresh", h.now + 1000).outcome, RefreshOutcome::unknown);
   CHECK_FALSE(h.oauth->insertCode("revoked-consent", *code, "closure-session", h.now + 1000));
-  h.auth.insertSession("restored-consent", h.account, h.now + 1000000, "", "", h.now + 1000);
+  h.auth.insertSession("restored-consent", h.account, h.now + 1000000, "", h.now + 1000);
   CHECK(h.oauth->insertCode("new-consent", *code, "restored-consent", h.now + 1000));
   const auto newCode = h.oauth->takeCode("new-consent", h.now);
   REQUIRE(newCode.has_value());
@@ -475,7 +475,7 @@ TEST(pg_account_closure_refused_for_its_clock_its_session_or_its_proof_takes_no_
 
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
   CHECK(h.auth.reviveUser(h.account, h.now + 1000));
-  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", "", h.now + 1000);
+  h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", h.now + 1000);
   REQUIRE(h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000, "closure-restored"));
   auto conflicting = h.operation;
   conflicting.proofDigest = std::string(64, 'b');
@@ -490,7 +490,7 @@ TEST(pg_account_closure_a_key_mint_queued_behind_a_close_stores_nothing) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   for (const bool receipted : {false, true}) {
     ClosureDatabase h;
-    h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+    h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", h.now);
     PgLease blocker{*pgTestPool()};
     pqxx::work hold{*blocker};
     hold.exec("SELECT 1 FROM mcp_keys WHERE token_hash = 'closure-key' FOR UPDATE");
@@ -518,7 +518,7 @@ TEST(pg_account_closure_and_a_key_mint_started_together_leave_the_account_no_key
   for (const bool receipted : {false, true}) {
     for (int run = 0; run < 20; ++run) {
       ClosureDatabase h;
-      h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+      h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", h.now);
       std::barrier start{3};
       auto close = std::async(std::launch::async, [&] {
         start.arrive_and_wait();
@@ -542,7 +542,7 @@ TEST(pg_account_closure_and_a_key_mint_started_together_leave_the_account_no_key
 TEST(pg_account_closure_a_legacy_close_queued_behind_a_receipted_one_keeps_its_deadline) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
-  h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", "", h.now);
+  h.auth.insertSession("closure-second", h.account, h.now + 1000000, "", h.now);
   PgLease blocker{*pgTestPool()};
   pqxx::work hold{*blocker};
   hold.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR SHARE", h.account.str());

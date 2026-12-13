@@ -173,7 +173,7 @@ struct Door {
       const User user{UserId{id}, Email{address}, "Subscriber", {}};
       accounts.usersById[id] = user;
       accounts.usersByEmail[address] = user;
-      accounts.insertSession(tokens.digestOf(std::string("s-") + id), user.id, sessionClock.now + 1'000'000, "", "",
+      accounts.insertSession(tokens.digestOf(std::string("s-") + id), user.id, sessionClock.now + 1'000'000, "",
                              sessionClock.now);
     }
     installWriteReporter(reports);

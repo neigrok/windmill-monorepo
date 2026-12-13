@@ -4,7 +4,6 @@
 #include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
-#include "platform/adapters/http/RateLimiter.h"  // clientIp
 
 #include <drogon/Cookie.h>
 
@@ -21,10 +20,6 @@
 namespace wm {
 
 namespace {
-SessionContext contextOf(const drogon::HttpRequestPtr& req) {
-  return SessionContext{req->getHeader("user-agent"), clientIp(req)};
-}
-
 Json::Value userJson(const User& user) {
   Json::Value out(Json::objectValue);
   out["id"] = user.id.str();
@@ -318,7 +313,7 @@ void AuthApi::verify(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
     return;
   }
 
-  AuthService::Completion completion = auth_->completeLink(token, contextOf(req));
+  AuthService::Completion completion = auth_->completeLink(token, sessionContext(req));
   if (completion.verdict != LinkVerdict::valid) {
     Json::Value body(Json::objectValue);
     body["error"] = "That link has expired";
@@ -347,7 +342,7 @@ void AuthApi::verifyCode(const drogon::HttpRequestPtr& req, HttpCallback&& callb
   std::optional<std::string> ticket;
   if (json && json->isMember("appleTicket"))
     ticket = (*json)["appleTicket"].isString() ? (*json)["appleTicket"].asString() : "";
-  AuthService::CodeCompletion completion = auth_->completeCode(email, code, contextOf(req), ticket);
+  AuthService::CodeCompletion completion = auth_->completeCode(email, code, sessionContext(req), ticket);
   if (completion.appleOutcome != AppleTicketOutcome::completed) {
     callback(appleTicketRefusal(completion.appleOutcome));
     return;
@@ -426,7 +421,7 @@ void AuthApi::googleCallback(const drogon::HttpRequestPtr& req, HttpCallback&& c
     return;
   }
 
-  const SessionContext ctx = contextOf(req);
+  const SessionContext ctx = sessionContext(req);
   google_->exchangeCode(
       code, observedHttpCallback(req, [auth = auth_, secure = secureCookies_, scopes = cookieScopes_, appUrl = appUrl_,
              callback = std::move(callback), ctx](std::optional<ProviderIdentity> identity) mutable {
@@ -465,7 +460,7 @@ void AuthApi::apple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) 
   std::string name = json ? json->get("name", "").asString() : "";
   if (name.size() > 200) name.clear();
 
-  const SessionContext ctx = contextOf(req);
+  const SessionContext ctx = sessionContext(req);
   const SentCaller caller = SentCaller::of(req, *auth_, ctx);
   if (caller.refused()) {
     callback(refusedCredentials());
@@ -498,7 +493,7 @@ void AuthApi::appleNative(const drogon::HttpRequestPtr& req, HttpCallback&& call
   // Optional, and never a reason to refuse: an app that sends none, or one that is not a code, signs in as before.
   std::string code = json && (*json)["authorizationCode"].isString() ? (*json)["authorizationCode"].asString() : "";
   if (code.size() > 1024) code.clear();
-  const SessionContext ctx = contextOf(req);
+  const SessionContext ctx = sessionContext(req);
   const SentCaller caller = SentCaller::of(req, *auth_, ctx);
   if (caller.refused()) {
     callback(refusedCredentials());
@@ -529,7 +524,7 @@ void AuthApi::appleCreate(const drogon::HttpRequestPtr& req, HttpCallback&& call
   if (!allowAppleMutation(req, callback)) return;
   const auto json = req->getJsonObject();
   const std::string ticket = json && (*json)["appleTicket"].isString() ? (*json)["appleTicket"].asString() : "";
-  const auto result = auth_->createApple(ticket, contextOf(req));
+  const auto result = auth_->createApple(ticket, sessionContext(req));
   if (result.outcome != AppleTicketOutcome::completed) {
     callback(appleTicketRefusal(result.outcome));
     return;
@@ -539,7 +534,7 @@ void AuthApi::appleCreate(const drogon::HttpRequestPtr& req, HttpCallback&& call
 
 void AuthApi::removeApple(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   if (!allowAppleMutation(req, callback, false)) return;
-  const std::optional<User> caller = SentCaller::of(req, *auth_, contextOf(req)).user;
+  const std::optional<User> caller = SentCaller::of(req, *auth_, sessionContext(req)).user;
   if (!caller) {
     callback(error(drogon::k401Unauthorized, "sign in to remove Apple"));
     return;
@@ -556,7 +551,7 @@ void AuthApi::removeApple(const drogon::HttpRequestPtr& req, HttpCallback&& call
 // The link door: the caller's account folds into the one this magic link names, carrying its
 // provider doors with it. Refused unless the caller's account is empty.
 void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
-  const SessionContext ctx = contextOf(req);
+  const SessionContext ctx = sessionContext(req);
   const std::optional<User> caller = SentCaller::of(req, *auth_, ctx).user;
   if (!caller) {
     callback(error(drogon::k401Unauthorized, "sign in to link this account"));
@@ -603,7 +598,7 @@ void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
 
 void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   // Read as the sync doors read a caller, so the session it answers the replica of is the one a push records it on.
-  const SentCaller caller = SentCaller::of(req, *auth_, contextOf(req));
+  const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
   const std::optional<User>& user = caller.user;
   if (!user) {
     callback(jsonResponse(Json::Value(Json::objectValue), drogon::k401Unauthorized));
@@ -645,7 +640,7 @@ void AuthApi::logout(const drogon::HttpRequestPtr& req, HttpCallback&& callback)
 }
 
 void AuthApi::patchMe(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
-  const std::optional<User> caller = SentCaller::of(req, *auth_, contextOf(req)).user;
+  const std::optional<User> caller = SentCaller::of(req, *auth_, sessionContext(req)).user;
   if (!caller) {
     callback(error(drogon::k401Unauthorized, "sign in to edit your profile"));
     return;
@@ -673,7 +668,7 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
         callback(closureFailure(drogon::k400BadRequest, "refused", "malformed"));
         return;
       }
-      const SentCaller caller = SentCaller::of(req, *auth_, contextOf(req));
+      const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
       if (!caller.user) {
         callback(closureResponse({ClosureOutcome::unauthorized}));
         return;
@@ -698,7 +693,7 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
     return;
   }
   // Soft-close with a 30-day grace; every session, connected tool and API key is revoked with it.
-  const std::optional<User> caller = SentCaller::of(req, *auth_, contextOf(req)).user;
+  const std::optional<User> caller = SentCaller::of(req, *auth_, sessionContext(req)).user;
   if (!caller) {
     callback(error(drogon::k401Unauthorized, "sign in to close your account"));
     return;
@@ -742,7 +737,7 @@ void AuthApi::deletionResult(const drogon::HttpRequestPtr& req, HttpCallback&& c
 }
 
 void AuthApi::listSessions(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
-  const SentCaller caller = SentCaller::of(req, *auth_, contextOf(req));
+  const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
   if (!caller.user) {
     callback(error(drogon::k401Unauthorized, "sign in to see your devices"));
     return;
@@ -754,7 +749,6 @@ void AuthApi::listSessions(const drogon::HttpRequestPtr& req, HttpCallback&& cal
     row["userAgent"] = view.userAgent;
     row["lastSeenMs"] = static_cast<Json::Int64>(view.lastSeenMs);
     row["createdMs"] = static_cast<Json::Int64>(view.createdMs);
-    row["ip"] = view.ip;
     row["current"] = view.current;
     list.append(row);
   }
@@ -766,7 +760,7 @@ void AuthApi::listSessions(const drogon::HttpRequestPtr& req, HttpCallback&& cal
 void AuthApi::revokeSession(const drogon::HttpRequestPtr& req, HttpCallback&& callback,
                             const std::string& sessionId) {
   // Revoking the current session also clears this cookie.
-  const SentCaller caller = SentCaller::of(req, *auth_, contextOf(req));
+  const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
   if (!caller.user) {
     callback(error(drogon::k401Unauthorized, "sign in to revoke a device"));
     return;
@@ -785,7 +779,7 @@ void AuthApi::revokeSession(const drogon::HttpRequestPtr& req, HttpCallback&& ca
 
 void AuthApi::signOutEverywhere(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   // Every other device; the caller's own session is left alive.
-  const SentCaller caller = SentCaller::of(req, *auth_, contextOf(req));
+  const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
   if (!caller.user) {
     callback(error(drogon::k401Unauthorized, "sign in to sign out your other devices"));
     return;

@@ -535,8 +535,9 @@ its session secret; an insert failure rolls back the binding and revival.
   serve no request that sends a credential as anonymous. Logout ends the session of every token it is
   sent (`POST /v1/auth/logout`).
 - Each token's session is looked up with nothing written. A request served as an account rolls
-  forward, and heals the user agent and address of, the one session it is served through; a request
-  whose credentials fail writes no session.
+  forward, and heals the user agent of, the one session it is served through; a request whose
+  credentials fail writes no session. A session keeps no address a request came from: `sessions.ip`
+  stays, blanked by every deploy, until the rollback floor passes the change that stopped writing it.
 - Every session deletion runs through `AuthService` and is told to `LiveSessions`, which closes the
   sync sockets the session opened before they send another frame: a sign-out, a revoked session,
   sign-out everywhere, a closed account, and a folded account with every session its deleted row took

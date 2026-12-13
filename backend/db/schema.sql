@@ -321,7 +321,9 @@ create index if not exists sessions_user on sessions (user_id);
 alter table sessions add column if not exists id uuid not null default gen_random_uuid();
 alter table sessions add column if not exists user_agent text not null default '';
 alter table sessions add column if not exists last_seen_ms bigint not null default 0;
+-- Kept empty for the older images that still write it; dropped once the rollback floor passes this change.
 alter table sessions add column if not exists ip text not null default '';
+update sessions set ip = '' where ip <> '';
 create unique index if not exists sessions_id on sessions (id);
 -- The replica this session's latest accepted sync push was for, which GET /v1/me answers so a browser whose store was
 -- cleared is told (web-device-parity.md §7); null until its first. It goes with the session's row.

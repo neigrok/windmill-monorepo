@@ -95,8 +95,7 @@ struct Harness {
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {
     User user = authRepo.createUser(Email{address}, "sam");
-    authRepo.insertSession(tokens.digestOf(sessionSecret), user.id, clock->now + 1'000'000, "", "",
-                           clock->now);
+    authRepo.insertSession(tokens.digestOf(sessionSecret), user.id, clock->now + 1'000'000, "", clock->now);
     return user.id;
   }
 
@@ -458,8 +457,7 @@ TEST(auth_closing_an_account_requires_the_intended_account) {
 TEST(auth_only_revoking_your_own_session_clears_your_own_cookie) {
   Harness h;
   const UserId mine = h.signIn("s-mine", "sam@example.com");
-  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone",
-                           "", h.clock->now);
+  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone", h.clock->now);
   const std::string phoneId = h.authRepo.sessions[h.tokens.digestOf("s-phone")].id;
   const std::string ownId = h.authRepo.sessions[h.tokens.digestOf("s-mine")].id;
 
@@ -478,8 +476,7 @@ TEST(auth_only_revoking_your_own_session_clears_your_own_cookie) {
 TEST(auth_signing_out_everywhere_leaves_this_device_s_cookie_standing) {
   Harness h;
   const UserId mine = h.signIn("s-mine", "sam@example.com");
-  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone",
-                           "", h.clock->now);
+  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone", h.clock->now);
 
   const drogon::HttpResponsePtr response = call(
       h, &AuthApi::signOutEverywhere, request(drogon::Delete, "/v1/sessions", "", "s-mine"));
@@ -493,22 +490,16 @@ TEST(auth_the_device_list_is_the_caller_s_own_with_this_device_flagged) {
   Harness h;
   const UserId mine = h.signIn("s-mine", "sam@example.com");
   h.signIn("s-theirs", "ada@example.com");
-  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone",
-                           "10.0.0.9", h.clock->now);
+  h.authRepo.insertSession(h.tokens.digestOf("s-phone"), mine, h.clock->now + 1'000'000, "iPhone", h.clock->now);
 
-  const Json::Value body =
-      *call(h, &AuthApi::listSessions, request(drogon::Get, "/v1/sessions", "", "s-mine"))
-           ->getJsonObject();
-  REQUIRE(body["sessions"].size() == 2u);
+  const drogon::HttpResponsePtr response =
+      call(h, &AuthApi::listSessions, request(drogon::Get, "/v1/sessions", "", "s-mine"));
 
-  int current = 0;
-  for (const Json::Value& row : body["sessions"]) {
-    if (row["current"].asBool()) ++current;
-    CHECK_EQ(row["createdMs"].asInt64(), static_cast<Json::Int64>(h.clock->now));
-    CHECK_EQ(row["lastSeenMs"].asInt64(), static_cast<Json::Int64>(h.clock->now));
-    CHECK(!row["id"].asString().empty());
-  }
-  CHECK_EQ(current, 1);
+  CHECK_EQ(std::string(response->getBody()),
+           std::string(R"({"sessions":[)"
+                       R"({"createdMs":1700000000000,"current":true,"id":"sess1","lastSeenMs":1700000000000,"userAgent":""},)"
+                       R"({"createdMs":1700000000000,"current":false,"id":"sess3","lastSeenMs":1700000000000,)"
+                       R"("userAgent":"iPhone"}]})"));
 }
 
 TEST(auth_a_bearer_token_opens_the_same_door_the_cookie_does) {

@@ -83,7 +83,7 @@ struct Harness {
   // A session secret of a new account, whose id the fakes number u1, u2, …
   std::string signIn(const std::string& name) {
     const User user = authRepo->createUser(Email{name + "@example.com"}, name);
-    authRepo->insertSession(tokens.digestOf("s-" + name), user.id, clock->now + 1'000'000, "", "", clock->now);
+    authRepo->insertSession(tokens.digestOf("s-" + name), user.id, clock->now + 1'000'000, "", clock->now);
     return "s-" + name;
   }
 };
@@ -247,7 +247,7 @@ TEST(sync_api_push_records_its_replica_for_the_session_it_is_served_through_and_
   AuthApi auth(harness.auth, nullptr, false, SessionCookieScopes{"", ""});
   const std::string browser = harness.signIn("ann");
   const std::string phone = "s-ann-phone";
-  harness.authRepo->insertSession(harness.tokens.digestOf(phone), UserId{"u1"}, harness.clock->now + 1'000'000, "", "", harness.clock->now);
+  harness.authRepo->insertSession(harness.tokens.digestOf(phone), UserId{"u1"}, harness.clock->now + 1'000'000, "", harness.clock->now);
   const sync::HeaderOccurrences byCookie{{"Cookie", "wm_session=" + browser}};
   const sync::HeaderOccurrences byBearer{{"Authorization", "Bearer " + phone}};
   const sync::HeaderOccurrences byBoth{{"Authorization", "Bearer " + phone}, {"Cookie", "wm_session=" + browser}};
@@ -299,7 +299,7 @@ TEST(sync_api_push_and_v1_me_read_one_session_whatever_shape_the_credentials_tak
   AuthApi auth(harness.auth, nullptr, false, SessionCookieScopes{"", ""});
   const std::string browser = harness.signIn("ann");
   const std::string phone = "s-ann-phone";
-  harness.authRepo->insertSession(harness.tokens.digestOf(phone), UserId{"u1"}, harness.clock->now + 1'000'000, "", "", harness.clock->now);
+  harness.authRepo->insertSession(harness.tokens.digestOf(phone), UserId{"u1"}, harness.clock->now + 1'000'000, "", harness.clock->now);
   const std::string bob = harness.signIn("bob");
   auto push = [&api](const std::string& replica, const std::string& account, const sync::HeaderOccurrences& fields) {
     const std::string body = R"({"replica":")" + replica + R"(","account":")" + account + R"(","ackThrough":0,"intents":[]})";

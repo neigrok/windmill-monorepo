@@ -11,6 +11,10 @@ sync::SentCredentials sentCredentialsOf(const drogon::HttpRequestPtr& req, AuthS
   return sync::SentCredentials::fromOccurrences(req->headerOccurrences(), [&auth](const std::string& token) { return auth.digestOf(token); });
 }
 
+SessionContext sessionContext(const drogon::HttpRequestPtr& req) {
+  return SessionContext{req->getHeader("user-agent")};
+}
+
 SentCaller SentCaller::read(const sync::SentCredentials& sent, AuthService& auth) {
   std::optional<User> held;
   const sync::Credential credential = sent.resolve([&auth, &held](const std::string& digest) -> std::optional<UserId> {

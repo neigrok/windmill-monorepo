@@ -157,7 +157,6 @@ struct FakeAuthRepository : AuthRepository {
     std::string userAgent;
     UnixMs lastSeenMs = 0;
     UnixMs createdAtMs = 0;
-    std::string ip;
     std::optional<std::string> syncReplica;
   };
   std::map<std::string, LinkRow> links;             // digest -> row
@@ -294,12 +293,11 @@ struct FakeAuthRepository : AuthRepository {
     return true;
   }
   std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
-      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent,
-      const std::string& ip, UnixMs now) override {
+      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override {
     auto user = findUserById(userId);
     const auto owner = findIdentity(Provider::apple, identity.subject);
     if (!user || (owner && *owner != userId)) return std::nullopt;
-    insertSession(sessionDigest, userId, expiresAt, userAgent, ip, now);
+    insertSession(sessionDigest, userId, expiresAt, userAgent, now);
     tryBindIdentity(identity, userId);
     if (user->deletedAt) { setDeleted(userId, std::nullopt); user->deletedAt = user->closesAt = std::nullopt; }
     return user;
@@ -349,8 +347,7 @@ struct FakeAuthRepository : AuthRepository {
   }
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
-      UnixMs expiresAt, const std::string& userAgent, const std::string& ip,
-      const std::string& codeLinkDigest = "") override {
+      UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") override {
     const auto ticket = findAppleTicket(digest, now);
     if (!ticket) return {AppleTicketOutcome::expired, std::nullopt};
     if (!codeLinkDigest.empty()) {
@@ -369,7 +366,7 @@ struct FakeAuthRepository : AuthRepository {
     if (!user) user = createUser(ticket->identity.email, name);
     if (user->deletedAt) { setDeleted(user->id, std::nullopt); user->deletedAt = user->closesAt = std::nullopt; }
     tryBindIdentity(ticket->identity, user->id);
-    insertSession(sessionDigest, user->id, expiresAt, userAgent, ip, now);
+    insertSession(sessionDigest, user->id, expiresAt, userAgent, now);
     spentAppleTickets.insert(digest);
     if (created) for (const auto& [key, stored] : appleTickets)
       if (stored.identity.subject == ticket->identity.subject) spentAppleTickets.insert(key);
@@ -425,9 +422,9 @@ struct FakeAuthRepository : AuthRepository {
   }
 
   void insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
-                     const std::string& userAgent, const std::string& ip, UnixMs seenAt) override {
+                     const std::string& userAgent, UnixMs seenAt) override {
     sessions[digest] = SessionRecord{"sess" + std::to_string(++nextSessionId), user, expiresAt,
-                                     userAgent, seenAt, seenAt, ip};
+                                     userAgent, seenAt, seenAt};
   }
   std::optional<StoredSession> findSession(const std::string& digest) override {
     auto it = sessions.find(digest);
@@ -435,13 +432,12 @@ struct FakeAuthRepository : AuthRepository {
     return StoredSession{it->second.user, it->second.expiresAt, it->second.syncReplica};
   }
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
-                      const std::string& userAgent, const std::string& ip) override {
+                      const std::string& userAgent) override {
     auto it = sessions.find(digest);
     if (it == sessions.end()) return false;
     it->second.expiresAt = expiresAt;
     it->second.lastSeenMs = seenAt;
     if (!userAgent.empty()) it->second.userAgent = userAgent;  // heal only when the request carries it
-    if (!ip.empty()) it->second.ip = ip;
     return true;
   }
   void deleteSession(const std::string& digest) override { sessions.erase(digest); }
@@ -457,8 +453,7 @@ struct FakeAuthRepository : AuthRepository {
     std::vector<SessionRow> out;
     for (const auto& [digest, record] : sessions) {
       if (!(record.user == userId)) continue;
-      out.push_back(SessionRow{record.id, digest, record.userAgent, record.lastSeenMs,
-                               record.createdAtMs, record.ip});
+      out.push_back(SessionRow{record.id, digest, record.userAgent, record.lastSeenMs, record.createdAtMs});
     }
     return out;
   }

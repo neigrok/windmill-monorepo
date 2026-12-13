@@ -35,7 +35,7 @@ struct ClosureHttp {
     User user{account, Email{"closure@example.com"}, "", std::nullopt, std::nullopt};
     repo.usersById.emplace(account.str(), user);
     repo.usersByEmail.emplace(user.email.value, user);
-    repo.insertSession(tokens.digestOf("s-closure"), account, clock.now + 1000000, "", "", clock.now);
+    repo.insertSession(tokens.digestOf("s-closure"), account, clock.now + 1000000, "", clock.now);
     repo.keys = &keys;
     keys.insert("closure-key", account, "Laptop", clock.now, tokens.digestOf("s-closure"));
     input["account"] = account.str();
@@ -114,7 +114,7 @@ TEST(account_deletion_lost_response_recovers_without_session_and_replays_never_r
 
   h.clock.now += 1000;
   CHECK(h.repo.reviveUser(h.account, h.clock.now));
-  h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", "", h.clock.now);
+  h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", h.clock.now);
   const auto replay = h.call(true, h.input, "s-restored");
   CHECK_EQ(*replay->getJsonObject(), expected);
   CHECK(replay->cookies().empty());
@@ -231,7 +231,7 @@ TEST(account_deletion_line_counts_the_api_keys_each_close_revoked_and_names_none
 
   h.clock.now += 1000;
   CHECK(h.repo.reviveUser(h.account, h.clock.now));
-  h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", "", h.clock.now);
+  h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", h.clock.now);
   h.keys.insert("restored-key", h.account, "Desktop", h.clock.now, h.tokens.digestOf("s-restored"));
   CHECK_EQ(h.call(true, h.input, "s-restored")->statusCode(), drogon::k200OK);
   CHECK_EQ(h.keys.keys.size(), std::size_t{1});

@@ -46,6 +46,9 @@ const char* kBindAppleDoor =
     "WHERE user_identities.user_id=excluded.user_id RETURNING user_id";
 // The subject's ($1) mutex, taken before any of its tickets is read for a spend.
 const char* kLockSubjectTickets = "SELECT pg_advisory_xact_lock(hashtext('apple-ticket'),hashtext($1))";
+// Every door's new session: its digest ($1), account ($2), expiry ($3), its request's user agent ($4) and seen time ($5).
+const char* kInsertSession =
+    "INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5)";
 // Spends every ticket of the subject ($1) not yet spent at $2, and the tokens they held.
 const char* kSpendSubjectTickets =
     "UPDATE apple_tickets SET consumed_ms=$2,seal_key=NULL,refresh_token_sealed=NULL WHERE subject=$1 AND consumed_ms IS NULL";
@@ -282,8 +285,7 @@ bool PgAuthRepository::tryBindIdentity(const ProviderIdentity& identity, const U
 }
 
 std::optional<User> PgAuthRepository::signInApple(const ProviderIdentity& identity, const UserId& userId,
-    const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent,
-    const std::string& ip, UnixMs now) {
+    const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   if (txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str()).empty()) return std::nullopt;
@@ -292,8 +294,8 @@ std::optional<User> PgAuthRepository::signInApple(const ProviderIdentity& identi
       sealedBoxOf(identity.appleRefreshToken));
   if (bound.empty()) return std::nullopt;
   const auto users = txn.exec_params("UPDATE users SET deleted_at=NULL, closes_at=NULL WHERE id=$1::uuid RETURNING " + std::string(kUserColumns), userId.str());
-  txn.exec_params("INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5,$6)",
-      sessionDigest, userId.str(), static_cast<long long>(expiresAt), userAgent, ip, static_cast<long long>(now));
+  txn.exec_params(kInsertSession, sessionDigest, userId.str(), static_cast<long long>(expiresAt), userAgent,
+      static_cast<long long>(now));
   txn.commit();
   return userFrom(users[0]);
 }
@@ -387,8 +389,7 @@ void PgAuthRepository::spendAppleTicketsOnDoor(const std::string& subject, UnixM
 
 AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest, UnixMs now,
     const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
-    UnixMs expiresAt, const std::string& userAgent, const std::string& ip,
-    const std::string& codeLinkDigest) {
+    UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const auto subjects = txn.exec_params("SELECT subject FROM apple_tickets WHERE token_hash=$1", digest);
@@ -442,8 +443,8 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
   }
   const auto users = txn.exec_params("UPDATE users SET deleted_at=NULL, closes_at=NULL WHERE id=$1::uuid RETURNING " + std::string(kUserColumns), account);
   if (users.empty()) return {AppleTicketOutcome::noAccount, std::nullopt};
-  txn.exec_params("INSERT INTO sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) VALUES($1,$2::uuid,$3,$4,$5,$6)",
-      sessionDigest, account, static_cast<long long>(expiresAt), userAgent, ip, static_cast<long long>(now));
+  txn.exec_params(kInsertSession, sessionDigest, account, static_cast<long long>(expiresAt), userAgent,
+      static_cast<long long>(now));
   if (created)
     txn.exec_params(kSpendSubjectTickets, ticket["subject"].as<std::string>(), static_cast<long long>(now));
   else
@@ -543,13 +544,10 @@ bool PgAuthRepository::consumeLink(const std::string& digest, UnixMs at) {
 }
 
 void PgAuthRepository::insertSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
-                                    const std::string& userAgent, const std::string& ip, UnixMs seenAt) {
+                                    const std::string& userAgent, UnixMs seenAt) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params(
-      "INSERT INTO sessions (token_hash, user_id, expires_ms, user_agent, ip, last_seen_ms) "
-      "VALUES ($1, $2::uuid, $3, $4, $5, $6)",
-      digest, user.str(), static_cast<long long>(expiresAt), userAgent, ip,
+  txn.exec_params(kInsertSession, digest, user.str(), static_cast<long long>(expiresAt), userAgent,
       static_cast<long long>(seenAt));
   txn.commit();
 }
@@ -569,14 +567,13 @@ std::optional<StoredSession> PgAuthRepository::findSession(const std::string& di
 }
 
 bool PgAuthRepository::refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
-                                     const std::string& userAgent, const std::string& ip) {
+                                     const std::string& userAgent) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result updated = txn.exec_params(
-      "UPDATE sessions SET expires_ms = $2, last_seen_ms = $3, "
-      "user_agent = coalesce(nullif($4, ''), user_agent), ip = coalesce(nullif($5, ''), ip) "
+      "UPDATE sessions SET expires_ms = $2, last_seen_ms = $3, user_agent = coalesce(nullif($4, ''), user_agent) "
       "WHERE token_hash = $1",
-      digest, static_cast<long long>(expiresAt), static_cast<long long>(seenAt), userAgent, ip);
+      digest, static_cast<long long>(expiresAt), static_cast<long long>(seenAt), userAgent);
   txn.commit();
   return updated.affected_rows() != 0;
 }
@@ -607,7 +604,7 @@ std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
       "SELECT id::text, token_hash, user_agent, last_seen_ms, "
-      "(extract(epoch from created_at) * 1000)::bigint AS created_ms, ip "
+      "(extract(epoch from created_at) * 1000)::bigint AS created_ms "
       "FROM sessions WHERE user_id = $1::uuid "
       "ORDER BY greatest(last_seen_ms, (extract(epoch from created_at) * 1000)::bigint) DESC",
       userId.str());
@@ -618,8 +615,7 @@ std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {
     sessions.push_back(SessionRow{row["id"].as<std::string>(), row["token_hash"].as<std::string>(),
                                   row["user_agent"].as<std::string>(),
                                   static_cast<UnixMs>(row["last_seen_ms"].as<long long>()),
-                                  static_cast<UnixMs>(row["created_ms"].as<long long>()),
-                                  row["ip"].as<std::string>()});
+                                  static_cast<UnixMs>(row["created_ms"].as<long long>())});
   return sessions;
 }
 

@@ -32,7 +32,7 @@ struct AppleLinkingFixture {
     return email.sent.back().code;
   }
   void session(const User& user, const std::string& secret) {
-    repo.insertSession(tokens.digestOf(secret), user.id, sessionExpiry(clock.now), "", "", clock.now);
+    repo.insertSession(tokens.digestOf(secret), user.id, sessionExpiry(clock.now), "", clock.now);
   }
 };
 }

@@ -73,7 +73,7 @@ struct Accounts {
   UserId seat(const std::string& name, const std::vector<std::string>& secrets) {
     const User user = repo->createUser(Email{name + "@example.com"}, name);
     for (const std::string& secret : secrets)
-      repo->insertSession(tokens.digestOf(secret), user.id, clock->now + kSeatedFor, "", "", clock->now);
+      repo->insertSession(tokens.digestOf(secret), user.id, clock->now + kSeatedFor, "", clock->now);
     return user.id;
   }
 
@@ -465,7 +465,7 @@ TEST(logout_ends_every_session_it_is_sent_a_token_of_and_always_clears_the_cooki
   CHECK_EQ(after({{"Cookie", "wm_session=s-gone"}}), everyone);
 
   Accounts expired;
-  expired.repo->insertSession(expired.tokens.digestOf("s-ann-old"), expired.ann, expired.clock->now - 1, "", "", expired.clock->now - 2);
+  expired.repo->insertSession(expired.tokens.digestOf("s-ann-old"), expired.ann, expired.clock->now - 1, "", expired.clock->now - 2);
   CHECK_EQ(logout(expired, {{"Cookie", "wm_session=s-ann-old"}}), everyone);
 }
 
@@ -474,13 +474,13 @@ TEST(logout_ends_every_session_it_is_sent_a_token_of_and_always_clears_the_cooki
 TEST(only_the_session_a_request_is_served_through_is_rolled_forward_and_healed) {
   Accounts accounts;
   SentCaller::of(received("GET", "/v1/me", {{"Cookie", "wm_session=s-ann"}, {"Authorization", "Bearer s-bob"}}), *accounts.auth,
-                 SessionContext{"Attacker/1", "203.0.113.9"});
+                 SessionContext{"Attacker/1"});
   CHECK_EQ(accounts.rolled(), std::string());
   CHECK_EQ(accounts.repo->sessions.at("d-ann").userAgent, std::string());
   CHECK_EQ(accounts.repo->sessions.at("d-bob").userAgent, std::string());
 
   SentCaller::of(received("GET", "/v1/me", {{"Cookie", "wm_session=s-ann"}, {"Authorization", "Bearer s-ann-phone"}}), *accounts.auth,
-                 SessionContext{"Browser/1", "198.51.100.4"});
+                 SessionContext{"Browser/1"});
   CHECK_EQ(accounts.rolled(), std::string(" rolled s-ann"));
   CHECK_EQ(accounts.repo->sessions.at("d-ann").userAgent, std::string("Browser/1"));
   CHECK_EQ(accounts.repo->sessions.at("d-ann-phone").userAgent, std::string());

@@ -1,8 +1,8 @@
 #include "products/probe/adapters/http/DevApi.h"
 #include "platform/adapters/http/WriteRoutes.h"
 
+#include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
-#include "platform/adapters/http/RateLimiter.h"  // clientIp
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "platform/domain/Auth.h"
@@ -26,7 +26,7 @@ void DevApi::signIn(const drogon::HttpRequestPtr& req, Reply&& reply) {
   const UnixMs now = clock_.nowMs();
   links_.insertLink(link.digest, tokens_.digestOf(tokens_.mintCode()), *email, now, linkExpiry(now), "");
   const AuthService::Completion completion =
-      auth_.completeLink(link.secret, SessionContext{req->getHeader("user-agent"), clientIp(req)});
+      auth_.completeLink(link.secret, sessionContext(req));
   if (!completion.signedIn) return reply(error(drogon::k500InternalServerError, "the dev link signed nobody in"));
 
   Json::Value answer(Json::objectValue);

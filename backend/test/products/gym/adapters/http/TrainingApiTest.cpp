@@ -140,8 +140,7 @@ TEST(gym_exercises_last_never_carries_another_accounts_line) {
   h.seedWorkout(h.signIn("s-live"), "ses_11111111", 1'700'000'000'000, 1);
 
   User other = h.authRepo.createUser(Email{"coach@example.com"}, "coach");
-  h.authRepo.insertSession(h.tokens.digestOf("s-other"), other.id, h.clock.now + 1'000'000, "", "",
-                           h.clock.now);
+  h.authRepo.insertSession(h.tokens.digestOf("s-other"), other.id, h.clock.now + 1'000'000, "", h.clock.now);
 
   drogon::HttpResponsePtr response =
       send(h.training, &TrainingApi::lastSets, getRequest("/v1/gym/exercises/last", "s-other"));
@@ -832,7 +831,7 @@ TEST(gym_share_of_a_missing_or_anothers_session_is_404) {
                                     1'700'003'600'000});
   h.authRepo.insertSession(h.tokens.digestOf("s-live"),
                            h.authRepo.createUser(Email{"lifter@example.com"}, "lifter").id,
-                           h.clock.now + 1'000'000, "", "", h.clock.now);
+                           h.clock.now + 1'000'000, "", h.clock.now);
 
   drogon::HttpResponsePtr absent =
       send(h.training, &TrainingApi::shareSession,

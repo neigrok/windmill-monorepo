@@ -58,8 +58,7 @@ struct Harness {
 
   UserId signIn(const std::string& sessionSecret) {
     User user = authRepo.createUser(Email{"sam@example.com"}, "sam");
-    authRepo.insertSession(tokens.digestOf(sessionSecret), user.id, clock.now + 1'000'000, "", "",
-                           clock.now);
+    authRepo.insertSession(tokens.digestOf(sessionSecret), user.id, clock.now + 1'000'000, "", clock.now);
     return user.id;
   }
 
@@ -90,7 +89,7 @@ struct DoorApis : doortest::Harness {
     const User account{user, Email{"gym-door@example.com"}, "Lifter", std::nullopt};
     authRepo.usersById.emplace(user.str(), account);
     authRepo.usersByEmail.emplace(account.email.value, account);
-    authRepo.insertSession(tokens.digestOf("s-door"), user, clock.now + 86'400'000, "", "", clock.now);
+    authRepo.insertSession(tokens.digestOf("s-door"), user, clock.now + 86'400'000, "", clock.now);
   }
 
   long long seq() {

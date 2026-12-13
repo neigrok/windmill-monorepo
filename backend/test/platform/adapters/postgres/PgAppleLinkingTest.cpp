@@ -79,7 +79,7 @@ struct Fixture {
   }
   AppleTicketResult redeem(const std::string& digest = "pg-apple-ticket", const std::optional<UserId>& target = std::nullopt,
                            const std::string& session = "pg-apple-session") {
-    return repo.redeemAppleTicket(digest, now, target, "Sam Gold", session, sessionExpiry(now), "phone", "ip");
+    return repo.redeemAppleTicket(digest, now, target, "Sam Gold", session, sessionExpiry(now), "phone");
   }
 };
 }
@@ -167,8 +167,8 @@ TEST(pg_apple_takeover_deletes_empty_account_and_returns_only_its_revoked_sessio
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-  f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", "", f.now);
-  f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", "", f.now);
+  f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
+  f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", f.now);
   auto changed = f.identity;
   changed.email = Email{"changed@example.com"}; changed.relayEmail = false;
   const auto revoked = f.repo.takeOverIdentity(changed, f.other.id, f.mine.id);
@@ -189,7 +189,7 @@ TEST(pg_apple_takeover_rechecks_product_and_replica_footprints_and_never_deletes
   for (const int state : {0, 1, 2}) {
     Fixture f;
     CHECK(f.repo.tryBindIdentity(f.identity, f.other.id));
-    f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", "", f.now);
+    f.repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
     {
       PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
       if (state == 0) txn.exec_params("INSERT INTO trees(id,owner_id) VALUES('pg-apple-tree',$1::uuid)", f.other.id.str());
@@ -211,7 +211,7 @@ TEST(pg_apple_unbind_is_scoped_and_preserves_account_sessions_and_other_provider
   auto other = f.identity; other.subject = "pg-apple-other-subject";
   CHECK(f.repo.tryBindIdentity(other, f.other.id));
   f.repo.bindIdentity(Provider::google, "pg-apple-google", f.mine.id, f.mine.email.value);
-  f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", "", f.now);
+  f.repo.insertSession("pg-apple-mine", f.mine.id, sessionExpiry(f.now), "", f.now);
   CHECK(f.repo.unbindIdentity(Provider::apple, f.mine.id));
   CHECK(!f.repo.unbindIdentity(Provider::apple, f.mine.id));
   CHECK(!f.repo.findIdentity(Provider::apple, f.identity.subject));
@@ -229,7 +229,7 @@ TEST(pg_apple_ticket_checked_again_before_code_consumption_when_another_request_
   REQUIRE(f.repo.findAppleTicket("pg-apple-ticket", f.now));
   CHECK(f.redeem().outcome == AppleTicketOutcome::completed);
   const auto result = f.repo.redeemAppleTicket("pg-apple-ticket", f.now, f.mine.id, "", "pg-apple-loser-session",
-                                             sessionExpiry(f.now), "", "", "pg-apple-code");
+                                             sessionExpiry(f.now), "", "pg-apple-code");
   CHECK(result.outcome == AppleTicketOutcome::expired);
   const auto code = f.repo.findLink("pg-apple-code");
   REQUIRE(code);
@@ -243,7 +243,7 @@ TEST(pg_apple_code_no_account_spends_only_code_and_a_followup_code_can_attach) {
   f.ticket();
   f.repo.insertLink("pg-apple-code-no-account", "code-digest", Email{"unknown@example.com"}, f.now, linkExpiry(f.now), "");
   auto result = f.repo.redeemAppleTicket("pg-apple-ticket", f.now, std::nullopt, "", "pg-apple-no-account-session",
-                                        sessionExpiry(f.now), "", "", "pg-apple-code-no-account");
+                                        sessionExpiry(f.now), "", "pg-apple-code-no-account");
   CHECK(result.outcome == AppleTicketOutcome::noAccount);
   CHECK(f.repo.findLink("pg-apple-code-no-account")->consumed);
   CHECK(f.repo.findAppleTicket("pg-apple-ticket", f.now));
@@ -252,7 +252,7 @@ TEST(pg_apple_code_no_account_spends_only_code_and_a_followup_code_can_attach) {
   f.repo.insertLink("pg-apple-code-followup", "code-digest", f.mine.email, f.now, linkExpiry(f.now), "");
   f.repo.closeAccount(f.mine.id, f.now, closesAt(f.now));
   result = f.repo.redeemAppleTicket("pg-apple-ticket", f.now, f.mine.id, "", "pg-apple-followup-session",
-                                   sessionExpiry(f.now), "", "", "pg-apple-code-followup");
+                                   sessionExpiry(f.now), "", "pg-apple-code-followup");
   CHECK(result.outcome == AppleTicketOutcome::completed);
   REQUIRE(result.user);
   CHECK_EQ(result.user->id, f.mine.id);
@@ -265,11 +265,11 @@ TEST(pg_apple_binding_session_failure_rolls_back_ticket_code_and_identity_togeth
   Fixture f;
   f.ticket();
   f.repo.insertLink("pg-apple-code-failure", "code-digest", f.mine.email, f.now, linkExpiry(f.now), "");
-  f.repo.insertSession("pg-apple-duplicate-session", f.other.id, sessionExpiry(f.now), "", "", f.now);
+  f.repo.insertSession("pg-apple-duplicate-session", f.other.id, sessionExpiry(f.now), "", f.now);
   bool failed = false;
   try {
     f.repo.redeemAppleTicket("pg-apple-ticket", f.now, f.mine.id, "", "pg-apple-duplicate-session",
-                             sessionExpiry(f.now), "", "", "pg-apple-code-failure");
+                             sessionExpiry(f.now), "", "pg-apple-code-failure");
   } catch (const pqxx::unique_violation&) { failed = true; }
   CHECK(failed);
   CHECK(f.repo.findAppleTicket("pg-apple-ticket", f.now));
@@ -298,15 +298,15 @@ TEST(pg_apple_matched_email_session_failure_rolls_back_binding_and_revival) {
   if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
   Fixture f;
   f.repo.closeAccount(f.mine.id, f.now, closesAt(f.now));
-  f.repo.insertSession("pg-apple-duplicate-session", f.other.id, sessionExpiry(f.now), "", "", f.now);
+  f.repo.insertSession("pg-apple-duplicate-session", f.other.id, sessionExpiry(f.now), "", f.now);
   bool failed = false;
   try {
-    f.repo.signInApple(f.identity, f.mine.id, "pg-apple-duplicate-session", sessionExpiry(f.now), "", "", f.now);
+    f.repo.signInApple(f.identity, f.mine.id, "pg-apple-duplicate-session", sessionExpiry(f.now), "", f.now);
   } catch (const pqxx::unique_violation&) { failed = true; }
   CHECK(failed);
   CHECK(!f.repo.findIdentity(Provider::apple, f.identity.subject));
   CHECK(f.repo.findUserById(f.mine.id)->deletedAt);
-  const auto signedIn = f.repo.signInApple(f.identity, f.mine.id, "pg-apple-matched-session", sessionExpiry(f.now), "", "", f.now);
+  const auto signedIn = f.repo.signInApple(f.identity, f.mine.id, "pg-apple-matched-session", sessionExpiry(f.now), "", f.now);
   REQUIRE(signedIn);
   CHECK(!signedIn->deletedAt);
   CHECK(f.repo.findIdentity(Provider::apple, f.identity.subject));
@@ -330,7 +330,7 @@ void preservesFootprint(const std::string& table, const std::string& insert, boo
   auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{table,"user_id",textOwner}});
   PgAuthRepository repo{pgTestPool(), footprint};
   CHECK(repo.tryBindIdentity(f.identity, f.other.id));
-  repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", "", f.now);
+  repo.insertSession("pg-apple-old", f.other.id, sessionExpiry(f.now), "", f.now);
   CHECK(!footprint->anyData(f.other.id));
   {
     PgLease lease{*pgTestPool()}; pqxx::work txn{*lease};
@@ -458,11 +458,11 @@ TEST(pg_apple_a_door_keeps_the_newest_sealed_token_and_a_sign_in_that_brings_non
   auto second = f.identity;
   second.appleRefreshToken = SealedSecret{"pg-apple-key", "second-box"};
 
-  REQUIRE(f.repo.signInApple(first, f.mine.id, "pg-apple-s1", sessionExpiry(f.now), "", "", f.now));
+  REQUIRE(f.repo.signInApple(first, f.mine.id, "pg-apple-s1", sessionExpiry(f.now), "", f.now));
   const std::string afterFirst = Fixture::kept(f.identity.subject);
-  REQUIRE(f.repo.signInApple(second, f.mine.id, "pg-apple-s2", sessionExpiry(f.now), "", "", f.now));
+  REQUIRE(f.repo.signInApple(second, f.mine.id, "pg-apple-s2", sessionExpiry(f.now), "", f.now));
   const std::string afterSecond = Fixture::kept(f.identity.subject);
-  REQUIRE(f.repo.signInApple(f.identity, f.mine.id, "pg-apple-s3", sessionExpiry(f.now), "", "", f.now));
+  REQUIRE(f.repo.signInApple(f.identity, f.mine.id, "pg-apple-s3", sessionExpiry(f.now), "", f.now));
   const std::string afterNone = Fixture::kept(f.identity.subject);
   const bool boundElsewhere = f.repo.tryBindIdentity(first, f.other.id);
 
