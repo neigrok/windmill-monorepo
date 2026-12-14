@@ -1,0 +1,114 @@
+use std::collections::BTreeSet;
+
+use sqlx::{AssertSqlSafe, Connection, PgPool, Row};
+
+use crate::errors::MigrateError;
+
+// The engine's schema: its tables, and the functions a lock pass, a bind and a feed page run.
+pub const SYNC: Migrator = Migrator::new(
+    "sync",
+    &[Migration::new(
+        1,
+        "sync",
+        include_str!("../migrations/0001_sync.sql"),
+    )],
+);
+
+// Applies the engine's schema; a product service runs it before its own migrations.
+pub async fn migrate(pool: &PgPool) -> Result<(), MigrateError> {
+    SYNC.run(pool).await
+}
+
+// One numbered, forward-only SQL file of a schema.
+pub struct Migration {
+    version: i64,
+    name: &'static str,
+    sql: &'static str,
+}
+
+impl Migration {
+    pub const fn new(version: i64, name: &'static str, sql: &'static str) -> Self {
+        Self { version, name, sql }
+    }
+}
+
+// A schema's forward-only migrations, each applied once in its own transaction and recorded.
+pub struct Migrator {
+    schema: &'static str,
+    migrations: &'static [Migration],
+}
+
+impl Migrator {
+    pub const fn new(schema: &'static str, migrations: &'static [Migration]) -> Self {
+        Self { schema, migrations }
+    }
+
+    // The lock is the migrating session's own, so a failure that drops the session releases it.
+    pub async fn run(&self, pool: &PgPool) -> Result<(), MigrateError> {
+        let mut session = pool.acquire().await?.detach();
+
+        sqlx::query("select pg_advisory_lock(hashtext('migrate'), hashtext($1))")
+            .bind(self.schema)
+            .execute(&mut session)
+            .await?;
+
+        let schema = self.schema;
+        sqlx::raw_sql(AssertSqlSafe(format!(
+            "create schema if not exists {schema};
+             create table if not exists {schema}.migrations (
+               version    bigint primary key,
+               name       text not null,
+               applied_at timestamptz not null default now()
+             )"
+        )))
+        .execute(&mut session)
+        .await?;
+
+        let applied = sqlx::query(AssertSqlSafe(format!(
+            "select version, name from {schema}.migrations order by version"
+        )))
+        .fetch_all(&mut session)
+        .await?;
+
+        let mut applied_versions = BTreeSet::new();
+        for row in &applied {
+            let version: i64 = row.try_get("version")?;
+            let name: String = row.try_get("name")?;
+
+            let Some(known) = self.migrations.iter().find(|known| known.version == version) else {
+                return Err(MigrateError::Unknown { schema, version });
+            };
+            if known.name != name {
+                return Err(MigrateError::Renamed {
+                    schema,
+                    version,
+                    applied: name,
+                    known: known.name,
+                });
+            }
+            applied_versions.insert(version);
+        }
+
+        let pending = self
+            .migrations
+            .iter()
+            .filter(|migration| !applied_versions.contains(&migration.version));
+        for migration in pending {
+            let mut transaction = session.begin().await?;
+
+            sqlx::raw_sql(migration.sql).execute(&mut *transaction).await?;
+            sqlx::query(AssertSqlSafe(format!(
+                "insert into {schema}.migrations (version, name) values ($1, $2)"
+            )))
+            .bind(migration.version)
+            .bind(migration.name)
+            .execute(&mut *transaction)
+            .await?;
+
+            transaction.commit().await?;
+        }
+
+        session.close().await?;
+        Ok(())
+    }
+}

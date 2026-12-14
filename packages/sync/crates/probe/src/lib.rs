@@ -3,6 +3,7 @@ pub mod commands;
 pub mod elsewhere;
 pub mod errors;
 pub mod memory;
+pub mod postgres;
 pub mod projection;
 pub mod rules;
 pub mod tables;

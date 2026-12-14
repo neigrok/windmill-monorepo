@@ -209,7 +209,7 @@ pub struct TreeId(Box<str>);
 
 impl TreeId {
     pub fn new(text: &str) -> Result<Self, IdError> {
-        if text.is_empty() || text.contains('/') {
+        if text.is_empty() || text.contains(['/', '\0']) {
             return Err(IdError::Tree(text.into()));
         }
 
@@ -787,8 +787,15 @@ mod tests {
 
     #[test]
     fn a_scope_reference_refuses_every_other_shape() {
-        let refused = ["self/Probe", "tree/", "tree/a/b", "shelf/probe", "self"]
-            .map(|text| ScopeRef::new(text).err());
+        let refused = [
+            "self/Probe",
+            "tree/",
+            "tree/a/b",
+            "tree/b_0000\u{0}01",
+            "shelf/probe",
+            "self",
+        ]
+        .map(|text| ScopeRef::new(text).err());
 
         assert_eq!(
             refused,
@@ -796,6 +803,7 @@ mod tests {
                 Some(IdError::ScopeRef("self/Probe".into())),
                 Some(IdError::ScopeRef("tree/".into())),
                 Some(IdError::ScopeRef("tree/a/b".into())),
+                Some(IdError::ScopeRef("tree/b_0000\u{0}01".into())),
                 Some(IdError::ScopeRef("shelf/probe".into())),
                 Some(IdError::ScopeRef("self".into())),
             ]

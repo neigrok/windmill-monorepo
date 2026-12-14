@@ -1,0 +1,614 @@
+use std::collections::BTreeMap;
+use std::slice;
+use std::sync::Arc;
+
+use sync_core::id::{RecordId, RecordKey};
+use sync_core::jcs::Canonical;
+use sync_core::json::{Json, Object};
+use sync_core::row::Row;
+use sync_core::seq::{Seq, Serial};
+use sync_memory::store::MemoryStore;
+use sync_memory::tables::{AccountTable, Tables};
+use sync_server::ports::store::{
+    Batch, Epoch, HeldScope, LockMode, Revision, RevisionKey, RevisionRepository, RowAddress,
+    RowRepository, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, TextField,
+    WriteTransaction,
+};
+
+use crate::database::{
+    probe_registry, probe_scope, row_serials_table, row_write, serial_registry,
+    with_registry_store, with_store,
+};
+
+// What the ports admission added answer, in one write that ends uncommitted.
+#[derive(Debug, PartialEq)]
+struct Answers {
+    first_pass: Vec<HeldScope>,
+    second_pass: Vec<HeldScope>,
+    holders: Vec<RowAddress>,
+    greatest: BTreeMap<SerialGroup, Serial>,
+    revisions: Vec<Revision>,
+}
+
+// The same calls against either store: the memory store's answers are the ones to match.
+async fn answer<S: Store>(
+    store: &S,
+    locks: &ScopeLocks,
+    holders: &[RecordKey],
+    groups: &[SerialGroup],
+    revisions: &[RevisionKey],
+) -> Answers {
+    let mut write = store.write().await.unwrap();
+    let first_pass = write.scopes().lock(locks).await.unwrap();
+    let second_pass = write.scopes().lock(locks).await.unwrap();
+    let holders = write.rows().find_holders(holders).await.unwrap();
+    let greatest = write.rows().find_max_serials(groups).await.unwrap();
+    let revisions = write.revisions().find(revisions).await.unwrap();
+
+    Answers {
+        first_pass,
+        second_pass,
+        holders,
+        greatest,
+        revisions,
+    }
+}
+
+// Each batch committed on its own, then the revisions at these keys read, in either store.
+async fn kept_after_each<S: Store>(
+    store: &S,
+    batches: Vec<Batch>,
+    keys: &[RevisionKey],
+) -> Vec<Vec<Revision>> {
+    let mut kept = Vec::new();
+    for batch in batches {
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut write = store.write().await.unwrap();
+        kept.push(write.revisions().find(keys).await.unwrap());
+    }
+    kept
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_stored_state() {
+    let registry = serial_registry();
+    with_registry_store("parity", Arc::clone(&registry), async |store, _pool| {
+        let lap_decl = registry.type_decl("lap").unwrap();
+        let card = registry.type_decl("card").unwrap();
+        let no = lap_decl.field("no").unwrap();
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
+
+        let lap = |id: &str, run: &str, life: &str, numbered: &str| {
+            let row = format!(
+                r#"{{"t": "lap", "id": "{id}", "life": ["{life}", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["{run}", "1200:0:r_aaaaaaaaaaaa"]}}{numbered},
+                    "seq": 1, "rc": 1200, "ru": 1300}}"#
+            );
+            Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap()
+        };
+        let lap_write = |scope: &ScopeHead, id: &str, run: &str, life: &str, numbered: &str| {
+            RowWrite::new(scope.key().clone(), &lap(id, run, life, numbered))
+        };
+        let first_run = r#"{"t": "run", "id": "run00001", "life": ["alive", "1100:0:srv"], "born": "1100:0:srv",
+            "f": {"startedAt": [1100, "1100:0:srv"]}, "seq": 1, "rc": 1100, "ru": 1100}"#;
+        let card_named_as_the_run = r#"{"t": "card", "id": "run00001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+        let spent_thin = r#"{"born":"1200:0:r_aaaaaaaaaaaa","id":"lap00004","life":["dead","1300:0:r_aaaaaaaaaaaa"],"seq":1,"t":"lap"}"#;
+
+        let card_id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let card_row = RowAddress::new(john.key().clone(), RecordKey::new(card.id(), card_id));
+        let title = TextField::new(card_row.clone(), card.field("title").unwrap().id());
+        let body = TextField::new(card_row, card.field("body").unwrap().id());
+        let revision_key =
+            |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
+        let revision = |field: &TextField, rev: u64, text: &str| {
+            Revision::new(revision_key(field, rev), text, Object::default())
+        };
+
+        let seeded = || {
+            let mut batch = Batch::new();
+            batch.put_scope(john.clone());
+            batch.put_scope(jane.clone());
+
+            batch.put_row(row_write(&registry, john.key(), first_run));
+            batch.put_row(lap_write(&john, "lap00001", "run00001", "alive", r#", "v": {"no": 1}"#));
+            batch.put_row(lap_write(&john, "lap00002", "run00001", "alive", r#", "v": {"no": 4}"#));
+            batch.put_row(lap_write(&john, "lap00003", "run00001", "dead", r#", "v": {"no": 9}"#));
+            batch.put_row(RowWrite::spent(
+                john.key().clone(),
+                Arc::clone(lap_decl),
+                RecordId::new(&Json::String("lap00004".into())).unwrap(),
+                Seq::new(1).unwrap(),
+                Canonical::new(&Json::parse(spent_thin.as_bytes()).unwrap()),
+            ));
+            batch.put_row(lap_write(&john, "lap00005", "run00001", "alive", ""));
+            batch.put_row(lap_write(&john, "lap00006", "run00002", "alive", r#", "v": {"no": 2}"#));
+            batch.put_row(lap_write(&jane, "lap00007", "run00001", "alive", r#", "v": {"no": 7}"#));
+            batch.put_row(row_write(&registry, jane.key(), card_named_as_the_run));
+
+            batch.keep_revision(revision(&title, 1, "Big task"));
+            batch.keep_revision(revision(&title, 2, "Bigger task"));
+            batch.keep_revision(revision(&body, 1, "Original body"));
+            batch
+        };
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        memory.write().await.unwrap().commit(seeded()).await.unwrap();
+        store.write().await.unwrap().commit(seeded()).await.unwrap();
+
+        let mut locks = ScopeLocks::new();
+        locks.lock(john.key().clone(), LockMode::NoKeyUpdate);
+        locks.create(probe_scope("Jane Doe"), LockMode::NoKeyUpdate);
+        locks.create(probe_scope("Jim Doe"), LockMode::NoKeyUpdate);
+        locks.lock(probe_scope("Joe Doe").key().clone(), LockMode::KeyShare);
+
+        let lap_key = |id: &str| {
+            RecordKey::new(lap_decl.id(), RecordId::new(&Json::String(id.into())).unwrap())
+        };
+        let run_key = RecordKey::new(
+            registry.type_id("run").unwrap(),
+            RecordId::new(&Json::String("run00001".into())).unwrap(),
+        );
+        let holders = [
+            lap_key("lap00007"),
+            run_key,
+            lap_key("lap00001"),
+            lap_key("lap00099"),
+            lap_key("lap00007"),
+        ];
+
+        let group = |scope: &ScopeHead, run: &str| {
+            SerialGroup::new(scope.key().clone(), lap("lap00000", run, "alive", "").record(), no)
+        };
+        let groups = [
+            group(&john, "run00001"),
+            group(&john, "run00002"),
+            group(&jane, "run00001"),
+            group(&john, "run00003"),
+            group(&john, "run00001"),
+        ];
+
+        let revisions = [
+            revision_key(&title, 2),
+            revision_key(&body, 9),
+            revision_key(&title, 2),
+            revision_key(&body, 1),
+        ];
+
+        let in_memory = answer(&memory, &locks, &holders, &groups, &revisions).await;
+        let in_postgres = answer(&store, &locks, &holders, &groups, &revisions).await;
+
+        let held = |pass: &[HeldScope]| -> Vec<String> {
+            pass.iter()
+                .map(|held| {
+                    let head = held.head();
+                    let seq = head.seq().get();
+                    format!("{} at seq {seq} inserted {}", head.key(), held.inserted())
+                })
+                .collect()
+        };
+        let holders: Vec<String> = in_postgres
+            .holders
+            .iter()
+            .map(|holder| {
+                let type_name = registry.type_decl_by_id(holder.key().type_id()).name();
+                let id = holder.key().id().canonical().as_str();
+                format!("{type_name} {id} in {}", holder.scope())
+            })
+            .collect();
+        let greatest: Vec<String> = in_postgres
+            .greatest
+            .iter()
+            .map(|(group, serial)| {
+                format!("{} {} {}", group.scope(), group.next().as_str(), serial.get())
+            })
+            .collect();
+        let revisions: Vec<String> = in_postgres
+            .revisions
+            .iter()
+            .map(|revision| {
+                let field = card.field_by_id(revision.key().field().field()).unwrap().name();
+                format!("{field} {} {}", revision.key().rev().get(), revision.text())
+            })
+            .collect();
+
+        assert_eq!(in_postgres, in_memory);
+        assert_eq!(
+            held(&in_postgres.first_pass),
+            [
+                "acct:Jane Doe/probe at seq 1 inserted false",
+                "acct:Jim Doe/probe at seq 0 inserted true",
+                "acct:John Doe/probe at seq 1 inserted false",
+            ]
+        );
+        assert_eq!(
+            held(&in_postgres.second_pass),
+            [
+                "acct:Jane Doe/probe at seq 1 inserted false",
+                "acct:Jim Doe/probe at seq 0 inserted false",
+                "acct:John Doe/probe at seq 1 inserted false",
+            ]
+        );
+        assert_eq!(
+            holders,
+            [
+                r#"lap "lap00001" in acct:John Doe/probe"#,
+                r#"lap "lap00007" in acct:Jane Doe/probe"#,
+                r#"run "run00001" in acct:John Doe/probe"#,
+            ]
+        );
+        assert_eq!(
+            greatest,
+            [
+                r#"acct:Jane Doe/probe {"runId":"run00001"} 7"#,
+                r#"acct:John Doe/probe {"runId":"run00001"} 4"#,
+                r#"acct:John Doe/probe {"runId":"run00002"} 2"#,
+            ]
+        );
+        assert_eq!(revisions, ["body 1 Original body", "title 2 Bigger task"]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_does() {
+    with_store("parity_prunes", async |store, _pool| {
+        let registry = probe_registry();
+        let card = registry.type_decl("card").unwrap();
+        let john = probe_scope("John Doe");
+        let text_field = |id: &str, field: &str| {
+            let id = RecordId::new(&Json::String(id.into())).unwrap();
+            let row = RowAddress::new(john.key().clone(), RecordKey::new(card.id(), id));
+            TextField::new(row, card.field(field).unwrap().id())
+        };
+        let title = text_field("card0001", "title");
+        let body = text_field("card0001", "body");
+        let other_title = text_field("card0002", "title");
+        let key =
+            |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
+        let revision = |field: &TextField, rev: u64| {
+            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default())
+        };
+        let every_key: Vec<RevisionKey> = (1..=5)
+            .flat_map(|rev| [key(&title, rev), key(&body, rev), key(&other_title, rev)])
+            .collect();
+
+        let batches = || {
+            let mut kept = Batch::new();
+            kept.put_scope(john.clone());
+            for rev in 1..=4 {
+                kept.keep_revision(revision(&title, rev));
+                kept.keep_revision(revision(&body, rev));
+            }
+
+            let mut pruned_with_writes = Batch::new();
+            pruned_with_writes.keep_revision(revision(&title, 5));
+            pruned_with_writes.drop_revision(key(&title, 4));
+            pruned_with_writes.prune_revisions(title.clone(), 2);
+            pruned_with_writes.prune_revisions(body.clone(), 3);
+            pruned_with_writes.keep_revision(revision(&other_title, 1));
+            pruned_with_writes.keep_revision(revision(&other_title, 2));
+            pruned_with_writes.prune_revisions(other_title.clone(), 1);
+
+            let mut pruned_alone = Batch::new();
+            pruned_alone.prune_revisions(title.clone(), 1);
+            pruned_alone.prune_revisions(body.clone(), 9);
+
+            vec![kept, pruned_with_writes, pruned_alone]
+        };
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
+        let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
+
+        let kept: Vec<String> = kept_by_postgres
+            .iter()
+            .map(|revisions| {
+                let revisions: Vec<String> = revisions
+                    .iter()
+                    .map(|revision| {
+                        let row = revision.key().field().row().key().id().canonical().as_str();
+                        let field = card.field_by_id(revision.key().field().field()).unwrap();
+                        format!("{row} {} {}", field.name(), revision.key().rev().get())
+                    })
+                    .collect();
+                revisions.join(", ")
+            })
+            .collect();
+        assert_eq!(kept_by_postgres, kept_by_memory);
+        assert_eq!(
+            kept,
+            [
+                r#""card0001" body 1, "card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 1, "card0001" title 2, "card0001" title 3, "card0001" title 4"#,
+                r#""card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 3, "card0001" title 5, "card0002" title 2"#,
+                r#""card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 5, "card0002" title 2"#,
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits() {
+    let registry = serial_registry();
+    with_registry_store("parity_random", Arc::clone(&registry), async |store, pool| {
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
+        let heads = [&john, &jane];
+        let types = ["lap", "leg"];
+        let runs = [
+            ("", "{}"),
+            (r#", "runId": ["run00001", "1200:0:r_aaaaaaaaaaaa"]"#, r#"{"runId":"run00001"}"#),
+            (r#", "runId": ["run00002", "1200:0:r_aaaaaaaaaaaa"]"#, r#"{"runId":"run00002"}"#),
+        ];
+        let labels = [
+            ("", "{}"),
+            (r#", "label": [null, "1200:0:r_aaaaaaaaaaaa"]"#, r#"{"label":null}"#),
+            (r#", "label": ["a", "1200:0:r_aaaaaaaaaaaa"]"#, r#"{"label":"a"}"#),
+            (r#", "label": ["b", "1200:0:r_aaaaaaaaaaaa"]"#, r#"{"label":"b"}"#),
+        ];
+        let nexts: Vec<&str> = runs.iter().chain(&labels).map(|(_, next)| *next).collect();
+        let row = |t: &str, id: &str, life: &str, registers: &str, serials: &str| {
+            let row = format!(
+                r#"{{"t": "{t}", "id": "{id}", "life": ["{life}", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"]{registers}}}{serials}, "seq": 1, "rc": 1200, "ru": 1300}}"#
+            );
+            Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap()
+        };
+
+        let mut groups = Vec::new();
+        for head in heads {
+            for t in types {
+                for (run, _) in runs {
+                    for (label, _) in labels {
+                        let peer = row(t, "id000000", "alive", &format!("{run}{label}"), "");
+                        for field in ["no", "slot"] {
+                            let field = peer.type_decl().field(field).unwrap();
+                            groups.push(SerialGroup::new(head.key().clone(), peer.record(), field));
+                        }
+                    }
+                }
+            }
+        }
+        let repeated: Vec<SerialGroup> = groups.iter().take(5).cloned().collect();
+        groups.extend(repeated);
+
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = |bound: u64| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state % bound
+        };
+
+        let mut held = BTreeMap::new();
+        let mut mismatches = Vec::new();
+        let mut entries_compared = 0;
+        let mut serials_compared = 0;
+        for step in 0..400 {
+            let mut written = Vec::new();
+            for _ in 0..=next(6) {
+                let head = heads[usize::try_from(next(2)).unwrap()];
+                let t = types[usize::try_from(next(2)).unwrap()];
+                let id = format!("id{:06}", next(4));
+                let (run, run_next) = runs[usize::try_from(next(3)).unwrap()];
+                let (label, label_next) = labels[usize::try_from(next(4)).unwrap()];
+                let no = match next(2) {
+                    0 => None,
+                    _ => Some(("no", 1 + next(20), run_next)),
+                };
+                let slot = match next(2) {
+                    0 => None,
+                    _ => Some(("slot", 1 + next(20), label_next)),
+                };
+                let numbered: Vec<(&str, u64, &str)> = no.into_iter().chain(slot).collect();
+                let set: Vec<String> = numbered
+                    .iter()
+                    .map(|(field, serial, _)| format!(r#""{field}": {serial}"#))
+                    .collect();
+                let serials = match set.is_empty() {
+                    true => String::new(),
+                    false => format!(r#", "v": {{{}}}"#, set.join(", ")),
+                };
+                let registers = format!("{run}{label}");
+                let scope = head.key().clone();
+
+                let address = format!("{scope} {t} \"{id}\"");
+                let write = match next(5) {
+                    0 => {
+                        held.insert(address, Vec::new());
+                        RowWrite::new(scope, &row(t, &id, "dead", &registers, &serials))
+                    }
+                    1 => {
+                        held.insert(address, Vec::new());
+                        let dead = row(t, &id, "dead", &registers, &serials);
+                        RowWrite::spent(
+                            scope,
+                            Arc::clone(dead.type_decl()),
+                            dead.id().clone(),
+                            Seq::new(1).unwrap(),
+                            dead.page_form().canonical().clone(),
+                        )
+                    }
+                    _ => {
+                        let entries = numbered
+                            .iter()
+                            .map(|(field, serial, next)| {
+                                format!("{address} {field} {serial} of {next}")
+                            })
+                            .collect();
+                        held.insert(address, entries);
+                        RowWrite::new(scope, &row(t, &id, "alive", &registers, &serials))
+                    }
+                };
+                written.push(write);
+            }
+
+            let batch = || {
+                let mut batch = Batch::new();
+                batch.put_scope(john.clone());
+                batch.put_scope(jane.clone());
+                for write in &written {
+                    batch.put_row(write.clone());
+                }
+                batch
+            };
+            memory.write().await.unwrap().commit(batch()).await.unwrap();
+            store.write().await.unwrap().commit(batch()).await.unwrap();
+
+            let by_memory = memory.write().await.unwrap().rows().find_max_serials(&groups);
+            let mut write = store.write().await.unwrap();
+            let greatest = write.rows().find_max_serials(&groups).await.unwrap();
+            if greatest != by_memory {
+                let mismatch = format!("step {step}: {greatest:?}, by memory {by_memory:?}");
+                mismatches.push(mismatch);
+            }
+            serials_compared += greatest.len();
+
+            let mut expected: Vec<String> = held.values().flatten().cloned().collect();
+            expected.sort();
+            let mut entries = row_serials_table(&pool, &nexts).await;
+            entries.sort();
+            if entries != expected {
+                let mismatch = format!("step {step}: entries {entries:?}, written {expected:?}");
+                mismatches.push(mismatch);
+            }
+            entries_compared += entries.len();
+        }
+
+        let compared = format!("{entries_compared} entries, {serials_compared} greatest serials");
+        assert_eq!(mismatches, Vec::<String>::new());
+        assert_eq!(compared, "4052 entries, 3487 greatest serials");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_group_whose_next_value_is_long_is_stored_and_found_as_the_memory_store_does() {
+    let registry = serial_registry();
+    with_registry_store("parity_long_group", Arc::clone(&registry), async |store, _pool| {
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+
+        let mut state: u64 = 0x2545_F491_4F6C_DD1D;
+        let label: String = (0..3000)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                char::from(b'a' + u8::try_from(state % 26).unwrap())
+            })
+            .collect();
+        let lap = format!(
+            r#"{{"t": "lap", "id": "lap00001", "life": ["alive", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "label": ["{label}", "1200:0:r_aaaaaaaaaaaa"]}},
+                "v": {{"slot": 7}}, "seq": 1, "rc": 1200, "ru": 1300}}"#
+        );
+        let lap = Row::decode(&registry, &Json::parse(lap.as_bytes()).unwrap()).unwrap();
+        let slot = lap.type_decl().field("slot").unwrap();
+        let group = SerialGroup::new(john.key().clone(), lap.record(), slot);
+
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(john.clone());
+            batch.put_row(RowWrite::new(john.key().clone(), &lap));
+            batch
+        };
+        memory.write().await.unwrap().commit(batch()).await.unwrap();
+        store.write().await.unwrap().commit(batch()).await.unwrap();
+
+        let mut write = memory.write().await.unwrap();
+        let in_memory = write.rows().find_max_serials(slice::from_ref(&group));
+
+        let mut write = store.write().await.unwrap();
+        let in_postgres = write.rows().find_max_serials(slice::from_ref(&group)).await.unwrap();
+
+        let greatest: Vec<u64> = in_postgres.values().map(|serial| serial.get()).collect();
+        assert_eq!(group.next().as_str().len(), 3012);
+        assert_eq!(in_postgres, in_memory);
+        assert_eq!(greatest, [7]);
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
+    with_store("parity_scopes_apart", async |store, _pool| {
+        let registry = probe_registry();
+        let card = registry.type_decl("card").unwrap();
+        let john = probe_scope("John Doe");
+        let jane = probe_scope("Jane Doe");
+        let title = |scope: &ScopeHead| {
+            let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+            let row = RowAddress::new(scope.key().clone(), RecordKey::new(card.id(), id));
+            TextField::new(row, card.field("title").unwrap().id())
+        };
+        let johns = title(&john);
+        let janes = title(&jane);
+        let key =
+            |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
+        let revision = |field: &TextField, rev: u64| {
+            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default())
+        };
+        let every_key: Vec<RevisionKey> =
+            (1..=6).flat_map(|rev| [key(&johns, rev), key(&janes, rev)]).collect();
+
+        let batches = || {
+            let mut kept = Batch::new();
+            kept.put_scope(john.clone());
+            kept.put_scope(jane.clone());
+            for rev in 1..=4 {
+                kept.keep_revision(revision(&johns, rev));
+                kept.keep_revision(revision(&janes, rev));
+            }
+
+            let mut johns_pruned = Batch::new();
+            johns_pruned.keep_revision(revision(&johns, 5));
+            johns_pruned.drop_revision(key(&janes, 4));
+            johns_pruned.prune_revisions(johns.clone(), 2);
+
+            let mut both_pruned = Batch::new();
+            both_pruned.keep_revision(revision(&janes, 6));
+            both_pruned.prune_revisions(johns.clone(), 1);
+            both_pruned.prune_revisions(janes.clone(), 3);
+
+            vec![kept, johns_pruned, both_pruned]
+        };
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
+        let kept_by_postgres = kept_after_each(&store, batches(), &every_key).await;
+
+        let kept: Vec<String> = kept_by_postgres
+            .iter()
+            .map(|revisions| {
+                let revisions: Vec<String> = revisions
+                    .iter()
+                    .map(|revision| {
+                        let owner = match revision.key().field().row().scope() == john.key() {
+                            true => "John",
+                            false => "Jane",
+                        };
+                        format!("{owner} {}", revision.key().rev().get())
+                    })
+                    .collect();
+                revisions.join(", ")
+            })
+            .collect();
+        assert_eq!(kept_by_postgres, kept_by_memory);
+        assert_eq!(
+            kept,
+            [
+                "Jane 1, Jane 2, Jane 3, Jane 4, John 1, John 2, John 3, John 4",
+                "Jane 1, Jane 2, Jane 3, John 4, John 5",
+                "Jane 2, Jane 3, Jane 6, John 5",
+            ]
+        );
+    })
+    .await;
+}

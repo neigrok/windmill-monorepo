@@ -1,0 +1,282 @@
+use std::collections::BTreeSet;
+
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::Query;
+use sqlx::{PgConnection, Postgres, Row};
+use sync_core::declarations::registry::Registry;
+use sync_core::id::RecordKey;
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
+use sync_server::errors::StoreFault;
+use sync_server::ports::store::{
+    Batch, Revision, RevisionKey, RevisionRepository, RowAddress, TableWrite, TextField,
+};
+
+use crate::columns::Column;
+use crate::errors::{ColumnError, store_fault};
+
+// Superseded text heads with their archived metadata, in `sync.text_revisions`.
+pub struct PgRevisions<'t> {
+    connection: &'t mut PgConnection,
+    registry: &'t Registry,
+}
+
+impl<'t> PgRevisions<'t> {
+    pub fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+        Self {
+            connection,
+            registry,
+        }
+    }
+
+    // Every kept revision, by field and rev, as a server state writes them.
+    pub async fn find_all(&mut self) -> Result<Vec<Revision>, StoreFault> {
+        let rows = sqlx::query(
+            "select s.key as scope, v.type, v.id, v.field, v.rev, v.text, v.archive
+             from sync.text_revisions v
+             join sync.scopes s on s.id = v.scope_id
+             order by s.key, v.type, v.id, v.field, v.rev",
+        )
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(|row| RevisionColumns::decode(self.registry, row)).collect()
+    }
+
+    // Drops, puts, then each pruned field cut to its latest n, this batch's counted: one statement.
+    pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
+        if batch.revisions().is_empty() && batch.revision_prunes().is_empty() {
+            return Ok(());
+        }
+
+        let mut columns = RevisionColumns::new(self.registry);
+        for (key, write) in batch.revisions() {
+            columns.push(key, write);
+        }
+        let mut pruned = TextFieldColumns::new(self.registry);
+        let mut latest = Vec::new();
+        for (field, kept) in batch.revision_prunes() {
+            pruned.push(field);
+            latest.push(i64::try_from(*kept).unwrap_or(i64::MAX));
+        }
+
+        let write = sqlx::query(
+            "with written as (
+               select *
+               from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[],
+                           $6::bytea[], $7::text[])
+                    as w(scope, type, id, field, rev, text, archive)
+             ),
+             pruned as (
+               select *
+               from unnest($8::text[], $9::text[], $10::bytea[], $11::text[], $12::bigint[])
+                    as p(scope, type, id, field, latest)
+             ),
+             landed as (
+               select p.scope, p.type, p.id, p.field, p.latest, v.rev
+               from pruned p
+               join sync.text_revisions v
+                 on v.scope_id = (select s.id from sync.scopes s where s.key = p.scope)
+                    and v.type = p.type and v.id = p.id and v.field = p.field
+               where not exists (
+                 select from written w
+                 where (w.scope, w.type, w.id, w.field, w.rev)
+                       = (p.scope, p.type, p.id, p.field, v.rev)
+                   and w.text is null
+               )
+               union
+               select p.scope, p.type, p.id, p.field, p.latest, w.rev
+               from pruned p
+               join written w
+                 on (w.scope, w.type, w.id, w.field) = (p.scope, p.type, p.id, p.field)
+               where w.text is not null
+             ),
+             past_latest as (
+               select ranked.scope, ranked.type, ranked.id, ranked.field, ranked.rev
+               from (
+                 select l.*,
+                        row_number() over (
+                          partition by l.scope, l.type, l.id, l.field order by l.rev desc
+                        ) as newer
+                 from landed l
+               ) as ranked
+               where ranked.newer > ranked.latest
+             ),
+             removed as (
+               delete from sync.text_revisions v
+               using (
+                 select w.scope, w.type, w.id, w.field, w.rev from written w where w.text is null
+                 union
+                 select x.scope, x.type, x.id, x.field, x.rev from past_latest x
+               ) as d
+               where v.scope_id = (select s.id from sync.scopes s where s.key = d.scope)
+                 and v.type = d.type and v.id = d.id and v.field = d.field and v.rev = d.rev
+             )
+             insert into sync.text_revisions (scope_id, type, id, field, rev, text, archive)
+             select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.field,
+                    w.rev, w.text, w.archive
+             from written w
+             where w.text is not null
+               and not exists (
+                 select from past_latest x
+                 where (x.scope, x.type, x.id, x.field, x.rev)
+                       = (w.scope, w.type, w.id, w.field, w.rev)
+               )
+             on conflict (scope_id, type, id, field, rev) do update set
+               text = excluded.text, archive = excluded.archive",
+        );
+        let write = columns.bind(write);
+        let write = pruned.bind(write).bind(latest);
+        write.execute(&mut *self.connection).await.map_err(store_fault)?;
+
+        Ok(())
+    }
+}
+
+impl RevisionRepository for PgRevisions<'_> {
+    // Each key once, in key order: the bases a join names.
+    async fn find(&mut self, keys: &[RevisionKey]) -> Result<Vec<Revision>, StoreFault> {
+        let wanted: BTreeSet<&RevisionKey> = keys.iter().collect();
+        let mut fields = TextFieldColumns::new(self.registry);
+        let mut revs = Vec::new();
+        for key in wanted {
+            fields.push(key.field());
+            revs.push(key.rev().get().cast_signed());
+        }
+
+        let find = sqlx::query(
+            "select k.scope, v.type, v.id, v.field, v.rev, v.text, v.archive
+             from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[])
+                  with ordinality as k(scope, type, id, field, rev, at)
+             join sync.text_revisions v
+               on v.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                  and v.type = k.type and v.id = k.id and v.field = k.field and v.rev = k.rev
+             order by k.at",
+        );
+        let find = fields.bind(find).bind(revs);
+        let rows = find.fetch_all(&mut *self.connection).await.map_err(store_fault)?;
+
+        rows.iter().map(|row| RevisionColumns::decode(self.registry, row)).collect()
+    }
+}
+
+// Text fields as the key columns of `sync.text_revisions` short of its rev, one array each.
+pub struct TextFieldColumns<'k> {
+    registry: &'k Registry,
+    scopes: Vec<&'k str>,
+    types: Vec<&'k str>,
+    ids: Vec<&'k [u8]>,
+    fields: Vec<&'k str>,
+}
+
+impl<'k> TextFieldColumns<'k> {
+    pub fn new(registry: &'k Registry) -> Self {
+        Self {
+            registry,
+            scopes: Vec::new(),
+            types: Vec::new(),
+            ids: Vec::new(),
+            fields: Vec::new(),
+        }
+    }
+
+    pub fn push(&mut self, field: &'k TextField) {
+        let row = field.row();
+        let type_decl = self.registry.type_decl_by_id(row.key().type_id());
+        let Some(field_decl) = type_decl.field_by_id(field.field()) else {
+            unreachable!("a text field is its type's own");
+        };
+
+        self.scopes.push(row.scope().as_str());
+        self.types.push(type_decl.name());
+        self.ids.push(row.key().id().canonical().as_str().as_bytes());
+        self.fields.push(field_decl.name());
+    }
+
+    // The four arrays in the column order of `sync.text_revisions`, from the query's first one.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query.bind(self.scopes).bind(self.types).bind(self.ids).bind(self.fields)
+    }
+}
+
+// Revision writes as `sync.text_revisions`' columns, and read back; a dropped one holds no text.
+pub struct RevisionColumns<'k> {
+    fields: TextFieldColumns<'k>,
+    revs: Vec<i64>,
+    texts: Vec<Option<&'k [u8]>>,
+    archives: Vec<Option<String>>,
+}
+
+impl<'k> RevisionColumns<'k> {
+    pub fn new(registry: &'k Registry) -> Self {
+        Self {
+            fields: TextFieldColumns::new(registry),
+            revs: Vec::new(),
+            texts: Vec::new(),
+            archives: Vec::new(),
+        }
+    }
+
+    // A kept revision's text as UTF-8 bytes, since a text column refuses U+0000.
+    pub fn push(&mut self, key: &'k RevisionKey, write: &'k TableWrite<Revision>) {
+        self.fields.push(key.field());
+        self.revs.push(key.rev().get().cast_signed());
+
+        match write {
+            TableWrite::Put(revision) => {
+                let archive = Canonical::new(&Json::Object(revision.archive().clone()));
+                self.texts.push(Some(revision.text().as_bytes()));
+                self.archives.push(Some(archive.as_str().to_string()));
+            }
+            TableWrite::Delete => {
+                self.texts.push(None);
+                self.archives.push(None);
+            }
+        }
+    }
+
+    // The seven arrays in the column order of `sync.text_revisions`, from the query's first one.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        self.fields.bind(query).bind(self.revs).bind(self.texts).bind(self.archives)
+    }
+
+    pub fn decode(registry: &Registry, row: &PgRow) -> Result<Revision, StoreFault> {
+        let scope: String = row.try_get("scope").map_err(store_fault)?;
+        let type_name: String = row.try_get("type").map_err(store_fault)?;
+        let id: Vec<u8> = row.try_get("id").map_err(store_fault)?;
+        let field: String = row.try_get("field").map_err(store_fault)?;
+        let rev: i64 = row.try_get("rev").map_err(store_fault)?;
+        let text: Vec<u8> = row.try_get("text").map_err(store_fault)?;
+        let archive: String = row.try_get("archive").map_err(store_fault)?;
+
+        let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
+        let type_decl = Column::new("sync.text_revisions.type").type_decl(registry, &type_name)?;
+        let id = Column::new("sync.text_revisions.id").record_id(&id)?;
+        let Some(field) = type_decl.field(&field) else {
+            return Err(ColumnError::UndeclaredField {
+                column: "sync.text_revisions.field",
+                type_name,
+                field,
+            }
+            .into());
+        };
+        let rev = Column::new("sync.text_revisions.rev").seq(rev)?;
+        let text = Column::new("sync.text_revisions.text").text(text)?;
+
+        let archive_column = Column::new("sync.text_revisions.archive");
+        let Json::Object(archive) = archive_column.json(&archive)? else {
+            return Err(archive_column.unexpected(archive, "an object").into());
+        };
+
+        let row = RowAddress::new(scope, RecordKey::new(type_decl.id(), id));
+        let key = RevisionKey::new(TextField::new(row, field.id()), rev);
+        Ok(Revision::new(key, &text, archive))
+    }
+}

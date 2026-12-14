@@ -15,8 +15,8 @@ use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_server::ports::store::{
     Account, Batch, Epoch, Replica, Request, RequestKey, RequestPart, RequestState, ResultKey,
-    Revision, RevisionKey, RowAddress, RowState, ScopeHead, ScopeState, Stored, StoredResult,
-    StoredRow, TextField,
+    Revision, RevisionKey, RowAddress, RowState, RowWrite, ScopeHead, ScopeState, Stored,
+    StoredResult, StoredRow, TextField,
 };
 
 use crate::errors::{StateError, StateFault};
@@ -129,7 +129,8 @@ impl<P: ProductSection> ServerState<P> {
         Self::decode_requests(&state.section("requests")?, &mut batch)?;
 
         let mut heads = Self::decode_scopes(&state.section("scopes")?, &registry)?;
-        for stored in batch.rows().values() {
+        for write in batch.rows().values() {
+            let stored = write.stored_row();
             let scope = stored.address().scope();
             let section = match stored.state() {
                 RowState::Present { .. } | RowState::Dead { .. } => "rows",
@@ -157,10 +158,7 @@ impl<P: ProductSection> ServerState<P> {
     }
 
     pub fn dump(&self) -> Result<Canonical, StateError> {
-        let tables = self
-            .store
-            .snapshot()
-            .map_err(|fault| StateError::new("state", StateFault::Store(fault)))?;
+        let tables = self.store.snapshot()?;
         let registry = &self.registry;
 
         let mut sections = BTreeMap::new();
@@ -188,7 +186,8 @@ impl<P: ProductSection> ServerState<P> {
             let place = format!("state.rows.{scope}");
             let mut kept = Vec::new();
             let mut spent_ids = Vec::new();
-            for stored in tables.rows().scope(scope).into_iter().flat_map(|rows| rows.all()) {
+            for write in tables.rows().scope(scope).into_iter().flat_map(|rows| rows.all()) {
+                let stored = write.stored_row();
                 match stored.state() {
                     RowState::Present { .. } | RowState::Dead { .. } => {
                         kept.push(Self::row_json(stored, &place)?);
@@ -556,7 +555,7 @@ impl<P: ProductSection> ServerState<P> {
                     return Err(StateError::new(&place, fault));
                 }
 
-                batch.put_row(StoredRow::new(scope.clone(), &row));
+                batch.put_row(RowWrite::new(scope.clone(), &row));
             }
         }
 
@@ -619,7 +618,7 @@ impl<P: ProductSection> ServerState<P> {
 
                 let thin = Canonical::new(&thin);
                 let type_decl = Arc::clone(type_decl);
-                batch.put_row(StoredRow::spent(scope.clone(), type_decl, id, seq, thin));
+                batch.put_row(RowWrite::spent(scope.clone(), type_decl, id, seq, thin));
             }
         }
 
@@ -1044,6 +1043,7 @@ mod tests {
         let stored: Vec<String> = [&product_scope, &tree]
             .into_iter()
             .flat_map(|scope| tables.rows().scope(scope).into_iter().flat_map(|rows| rows.all()))
+            .map(RowWrite::stored_row)
             .map(|row| match row.state() {
                 RowState::Present { .. } => format!("present {}", row.wire().as_str()),
                 RowState::Dead {

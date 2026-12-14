@@ -379,6 +379,19 @@ impl TypeDecl {
         found.ok().map(|index| &self.fields[index])
     }
 
+    // The fields step 11 numbers, in id order.
+    pub fn serial_fields(&self) -> impl Iterator<Item = &FieldDecl> {
+        self.fields.iter().filter(|field| match field.kind() {
+            FieldKind::Serial(_) => true,
+            FieldKind::Lww
+            | FieldKind::Ranked(_)
+            | FieldKind::Fww
+            | FieldKind::Const
+            | FieldKind::Time
+            | FieldKind::Text => false,
+        })
+    }
+
     // Whether the field is this declaration's own, not an equal field of another type or registry.
     pub fn declares(&self, field: &FieldDecl) -> bool {
         let own = self.field_by_id(field.id());

@@ -89,7 +89,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator | `sync_server`, `sync_core`, `sqlx` |
 | `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
-| `sync_probe` | the probe product's binding, and its storage over the memory store (test-only) | `sync_server`, `sync_memory`, `sync_core` |
+| `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
 | `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
@@ -112,11 +112,11 @@ packages/sync/
                      commands/    capture.rs restore.rs
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
-                     migrate.rs  (+ migrations/*.sql)
+                     accounts.rs columns.rs errors.rs migrate.rs  (+ migrations/0001_sync.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
     memory/src/      store.rs tables.rs state.rs errors.rs
-    probe/src/       binding.rs tables.rs memory.rs rules.rs commands.rs elsewhere.rs projection.rs
-                     errors.rs
+    probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs commands.rs elsewhere.rs
+                     projection.rs errors.rs  (+ migrations/0001_probe.sql)
     conformance/     src/ (runner, families, budgets)  tests/ (one binary)
   check-dependencies.sh
 ```
@@ -199,7 +199,7 @@ create table sync.scopes (
   kind        sync.scope_kind not null,            -- product | tree | overlay
   owner       text collate "C" not null,
   tree        text collate "C",                    -- a tree's or an overlay's tree id, from its key
-  governor_scope bigint references sync.scopes (id), -- a tree's governing record: its scope,
+  governor_scope text collate "C",                 -- a tree's governing record: its scope's key,
   governor_type  text collate "C",                 -- and its type; its id is the tree id
   state       sync.scope_state not null,           -- alive | dead
   seq         bigint not null,
@@ -207,8 +207,7 @@ create table sync.scopes (
   digest      bytea  not null check (octet_length(digest) = 32),
   open        boolean not null,                    -- the scope opens to readers (D-4)
   clock_ms    bigint not null,                     -- the greatest ms of a server stamp stored here
-  dead_at     bigint,
-  created_at  bigint not null
+  dead_at     bigint
 );
 
 create table sync.rows (
@@ -220,28 +219,85 @@ create table sync.rows (
   wire     bytea not null,                         -- exactly what a page carries for this row
   body     bytea,                                  -- the full record, iff dead and revivable
   hash     bytea check (octet_length(hash) = 32),  -- h(wire), iff the row counts in the digest
-  rc       bigint not null,
-  ru       bigint not null,
+  rc       bigint,                                 -- none iff spent
+  ru       bigint,
   primary key (scope_id, type, id)
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
-create table sync.text_revisions (...);  -- engine.md §6.11 bases with their archive metadata (§6.4),
-                                         -- keyed (scope_id, type, id, field, rev)
+create table sync.row_serials (        -- engine.md §6.1 step 11's peers: alive rows' set serials
+  scope_id bigint not null,
+  type     text collate "C" not null,
+  id       bytea not null,
+  field    text collate "C" not null,              -- the serial field
+  grp      bytea not null check (octet_length(grp) = 32),  -- sha256 of its serialNext JCS
+  serial   bigint not null check (serial > 0),
+  primary key (scope_id, type, id, field),         -- a row's entries, replaced by its next write
+  foreign key (scope_id, type, id) references sync.rows (scope_id, type, id)
+);
+create index row_serials_groups on sync.row_serials (scope_id, type, field, grp, serial);
+
+create table sync.text_revisions (     -- engine.md §6.11 bases with their archive metadata (§6.4)
+  scope_id bigint not null references sync.scopes (id),
+  type     text collate "C" not null,
+  id       bytea not null,
+  field    text collate "C" not null,
+  rev      bigint not null,
+  text     bytea not null,                         -- UTF-8 bytes: text refuses U+0000
+  archive  text not null,                          -- canonical JSON text
+  primary key (scope_id, type, id, field, rev)
+);
 create table sync.replicas (...);        -- engine.md §2.1
-create table sync.results (...);         -- (replica, n), with the fault count of §6.6
-create table sync.requests (...);        -- (account, request_id) and its parts
+create table sync.results (              -- (replica, n), with the fault count of §6.6
+  replica text collate "C" not null,
+  n       bigint not null,
+  digest  bytea not null check (octet_length(digest) = 32),
+  result  text,                                    -- canonical JSON text; none while it faults
+  faults  bigint not null,
+  primary key (replica, n)
+);
+create table sync.requests (             -- (account, request_id) and its parts
+  account    text collate "C" not null,
+  request_id text collate "C" not null,
+  digest     bytea not null check (octet_length(digest) = 32),
+  state      sync.request_state not null,          -- running | done
+  result     text,                                 -- canonical JSON text, iff done
+  started_at bigint not null,
+  parts      text not null,                        -- canonical JSON text: [{k, result}]
+  primary key (account, request_id)
+);
 ```
 
 - **`body`** is set only for a dead row of a revivable type, which keeps its fields while its page
   form is thin. A row is loaded for a join as `coalesce(body, wire)`. A dead row of a type that does
   not revive keeps no field, so its thin `wire` is the whole record.
 - **Governors.** An overlay's tree is read from its key. A tree keeps the address of the record that
-  governs it, whose id is the tree's own id.
+  governs it, whose id is the tree's own id. The governing scope is kept by key, not by id: a tree
+  may stand while its governing scope has no head (the corpus seeds such states).
 - **`spent` rows** count as absent for `rc`: a keyed record that becomes alive again over its spent
   row takes `rc := serverNow`, as a new row does.
+- **`row_serials`** exists because a row is stored as opaque `wire` bytes: a group's greatest serial
+  could otherwise only be found by decoding every peer, a read that grows with the group (and
+  `jsonb` refuses U+0000). The rows statement of a commit keeps it, in a data-modifying CTE that
+  replaces each written row's entries: a present row holds one per serial it has set; a dead or
+  spent row, or an unset serial, holds none. That rule is `Record::peer_serials`, which both stores
+  take from the write: a `Batch` takes each row as a `RowWrite` built from the `Row` its writer
+  holds (§6.1), which carries the answer, so neither a commit nor a read decodes a row for it. An
+  entry's `grp` is the sha256 of `Record::serial_next` (the JCS of its `serialNext`
+  registers, absent ones left out), taken by SQL's `sha256()` on the write and on the probe alike: a
+  `serialNext` value is as long as its field allows, and a B-tree entry must fit a third of a page.
+  `find_max_serials` reads a group's greatest as one backward probe of `row_serials_groups`, whatever
+  its size, and the primary key's `(scope_id, type, id)` prefix finds a row's entries for its next
+  write.
+- **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
+  = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
+  `scope_id` alone and read a whole scope for one key.
+- **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
+  canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
+  U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
+  replay answers with. Only `counters`, which the engine writes from counts alone, is `jsonb`.
 
 ### §5.2 Why one row table
 
@@ -251,8 +307,9 @@ That layout existed so gym and journal could be adopted in place. Its costs:
 - every field a registry adds needs a migration;
 - the products' SQL reads the engine's columns.
 
-Here a scope's feed is one range scan of `rows_feed` in exactly engine.md §6.7's order: seq, then
-type, then the bytes of the id's JCS, with `collate "C"` making type order bytewise. A spent id is a
+Here a scope's feed is a range scan of `rows_feed` in exactly engine.md §6.7's order: seq, then
+type, then the bytes of the id's JCS, with `collate "C"` making type order bytewise. It is read in
+keyset chunks of 256 rows, so the planner sees a limit and keeps the index scan. A spent id is a
 row in `state = spent`, so the scan never merges a second table. A page is the concatenation of stored
 `wire` bytes, so the read path decodes nothing and encodes nothing.
 
@@ -304,12 +361,14 @@ pub trait Store: Send + Sync + 'static {
   reads them for a page's header.
   - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
     through `rows_global`, in one statement. `rows.lock_ids(&[RecordKey])` takes transaction advisory
-    locks on them in ascending key order (engine.md §6.1 step 3.6), so a fresh id stays held while no
-    row holds it yet. Step 8 takes the same locks on its targets' governing ids.
+    locks on them in ascending order of their lock keys (engine.md §6.1 step 3.6), so a fresh id
+    stays held while no row holds it yet. Step 8 takes the same locks on its targets' governing ids.
   - **Serials.** `rows.find_max_serials(&[SerialGroup])` answers each group's greatest stored serial:
     a group is a scope, a type, a serial field and the JCS of its `serialNext` register values
-    (absent registers omitted, null kept). Peers are stored rows whose life is absent or alive. A
-    group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
+    (absent registers omitted, null kept). Peers are stored rows whose life is absent or alive, each
+    holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
+    A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
+    PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
     Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
     to its latest n in the commit; no admission loads a history.
@@ -324,12 +383,25 @@ pub trait Store: Send + Sync + 'static {
   - **Batch.** A `Batch` collects every other engine write of an admission. It holds one uniform
     write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
     a replica). A replica's results and their prune are one write, which prunes through its mark and
-    then puts. `commit(batch)` issues one statement per table it touches, then commits. Deleting
-    scopes and their rows (G3–G5) comes with retention (§9.3).
+    then puts; a text field's revision prune keeps its latest n after the batch's puts and drops.
+    `commit(batch)` issues one statement per table it touches, then commits: the rows statement keeps
+    `sync.row_serials` and the revisions statement applies the prunes, each in the same statement.
+    A row goes in as a `RowWrite`, by `Batch::put_row(&mut self, row: RowWrite)`, and is built from
+    the `Row` its writer holds, so its peer serials come from that record and no write decodes:
+    `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
+    `row.record().peer_serials()`, and `RowWrite::spent(scope: ScopeKey, type_decl: Arc<TypeDecl>,
+    id: RecordId, seq: Seq, thin: Canonical) -> RowWrite` stores a spent id's thin form, holding
+    none. A `StoredRow` read back has no record, so it cannot enter a batch as it is: only
+    `RowWrite::decoded(stored_row: StoredRow) -> Result<RowWrite, StoreFault>`, which decodes it
+    once for its peers, takes one, and only the corpus dump calls it. `Batch::rows(&self)` answers
+    `&BTreeMap<RowAddress, RowWrite>`, and a store reads `stored_row()` and `peer_serials()` from
+    each. A read decodes nothing for peers: `StoredRow::loaded` takes the stored columns as they
+    are and returns the row, infallibly.
+    Deleting scopes and their rows (G3–G5) comes with retention (§9.3).
 - **Product storage.** A product's tables are not the store's. Each product defines its own async
   storage trait, and each store's write transaction implements it in the product's crate: the
-  probe's `ProbeTables` (receipts, copies, branches) for `sync_memory`'s `MemoryWrite`. The library's
-  ports never name a product table (§6.4).
+  probe's `ProbeTables` (receipts, copies, branches) for `sync_memory`'s `MemoryWrite` and
+  `sync_postgres`'s `PgWrite`. The library's ports never name a product table (§6.4).
 - **Read transaction.** It exposes the scope heads, the accounts a page header names, the clock
   floor (§6.2), and the three reads engine.md §6.7 needs, each streaming stored `wire` bytes in feed
   order until a byte budget:
@@ -516,8 +588,20 @@ Locks follow engine.md §6.1 step 3's order and nothing else:
 
 Step 3.5's single ascending pass takes each row in its own mode: the scope row `FOR NO KEY UPDATE`, an
 argument tree `FOR SHARE`. One SQL statement has one lock strength, so the pass is one call to
-`sync.lock_scopes(keys text[], modes text[])`. That PL/pgSQL function, shipped in the library's
-migrations, walks the keys in order and returns the heads. Step 8's target pass is the same function.
+`sync.lock_scopes`. That PL/pgSQL function, shipped in the library's migrations, takes one array per
+column of `sync.scopes` and one of modes:
+
+```sql
+sync.lock_scopes(keys text[], kinds text[], owners text[], trees text[], governor_scopes text[],
+                 governor_types text[], states text[], seqs bigint[], counter_objects text[],
+                 digests text[], opens boolean[], clocks bigint[], dead_ats bigint[], modes text[])
+  returns table (head sync.scopes, inserted boolean)
+```
+
+It walks the keys in byte order. A key whose columns are null is only locked; one whose columns are
+set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
+with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
+Step 8's target pass is the same function.
 
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
@@ -552,8 +636,16 @@ A fault after `COMMIT` but before publication loses only frames. Clients recover
 
 An admission costs one statement per lock step it takes, one per discovery pass and on-demand read,
 one per table in its batch, and `BEGIN` and `COMMIT`. None of these grows with the number of deltas or
-rows. `sync_conformance` counts statements through the store for every corpus scenario and compares
-them with `budgets.json`, so a change that adds a round trip changes that file in review (§12.5).
+rows, and none reads past its keys: a keyed statement takes its scope id per key (§5.1), so it reads
+its keys' index entries however the store's scopes are sized. Each keyed call takes all its keys, of
+every type, at once: `lock_ids` and `find_holders` for
+every global id the admission names, `find_max_serials` for every serial group, `revisions.find` for
+every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
+statement, so a commit stays one statement per table. A statement is one round trip once its
+connection has prepared it and two the first time; a connection's return to the pool costs one more,
+off the request's path. `sync_conformance` counts statements through the store for every corpus
+scenario and compares them with `budgets.json`, so a change that adds a round trip changes that file
+in review (§12.5).
 
 ### §7.5 Runtime
 
@@ -768,7 +860,9 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - concurrent pushes from one replica, competing writers in one scope, and cross-owner overlay writes
   against a tree's death, with zero deadlocks outside the step-15 cases engine.md allows;
 - a fault injected at every statement of an admission, after which nothing is written and nothing is
-  published.
+  published;
+- every keyed statement reading only its keys' index entries, counted in the transaction beside a
+  few large scopes and again beside thousands of small ones, after a plain `ANALYZE`.
 
 The memory store serializes its writers globally instead: of two overlapping commits the first wins
 and the other fails transient, and a transaction that wrote nothing commits without moving the store

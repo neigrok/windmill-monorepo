@@ -1,4 +1,7 @@
+#![cfg(test)]
+
 mod compositions;
+mod database;
 mod states;
 
 use std::path::PathBuf;

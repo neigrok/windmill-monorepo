@@ -3,7 +3,6 @@ use std::mem;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::declarations::fields::FieldKind;
 use sync_core::declarations::types::DeadRows;
 use sync_core::delta::{TextBase, TextWrite};
 use sync_core::digest::RowHash;
@@ -23,7 +22,8 @@ use crate::ports::product::{
     ServerDelta,
 };
 use crate::ports::store::{
-    Epoch, HeldScope, Revision, RevisionKey, RowAddress, ScopeHead, Stored, StoredRow, TextField,
+    Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, Stored, StoredRow,
+    TextField,
 };
 
 // One admission's working set: the intent, what its locks loaded and what its stages decided.
@@ -280,20 +280,20 @@ impl Working {
         Row::new(id, record.after().clone(), seq, rc, self.server_now)
     }
 
-    // A joined record as step 13 stores it: its row, or under `deadRows: spent` the thin form it died in.
-    pub fn stored_row(&self, record: &JoinedRecord, after: &Row) -> StoredRow {
+    // A joined record as step 13 writes it: its row, or under `deadRows: spent` its thin form.
+    pub fn row_write(&self, record: &JoinedRecord, after: &Row) -> RowWrite {
         let type_decl = after.type_decl();
         let spent = !after.record().is_alive()
             && !type_decl.revivable()
             && type_decl.dead_rows() == Some(DeadRows::Spent);
         let scope = record.address().scope().clone();
         if !spent {
-            return StoredRow::new(scope, after);
+            return RowWrite::new(scope, after);
         }
 
         let thin = after.page_form().canonical().clone();
         let id = record.address().key().id().clone();
-        StoredRow::spent(scope, Arc::clone(type_decl), id, after.seq(), thin)
+        RowWrite::spent(scope, Arc::clone(type_decl), id, after.seq(), thin)
     }
 
     // Every record joined so far, as step 10's check reads them.
@@ -539,16 +539,7 @@ pub struct JoinedRecord {
 impl JoinedRecord {
     // A record step 11 numbers: new to its scope, alive, and of a type that bears a serial field.
     pub fn is_numbered(&self) -> bool {
-        let fields = self.after.type_decl().fields();
-        let bears_serial = fields.iter().any(|field| match field.kind() {
-            FieldKind::Serial(_) => true,
-            FieldKind::Lww
-            | FieldKind::Ranked(_)
-            | FieldKind::Fww
-            | FieldKind::Const
-            | FieldKind::Time
-            | FieldKind::Text => false,
-        });
+        let bears_serial = self.after.type_decl().serial_fields().next().is_some();
         self.is_new && self.after.is_alive() && bears_serial
     }
 

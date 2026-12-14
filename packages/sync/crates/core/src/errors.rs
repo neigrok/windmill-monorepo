@@ -288,7 +288,7 @@ impl fmt::Display for IdError {
             Self::Tree(text) => {
                 write!(
                     formatter,
-                    "{text:?} is no tree id: a nonempty id without a slash"
+                    "{text:?} is no tree id: a nonempty id without a slash or NUL"
                 )
             }
             Self::ScopeRef(text) => write!(

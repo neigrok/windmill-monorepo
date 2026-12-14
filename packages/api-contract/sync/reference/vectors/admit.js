@@ -277,6 +277,10 @@ function shape() {
       state: treeState(),
       intent: intent('tree/B_00000001', [{ t: 'meta', id: 'meta', f: { title: ['x', s(5000)] } }]),
     }),
+    admitted('a tree reference whose id holds U+0000 names no scope and is invalid', {
+      state: treeState(),
+      intent: intent('tree/b_0000\u000001', [{ t: 'meta', id: 'meta', f: { title: ['x', s(5000)] } }]),
+    }),
     admitted('a time value that is not an integer is invalid', {
       state: base,
       intent: probe([create('lap', 'lap00009', s(5000), { runId: 'run00001', at: 1200.5, weight: 1 })]),

@@ -33,6 +33,35 @@ impl MemoryProbeTables {
         self.branches.get(scope)?.get(child)
     }
 
+    // Every row as the write that puts it, book by book.
+    pub fn writes(&self) -> Vec<ProbeWrite> {
+        let receipts = self.receipts.iter().flat_map(|(scope, receipts)| {
+            receipts.iter().map(|(called, resolved)| ProbeWrite::Receipt {
+                scope: scope.clone(),
+                called: called.clone(),
+                resolved: resolved.clone(),
+            })
+        });
+
+        let copies = self.copies.iter().flat_map(|(scope, copies)| {
+            copies.iter().map(|(dst, src)| ProbeWrite::Copy {
+                scope: scope.clone(),
+                dst: dst.clone(),
+                src: src.clone(),
+            })
+        });
+
+        let branches = self.branches.iter().flat_map(|(scope, branches)| {
+            branches.iter().map(|(child, branch)| ProbeWrite::Branch {
+                scope: scope.clone(),
+                child: child.clone(),
+                branch: branch.clone(),
+            })
+        });
+
+        receipts.chain(copies).chain(branches).collect()
+    }
+
     pub fn apply(&mut self, writes: &[ProbeWrite]) {
         for write in writes {
             match write {

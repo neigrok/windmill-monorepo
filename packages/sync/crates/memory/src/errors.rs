@@ -158,3 +158,10 @@ impl fmt::Display for StateError {
 }
 
 impl Error for StateError {}
+
+// A store's fault while a whole state is seeded into it or read out of it.
+impl From<StoreFault> for StateError {
+    fn from(fault: StoreFault) -> Self {
+        Self::new("store", StateFault::Store(fault))
+    }
+}

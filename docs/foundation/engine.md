@@ -96,6 +96,10 @@ lowercase hex characters. One device database holds any number of replicas, one 
 products are those the registries declare (D-7); the `probe` product exists only in test and dev
 builds.
 
+`<T>` is non-empty and holds neither `/` nor U+0000. A reference that breaks this names no scope and
+reaches no store: a pull or a `sub` answers it `not-found`, and an intent naming it is `invalid`
+(§6.1 step 2).
+
 **D-5 Scope state.** A server scope is `absent`, `alive` or `dead`.
 - `tree:<T>` is created by, and dies with, its governing record `T`: a record, in its owner's
   product scope, of the type whose `governs` is `tree` (§2.4).

@@ -163,6 +163,7 @@ function serve() {
     pulled('a padded encoding of a valid cursor is reset', { state: plain, account: 'A', request: request('self/probe', `${Buffer.from('{"e":"ep-1","m":"live","s":2}').toString('base64')}`) }),
     pulled('an absent tree is not-found', { state: plain, account: 'A', request: request('tree/b_0000000f') }),
     pulled('a tree reference whose id is outside the governing pattern is not-found', { state: plain, account: 'A', request: request('tree/B_00000001') }),
+    pulled('a tree reference whose id holds U+0000 names no scope and is not-found', { state: plain, account: 'A', request: request('tree/b_0000\u000001') }),
     pulled('an account canonically equivalent to the owner, but not byte-equal, reads a private tree as not-found', {
       state: lookalike(), account: 'A\u030asa', request: request(`tree/${BOARD}`),
     }),

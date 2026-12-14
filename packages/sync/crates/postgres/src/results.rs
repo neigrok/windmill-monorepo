@@ -1,0 +1,155 @@
+use sqlx::postgres::{PgArguments, PgRow};
+use sqlx::query::Query;
+use sqlx::{PgConnection, Postgres, Row};
+use sync_core::id::ReplicaId;
+use sync_core::jcs::Canonical;
+use sync_server::errors::StoreFault;
+use sync_server::ports::store::{Batch, ResultKey, ResultRepository, ResultWrite, StoredResult};
+
+use crate::columns::Column;
+use crate::errors::store_fault;
+
+// Each replica intent's answer and fault count, in `sync.results`.
+pub struct PgResults<'t> {
+    connection: &'t mut PgConnection,
+}
+
+impl<'t> PgResults<'t> {
+    pub fn new(connection: &'t mut PgConnection) -> Self {
+        Self { connection }
+    }
+
+    // Every result by replica and intent number, as a server state writes them.
+    pub async fn find_all(&mut self) -> Result<Vec<StoredResult>, StoreFault> {
+        let rows = sqlx::query(
+            "select replica, n, encode(digest, 'hex') as digest, result, faults
+             from sync.results
+             order by replica, n",
+        )
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(ResultColumns::decode).collect()
+    }
+
+    // Each replica's results pruned through its mark, sparing those put, then those written.
+    pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
+        if batch.results().is_empty() {
+            return Ok(());
+        }
+
+        let mut columns = ResultColumns::new();
+        for (replica, write) in batch.results() {
+            columns.push(replica, write);
+        }
+
+        let write = sqlx::query(
+            "with pruned as (
+               delete from sync.results r
+               using unnest($1::text[], $2::bigint[]) as p(replica, through)
+               where r.replica = p.replica and r.n <= p.through
+                 and (r.replica, r.n) not in (
+                   select w.replica, w.n from unnest($3::text[], $4::bigint[]) as w(replica, n)
+                 )
+             )
+             insert into sync.results (replica, n, digest, result, faults)
+             select w.replica, w.n, decode(w.digest, 'hex'), w.result, w.faults
+             from unnest($3::text[], $4::bigint[], $5::text[], $6::text[], $7::bigint[])
+                  as w(replica, n, digest, result, faults)
+             on conflict (replica, n) do update set
+               digest = excluded.digest, result = excluded.result, faults = excluded.faults",
+        );
+        columns.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
+
+        Ok(())
+    }
+}
+
+impl ResultRepository for PgResults<'_> {
+    async fn find(&mut self, keys: &[ResultKey]) -> Result<Vec<StoredResult>, StoreFault> {
+        let replicas: Vec<&str> = keys.iter().map(|key| key.replica().as_str()).collect();
+        let ns: Vec<i64> = keys.iter().map(|key| key.n().get().cast_signed()).collect();
+
+        let rows = sqlx::query(
+            "select r.replica, r.n, encode(r.digest, 'hex') as digest, r.result, r.faults
+             from sync.results r
+             where (r.replica, r.n) in (select * from unnest($1::text[], $2::bigint[]))
+             order by r.replica, r.n",
+        )
+        .bind(replicas)
+        .bind(ns)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(ResultColumns::decode).collect()
+    }
+}
+
+// Result writes as `sync.results`' columns, each replica's prune mark first, and read back.
+#[derive(Default)]
+pub struct ResultColumns<'r> {
+    pruned_replicas: Vec<&'r str>,
+    pruned_through: Vec<i64>,
+    replicas: Vec<&'r str>,
+    ns: Vec<i64>,
+    digests: Vec<String>,
+    answers: Vec<Option<String>>,
+    faults: Vec<i64>,
+}
+
+impl<'r> ResultColumns<'r> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    // An answer as canonical JSON text, since jsonb refuses U+0000; none while it faults.
+    pub fn push(&mut self, replica: &'r ReplicaId, write: &'r ResultWrite) {
+        if let Some(through) = write.pruned_through() {
+            self.pruned_replicas.push(replica.as_str());
+            self.pruned_through.push(through.get().cast_signed());
+        }
+
+        for result in write.results().values() {
+            let answer = result.result().map(|answer| Canonical::new(answer).as_str().to_string());
+            self.replicas.push(replica.as_str());
+            self.ns.push(result.key().n().get().cast_signed());
+            self.digests.push(result.digest().to_string());
+            self.answers.push(answer);
+            self.faults.push(result.faults().cast_signed());
+        }
+    }
+
+    // The prune's two arrays, then the five in the column order of `sync.results`.
+    pub fn bind<'q>(
+        self,
+        query: Query<'q, Postgres, PgArguments>,
+    ) -> Query<'q, Postgres, PgArguments> {
+        query
+            .bind(self.pruned_replicas)
+            .bind(self.pruned_through)
+            .bind(self.replicas)
+            .bind(self.ns)
+            .bind(self.digests)
+            .bind(self.answers)
+            .bind(self.faults)
+    }
+
+    pub fn decode(row: &PgRow) -> Result<StoredResult, StoreFault> {
+        let replica: String = row.try_get("replica").map_err(store_fault)?;
+        let n: i64 = row.try_get("n").map_err(store_fault)?;
+        let digest: String = row.try_get("digest").map_err(store_fault)?;
+        let answer: Option<String> = row.try_get("result").map_err(store_fault)?;
+        let faults: i64 = row.try_get("faults").map_err(store_fault)?;
+
+        let replica = Column::new("sync.results.replica").replica(&replica)?;
+        let n = Column::new("sync.results.n").intent_number(n)?;
+        let digest = Column::new("sync.results.digest").payload_digest(&digest)?;
+        let answer = answer.map(|answer| Column::new("sync.results.result").json(&answer));
+        let faults = Column::new("sync.results.faults").count(faults)?;
+
+        let key = ResultKey::new(replica, n);
+        Ok(StoredResult::new(key, digest, answer.transpose()?, faults))
+    }
+}

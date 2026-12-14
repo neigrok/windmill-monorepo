@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
+use sync_core::declarations::identity::IdentityKind;
+use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
@@ -14,7 +16,7 @@ use sync_core::id::{
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
-use sync_core::record::Record;
+use sync_core::record::{PeerSerial, Record};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_core::stamp::ServerStamp;
@@ -97,7 +99,7 @@ pub trait RowRepository: Send {
         rows: &[RowAddress],
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
 
-    // Global ids' advisory locks, in one statement in ascending key order, before any scope holds them.
+    // Global ids' advisory locks, in one statement in ascending order of their lock keys.
     fn lock_ids(
         &mut self,
         keys: &[RecordKey],
@@ -540,6 +542,24 @@ impl StoredRow {
         }
     }
 
+    // A row as a store reads it back: each part as it was stored, nothing decoded or recomputed.
+    pub fn loaded(
+        scope: ScopeKey,
+        type_decl: Arc<TypeDecl>,
+        id: RecordId,
+        seq: Seq,
+        wire: Canonical,
+        state: RowState,
+    ) -> Self {
+        Self {
+            address: RowAddress::new(scope, RecordKey::new(type_decl.id(), id)),
+            type_decl,
+            seq,
+            wire,
+            state,
+        }
+    }
+
     // An id that died where its type keeps no dead rows: the thin form it died in.
     pub fn spent(
         scope: ScopeKey,
@@ -548,13 +568,7 @@ impl StoredRow {
         seq: Seq,
         thin: Canonical,
     ) -> Self {
-        Self {
-            address: RowAddress::new(scope, RecordKey::new(type_decl.id(), id)),
-            type_decl,
-            seq,
-            wire: thin,
-            state: RowState::Spent,
-        }
+        Self::loaded(scope, type_decl, id, seq, thin, RowState::Spent)
     }
 
     pub fn address(&self) -> &RowAddress {
@@ -1062,44 +1076,96 @@ impl BootPosition {
     }
 }
 
-// Stored wire bytes in feed order, taking rows while they fit the budget, and always the first.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FeedPage {
+// Which rows a feed read keeps: a live page every row, a boot present rows and derived dead ones.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Feed {
+    Live,
+    Boot,
+}
+
+impl Feed {
+    // Whether the read keeps the type's dead and spent rows: a boot keeps only a derived type's.
+    pub fn keeps_dead(self, type_decl: &TypeDecl) -> bool {
+        match self {
+            Self::Live => true,
+            Self::Boot => match type_decl.identity().kind() {
+                IdentityKind::Derived => true,
+                IdentityKind::Minted | IdentityKind::Keyed | IdentityKind::Singleton => false,
+            },
+        }
+    }
+
+    pub fn keeps(self, row: &StoredRow) -> bool {
+        match row.state() {
+            RowState::Present { .. } => true,
+            RowState::Dead { .. } | RowState::Spent => self.keeps_dead(row.type_decl()),
+        }
+    }
+
+    // The names of the registry's types whose dead and spent rows the read keeps.
+    pub fn dead_kept(self, registry: &Registry) -> Vec<&str> {
+        let types = registry.types().iter().filter(|declared| self.keeps_dead(declared));
+        types.map(|declared| declared.name()).collect()
+    }
+}
+
+// A page being filled: stored wire bytes in feed order, taking rows while they fit the budget.
+pub struct FeedPageBuilder {
     budget: ByteCount,
     wire: String,
     bytes: usize,
-    last: Option<FeedMark>,
+    last_seq: Option<Seq>,
     next: Option<Seq>,
 }
 
-impl FeedPage {
+impl FeedPageBuilder {
     pub fn new(budget: ByteCount) -> Self {
         Self {
             budget,
             wire: String::new(),
             bytes: 0,
-            last: None,
+            last_seq: None,
             next: None,
         }
     }
 
-    // Takes the row and answers true, or past the budget marks where the scan resumes: false.
-    pub fn offer(&mut self, row: &StoredRow) -> bool {
-        let row_bytes = row.wire().as_str().len();
-        if self.last.is_some() && self.bytes + row_bytes > self.budget.get() {
-            self.next = Some(row.seq());
+    // Takes a row's wire at its seq, always the first, or past the budget marks the resume: false.
+    pub fn offer(&mut self, seq: Seq, wire: &str) -> bool {
+        if self.last_seq.is_some() && self.bytes + wire.len() > self.budget.get() {
+            self.next = Some(seq);
             return false;
         }
 
-        if self.last.is_some() {
+        if self.last_seq.is_some() {
             self.wire.push(',');
         }
-        self.wire.push_str(row.wire().as_str());
-        self.bytes += row_bytes;
-        self.last = Some(FeedMark::new(row.seq(), Some(row.address().key().clone())));
+        self.wire.push_str(wire);
+        self.bytes += wire.len();
+        self.last_seq = Some(seq);
         true
     }
 
+    // The page, with the key of the last row it took, which a store reads once, after the scan.
+    pub fn finish(self, last_key: Option<RecordKey>) -> FeedPage {
+        let last = self.last_seq.map(|seq| FeedMark::new(seq, last_key));
+
+        FeedPage {
+            wire: self.wire,
+            last,
+            next: self.next,
+        }
+    }
+}
+
+// Stored wire bytes in feed order, where the page's last row stands, and where the next resumes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FeedPage {
+    wire: String,
+    last: Option<FeedMark>,
+    next: Option<Seq>,
+}
+
+impl FeedPage {
     pub fn wire(&self) -> &str {
         &self.wire
     }
@@ -1146,11 +1212,63 @@ impl ResultWrite {
     }
 }
 
+// A row as a batch writes it: its stored form, and the serials its record holds as a peer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowWrite {
+    stored_row: StoredRow,
+    peer_serials: Vec<PeerSerial>,
+}
+
+impl RowWrite {
+    // The row its writer holds, stored, with the peer serials of its record.
+    pub fn new(scope: ScopeKey, row: &Row) -> Self {
+        Self {
+            stored_row: StoredRow::new(scope, row),
+            peer_serials: row.record().peer_serials(),
+        }
+    }
+
+    // An id that died where its type keeps no dead rows: the thin form it died in, holding none.
+    pub fn spent(
+        scope: ScopeKey,
+        type_decl: Arc<TypeDecl>,
+        id: RecordId,
+        seq: Seq,
+        thin: Canonical,
+    ) -> Self {
+        Self {
+            stored_row: StoredRow::spent(scope, type_decl, id, seq, thin),
+            peer_serials: Vec::new(),
+        }
+    }
+
+    // A row read back, written again whole: its record decoded once for the serials it holds.
+    pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
+        let peer_serials = match stored_row.row()? {
+            Some(row) => row.record().peer_serials(),
+            None => Vec::new(),
+        };
+
+        Ok(Self {
+            stored_row,
+            peer_serials,
+        })
+    }
+
+    pub fn stored_row(&self) -> &StoredRow {
+        &self.stored_row
+    }
+
+    pub fn peer_serials(&self) -> &[PeerSerial] {
+        &self.peer_serials
+    }
+}
+
 // A transaction's engine writes, one per key of each table, so a commit issues one per table.
 #[derive(Debug, Default, PartialEq)]
 pub struct Batch {
     scopes: BTreeMap<ScopeKey, ScopeHead>,
-    rows: BTreeMap<RowAddress, StoredRow>,
+    rows: BTreeMap<RowAddress, RowWrite>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
     revision_prunes: BTreeMap<TextField, usize>,
     replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
@@ -1167,8 +1285,8 @@ impl Batch {
         self.scopes.insert(head.key().clone(), head);
     }
 
-    pub fn put_row(&mut self, row: StoredRow) {
-        self.rows.insert(row.address().clone(), row);
+    pub fn put_row(&mut self, row: RowWrite) {
+        self.rows.insert(row.stored_row().address().clone(), row);
     }
 
     pub fn keep_revision(&mut self, revision: Revision) {
@@ -1217,7 +1335,7 @@ impl Batch {
         &self.scopes
     }
 
-    pub fn rows(&self) -> &BTreeMap<RowAddress, StoredRow> {
+    pub fn rows(&self) -> &BTreeMap<RowAddress, RowWrite> {
         &self.rows
     }
 
