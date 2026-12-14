@@ -400,7 +400,7 @@ struct SyncEngineTests {
     let rig = try Rig()
     let unreachable = {
       rig.transport.willAnswerHello(502)
-      _ = await rig.engine.hello(token: nil)
+      _ = try? await rig.engine.hello(token: nil)
     }
     #expect(await rig.engine.prober.step() == .idle)
     rig.random.queue(raw: .max, count: 4)

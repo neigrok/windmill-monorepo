@@ -150,20 +150,23 @@ nonisolated enum RelaunchArguments {
 final class AppRuntime {
   let settings: AppSettings
   let telemetry: any Telemetry
-  let store: Store
-  let engine: SyncEngine
+  // One replica per composition the phone syncs (§2.4 Product rails), each product reaching its own through its engine;
+  // the shell reads the first's account and status. The shared composition serves all three products today.
+  let replicas: SyncReplicas
+  let gymEngine: SyncEngine
+  let journalEngine: SyncEngine
+  let roadmapEngine: SyncEngine
   let gymBinding: GymBinding
   // Roadmap Coach's part in a change of seat.
   let roadmapBinding = RoadmapBinding()
-  // Gym's and Journal's actions remove at once.
+  // Gym's and Journal's actions remove at once, over the one replica that serves both.
   let runner: ActionRunner
   // Roadmap's actions hold a removal for the engine's nine seconds, while Undo can take it back.
-  lazy var roadmapRunner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: DeviceZone(), holdRemovals: true)
+  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: true)
   let auth: NativeAuth
   let lifecycle: AppLifecycle
   // The background time a Coach turn keeps the process alive within (Coach §4.5).
   let background: BackgroundActivity
-  let tokens: any TokenStore
   let revocations: any TokenStore
   let installation: AiInstallation
   let subscriptionStore: any SubscriptionStore
@@ -186,11 +189,10 @@ final class AppRuntime {
     let keychainService = service ?? settings.board.map { "works.windmill.boards.\($0)" } ?? settings.scenario.map { "works.windmill.scenarios.\($0)" } ?? "works.windmill.app"
     // A scenario launched afresh finds none of an earlier launch's sessions or AI installation, as it finds none of its storage.
     if service == nil && settings.board == nil && settings.scenario != nil && !settings.restoreBoard {
-      for kept in [keychainService, keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
+      for kept in [StoreName.shared.keychainService(base: keychainService), keychainService + ".signed-out-sessions", keychainService + ".ai-installation"] {
         SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: kept] as CFDictionary)
       }
     }
-    tokens = KeychainTokenStore(service: keychainService, telemetry: telemetry)
     revocations = KeychainTokenStore(service: keychainService + ".signed-out-sessions", telemetry: telemetry)
     var installationSession: URLSession?
     #if DEBUG && targetEnvironment(simulator)
@@ -212,14 +214,6 @@ final class AppRuntime {
       subscriptionStore = NoopSubscriptionStore()
       subscriptionTransport = UnconfiguredSubscriptionTransport()
       allowanceReader = nil
-    }
-    let storage = try ProtectedStorage(directory: storageDirectory, telemetry: telemetry)
-    do {
-      store = try Store(path: storage.databasePath, registry: SyncSchema.registry, crashPoints: RoadmapFixture.faults(settings),
-                        deviceHooks: Self.deviceHooks)
-    } catch {
-      telemetry.failure("storage_open", kind: Store.failureKind(error) ?? "storage")
-      throw error
     }
     let transport: any SyncTransport
     let boardClock = (settings.board != nil && settings.board?.contains("live-activity") != true) || OfflineFixture.argument != nil
@@ -265,26 +259,54 @@ final class AppRuntime {
     let reach: any Connectivity = connectivity ?? PathConnectivity()
     #endif
     self.connectivity = reach
-    engine = try SyncEngine(config: settings.engineConfig, bindings: [gymBinding, roadmapBinding], store: store, transport: syncTransport ?? transport,
-                            tokens: tokens,
-                            forkGuard: storage.forkGuard, clock: EngineClock(wall: wall ?? phoneWall, sleeper: ContinuousClock()), random: SystemRandom(), connectivity: reach, telemetry: telemetry)
-    runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: DeviceZone(), holdRemovals: false)
-    lifecycle = AppLifecycle(engine: engine, signals: .application, time: ApplicationBackgroundTime())
+    let shared = try Self.replica(
+      .shared, registry: SyncSchema.registry, shared: storageDirectory, keychainBase: keychainService, crashPoints: RoadmapFixture.faults(settings),
+      transport: syncTransport ?? transport, config: settings.engineConfig, bindings: [gymBinding, roadmapBinding],
+      clock: EngineClock(wall: wall ?? phoneWall, sleeper: ContinuousClock()), connectivity: reach, telemetry: telemetry)
+    replicas = SyncReplicas(shared)
+    gymEngine = try replicas.serving("gym", with: "journal")
+    journalEngine = gymEngine
+    roadmapEngine = try replicas.serving("roadmap")
+    runner = ActionRunner(replica: gymEngine, registry: gymEngine.registry, zone: DeviceZone(), holdRemovals: false)
+    lifecycle = AppLifecycle(replicas: replicas, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())
     updateTelemetryIdentity()
   }
 
-  init(settings: AppSettings, store: Store, engine: SyncEngine, auth: NativeAuth, runner: ActionRunner, tokens: any TokenStore, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(), gymBinding: GymBinding = GymBinding(), installation: AiInstallation? = nil, subscriptionStore: any SubscriptionStore = NoopSubscriptionStore(), subscriptionTransport: any SubscriptionTransport = UnconfiguredSubscriptionTransport()) {
+  // One composition's replica on this phone, made once for each composition it syncs: its store in the protected
+  // directory `name` derives beside the shared store's (`shared`), the session tokens kept under the Keychain service it
+  // derives from `keychainBase`, and the engine over both. The shared composition's names are the ones the app has always
+  // used.
+  static func replica(_ name: StoreName, registry: Registry, shared: URL, keychainBase: String, crashPoints: CrashPoints,
+                      transport: any SyncTransport, config: EngineConfig, bindings: [any ProductBinding], clock: EngineClock,
+                      connectivity: any Connectivity, telemetry: any Telemetry) throws -> SyncEngine {
+    let storage = try ProtectedStorage(directory: name.directory(beside: shared), telemetry: telemetry)
+    let store: Store
+    do {
+      store = try Store(path: storage.databasePath, registry: registry, crashPoints: crashPoints, deviceHooks: deviceHooks)
+    } catch {
+      telemetry.failure("storage_open", kind: Store.failureKind(error) ?? "storage")
+      throw error
+    }
+
+    let tokens = KeychainTokenStore(service: name.keychainService(base: keychainBase), telemetry: telemetry)
+    return try SyncEngine(config: config, bindings: bindings, store: store, transport: transport, tokens: tokens, forkGuard: storage.forkGuard,
+                          clock: clock, random: SystemRandom(), connectivity: connectivity, telemetry: telemetry)
+  }
+
+  init(settings: AppSettings, engine: SyncEngine, auth: NativeAuth, runner: ActionRunner, revocations: any TokenStore, telemetry: any Telemetry = NoopTelemetry(), gymBinding: GymBinding = GymBinding(), installation: AiInstallation? = nil, subscriptionStore: any SubscriptionStore = NoopSubscriptionStore(), subscriptionTransport: any SubscriptionTransport = UnconfiguredSubscriptionTransport()) {
     self.telemetry = telemetry
     self.gymBinding = gymBinding
     connectivity = nil
-    self.settings = settings; self.store = store; self.engine = engine; self.auth = auth; self.runner = runner
-    self.tokens = tokens; self.revocations = revocations
+    replicas = SyncReplicas(engine)
+    gymEngine = engine; journalEngine = engine; roadmapEngine = engine
+    self.settings = settings; self.auth = auth; self.runner = runner
+    self.revocations = revocations
     self.installation = installation ?? AiInstallation(baseURL: settings.baseURL, credentials: KeychainInstallationCredentialStore(service: "works.windmill.tests.ai-installation." + UUID().uuidString), telemetry: telemetry)
     self.subscriptionStore = subscriptionStore
     self.subscriptionTransport = subscriptionTransport
     allowanceReader = nil
-    lifecycle = AppLifecycle(engine: engine, signals: .application, time: ApplicationBackgroundTime())
+    lifecycle = AppLifecycle(replicas: replicas, signals: .application, time: ApplicationBackgroundTime())
     background = BackgroundActivity(time: ApplicationBackgroundTime())
   }
 
@@ -306,7 +328,7 @@ final class AppRuntime {
     mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: commandResultWrites, pendingWork: JournalWriting.pendingWork)
 
   func prepareRevocation(account: String) throws -> String? {
-    guard let token = tokens.token(for: account) else { return nil }
+    guard let token = replicas.primary.tokens.token(for: account) else { return nil }
     let key = UUID().uuidString
     let data = try JSONSerialization.data(withJSONObject: ["account": account, "token": token.value])
     try revocations.save(SessionToken(String(decoding: data, as: UTF8.self)), for: key)
@@ -314,7 +336,7 @@ final class AppRuntime {
   }
 
   func revokeSignedOutSessions(force: Bool = false) async {
-    let online = engine.status.online
+    let online = replicas.primary.status.online
     defer { revocationOnline = online }
     guard !revoking, online, !revocations.accounts().isEmpty else { return }
     guard force || !revocationOnline || Date().timeIntervalSince(lastRevocationAttempt) >= 30 else { return }
@@ -327,7 +349,7 @@ final class AppRuntime {
               let item = try JSONSerialization.jsonObject(with: Data(saved.value.utf8)) as? [String: String],
               let account = item["account"], let value = item["token"] else { continue }
         let token = SessionToken(value)
-        if try self.account() == account && tokens.token(for: account) == token { continue }
+        if try self.account() == account && replicas.primary.tokens.token(for: account) == token { continue }
         try await auth.logout(token: token); try revocations.delete(for: key)
       } catch {}
     }
@@ -337,7 +359,7 @@ final class AppRuntime {
     guard let telemetry = telemetry as? AppTelemetry else { return }
     do {
       let account = try account()
-      telemetry.setIdentity(account: account, token: account.flatMap { tokens.token(for: $0) })
+      telemetry.setIdentity(account: account, token: account.flatMap { replicas.primary.tokens.token(for: $0) })
     } catch {
       telemetry.setIdentity(account: nil, token: nil)
       self.telemetry.event("auth_restore", properties: ["outcome": "failed"])
@@ -346,14 +368,15 @@ final class AppRuntime {
   }
 
   func storageRead<Value>(_ body: (StoreTransaction) throws -> Value) throws -> Value {
-    do { return try store.read(body) }
+    do { return try replicas.primary.store.read(body) }
     catch {
       if let kind = Store.failureKind(error) { telemetry.failure("storage_read", kind: kind) }
       throw error
     }
   }
 
-  // The account the store's active replica is bound to, read from the device row and the replica's: no entry is read.
+  // The account the shell's store's active replica is bound to, read from the device row and the replica's: no entry is
+  // read.
   func account() throws -> String? {
     try storageRead { tx in
       let meta = try tx.meta(of: tx.activeReplica())

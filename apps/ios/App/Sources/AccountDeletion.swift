@@ -41,7 +41,7 @@ struct OwedDiscard: Codable, Equatable {
 
 extension AppModel {
   // What the engine has not had confirmed: entries ready to send and sent without an answer.
-  var unsentChanges: Int { (runtime?.engine.status.ready ?? 0) + (runtime?.engine.status.sent ?? 0) }
+  var unsentChanges: Int { (runtime?.replicas.primary.status.ready ?? 0) + (runtime?.replicas.primary.status.sent ?? 0) }
 
   func openAccountDeletion() {
     deletion = .confirming
@@ -63,15 +63,15 @@ extension AppModel {
       defer { accountTransition = false }
       return await settleDeletion(owed)
     }
-    guard let token = runtime.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
+    guard let token = runtime.replicas.primary.tokens.token(for: account) else { return failDeletion(reporting: "keychain") }
     journal.editing = false
     guard flushRooms() else { return failDeletion(reporting: "flush") }
     beforeAccountChange()
     defer { journal.talkSeatSettled() }
     deletion = .deleting; accountTransition = true; signingOut = true
     defer { accountTransition = false; signingOut = false }
-    let session: SignOutSession
-    do { session = try await runtime.engine.signOut() } catch {
+    let session: JoinedSignOut
+    do { session = try await runtime.replicas.signOut() } catch {
       reportBoundary("account_delete", error: error)
       return failDeletion()
     }
@@ -93,7 +93,7 @@ extension AppModel {
   }
 
   // 27d once the phone holds none of the account; after a 401 there is no day to name, so the page closes onto You.
-  func settleDeletion(_ owed: OwedDiscard, session: SignOutSession? = nil) async {
+  func settleDeletion(_ owed: OwedDiscard, session: JoinedSignOut? = nil) async {
     guard await discard(owed, session: session) else { return failDeletion() }
     guard let closingOn = owed.closingOn else {
       deletion = nil; telemetry.event("account_delete", properties: ["outcome": "failed"]); return
@@ -110,18 +110,18 @@ extension AppModel {
   }
 
   // This phone's copy of a closed account and its Coach drafts go; a failure stays owed, holds the rooms and reports.
-  func discard(_ owed: OwedDiscard, session held: SignOutSession? = nil) async -> Bool {
+  func discard(_ owed: OwedDiscard, session held: JoinedSignOut? = nil) async -> Bool {
     guard let runtime else { return false }
     do {
       let bound = try runtime.account() == owed.account
       if bound {
-        var session: SignOutSession
-        if let held { session = held } else { session = try await runtime.engine.signOut() }
+        var session: JoinedSignOut
+        if let held { session = held } else { session = try await runtime.replicas.signOut() }
         for attempt in 1...3 {
           do { try await session.finish(.discard); break }
-          catch EngineError.signOutChanged where attempt < 3 { session = try await runtime.engine.signOut() }
+          catch EngineError.signOutChanged where attempt < 3, EngineError.signOutMissed where attempt < 3 { session = try await runtime.replicas.signOut() }
         }
-      } else { try runtime.engine.discardDormant(account: owed.account) }
+      } else { try runtime.replicas.discardDormant(account: owed.account) }
       try CoachDraftStore().delete(owed.account)
       discardOwed = nil
       if bound { runtime.updateTelemetryIdentity(); forgetAccount(owed.account) }

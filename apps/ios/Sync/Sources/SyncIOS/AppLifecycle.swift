@@ -4,9 +4,9 @@ import SyncEngine
 import UIKit
 #endif
 
-// Leaving the app and coming back (design §6.7, §7.3). Leaving is the last foreground scene going to the background:
-// every held entry is released at once, so Undo is not offered again, and one flush pushes them inside the background
-// time the system lends. An inactive app (Control Center, the app switcher, an alert) has not left. Coming back sends,
+// Leaving the app and coming back (design §6.7, §7.3), for every replica the app syncs. Leaving is the last foreground
+// scene going to the background: every held entry is released at once, so Undo is not offered again, and one flush of
+// each replica pushes them inside the background time the system lends. An inactive app (Control Center, the app switcher, an alert) has not left. Coming back sends,
 // pulls and follows live again. No background task keeps a hold: what the flush cannot send goes at the next foreground
 // or launch.
 
@@ -80,13 +80,13 @@ public final class AppLifecycle: NSObject {
     }
   }
 
-  let engine: SyncEngine
+  let replicas: SyncReplicas
   let activity: BackgroundActivity
   // The last leave's flush, while it runs and after.
   package private(set) var leaveFlush: Task<Void, Never>?
 
-  public init(engine: SyncEngine, signals: Signals, time: any BackgroundTime, center: NotificationCenter = .default) {
-    self.engine = engine
+  public init(replicas: SyncReplicas, signals: Signals, time: any BackgroundTime, center: NotificationCenter = .default) {
+    self.replicas = replicas
     activity = BackgroundActivity(time: time)
     super.init()
     center.addObserver(self, selector: #selector(leave), name: signals.leaving, object: nil)
@@ -95,12 +95,12 @@ public final class AppLifecycle: NSObject {
 
   // A store that cannot release now leaves its holds for engine start; the flush still sends what is ready.
   @objc func leave() {
-    try? engine.leave()
-    leaveFlush = activity.run(named: "windmill.sync.leave") { [engine] in await engine.flushOnLeave() }
+    replicas.leave()
+    leaveFlush = activity.run(named: "windmill.sync.leave") { [replicas] in await replicas.flushOnLeave() }
   }
 
   @objc func comeBack() {
-    engine.foreground()
+    replicas.foreground()
   }
 }
 
@@ -112,8 +112,8 @@ extension AppLifecycle.Signals {
 }
 
 extension AppLifecycle {
-  public convenience init(engine: SyncEngine) {
-    self.init(engine: engine, signals: .application, time: ApplicationBackgroundTime())
+  public convenience init(replicas: SyncReplicas) {
+    self.init(replicas: replicas, signals: .application, time: ApplicationBackgroundTime())
   }
 }
 

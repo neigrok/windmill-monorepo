@@ -106,15 +106,16 @@ public final class SyncEngine: Replica {
     core.publisher.finish()
   }
 
-  // Engine start's network half (design §5.1): the hello, whose sample sets the offset and whose `minSchema` may require
-  // an upgrade; a pending sign-in resumes with it, completing when no decision is due any more, and otherwise waits for
-  // `resumeSignIn()`. Then every subscribed scope is wanted, and the loops start, once. In step mode (`drivesLoops`
-  // false) the loops stay for the caller to step.
+  // Engine start's network half (design §5.1): the hello, whose sample sets the offset, whose `minSchema` may require an
+  // upgrade, and which names the store's composition or stops the store (§2.4 Product rails); a pending sign-in resumes
+  // with it, completing when no decision is due any more; one a decision or a stop holds stays pending for
+  // `resumeSignIn()`. Then every subscribed scope is wanted, and the loops start, once. In step mode (`drivesLoops` false)
+  // the loops stay for the caller to step.
   public func start() async {
     if let pending = try? core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) {
       _ = try? await continueSignIn(as: pending)
     } else {
-      _ = await hello(token: core.seatToken())
+      _ = try? await hello(token: core.seatToken())
     }
     core.pullWants.all()
     guard core.config.drivesLoops else { return }
@@ -129,15 +130,14 @@ public final class SyncEngine: Replica {
     }
   }
 
-  // §9.2 under `token`, or none: the answer's offset sample is recorded for the active replica (§10.4); an answer handled
-  // as a 401 (§9.1: a 401, or a hello served as anyone but the active replica's account) pauses it while `token` is
-  // still the account's; and a `minSchema` above the registry's version, or the server's 426, requires an upgrade.
-  package func hello(token: SessionToken?) async -> Reply<HelloResponse> {
-    let reply = await core.hello(transport: transport, token: token)
-    if case .answered(.ok(let hello)) = reply, let account = hello.servedAs, let holdings = hello.holdings {
+  // §9.2 under `token`, or none, as the engine handles every hello (`EngineCore.hello`); a named one served as an account
+  // keeps what it tallied of the account's holdings.
+  package func hello(token: SessionToken?) async throws -> HelloAnswer {
+    let answer = try await core.hello(transport: transport, token: token)
+    if case .named(let hello) = answer, let account = hello.servedAs, let holdings = hello.holdings {
       holdingsByAccount.withLock { $0[account] = holdings }
     }
-    return reply
+    return answer
   }
 
   // §9.2 what the last hello served as `account` tallied of each product's headline records: empty before one answers.
@@ -307,6 +307,25 @@ public final class SyncEngine: Replica {
   public func activeReplica() throws -> String {
     try core.storageRead { try $0.activeReplica() }
   }
+
+  // The composition this engine syncs, its store, and the session tokens it keeps beside it.
+  public var registry: Registry { core.registry }
+  public var store: Store { core.store }
+  public var tokens: any TokenStore { core.tokens }
+
+  // The account the active replica is bound to; nil while it is not bound.
+  public func signedInAccount() throws -> String? {
+    guard let seat = try core.seat(), seat.state == .bound else { return nil }
+    return seat.account
+  }
+
+  // The account a sign-in waits to bind; nil when none is pending (§7.10).
+  public func pendingSignIn() throws -> String? {
+    try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }
+  }
+
+  // Why a hello stopped the store, until one names its composition (§2.4 Product rails), read off the main actor.
+  public var compositionStop: HelloStop? { core.compositionStop }
 
   // MARK: Observing (UI modules)
 
@@ -487,6 +506,7 @@ final class EngineCore: Sendable {
   let seatTransitions = Mutex(0)
   let actor = Mutex(EngineCore.provisionalActor)
   let upgrade = Atomic(false)
+  let composition: Mutex<CompositionHold>
   // The server answered none of the engine's last requests, as the status says (`SyncStatus.unreachable`).
   let unreachable = Atomic(false)
   let foreground = Atomic(true)
@@ -524,6 +544,7 @@ final class EngineCore: Sendable {
     self.telemetry = telemetry
     diagnostics = TransportDiagnostics(telemetry)
     slices = Mutex(WriterSlices(config.slicing))
+    composition = Mutex(CompositionHold(registry: store.registry))
     publisher.tap { event in
       switch event {
       case .digestMismatch(let kind, _):
@@ -538,7 +559,7 @@ final class EngineCore: Sendable {
                                                      "skip_reason": reason.rawValue])
       case .adoptionGaveUp(let targets):
         telemetry.event("sync_inverse", properties: ["outcome": "adopted", "given_up": String(targets)])
-      case .ended, .activeReplicaChanged: break
+      case .ended, .activeReplicaChanged, .compositionCleared: break
       }
     }
   }
@@ -709,32 +730,6 @@ final class EngineCore: Sendable {
       return try body(reader)
     }
   }
-
-  func hello(transport: any SyncTransport, token: SessionToken?) async -> Reply<HelloResponse> {
-    guard connectivity.isOnline, !Task.isCancelled else { return .unreachable }
-    let before = try? seat()
-    let send = clock.wall.reading()
-    let reply = await answered(operation: "sync_hello", method: "GET", abandonOnCancellation: true) { [transport] in
-      await transport.hello(token: token)
-    }.reply
-    guard !Task.isCancelled else { return .unreachable }
-    let current = try? seat()
-    guard before?.replica == current?.replica, before?.account == current?.account, before?.state == current?.state else { return .unreachable }
-    if let account = before?.account, tokens.token(for: account) != token { return .unreachable }
-    let timing = Timing(send: send, recv: clock.wall.reading())
-    guard case .answered(let answer) = reply else { return reply }
-    _ = try? write { store, _ in try store.hear(answer, timing: timing) }
-    if let seat = try? seat(), answer.isUnauthenticated(for: seat.account) {
-      _ = try? pauseAuth(seat.replica, sentUnder: token)
-    }
-    switch answer {
-    case .ok(let hello):
-      if hello.minSchema > registry.version { requireUpgrade() }
-    case .failed(let failure): if failure.requiresUpgrade { requireUpgrade() }
-    }
-    return reply
-  }
-
 
   struct LiveReadiness: Sendable {
     let replica: String
@@ -1023,81 +1018,5 @@ package final class Sweeper: Sendable {
     } catch {
       return .wait(ms: Constants.backoffBaseMs)
     }
-  }
-}
-
-// MARK: - The reprobe
-
-package enum ProberStep: Sendable, Hashable {
-  // Look again now: a hello has just been answered, or has not.
-  case again
-  // The server answers, or nothing may ask it now (offline, in the background, an upgrade required, a sign-in pending):
-  // wait for a kick.
-  case idle
-  // The server cannot be reached: ask it again in `ms`, or at a kick.
-  case wait(ms: Int64)
-}
-
-// While the server is marked unreachable (`EngineCore.heard`), a hello asks it again on the backoff ladder, so the status
-// turns back even on a phone whose loops have nothing to send or pull; a network change asks at once, on a fresh ladder.
-// The ladder starts afresh too once the server has been heard `settledMs` on end, so a server that answers hellos and
-// fails the rest is asked ever more slowly, and the status turns no faster than the ladder. A pending sign-in sends
-// nothing but its own hello, which its owner asks again, so the prober stands aside until it completes or is given up.
-package actor Prober {
-  static let settledMs: Int64 = 30_000
-
-  let core: EngineCore
-  let transport: any SyncTransport
-  var backoff = Backoff()
-  var due: Int64?
-  var network: Int
-  // When the server was first seen heard in this stretch of it being heard.
-  var heardSince: Int64?
-
-  init(core: EngineCore, transport: any SyncTransport) {
-    self.core = core
-    self.transport = transport
-    network = core.connectivityGeneration.withLock { $0 }
-  }
-
-  package nonisolated var wake: Wake { core.wakes.prober }
-
-  func run() async {
-    while !Task.isCancelled {
-      let seen = wake.kicks
-      switch await step() {
-      case .again: continue
-      case .idle: await wake.wait(past: seen)
-      case .wait(let ms): await wake.wait(past: seen, atMost: .milliseconds(ms), clock: core.clock.sleeper)
-      }
-    }
-  }
-
-  // Asks the server under the seat's token once the next hello is due, or answers how long until it is.
-  package func step() async -> ProberStep {
-    let mono = core.clock.wall.reading().mono
-    let network = core.connectivityGeneration.withLock { $0 }
-    if network != self.network {
-      self.network = network
-      backoff.reset()
-      due = mono
-    }
-    guard core.unreachable.load(ordering: .relaxed) else {
-      heardSince = heardSince ?? mono
-      due = nil
-      return .idle
-    }
-    if let heardSince, mono - heardSince >= Self.settledMs { backoff.reset() }
-    heardSince = nil
-    guard core.isForeground, core.connectivity.isOnline, !core.upgradeRequired,
-          (try? core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }) == nil else { return .idle }
-    let due = self.due ?? mono + backoff.next(ceilingMs: core.backoffCeilingMs(), floorMs: 0, random: core.random)
-    guard due <= mono else {
-      self.due = due
-      return .wait(ms: due - mono)
-    }
-    self.due = nil
-    _ = await core.hello(transport: transport, token: core.seatToken())
-    return .again
   }
 }

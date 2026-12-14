@@ -31,8 +31,8 @@ enum RecoveryFixture {
     do {
       guard let runtime = gym.runtime, let server = runtime.auth.fake else { throw AppFailure(message: "no model server") }
       let identity = server.identity(email: "recovery-fixture@example.com")
-      _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
-      await runtime.engine.start()
+      _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
+      await runtime.gymEngine.start()
       try await settled(gym) { $0.log?.firstPullComplete == true }
       let seed = Seed(gym: gym, now: try gym.runner.moment().now.ms)
       if board == "recovery-paused" {
@@ -95,7 +95,7 @@ enum RecoveryFixture {
       try run(Save(workouts: [workout]))
       server.state.withLock { $0.server.refuse(code: code) }
       try run(AdoptWorkout(workout.session.id, mode: .keep))
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
     }
 
     func everyReason(runtime: AppRuntime, server: JournalModelTransport) async throws {
@@ -106,7 +106,7 @@ enum RecoveryFixture {
                            completedAt: Instant(ms: now - 2 * Self.day + 600_000))]))
       let landed = ID<Session>(RecordID("fixture-landed-push"))
       try run(StartSession(id: landed, routineId: push.id, startedAt: Instant(ms: now - 3 * Self.day)))
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       let stranded = TrainingSet(id: ID(RecordID("fixture-stranded-set")), sessionId: landed, exerciseId: ID("bench-press"),
                                  weightKg: 82.5, reps: 5, completedAt: Instant(ms: now - 3 * Self.day + 300_000))
       server.state.withLock { $0.server.refuse(code: Gym.Codes.sessionFinished) }
@@ -114,11 +114,11 @@ enum RecoveryFixture {
       try run(FinishSession(id: landed, finishedAt: Instant(ms: now - 3 * Self.day + 600_000)))
       try run(Save(workouts: [SignedOutWorkout(session: Session(id: landed, startedAt: Instant(ms: now - 3 * Self.day), routineId: push.id,
                                                                 plan: SessionPlan(push)), sets: [stranded])]))
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       try run(StartSession(id: ID(RecordID("fixture-account-open")), startedAt: Instant(ms: now - 1_200_000)))
       gym.refresh(); gym.workout.reconcile()
       guard gym.hideWorkout() else { throw AppFailure(message: "the account workout stayed in front") }
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       try await refused(copy("fixture-id-taken", routine: legs, exercise: "barbell-row", start: now - 6 * Self.day, finish: now - 6 * Self.day + Self.hour, count: 4), .idTaken, runtime: runtime, server: server)
       try await refused(copy("fixture-parent-dead", routine: pull, exercise: "overhead-press", start: now - 7 * Self.day, finish: now - 7 * Self.day + Self.hour, count: 3), .parentDead, runtime: runtime, server: server)
       try run(Save(workouts: [
@@ -129,7 +129,7 @@ enum RecoveryFixture {
         copy("fixture-many-sets", routine: push, exercise: "bench-press", start: now - 8 * Self.day, finish: now - 8 * Self.day + 3 * Self.hour, count: 201),
         copy("fixture-unsent", routine: legs, exercise: "romanian-deadlift", start: now - 9 * Self.day, finish: now - 9 * Self.day + Self.hour, count: 3),
       ]))
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       try await settled(gym) { $0.workoutsToReview.count == 9 }
     }
 
@@ -139,7 +139,7 @@ enum RecoveryFixture {
       try run(Save(workouts: [sending, copy("fixture-unsent", routine: legs, exercise: "back-squat", start: now - 2 * Self.day, finish: now - 2 * Self.day + Self.hour, count: 3)]))
       try await runtime.auth.logout(token: token)
       try run(AdoptWorkout(sending.session.id, mode: .keep))
-      await runtime.engine.flushOnLeave()
+      await runtime.gymEngine.flushOnLeave()
       try await settled(gym) { $0.authPaused && $0.workoutsToReview.count == 1 }
     }
   }

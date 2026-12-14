@@ -220,9 +220,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
                                   transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                   clock: .system, random: SeededRandomSource(seed: 24), connectivity: connectivity)
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), store: store, engine: engine,
-                               auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-                               tokens: tokens, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
+      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+                               auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
       let identity = transport.identity(email: "workout-capture@example.com")
       let admission = try await engine.signIn(account: identity.account, token: identity.token)
       XCTAssertTrue(admission.isComplete)
@@ -236,14 +235,14 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       try await capture(WorkoutScreen(gym: offline), name: "offline-" + name, appearance: appearance)
       let fault = WorkoutFaultTransport(), failedRuntime = try WorkoutStateTests.faultRuntime(fault)
       let failedIdentity = fault.model.identity(email: "failed-push-capture@example.com")
-      let failedAdmission = try await failedRuntime.engine.signIn(account: failedIdentity.account, token: failedIdentity.token)
+      let failedAdmission = try await failedRuntime.gymEngine.signIn(account: failedIdentity.account, token: failedIdentity.token)
       XCTAssertTrue(failedAdmission.isComplete)
       let failed = GymModel(runner: failedRuntime.runner, runtime: failedRuntime); models.append(failed)
       XCTAssertNotNil(failed.startWorkout(following: ID("back-squat")))
       failed.workout.logSet()
       fault.failure.withLock { $0 = 503 }
-      await failedRuntime.engine.flushOnLeave()
-      let pushFailed = { failedRuntime.engine.status.failedPushes[Gym.scope]?.isEmpty == false }
+      await failedRuntime.gymEngine.flushOnLeave()
+      let pushFailed = { failedRuntime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
       for _ in 0..<100 where !pushFailed() { try await Task.sleep(for: .milliseconds(2)) }
       XCTAssertTrue(pushFailed())
       try await capture(WorkoutScreen(gym: failed), name: "server-behind-" + name, appearance: appearance)
@@ -507,7 +506,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   // The server reviews the workout it holds, so a receipt shown while its finish waits on the network asks for nothing;
   // once the log answers the finish, the receipt asks once and shows the record.
   func testAReceiptAsksForItsReviewOnceTheLogAnswersItsFinish() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "receipt-review@example.com")
     let admission = try await engine.signIn(account: identity.account, token: identity.token)
     XCTAssertTrue(admission.isComplete)

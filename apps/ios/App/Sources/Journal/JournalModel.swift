@@ -61,7 +61,7 @@ final class JournalModel {
 
   var account: String? { app?.account ?? (try? runtime?.account()) }
   var sheet: AppModel.Sheet? { app?.sheet }
-  var authPaused: Bool { runtime?.engine.status.authPaused == true }
+  var authPaused: Bool { runtime?.journalEngine.status.authPaused == true }
   var compactAccountSheet: Bool { app?.compactAccountSheet == true }
   var editorReadOnly: Bool { app?.editorReadOnly == true }
   // Write stands only over a page the person can write now: no account step, account sheet or Talk in front.

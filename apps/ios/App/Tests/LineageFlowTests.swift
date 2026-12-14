@@ -22,7 +22,7 @@ import Synchronization
                                 transport: syncTransport ?? transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: seed), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), store: store, engine: engine, auth: auth ?? NativeAuth(baseURL: nil, fake: transport), runner: runner, tokens: tokens, revocations: revocations, telemetry: telemetry, gymBinding: binding)
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), engine: engine, auth: auth ?? NativeAuth(baseURL: nil, fake: transport), runner: runner, revocations: revocations, telemetry: telemetry, gymBinding: binding)
     return try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime, telemetry: telemetry, authRetryNow: authRetryNow)
   }
 
@@ -126,7 +126,7 @@ import Synchronization
     if legacyClaim {
       let pending = PendingClaim(day: model.journal.editorDay, claimId: "legacy-blank", document: PageDocument(body: " \n\u{a0}\u{feff}", mood: 0, energy: 10, source: "spoken"), retirements: [:])
       let command = try ClaimPageCommand(day: pending.day, document: pending.base, claimId: pending.claimId)
-      _ = try #require(model.runtime).engine.commit(Journal.scope, Gesture(changes: [],
+      _ = try #require(model.runtime).replicas.primary.commit(Journal.scope, Gesture(changes: [],
         command: Command(name: ClaimPageCommand.name, args: .object(JSON.Object(uniqueKeysWithValues: command.args.map { ($0.key, $0.value) }))),
         local: [DeviceWrite(key: pending.key, value: pending.json)]))
     } else {
@@ -137,7 +137,7 @@ import Synchronization
     let signIn = transport.identity(email: "unwritten@example.com")
     if restoring {
       let runtime = try #require(model.runtime)
-      let pending = try await runtime.engine.signIn(account: signIn.account, token: signIn.token)
+      let pending = try await runtime.replicas.signIn(account: signIn.account, token: signIn.token)
       #expect(!pending.isComplete)
       model = try AppModel(runner: model.runner, preferences: model.preferences, runtime: runtime)
       #expect(model.restoringSignIn)
@@ -145,7 +145,7 @@ import Synchronization
       #expect(!model.restoringSignIn)
     } else { try await model.signIn(signIn) }
     #expect(model.account == identity.account && model.sheet == nil && model.pendingAdoptions.isEmpty)
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     #expect(model.journal.document == PageDocument(body: "Account writing", mood: 3, energy: 4))
     #expect(model.journal.room?.days.count == 1)
     if !legacyClaim { #expect(model.journal.room?.state.firstPage == "retired") }
@@ -162,7 +162,7 @@ import Synchronization
     let day = try #require(LocalDay("2026-01-01"))
     let pending = PendingClaim(day: day, claimId: "legacy-blank", document: PageDocument(body: "\n\u{a0}", mood: 0, energy: 10), retirements: [:])
     let command = try ClaimPageCommand(day: day, document: pending.base, claimId: pending.claimId)
-    _ = try #require(model.runtime).engine.commit(Journal.scope, Gesture(changes: [],
+    _ = try #require(model.runtime).replicas.primary.commit(Journal.scope, Gesture(changes: [],
       command: Command(name: ClaimPageCommand.name, args: .object(JSON.Object(uniqueKeysWithValues: command.args.map { ($0.key, $0.value) }))),
       local: [DeviceWrite(key: pending.key, value: pending.json)]))
     try await model.signIn(transport.identity(email: "mixed-pages@example.com"))
@@ -250,7 +250,7 @@ import Synchronization
     model.journal.document.body = "Newest before autosave"; model.journal.dirty = true; model.journal.saveTask?.cancel()
     await model.finishSignOut(.keep)
     try await model.signIn(transport.identity(email: "keep-buffer@example.com"))
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == "Newest before autosave")
   }
 
@@ -259,12 +259,12 @@ import Synchronization
     let identity = transport.identity(email: "paused@example.com")
     try await model.signIn(identity); model.journal.type("Keep this replica"); model.journal.save(); model.journal.done()
     let runtime = try #require(model.runtime)
-    let before = try runtime.store.read { try $0.device().activeReplica.meta.replica }
+    let before = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
     transport.state.withLock { $0.sessions[identity.token.value] = nil }
-    await runtime.engine.start(); model.refresh()
+    await runtime.replicas.start(); model.refresh()
     #expect(model.journal.authPaused)
     try await model.signIn(transport.identity(email: "paused@example.com")); model.refresh()
-    let after = try runtime.store.read { try $0.device().activeReplica.meta.replica }
+    let after = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
     #expect(after == before && model.account == identity.account && model.journal.document.body == "Keep this replica")
     for _ in 0..<100 where model.authPaused { try await Task.sleep(for: .milliseconds(5)) }
     #expect(!model.journal.authPaused)
@@ -312,7 +312,7 @@ import Synchronization
     await delayed.gate.release(); await signOut.value
     await model.finishSignOut(.keep)
     try await model.signIn(server.identity(email: "delayed-keep@example.com"))
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == "Before autosave")
   }
 
@@ -365,14 +365,14 @@ import Synchronization
     let server = JournalModelTransport(), tokens = InMemoryTokenStore(), model = try fixture(server, tokens: tokens)
     let identity = server.identity(email: "restore@example.com")
     try await model.signIn(identity)
-    let runtime = try #require(model.runtime), store = runtime.store
+    let runtime = try #require(model.runtime), store = runtime.replicas.primary.store
     let replica = try store.read { try $0.device().activeReplica.meta.replica }
     tokens.delete(for: identity.account)
     let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios, drivesLoops: false), store: store, transport: server,
                                 tokens: tokens, forkGuard: InMemoryForkGuardStore(try store.read { try $0.device().meta.forkGuard }),
                                 clock: .system, random: SeededRandomSource(seed: 31), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let restoredRuntime = AppRuntime(settings: runtime.settings, store: store, engine: engine, auth: runtime.auth, runner: runner, tokens: tokens, revocations: runtime.revocations)
+    let restoredRuntime = AppRuntime(settings: runtime.settings, engine: engine, auth: runtime.auth, runner: runner, revocations: runtime.revocations)
     let restored = try AppModel(runner: runner, preferences: model.preferences, runtime: restoredRuntime)
     #expect(restored.account == identity.account && restored.authPaused && restored.journal.authPaused)
     #expect(AccountSheet(model: restored).youDoors && !AccountSheet(model: restored).offline)
@@ -404,8 +404,8 @@ import Synchronization
     let server = JournalModelTransport(), model = try fixture(server)
     let runtime = try #require(model.runtime), original = try runtime.auth.fakeApple()
     try await model.signIn(original); model.journal.type("Apple account writing"); model.journal.save()
-    let replica = try runtime.store.read { try $0.device().activeReplica.meta.replica }
-    try await runtime.auth.logout(token: original.token); await runtime.engine.start()
+    let replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
+    try await runtime.auth.logout(token: original.token); await runtime.replicas.start()
     #expect(model.authPaused)
     let gate = TransportGate()
     let reauthentication = Task {
@@ -416,7 +416,7 @@ import Synchronization
     await gate.release(); await reauthentication.value
     for _ in 0..<100 where model.authPaused { try await Task.sleep(for: .milliseconds(5)) }
     #expect(!model.authPaused && model.account == original.account && !model.editorReadOnly)
-    #expect(try runtime.store.read { try $0.device().activeReplica.meta.replica } == replica)
+    #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
   }
 
 }

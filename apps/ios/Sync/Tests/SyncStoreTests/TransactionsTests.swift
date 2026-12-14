@@ -1407,7 +1407,7 @@ struct TransactionsTests {
     let hello = try HelloResponse(json: ["serverTime": 9000, "epoch": "ep-1", "as": "A", "schema": 17, "minSchema": 2, "composition": 17])
     let written = try store.hear(.ok(hello), timing: .steady(send: 5000, recv: 5010))
 
-    #expect(written.value == .compositionMissing(expected: "probe"))
+    #expect(written.value == .stopped(.compositionMissing(expected: "probe")))
     #expect(written.change == StoreChange())
     #expect(try store.read { try $0.device(rows: true).json } == device.json)
   }
@@ -1493,12 +1493,22 @@ struct StoredDevice: ClientDevice {
     _ = take(try store.apply(step, replica: try active(), instance: &instance, timing: timing, identities: identities))
   }
 
+  // The engine's own hello transaction; the device holds no credential beside the vector's, so an answer handled as a 401
+  // pauses the replica in the next.
   mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop? {
-    take(try store.write(.offset) { tx in
-      guard var replica = try tx.replica(try tx.activeReplica()) else { return Planned(nil, ReplicaBatch()) }
-      let stop = ReplicaLifecycle(registry: store.registry).receive(answer, in: &replica, timing: timing)
-      return Planned(stop, replica.batch)
-    })
+    switch take(try store.hear(answer, timing: timing)) {
+    case .stopped(let stop):
+      return stop
+    case .unauthenticated:
+      _ = take(try store.write(.authPause) { tx in
+        guard var replica = try tx.replica(try tx.activeReplica()) else { throw VectorError("no active replica to pause") }
+        replica.update { $0.authPaused = true }
+        return Planned((), replica.batch)
+      })
+      return nil
+    case .heard:
+      return nil
+    }
   }
 
   mutating func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> EngineStart {

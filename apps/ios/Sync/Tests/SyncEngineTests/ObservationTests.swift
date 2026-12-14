@@ -590,14 +590,14 @@ struct ObservationTests {
     let token = rig.tokens.token(for: "A")
     let unreachable = {
       rig.transport.willAnswerHello(502)
-      _ = await rig.engine.hello(token: token)
+      _ = try? await rig.engine.hello(token: token)
       await rig.engine.settle()
     }
     await unreachable()
     #expect(shown() == [true, true, false])
 
     rig.transport.willAnswerHello(200, ["serverTime": 1000])
-    _ = await rig.engine.hello(token: token)
+    _ = try await rig.engine.hello(token: token)
     await rig.engine.settle()
     #expect(shown() == [true, false, true])
 

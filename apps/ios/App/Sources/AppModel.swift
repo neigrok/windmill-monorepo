@@ -43,7 +43,7 @@ final class AppModel {
     }
   }
   // A replica a sign-out with Keep left still holds work, as the engine's status reads it off the main actor.
-  var keptWork: Bool { runtime?.engine.status.keptWork ?? false }
+  var keptWork: Bool { runtime?.replicas.primary.status.keptWork ?? false }
   var accountName = ""
   var keepDismissed: Bool
   var keepSheetPresented = false
@@ -78,7 +78,7 @@ final class AppModel {
   var signInDeferred = false
   var resumingBackup = false
   var authGeneration = 0
-  var signInSession: SignInSession?
+  var signInSession: JoinedSignIn?
   // Returning on a new phone (02c): the account's rooms arriving after a sign-in from Where to start?.
   var restore: SignInRestore?
   // Delete account's page, from You (27a–27g).
@@ -87,16 +87,14 @@ final class AppModel {
   var buyWindmillOneSheet = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
   // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
-  var signOutSession: SignOutSession? {
+  var signOutSession: JoinedSignOut? {
     didSet {
       holdGym()
       guard let signOutSession else {
         signOutChanges = 0
         return
       }
-      let acts = try? runtime?.store.read { (store: StoreTransaction) throws -> Int in
-        try store.unsentGestures(of: store.activeReplica())
-      }
+      let acts = try? signOutSession.unsentActs()
       signOutChanges = (acts ?? signOutSession.ready + signOutSession.sent) + signOutSession.pending
     }
   }
@@ -128,6 +126,7 @@ final class AppModel {
   @ObservationIgnored var authTask: Task<Void, Never>?
   @ObservationIgnored var recoveryDue: ContinuousClock.Instant?
   @ObservationIgnored var recoveryDelayMs = Constants.backoffBaseMs
+  @ObservationIgnored var catchUp = CatchUp.idle
 
   // Every room, in the order the room menu lists them.
   enum Room: String, CaseIterable {
@@ -173,6 +172,14 @@ final class AppModel {
     }
   }
 
+  // The catch-up of the replicas a stop left behind: one runs at a time, and a stop that clears while it runs owes one
+  // more after it.
+  enum CatchUp {
+    case idle
+    case running
+    case runningWithAnotherOwed
+  }
+
   struct PendingSignIn {
     let identity: AuthIdentity
     let method: String
@@ -193,7 +200,7 @@ final class AppModel {
     )
     roadmap = runtime.map { (runtime: AppRuntime) -> RoadmapModel in
       // The room holds roadmap's notices view and the engine's status, so both stay live and observed.
-      let (engine, notices) = (runtime.engine, runtime.engine.notices("roadmap"))
+      let (engine, notices) = (runtime.roadmapEngine, runtime.roadmapEngine.notices("roadmap"))
       let sync = RoadmapModel.Sync(online: { engine.status.reachable }, notices: { notices.notices }, dismiss: { try engine.dismissNotice($0) },
                                    binding: { _ = engine.status.account; return engine.activeBinding() })
       return RoadmapModel(records: RoadmapFixture.records(runtime), runner: runtime.roadmapRunner, phone: preferences, telemetry: telemetry,
@@ -226,7 +233,7 @@ final class AppModel {
     }
     subscription.sessionProvider = { [weak self] in
       guard let self, let account = self.account else { return nil }
-      let token = self.authPaused ? nil : self.runtime?.tokens.token(for: account)
+      let token = self.authPaused ? nil : self.runtime?.replicas.primary.tokens.token(for: account)
       return SubscriptionSession(accountId: account, token: token)
     }
     refresh()
@@ -235,7 +242,7 @@ final class AppModel {
       accountName = preferences.string(forKey: "accountName:\(account)") ?? ""
     }
     if account != nil || journal.room?.stance == .holding || gym.hasData { welcome = false }
-    if let runtime, let pending = try runtime.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.tokens.token(for: pending) {
+    if let runtime, let pending = try runtime.replicas.primary.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.replicas.primary.tokens.token(for: pending) {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
@@ -244,7 +251,7 @@ final class AppModel {
   }
 
   var canSignIn: Bool { runtime?.settings.baseURL != nil || runtime?.settings.modelServer == true }
-  var authPaused: Bool { runtime?.engine.status.authPaused == true }
+  var authPaused: Bool { runtime?.replicas.primary.status.authPaused == true }
   // A sign-in the server has verified but the engine has not finished: You carries it until it lands or is given up.
   var signInPending: Bool { pendingSignIn != nil || signInSession?.isComplete == false }
   var compactAccountSheet: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
@@ -253,12 +260,14 @@ final class AppModel {
   func holdGym() { gym.accountChanging = signingOut || signOutSession != nil || discardOwed != nil }
   var appleSessionToken: SessionToken? {
     guard !authPaused, let account else { return nil }
-    return runtime?.tokens.token(for: account)
+    return runtime?.replicas.primary.tokens.token(for: account)
   }
 
   func reportBoundary(_ operation: String, error: any Error) {
     guard Store.failureKind(error) == nil, !(error is KeychainError), !(error is CancellationError),
           (error as? EngineError) != .unreachable, (error as? EngineError) != .upgradeRequired else { return }
+    // A stopped store's hello filed the stop itself (`sync_composition`).
+    if case .compositionStopped? = error as? EngineError { return }
     telemetry.failure(operation, kind: "unexpected")
   }
   func screenViewed(_ screen: String) { telemetry.event("first_run_screen_viewed", properties: ["screen": screen]) }
@@ -271,7 +280,7 @@ final class AppModel {
   }
 
   // The server needs a newer app: the engine's flag, or a 426 at sign-in.
-  var updateRequired: Bool { runtime?.engine.status.upgradeRequired == true || updateRequiredAtSignIn }
+  var updateRequired: Bool { runtime?.replicas.primary.status.upgradeRequired == true || updateRequiredAtSignIn }
   var updateTrigger: String { updateRequiredAtSignIn ? "sign_in" : "sync" }
   // Signed out nothing syncs: the update unlocks the sign-in.
   var updateMessage: String {
@@ -340,7 +349,7 @@ final class AppModel {
     if updateRequired, account != nil || signInPending { return String(localized: "Syncing paused · update Windmill") }
     guard account != nil else { return nil }
     if authPaused { return String(localized: "Syncing paused · sign in again") }
-    let unsent = (runtime?.engine.status.ready ?? 0) + (runtime?.engine.status.sent ?? 0)
+    let unsent = (runtime?.replicas.primary.status.ready ?? 0) + (runtime?.replicas.primary.status.sent ?? 0)
     return unsent == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
   }
   // The address is said once: How you sign in's Email row carries it only while the identity shows a name.
@@ -384,7 +393,7 @@ final class AppModel {
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
   func advanceRestore() {
     guard var restore else { return }
-    let now = Date(), reachable = runtime?.engine.status.online != false && !authPaused && !updateRequired
+    let now = Date(), reachable = runtime?.replicas.primary.status.online != false && !authPaused && !updateRequired
     restore.land(Dictionary(uniqueKeysWithValues: restore.rooms.map { ($0, restoreLanded($0)) }),
                  arrived: Set(restore.rooms.filter(restoreArrived)), at: now)
     if case .open(let room) = restore.step(at: now, reachable: reachable) {
@@ -414,7 +423,7 @@ final class AppModel {
 
   // The clock re-reads the journal, the account and the connection once the store moves; the gym observes its own records.
   func poll() {
-    polledThrough = runtime?.engine.lastChange
+    polledThrough = runtime?.replicas.primary.lastChange
     journal.refresh()
     journal.recoverTalk()
     if runtime?.connectivity?.isOnline == false {
@@ -434,7 +443,7 @@ final class AppModel {
 
   // Since the last poll the store moved, the journal's day turned, or a read failed.
   var pollDue: Bool {
-    runtime?.engine.lastChange != polledThrough || journal.editorDay != journal.today || journal.readFailed
+    runtime?.replicas.primary.lastChange != polledThrough || journal.editorDay != journal.today || journal.readFailed
   }
 
   func scenePhaseChanged(_ phase: ScenePhase) {
@@ -480,9 +489,12 @@ final class AppModel {
     }
     let restoring = restoringSignIn
     if observationTask == nil {
-      let events = runtime.engine.events()
+      let events = runtime.replicas.events()
       observationTask = Task { [weak self] in
-        for await _ in events { self?.refresh() }
+        for await event in events {
+          self?.refresh()
+          if event == .compositionCleared { self?.catchUpReplicas() }
+        }
       }
     }
     gym.start()
@@ -511,6 +523,7 @@ final class AppModel {
     await withTaskCancellationHandler { await backup.value } onCancel: { backup.cancel() }
     guard !Task.isCancelled, !backup.isCancelled else { return }
     refresh()
+    catchUpReplicas()
     runtime.updateTelemetryIdentity()
     refreshSubscriptionIfNeeded()
     if !syncStarted {
@@ -518,6 +531,43 @@ final class AppModel {
       telemetry.event("auth_restore", properties: ["outcome": outcome])
     }
     if !welcome, !restoring, selectedRoom == .journal { journal.automaticallyShowInk() }
+  }
+
+  // A replica a stop left out of the account's sign-in joins it once the stop clears (§2.4 Product rails), outside any
+  // account change, holding one off while it runs, as a sign-in does; one that asks a signed-out decision opens the
+  // adoption question, as a resumed sign-in does. Nothing is held while no replica is behind, so a launch with every
+  // replica bound changes nothing. A stop that clears while a catch-up runs is caught up once more after it.
+  func catchUpReplicas() {
+    switch catchUp {
+    case .running, .runningWithAnotherOwed:
+      catchUp = .runningWithAnotherOwed
+      return
+    case .idle:
+      break
+    }
+    guard syncStarted, !accountTransition, !working, pendingSignIn == nil, signInSession?.isComplete != false,
+          signOutSession == nil, discardOwed == nil, let runtime, (try? runtime.replicas.leftBehind().isEmpty) == false else { return }
+
+    let generation = authGeneration
+    accountTransition = true
+    catchUp = .running
+    Task {
+      do {
+        if let caughtUp = try await runtime.replicas.catchUp() {
+          setSignInSession(caughtUp)
+          if !caughtUp.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(caughtUp) }
+          if signInSession?.isComplete == false { sheet = .adoption }
+          refresh()
+        }
+      } catch {
+        reportBoundary("auth_sign_in", error: error)
+      }
+
+      let another = catchUp == .runningWithAnotherOwed
+      catchUp = .idle
+      if authGeneration == generation { accountTransition = false }
+      if another { catchUpReplicas() }
+    }
   }
 
   func startBackup() -> Task<Void, Never> {
@@ -540,10 +590,10 @@ final class AppModel {
     if restoring { journal.editing = false }
     defer { if authGeneration == generation { accountTransition = false } }
     if !flushRooms() { return }
-    await runtime.engine.start()
+    await runtime.replicas.start()
     guard !Task.isCancelled, authGeneration == generation else { return }
     do {
-      let resumed = restoring ? try await runtime.engine.resumeSignIn() : nil
+      let resumed = restoring ? try await runtime.replicas.resumeSignIn() : nil
       try Task.checkCancellation()
       setSignInSession(resumed)
       if let resumed, !resumed.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(resumed) }
@@ -840,23 +890,37 @@ final class AppModel {
     }
   }
 
-  // The pending sign-in given up: the phone stays signed out with its work, the verified session is revoked, and nothing
-  // resumes at the next launch.
-  func cancelSignIn() {
-    guard signInPending, !working, !accountTransition, let runtime else { return }
-    let account = pendingSignIn?.identity.account ?? signInSession?.account
+  // The pending sign-in given up: the phone is left as it was before it, signed out with its work, every replica the
+  // sign-in bound signed out again, the verified session is revoked, and nothing resumes at the next launch. Where no
+  // replica holds the sign-in any longer, it completed or was given up first: the question closes, and its session stays.
+  func cancelSignIn() async {
+    guard signInPending, !working, !accountTransition, let runtime,
+          let account = pendingSignIn?.identity.account ?? signInSession?.account else { return }
+    let session = signInSession
     let method = pendingSignIn?.method ?? preferences.string(forKey: "pendingAuthMethod") ?? "email"
     cancelAuthentication()
     choose("cancel", screen: "auth_pending")
+
+    let generation = authGeneration
+    accountTransition = true
+    defer { if authGeneration == generation { accountTransition = false } }
+    let cancelled: Bool
     do {
-      if let account { _ = try runtime.prepareRevocation(account: account) }
-      try runtime.engine.cancelSignIn()
+      let revocation = try runtime.prepareRevocation(account: account)
+      cancelled = if let session { try await runtime.replicas.cancel(session) } else { try await runtime.replicas.cancelSignIn(account: account) }
+      if !cancelled, let revocation { try? runtime.revocations.delete(for: revocation) }
     } catch { reportBoundary("auth_sign_in", error: error); self.error = String(localized: "Couldn't cancel the sign-in. Try again."); return }
+
     pendingSignIn = nil; signInSession = nil; appleAuthorization = nil
     preferences.removeObject(forKey: "coachAdoptionSource"); preferences.removeObject(forKey: "coachAdoptionAccount"); preferences.removeObject(forKey: "coachAdoptionDiscard")
     restoringSignIn = false; signInDeferred = false; updateRequiredAtSignIn = false; error = nil
     preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
     clearAdoptionAnswers()
+    guard cancelled else {
+      refresh()
+      return
+    }
+
     telemetry.event("auth_signed_in", properties: ["method": method, "outcome": "cancelled"])
     Task { await runtime.revokeSignedOutSessions(force: true) }
     refresh()
@@ -892,7 +956,7 @@ final class AppModel {
     methodsGeneration += 1
     do {
       try? await runtime.installation.bind(account: identity.account, token: identity.token)
-      setSignInSession(try await runtime.engine.signIn(account: identity.account, token: identity.token))
+      setSignInSession(try await runtime.replicas.signIn(account: identity.account, token: identity.token))
       if let session = signInSession, !session.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(session) }
       if signInSession?.isComplete == true { try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard")) }
     }
@@ -909,7 +973,7 @@ final class AppModel {
     let returning = welcome
     sheet = nil; welcome = false; refresh()
     guard returning, let account, let restore = SignInRestore(method: pendingSignIn?.method ?? "email",
-                                                               holdings: runtime?.engine.holdings(of: account) ?? [:], at: Date()) else { return }
+                                                               holdings: runtime?.replicas.holdings(of: account) ?? [:], at: Date()) else { return }
     self.restore = restore
     telemetry.event("sign_in_restore", properties: ["stage": "started"])
     advanceRestore()
@@ -929,7 +993,7 @@ final class AppModel {
     accountTransition = true; signingOut = true
     defer { if authGeneration == generation { accountTransition = false; signingOut = false } }
     do {
-      let session = try await runtime.engine.signOut()
+      let session = try await runtime.replicas.signOut()
       guard !Task.isCancelled else { await session.cancel(); return }
       signOutSession = session
     } catch {
@@ -950,7 +1014,7 @@ final class AppModel {
         guard flushRooms() else { await refuseSignOut(error ?? Self.signOutFailed); return }
         await session.cancel()
         guard choice == .keep else { await refuseSignOut(changed); return }
-        session = try await runtime.engine.signOut(); signOutSession = session
+        session = try await runtime.replicas.signOut(); signOutSession = session
       }
       revocation = try runtime.prepareRevocation(account: session.account)
       choose(choice == .keep ? "keep" : "discard", screen: "you")
@@ -960,7 +1024,7 @@ final class AppModel {
       sheet = nil; forgetAccount(session.account)
       journal.talkSeatSettled()
       Task { await runtime.revokeSignedOutSessions(force: true) }
-    } catch EngineError.signOutChanged {
+    } catch EngineError.signOutChanged, EngineError.signOutMissed {
       if let revocation { try? runtime.revocations.delete(for: revocation) }
       await refuseSignOut(changed)
     } catch {
@@ -1115,7 +1179,7 @@ final class AppModel {
     }
   }
 
-  func setSignInSession(_ session: SignInSession?) {
+  func setSignInSession(_ session: JoinedSignIn?) {
     signInSession = session
     adoptionAnswers = [:]; journalAdoptionPages = nil; roadmapsMadeSignedOut = nil; conversationsMadeSignedOut = nil
     guard let session, !session.isComplete else { clearAdoptionAnswers(); return }
@@ -1162,7 +1226,7 @@ final class AppModel {
     preferences.removeObject(forKey: "roomAdoption")
   }
 
-  func saveAdoptionAnswers(_ answers: [String: LineageAnswer], session: SignInSession) throws {
+  func saveAdoptionAnswers(_ answers: [String: LineageAnswer], session: JoinedSignIn) throws {
     let saved = SavedAdoption(account: session.account,
       counted: Dictionary(uniqueKeysWithValues: session.decisions.map { ($0.product, $0.counted) }),
       counts: Dictionary(uniqueKeysWithValues: session.decisions.map { ($0.product, $0.counts) }),
@@ -1180,7 +1244,7 @@ final class AppModel {
     preferences.removeObject(forKey: "coachAdoptionDiscard")
   }
 
-  func completeAdoption(_ session: SignInSession) async throws {
+  func completeAdoption(_ session: JoinedSignIn) async throws {
     let discardGym = adoptionAnswers["gym"] == .discard
     preferences.set(discardGym, forKey: "coachAdoptionDiscard")
     try await session.complete(adoptionAnswers)
@@ -1209,7 +1273,7 @@ final class AppModel {
     do {
       if journal.dirty {
         guard flushRooms() else { return }
-        if let recounted = try await runtime?.engine.resumeSignIn() {
+        if let recounted = try await runtime?.replicas.resumeSignIn() {
           try Task.checkCancellation()
           session = recounted; setSignInSession(recounted)
         }
@@ -1231,7 +1295,7 @@ final class AppModel {
 
   func recountAdoption() async {
     do {
-      let resumed = try await runtime?.engine.resumeSignIn()
+      let resumed = try await runtime?.replicas.resumeSignIn()
       try Task.checkCancellation()
       if let resumed { setSignInSession(resumed) }
       if let resumed, !resumed.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(resumed); return }

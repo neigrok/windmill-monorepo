@@ -179,8 +179,19 @@ public struct PlannedDevice: ClientDevice {
     try device.modify(device.active) { try pushes.apply(step, to: &$0, instance: &instance, timing: timing, identities: identities) }
   }
 
+  // The device holds no credential beside the vector's, so an answer handled as a 401 pauses the replica at once.
   public mutating func hello(_ answer: Answer<HelloResponse>, timing: Timing) throws -> HelloStop? {
-    device.modify(device.active) { lifecycle.receive(answer, in: &$0, timing: timing) }
+    device.modify(device.active) { replica in
+      switch lifecycle.receive(answer, in: &replica, timing: timing) {
+      case .stopped(let stop):
+        return stop
+      case .unauthenticated:
+        replica.update { $0.authPaused = true }
+        return nil
+      case .heard:
+        return nil
+      }
+    }
   }
 
   public mutating func start(backup: BackupCopy, instance: inout Instance, identities: IdentitySource) throws -> EngineStart {
@@ -678,9 +689,9 @@ public enum ClientSteps {
 
   static func json(_ stop: HelloStop) -> JSON {
     switch stop {
-    case .compositionMissing(let expected): ["stopped": "composition-missing", "expected": .string(expected)]
+    case .compositionMissing(let expected): ["stopped": .string(stop.reason), "expected": .string(expected)]
     case .compositionMismatch(let expected, let served):
-      ["stopped": "composition-mismatch", "expected": .string(expected), "served": .string(served)]
+      ["stopped": .string(stop.reason), "expected": .string(expected), "served": .string(served)]
     }
   }
 

@@ -27,7 +27,7 @@ enum TalkFixture {
       for (offset, body) in [(2, "Quiet day. Parser notes done; nothing else moved at all."),
                              (1, "Long day. The walk home was the best part — the rain had just stopped and the street smelled of it.")] {
         let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: BoardClock().nowMs())) - offset * 86_400)
-        let runner = ActionRunner(replica: runtime.engine, registry: SyncSchema.registry, zone: zone)
+        let runner = ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: zone)
         let saved = try runner.run(SavePage(day: model.journal.today.adding(days: -offset), document: PageDocument(body: body), retiring: ["placeholder", "scales"]))
         guard saved.refusal == nil else { throw PlayedTake.Unavailable() }
       }
@@ -172,14 +172,14 @@ enum TalkFixture {
     let transport: any AiTransport = script.passRefusal.map { PassDoorRefusing(service, code: $0) } ?? service
     let online = script.online
     let client = ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: telemetry,
-                                 credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
+                                 credentials: { seat in AiCredentials(session: runtime.journalEngine.tokens.token(for: seat.key)?.value) },
                                  connection: { online })
-    let engine = runtime.engine
+    let engine = runtime.journalEngine
     let access = TalkAccess(session: { TalkAccess.Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
                             subscription: BoardSubscription(windmillOne: script.windmillOne), client: client, microphone: microphone,
                             telemetry: telemetry, standings: model.talkStandings, clock: clock)
     let runner = script.beforeMidnight.map { seconds in
-      ActionRunner(replica: runtime.engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
+      ActionRunner(replica: runtime.journalEngine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 43_200 - seconds), holdRemovals: false)
     } ?? runtime.runner
     var calls = 0
     driver = try TalkDriver(

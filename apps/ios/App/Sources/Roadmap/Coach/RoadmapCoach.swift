@@ -974,11 +974,11 @@ extension RoadmapCoach {
     #endif
     let origin = runtime.settings.modelServer ? nil : runtime.settings.baseURL
     let transport: any AiTransport = try played ?? AiURLSessionTransport(origin: origin ?? URL(string: "http://127.0.0.1:1")!, allowLoopbackHTTP: true)
-    let engine = runtime.engine
+    let engine = runtime.roadmapEngine
     let credentials = { @MainActor (seat: Agent.Seat) throws -> AiCredentials in
       let installation = try runtime.installation.credentials.read()
       guard seat.kind == .bound else { return AiCredentials(installation: installation) }
-      return AiCredentials(session: runtime.tokens.token(for: seat.key)?.value, installation: installation)
+      return AiCredentials(session: runtime.roadmapEngine.tokens.token(for: seat.key)?.value, installation: installation)
     }
     let client = WitnessedAiClient(ServiceAiClient(transport: transport, clock: AiSystemClock(), diagnostics: ports, credentials: credentials,
                                                    connection: { engine.status.online }))

@@ -34,7 +34,7 @@ import SyncSchema
     defer { model.gym.stop() }
     try await model.signIn(identity)
     model.journal.type("A page in the account."); model.journal.done()
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     let drafts = CoachDraftStore()
     try drafts.write(CoachSaved(), account: identity.account)
     model.preferences.set("first-workout", forKey: GymModel.keepReceipt)
@@ -60,7 +60,7 @@ import SyncSchema
     try await model.signIn(identity)
     let room = try #require(model.roadmap)
     _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     room.roomOpened()
     for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
     let listed = try #require(room.roadmaps.first)
@@ -101,7 +101,7 @@ import SyncSchema
     try await model.signIn(identity)
     var routine = Draft(new: Routine(id: model.runner.mint(Routine.self), name: "Full body A", entries: [RoutineEntry(exerciseId: ID("back-squat"))]))
     _ = model.gym.save(&routine)
-    await model.runtime?.engine.start()
+    await model.runtime?.replicas.start()
     server.state.withLock { $0.closeHeldSeconds = 0.2 }
     final class Writing: @unchecked Sendable { var on = true }
     let writing = Writing()
@@ -140,7 +140,7 @@ import SyncSchema
     let identity = server.identity(email: "owed@example.com")
     try await model.signIn(identity)
     model.journal.type("A page in the account."); model.journal.done()
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     fault.point.withLock { $0 = .beforeCommit(.signOutFinish) }
     model.openAccountDeletion()
     await model.deleteAccount()
@@ -186,7 +186,7 @@ import SyncSchema
     defer { model.gym.stop() }
     try await model.signIn(identity)
     model.journal.type("A page in the account."); model.journal.done()
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     model.openAccountDeletion()
     _ = try server.closeAccount(identity.account, token: identity.token)
     await model.deleteAccount()

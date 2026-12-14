@@ -50,7 +50,7 @@ nonisolated final class HeldPulls: SyncTransport {
 
     func close() {
       driver.end()
-      try? runtime.tokens.delete(for: account)
+      try? runtime.journalEngine.tokens.delete(for: account)
     }
   }
 
@@ -66,12 +66,12 @@ nonisolated final class HeldPulls: SyncTransport {
     await pulls.gate.setBlocked()
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain, syncTransport: pulls,
                                  connectivity: SwitchedConnectivity())
-    await runtime.engine.start()
+    await runtime.journalEngine.start()
     try await Self.eventually("the phone asks for the journal") { await pulls.gate.waiting }
-    let telemetry = TelemetryLog(), talk = TalkTelemetry(telemetry), clock = AiSystemClock(), engine = runtime.engine
+    let telemetry = TelemetryLog(), talk = TalkTelemetry(telemetry), clock = AiSystemClock(), engine = runtime.journalEngine
     let service = PlayedTalkService(allowance: try Contract.wire().member("allowances").member("one_subscription"))
     let client = ServiceAiClient(transport: service, clock: clock, diagnostics: talk,
-                                 credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
+                                 credentials: { seat in AiCredentials(session: runtime.journalEngine.tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     let microphone = TestMicrophone(), subscription = PlayedSubscription(), room = PlayedRoom()
     let standings = TalkStandingPreferences(UserDefaults(suiteName: UUID().uuidString)!)
@@ -99,9 +99,9 @@ nonisolated final class HeldPulls: SyncTransport {
       let network = SwitchedConnectivity()
       let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain,
                                    syncTransport: HeldPulls(server), connectivity: network)
-      _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
-      await runtime.engine.start()
-      try await Self.eventually("the first launch pulls the journal whole") { runtime.engine.pulledSinceStart(Journal.scope) }
+      _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
+      await runtime.journalEngine.start()
+      try await Self.eventually("the first launch pulls the journal whole") { runtime.journalEngine.pulledSinceStart(Journal.scope) }
 
       let moment = try runtime.runner.moment()
       if marked {
@@ -116,7 +116,7 @@ nonisolated final class HeldPulls: SyncTransport {
       }
 
       network.set(online: false)
-      store = runtime.store
+      store = runtime.journalEngine.store
       today = moment.today
     }
     try await Self.eventually("the first launch's engine stops and closes its store") { store == nil }
@@ -198,7 +198,7 @@ nonisolated final class HeldPulls: SyncTransport {
     #expect(phone.driver.phase == nil && phone.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
     #expect(try phone.stored().mark != nil && phone.telemetry.all == [TalkDriverTests.waiting("scope")])
     await phone.pulls.gate.release()
-    try await Self.eventually("the pull lands") { phone.runtime.engine.pulledSinceStart(Journal.scope) }
+    try await Self.eventually("the pull lands") { phone.runtime.journalEngine.pulledSinceStart(Journal.scope) }
     phone.driver.recover()
     try await TalkDriverTests.waitUntil { phone.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
     phone.service.results.give(.json(try Contract.last("completed", "Walked to the river."), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA")

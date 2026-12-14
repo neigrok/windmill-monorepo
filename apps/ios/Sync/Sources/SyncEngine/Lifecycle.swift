@@ -48,9 +48,11 @@ extension SyncEngine {
   // Signs in as `account` with its session token, by the lineage rule: every held entry is released first, and a hello
   // as the account says in which products it holds records. The session holds the signed-out decisions due, or is
   // complete when none is, work made signed out having joined the account without asking. Until it completes the
-  // sign-in stays pending, nothing is sent, and it resumes at the next engine start. A sign-in pending for another account
-  // is replaced, and that account's token deleted. Signing in as the account already signed in re-authenticates it; as
-  // another, it throws `signedIn`, and that account signs out first.
+  // sign-in stays pending, nothing is sent, and it resumes at the next engine start. A hello that stops the store (§2.4
+  // Product rails) ends this sign-in there: it is given up as a Cancel gives it up, so no pending record outlives a
+  // sign-in the person was told failed, and the stop is thrown. A sign-in pending for another account is replaced, and
+  // that account's token deleted. Signing in as the account already signed in re-authenticates it; as another, it throws
+  // `signedIn`, and that account signs out first.
   public func signIn(account: String, token: SessionToken) async throws -> SignInSession {
     try Task.checkCancellation()
     if let seat = try core.seat(), seat.state == .bound, let current = seat.account {
@@ -62,10 +64,17 @@ extension SyncEngine {
     try core.tokens.save(token, for: account)
     try core.write { store, _ in try store.beginSignIn(account: account) }
     if let replaced, !replaced.utf8.elementsEqual(account.utf8) { try? core.tokens.delete(for: replaced) }
-    return try await continueSignIn(as: account)
+
+    do {
+      return try await continueSignIn(as: account)
+    } catch EngineError.compositionStopped(let stop) {
+      try cancelSignIn(account: account)
+      throw EngineError.compositionStopped(stop)
+    }
   }
 
-  // The pending sign-in, with a new hello and every decision still due; nil when no sign-in is pending.
+  // The pending sign-in, with a new hello and every decision still due; nil when no sign-in is pending. A hello that stops
+  // the store throws the stop and leaves the sign-in pending, still under way, to resume once the stop clears.
   public func resumeSignIn() async throws -> SignInSession? {
     guard let account = try core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) else { return nil }
     return try await continueSignIn(as: account)
@@ -125,17 +134,19 @@ extension SyncEngine {
   // §9.2 a hello as `account`: the products in which it holds records. Sign-in runs only after a hello served as the
   // account (§7.10): one served as anonymous carries no `holdsRecords`, which would read as "holds nothing" and add
   // the signed-out work silently, and one served as another account says nothing of this one. Either refuses the
-  // sign-in as a 401 does.
+  // sign-in as a 401 does. A hello that stops the store (§2.4 Product rails) throws the stop, and a store that cannot take
+  // the hello throws its failure.
   func holdsRecords(of account: String) async throws -> [String: Bool] {
     guard let token = core.tokens.token(for: account) else { throw EngineError.unauthenticated }
-    switch await hello(token: token) {
-    case .answered(.ok(let hello)):
+    switch try await hello(token: token) {
+    case .named(let hello):
       guard !core.upgradeRequired else { throw EngineError.upgradeRequired }
       guard hello.isServed(to: account), let holdsRecords = hello.holdsRecords else { throw EngineError.unauthenticated }
       return holdsRecords
-    case .answered(.failed(let failure)) where failure.status == 401: throw EngineError.unauthenticated
-    case .answered(.failed(let failure)) where failure.requiresUpgrade: throw EngineError.upgradeRequired
-    case .answered(.failed), .unreadable, .unreachable: throw EngineError.unreachable
+    case .stopped(let stop): throw EngineError.compositionStopped(stop)
+    case .upgrade: throw EngineError.upgradeRequired
+    case .unnamed(.answered(.failed(let failure))) where failure.status == 401: throw EngineError.unauthenticated
+    case .unnamed: throw EngineError.unreachable
     }
   }
 
@@ -314,6 +325,21 @@ public final class SignOutSession: Sendable {
   }
 
   public var unsent: Int { ready + sent + pending }
+
+  // Whether a finish with `choice` would finish as the confirmation asked, read from the store with nothing written.
+  // Throws as `finish(_:)` would: `signOutChanged` when a Discard's count differs, `notSignedIn` when the account is no
+  // longer the replica's, and `signOutEnded` once this sign-out finished, was cancelled or was replaced.
+  public func check(_ choice: SignOutChoice) async throws {
+    guard state.withLock({ $0 == .open }), await engine.sender.isHolding(hold) else { throw EngineError.signOutEnded }
+
+    let core = engine.core
+    let preview = try core.storageOperation { try core.store.previewSignOut(account: account, choice: choice, counted: counted) }
+    switch preview {
+    case .finished: return
+    case .notSignedIn: throw EngineError.notSignedIn
+    case .changed(let counted): throw EngineError.signOutChanged(ready: counted.ready, sent: counted.sent, pending: counted.pending)
+    }
+  }
 
   // The finish. Keep, the plain confirm when nothing is unsent, leaves every unsent entry on this device, counted or not,
   // with its durable product device rows dormant until the account signs in here again; Discard deletes the replica and work the confirmation

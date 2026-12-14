@@ -25,7 +25,7 @@ public struct EngineStart: Sendable, Hashable {
 
 // §2.4 Product rails: why a replica whose registry names its composition in hello stops on a 200 hello. It takes a hello
 // only from a server that names the replica's own composition; a non-200 hello, or one below that version, stops nothing.
-public enum HelloStop: Sendable, Hashable {
+public enum HelloStop: Sendable, Hashable, CustomStringConvertible {
   case compositionMissing(expected: String)
   case compositionMismatch(expected: String, served: String)
 
@@ -44,6 +44,39 @@ public enum HelloStop: Sendable, Hashable {
 
     return nil
   }
+
+  // The composition the server named; none when it named none.
+  public var served: String? {
+    switch self {
+    case .compositionMissing: nil
+    case .compositionMismatch(_, let served): served
+    }
+  }
+
+  // The reason §2.4 reports the stop under.
+  public var reason: String {
+    switch self {
+    case .compositionMissing: "composition-missing"
+    case .compositionMismatch: "composition-mismatch"
+    }
+  }
+
+  public var description: String {
+    switch self {
+    case .compositionMissing(let expected): "the server named no composition, and this store syncs \(expected)"
+    case .compositionMismatch(let expected, let served): "the server serves \(served), and this store syncs \(expected)"
+    }
+  }
+}
+
+// §9.2 what a hello's answer made of the replica it answered. A stop applied nothing of it (§2.4 Product rails). An answer
+// handled as a 401 (§9.1) took its offset sample and forgot the server's schema, and pauses the replica: its caller pauses
+// it, as it pauses one a push or a pull answered so, where it can tell the credential the hello went under is still the
+// account's. Any other was heard: its sample taken, and the server's schema recorded by a 200 served as the account.
+public enum HelloOutcome: Sendable, Hashable {
+  case stopped(HelloStop)
+  case unauthenticated
+  case heard
 }
 
 public enum LineageAnswer: String, Sendable, Hashable {
@@ -388,16 +421,17 @@ public struct ReplicaLifecycle: Sendable {
     }
   }
 
-  // §9.2 a hello's answer to the replica: its offset sample (§10.4), the server's schema it records or forgets, then the
-  // pause of an answer handled as a 401, a hello served as anyone but the replica's account among them (§9.1). A hello that
-  // stops the replica applies nothing, and answers why.
-  public func receive(_ hello: Answer<HelloResponse>, in replica: inout LoadedReplica, timing: Timing) -> HelloStop? {
-    if let stop = HelloStop(hello, registry: registry) { return stop }
+  // §9.2 a hello's answer to the replica: its offset sample (§10.4), and the server's schema it records or forgets. A hello
+  // that stops the replica applies nothing; one handled as a 401, a hello served as anyone but the replica's account among
+  // them (§9.1), is answered so, and its caller pauses the replica.
+  public func receive(_ hello: Answer<HelloResponse>, in replica: inout LoadedReplica, timing: Timing) -> HelloOutcome {
+    if let stop = HelloStop(hello, registry: registry) { return .stopped(stop) }
 
     if let serverTime = hello.serverTime { replica.update { $0.sample(serverTime: serverTime, send: timing.send, recv: timing.recv) } }
     replica.update { $0.hear(hello) }
-    if hello.isUnauthenticated(for: replica.meta.account) { replica.update { $0.authPaused = true } }
-    return nil
+    guard !hello.isUnauthenticated(for: replica.meta.account) else { return .unauthenticated }
+
+    return .heard
   }
 
   // §8.2: a bound replica a 401 paused resumes when its account re-authenticates. True iff it was paused.
@@ -491,10 +525,20 @@ public struct ReplicaLifecycle: Sendable {
   // entry, counted or not; or Discard, which covers exactly the entries counted, and is asked again when they differ.
   public func finishSignOut(_ device: inout LoadedDevice, account: String, choice: SignOutChoice, counted: [String],
                             identities: IdentitySource) throws -> SignOutFinish {
+    let preview = try previewSignOut(&device, account: account, choice: choice, counted: counted)
+    guard case .finished = preview else { return preview }
+
+    try finishSignOut(&device, keeping: choice == .keep, identities: identities)
+    return preview
+  }
+
+  // What a finish of `account`'s sign-out with `choice` would answer, planned up to the finish itself: `changed` with the
+  // question as it stands when a Discard's count differs, else `finished` with what it would cover.
+  public func previewSignOut(_ device: inout LoadedDevice, account: String, choice: SignOutChoice, counted: [String]) throws -> SignOutFinish {
     guard isSignedIn(account, device) else { return .notSignedIn }
+
     let question = try countUnsent(&device)
     if choice == .discard && !sameCounted(counted, question.counted) { return .changed(question) }
-    try finishSignOut(&device, keeping: choice == .keep, identities: identities)
     return .finished(SignOut(complete: true, ready: question.ready, sent: question.sent, pending: question.pending, counted: question.counted))
   }
 

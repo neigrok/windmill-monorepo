@@ -319,7 +319,7 @@ struct StorePastBound: Action {
   // A push the server answers with a failure holds back only the sets it carried, and Finish ends the workout on this
   // phone all the same; once pushes land, the server holds every set and the finish.
   @Test func realPushFailureMarksOnlyStrandedSetsAndFinishStillEndsTheWorkoutOnThisPhone() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "stranded-workout@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
@@ -363,7 +363,7 @@ struct StorePastBound: Action {
   // A workout the server holds finishes on this phone while its pushes go unanswered: the receipt shows at once and says
   // nothing more, and once pushes land the server holds the set and the finished workout, refusing nothing.
   @Test func aServerHeldWorkoutFinishesOnThisPhoneWhileItsPushesGoUnanswered() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "finish-unanswered@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
@@ -401,7 +401,7 @@ struct StorePastBound: Action {
   // The engine sends in commit order, so a set still unsent when Finish is taken is numbered and sent before the finish
   // that follows it.
   @Test func anUnsentSetIsNumberedAndSentBeforeTheFinishThatFollowsIt() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "finish-after-set@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
@@ -413,7 +413,7 @@ struct StorePastBound: Action {
     #expect(workout.receipt?.sets == [logged] && workout.session?.closedBy == "finish")
     fault.failure.withLock { $0 = 0 }
     await engine.flushOnLeave()
-    let unanswered = try runtime.store.read { try $0.device().activeReplica.outbox }
+    let unanswered = try runtime.gymEngine.store.read { try $0.device().activeReplica.outbox }
       .filter { $0.scope == Gym.scope && $0.state != .acked }.sorted { $0.commitOrder < $1.commitOrder }
     #expect(unanswered.map { $0.intent.command?.name ?? $0.intent.deltas.map(\.key.type).joined(separator: " ") } == [TrainingSet.type, Gym.Commands.finish])
     #expect(unanswered.map(\.state) == [.sent, .sent])
@@ -436,7 +436,7 @@ struct StorePastBound: Action {
   // Finish needs no flush: its commit wakes the sender, so the finish reaches the server by itself, and the receipt it
   // showed at once is reported once, its confirmation adding nothing.
   @Test func aFinishReachesTheServerByItsOwnCommitAndIsReportedOnce() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "finish-quiet@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
@@ -463,7 +463,7 @@ struct StorePastBound: Action {
   // A set corrected a moment before Finish finishes with the workout as corrected, and the correction reaches the server
   // with the finish.
   @Test func aCorrectionTheLogHasNotConfirmedFinishesWithTheWorkout() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "finish-after-fix@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
@@ -500,7 +500,7 @@ struct StorePastBound: Action {
   @Test(arguments: Network.allCases)
   func finishOnASetTheLogHasNotConfirmedEndsTheWorkoutAtOnce(_ network: Network) async throws {
     let fault = WorkoutFaultTransport(), connectivity = SwitchedConnectivity()
-    let runtime = try Self.faultRuntime(fault, connectivity: connectivity, drivesLoops: true), engine = runtime.engine
+    let runtime = try Self.faultRuntime(fault, connectivity: connectivity, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "finish-unconfirmed@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
@@ -533,20 +533,20 @@ struct StorePastBound: Action {
     let fault = WorkoutFaultTransport(), clock = SimClock(wallMs: Int64(Date().timeIntervalSince1970 * 1_000))
     let runtime = try Self.faultRuntime(fault, clock: EngineClock(wall: clock, sleeper: clock), drivesLoops: true)
     let identity = fault.model.identity(email: "clock-ahead-workout@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     clock.skew(ms: 600_000)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
     workout.logSet()
     let started = try #require(workout.session), retained = workout.sets
-    await runtime.engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh(); workout.reconcile()
     #expect(workout.session == started && workout.sets == retained && gym.notices.isEmpty)
     #expect(try runtime.runner.read(Gym.scope) { try $0.confirmed(Session.self, started.id) } == nil)
     let reopened = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(reopened.workout.session == started && reopened.workout.sets == retained && reopened.workout.canLog)
-    await runtime.engine.flushOnLeave(); reopened.refresh(); reopened.workout.reconcile()
-    await runtime.engine.start()
+    await runtime.gymEngine.flushOnLeave(); reopened.refresh(); reopened.workout.reconcile()
+    await runtime.gymEngine.start()
     #expect(await Self.until {
       reopened.refresh(); reopened.workout.reconcile()
       return reopened.unconfirmedSets(reopened.workout.sets).isEmpty
@@ -559,7 +559,7 @@ struct StorePastBound: Action {
   @Test func neverAdmittedStartCanFinishOnDeviceWhileItsPushIsUnavailable() async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault)
     let identity = fault.model.identity(email: "unadmitted-workout@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
@@ -574,14 +574,14 @@ struct StorePastBound: Action {
   @Test func aPushInFlightDoesNotHoldFinishBack() async throws {
     let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault)
     let identity = fault.model.identity(email: "stalled-workout@example.com")
-    #expect(try await runtime.engine.signIn(account: identity.account, token: identity.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
     #expect(workout.logSet())
     let retained = workout.sets, pushes = fault.pushRequests.withLock { $0 }
     fault.pushDelay.withLock { $0 = .seconds(10) }
-    let pushing = Task { await runtime.engine.flushOnLeave() }
+    let pushing = Task { await runtime.gymEngine.flushOnLeave() }
     #expect(await Self.until { fault.pushRequests.withLock { $0 } > pushes })
     workout.finish()
     #expect(workout.receipt?.sets == retained && workout.session?.isOpen == false && workout.message == nil)
@@ -652,9 +652,7 @@ struct StorePastBound: Action {
       transport: JournalModelTransport(), tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
       random: SeededRandomSource(seed: 88), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]),
-      store: store, engine: engine, auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-      tokens: tokens, revocations: InMemoryTokenStore())
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine, auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
     let gym = GymModel(runner: runner, runtime: runtime, telemetry: recorder)
     for (index, id) in [first, second, third].enumerated() {
       #expect(gym.run(CreateExercise(Exercise(id: id, name: "Restore movement \(index)", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
@@ -698,9 +696,8 @@ struct StorePastBound: Action {
                                 transport: fault, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: clock,
                                 random: SeededRandomSource(seed: 73), connectivity: connectivity)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), store: store, engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-                      tokens: tokens, revocations: InMemoryTokenStore())
+    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+                      auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore())
   }
 
   @Test func startedRoutinePlanRemainsFrozenWhenRoutineIsEdited() throws {
@@ -1310,7 +1307,7 @@ struct StorePastBound: Action {
     let fault = GymStoreFault(), transport = JournalModelTransport()
     let runtime = try GymModelTests().runtime(failing: fault, transport: transport)
     let owner = transport.identity(email: "read-failure-workout@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try begin(gym)
@@ -1334,16 +1331,16 @@ struct StorePastBound: Action {
     #expect(anonymous.unsentSets(local.sets).isEmpty)
     let transport = JournalModelTransport(), runtime = try GymModelTests().runtime(transport: transport)
     let owner = transport.identity(email: "unsent-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); gym.refresh()
-    #expect(!gym.isAnonymous && !gym.authPaused && runtime.engine.status.online && gym.unsentSets(gym.workout.sets).isEmpty)
+    await runtime.gymEngine.flushOnLeave(); gym.refresh()
+    #expect(!gym.isAnonymous && !gym.authPaused && runtime.gymEngine.status.online && gym.unsentSets(gym.workout.sets).isEmpty)
     transport.state.withLock { $0.sessions[owner.token.value] = nil }
     let workout = try begin(gym)
     #expect(workout.logSet())
-    await runtime.engine.flushOnLeave()
-    for _ in 0..<100 where !runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(2)) }
+    await runtime.gymEngine.flushOnLeave()
+    for _ in 0..<100 where !runtime.gymEngine.status.authPaused { try await Task.sleep(for: .milliseconds(2)) }
     gym.refresh(); workout.reconcile()
     #expect(gym.authPaused && workout.sets.count == 1 && gym.unsentSets(gym.workout.sets) == Set(workout.sets.map(\.id)))
   }
@@ -1364,12 +1361,11 @@ struct StorePastBound: Action {
                                   transport: transport, tokens: tokens, forkGuard: forkGuard, clock: .system,
                                   random: SeededRandomSource(seed: seed), connectivity: connectivity, telemetry: telemetry)
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), store: store, engine: engine,
-                        auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner,
-                        tokens: tokens, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
+      return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+                        auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
     }
     func keepOffline() async throws -> (Session, [TrainingSet], WorkoutWalk) {
-      let runtime = try reopen(), engine = runtime.engine
+      let runtime = try reopen(), engine = runtime.gymEngine
       let owner = transport.identity(email: "offline-workout@example.com")
       #expect(try await engine.signIn(account: owner.account, token: owner.token).isComplete)
       let gym = GymModel(runner: runtime.runner, runtime: runtime)
@@ -1394,7 +1390,7 @@ struct StorePastBound: Action {
     for _ in 0..<200 where openedStore != nil { try await Task.sleep(for: .milliseconds(10)) }
     #expect(openedStore == nil)
     func admitRestored() async throws {
-      let runtime = try reopen(), engine = runtime.engine, runner = runtime.runner
+      let runtime = try reopen(), engine = runtime.gymEngine, runner = runtime.runner
       let reopened = GymModel(runner: runner, runtime: runtime), restored = reopened.workout
       #expect(restored.session == session && restored.sets == retained && restored.walk == walk && restored.canLog)
       #expect(restored.weightKg == 35 && restored.reps == 6 && reopened.unconfirmedSets(retained) == Set(retained.map(\.id)))
@@ -1424,17 +1420,17 @@ struct StorePastBound: Action {
   @Test func terminalSetRefusalShowsRetainedContentAndDismissesDurably() async throws {
     let transport = JournalModelTransport(), runtime = try GymModelTests().runtime(transport: transport)
     let owner = transport.identity(email: "set-refusal-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
-    await runtime.engine.flushOnLeave(); gym.refresh()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh()
     let workout = try begin(gym)
-    await runtime.engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh(); workout.reconcile()
     #expect(gym.notices.isEmpty && gym.workoutNotice == nil)
     workout.weightKg = 82.5; workout.reps = 7; workout.logSet()
     let refused = try #require(workout.sets.first)
     transport.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(TrainingSet.type), "cap": 10]) }
-    await runtime.engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh(); workout.reconcile()
     let notice = try #require(gym.notices.last)
     #expect(notice.subject == refused.id.ref && notice.refusal == .full(type: TrainingSet.type, cap: 10, .notice))
     #expect(workout.sets.isEmpty && workout.session?.isOpen == true)
@@ -1448,14 +1444,14 @@ struct StorePastBound: Action {
   @Test func dismissingLocalWorkoutFailurePreservesTheHiddenDurableRefusal() async throws {
     let transport = JournalModelTransport(), runtime = try GymModelTests().runtime(transport: transport)
     let owner = transport.identity(email: "notice-source-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     let workout = try begin(gym)
-    await runtime.engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    await runtime.gymEngine.flushOnLeave(); gym.refresh(); workout.reconcile()
     transport.state.withLock { $0.server.refuse(code: .cap, detail: ["type": .string(TrainingSet.type), "cap": 10]) }
-    workout.logSet(); await runtime.engine.flushOnLeave(); gym.refresh(); workout.reconcile()
+    workout.logSet(); await runtime.gymEngine.flushOnLeave(); gym.refresh(); workout.reconcile()
     let durable = try #require(gym.notices.last), explanation = try #require(gym.workoutNotice)
     workout.message = "Check the weight and reps before logging."
     let local = GymTransient(gym: gym, message: workout.message, dismiss: { workout.message = nil })
@@ -1656,7 +1652,7 @@ struct StorePastBound: Action {
   @Test func accountChangeClearsPreviousWorkoutContentAndTransientState() async throws {
     let transport = JournalModelTransport(), runtime = try GymModelTests().runtime(transport: transport)
     let owner = transport.identity(email: "workout-owner@example.com")
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try begin(gym)
@@ -1667,9 +1663,9 @@ struct StorePastBound: Action {
     workout.handoff = .coach; workout.message = "Private previous account message"
     workout.drafts[first] = Prefill(weightKg: 111, reps: 9)
     workout.weightKg = 111; workout.reps = 9; workout.paging = true
-    _ = try await runtime.engine.signOut().finish(.keep)
+    _ = try await runtime.gymEngine.signOut().finish(.keep)
     let other = transport.identity(email: "workout-other@example.com")
-    #expect(try await runtime.engine.signIn(account: other.account, token: other.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: other.account, token: other.token).isComplete)
     gym.refresh(); workout.accountChanged()
     #expect(gym.account == other.account && gym.sessions.isEmpty && gym.sets.isEmpty)
     #expect(workout.sessionId == nil && workout.session == nil && workout.walk == WorkoutWalk())
@@ -1918,7 +1914,7 @@ struct StorePastBound: Action {
   // Finish ends the workout on this phone all the same.
   @Test(arguments: [426, 403])
   func aPushTheServerWillNotTakeMarksItsSetsUnsentAndFinishStillEndsTheWorkout(status: Int) async throws {
-    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try Self.faultRuntime(fault, drivesLoops: true), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "unsent-\(status)@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let recorder = TelemetryRecorder(), gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)

@@ -84,7 +84,7 @@ enum CoachFixture {
       if gym.account == nil {
         guard signIn else { return false }
         let identity = server.identity(email: "coach-fixture@example.com")
-        _ = try await runtime.engine.signIn(account: identity.account, token: identity.token)
+        _ = try await runtime.gymEngine.signIn(account: identity.account, token: identity.token)
         gym.refresh()
       }
       guard let owner = gym.account, gym.coachAccountAvailable else { throw AppFailure(message: "Coach fixture account is unavailable.") }
@@ -106,7 +106,7 @@ enum CoachFixture {
         var routine = Draft(new: Routine(id: ID(RecordID(planned.id)), name: planned.name, entries: planned.entries))
         _ = gym.save(&routine)
       }
-      await runtime.engine.flushOnLeave(); gym.refresh()
+      await runtime.gymEngine.flushOnLeave(); gym.refresh()
       if let first = routines.first {
         _ = gym.run(ImportSession(id: ID("coach-fixture-session"), startedAt: Instant(ms: 1_790_423_000_000), finishedAt: Instant(ms: 1_790_424_000_000),
           sets: [ImportedSet(id: ID("coach-fixture-set"), exerciseId: ID("back-squat"), weightKg: 80, reps: 5, completedAt: Instant(ms: 1_790_423_500_000))],
@@ -119,7 +119,7 @@ enum CoachFixture {
         _ = try gym.runner.run(SeedConversation(id: ID("another-device"), title: "Bench has stalled for three weeks. Is Push A still doing anything?",
                                                 at: Instant(ms: gym.dates.moment.now.ms - 60_000), calls: [], answer: "", state: .running, replica: "rp_" + String(repeating: "a", count: 32)))
       }
-      await runtime.engine.flushOnLeave(); gym.refresh()
+      await runtime.gymEngine.flushOnLeave(); gym.refresh()
       // An Apply then waits on the log past the card's 15-second wait.
       if ProcessInfo.processInfo.arguments.contains("-coach-decision-stall") {
         server.state.withLock { $0.server.refuse(next: 1_000, code: .clockSkew) }
@@ -176,7 +176,7 @@ enum CoachFixture {
     case .tooLong: coach.edit("Week 1 — Mon: Squat 3×5, Bench 3×5, Row 3×5. " + String(repeating: "Tue: rest. ", count: 850))
     default: break
     }
-    if let runtime = gym.runtime { Task { await runtime.engine.flushOnLeave(); gym.refresh() } }
+    if let runtime = gym.runtime { Task { await runtime.gymEngine.flushOnLeave(); gym.refresh() } }
     #endif
   }
 
@@ -227,11 +227,13 @@ enum CoachFixture {
       case .unauthenticated: return "unauthenticated"
       case .unreachable: return "unreachable"
       case .upgradeRequired: return "upgrade_required"
+      case .compositionStopped: return "composition_stopped"
       case .decisionMissing: return "decision_missing"
       case .signInChanged: return "sign_in_changed"
       case .signInEnded: return "sign_in_ended"
       case .signOutChanged: return "sign_out_changed"
       case .signOutEnded: return "sign_out_ended"
+      case .signOutMissed: return "sign_out_missed"
       }
     }
     if let keychain = error as? KeychainError { return "keychain_\(keychain.status)" }

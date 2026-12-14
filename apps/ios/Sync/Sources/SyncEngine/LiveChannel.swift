@@ -23,7 +23,8 @@ package enum LiveStep: Sendable, Hashable {
   // Look again now: the socket was closed or replaced while this step waited, the seat changed during the handshake, or a
   // 401 answered a token the account has replaced since.
   case again
-  // No socket is wanted: signed out, offline, or in the background. Wait for a kick.
+  // No socket is wanted: signed out, offline, in the background, or the store held for its composition (§2.4 Product
+  // rails). Wait for a kick.
   case idle
   // A socket is open: look again in `ms` for the heartbeat, or at a kick.
   case open(ms: Int64)
@@ -104,6 +105,10 @@ package actor LiveChannel {
     guard !core.upgradeRequired else {
       close()
       return .stopped
+    }
+    guard !core.holdsRequests else {
+      close()
+      return .idle
     }
     let meta: ReplicaMeta?
     do {
@@ -198,11 +203,11 @@ package actor LiveChannel {
   }
 
   // A socket is still wanted for the seat it was opened for: the same bound, unpaused replica, online, in the
-  // foreground, with no upgrade required.
+  // foreground, with no upgrade required and the store not held.
   func wanted(for opened: ReplicaMeta) -> Bool {
     guard let meta = try? core.seat() else { return false }
     return meta.replica.utf8.elementsEqual(opened.replica.utf8) && meta.state == .bound && !meta.authPaused && core.isForeground
-      && core.connectivity.isOnline && !core.upgradeRequired
+      && core.connectivity.isOnline && !core.upgradeRequired && !core.holdsRequests
   }
 
   func read(_ connection: any LiveConnection, generation: Int) {

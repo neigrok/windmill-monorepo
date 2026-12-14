@@ -224,8 +224,8 @@ import Synchronization
     let server = JournalModelTransport(), model = try fixture(server)
     let identity = server.identity(email: "sam@example.com")
     try await model.signIn(identity); model.journal.type("Account writing"); model.journal.done()
-    let runtime = try #require(model.runtime), replica = try runtime.store.read { try $0.device().activeReplica.meta.replica }
-    try await runtime.auth.logout(token: identity.token); await runtime.engine.start()
+    let runtime = try #require(model.runtime), replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
+    try await runtime.auth.logout(token: identity.token); await runtime.replicas.start()
     #expect(model.authPaused)
     model.sheet = .you
     await model.authenticateApple { token in try runtime.auth.authorizeFakeApple(token: token) }
@@ -234,7 +234,7 @@ import Synchronization
     #expect(model.sheet == .appleAddress && model.error != nil)
     model.email = "sam@example.com"; await model.sendCode(); model.code = "482913"; await model.verifyCode()
     #expect(model.sheet == nil && model.account == identity.account)
-    #expect(try runtime.store.read { try $0.device().activeReplica.meta.replica } == replica)
+    #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
   }
 
   // You is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
@@ -297,7 +297,7 @@ import Synchronization
       await model.adopt(.add, asked: model.pendingAdoptions)
     }
     #expect(model.account == (link ? "model-sam@example.com" : "model-apple@example.com") && model.sheet == nil)
-    await model.runtime?.engine.start(); try await AppScenario.backedUp(model)
+    await model.runtime?.replicas.start(); try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == (link ? "Account page\n\nLocal page" : "Local page"))
   }
 

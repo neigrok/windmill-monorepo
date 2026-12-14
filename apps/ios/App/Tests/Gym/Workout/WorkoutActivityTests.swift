@@ -117,7 +117,7 @@ import SyncTesting
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-board", board]),
       directory: directory, service: "works.windmill." + suite)
     defer {
-      try? runtime.engine.leave()
+      try? runtime.gymEngine.leave()
       preferences.removePersistentDomain(forName: suite)
     }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
@@ -126,7 +126,7 @@ import SyncTesting
     #expect(gym.isAnonymous && seeded.count == 2)
     let serverNow = try #require(runtime.auth.fake?.now)
     #expect(abs(serverNow - SystemClock().nowMs()) < 60_000, "the model server reads the phone's own clock, not the board's still one")
-    await runtime.engine.start()
+    await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until {
       (try? runtime.storageRead { try $0.device().activeReplica.meta.offset.clockReading }) != nil
     })
@@ -149,7 +149,7 @@ import SyncTesting
   func activityPayloadMapsCorrectedTimestampsToDeviceWallClock(offset: Int64) throws {
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading()
-    _ = try runtime.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + offset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
     #expect(try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } == offset)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
@@ -205,7 +205,7 @@ import SyncTesting
   @Test func activityPayloadReprojectsDatesWhenTheServerCorrectionChanges() throws {
     let clock = SimClock(wallMs: fixtures.start.ms), runtime = try WorkoutStateTests.faultRuntime(WorkoutFaultTransport(), clock: clock.engineClock)
     let reading = clock.reading(), firstOffset: Int64 = 3_600_000
-    _ = try runtime.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: reading.wall + firstOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: reading, recv: reading))
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     #expect(gym.run(CreateExercise(Exercise(id: fixtures.first, name: "Workout squat", pattern: "squat", equipment: "barbell", stepKg: 2.5)))?.receipt != nil)
     let workout = try fixtures.begin(gym), session = try #require(workout.session), controller = WorkoutActivityController(gym: gym)
@@ -214,7 +214,7 @@ import SyncTesting
     #expect(workout.logActivityOffer(offer))
     let retained = workout.sets, before = try controller.content(session: session, offer: workout.activityOffer())
     let corrected = clock.reading(), currentOffset: Int64 = -3_600_000
-    _ = try runtime.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: corrected.wall + currentOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: corrected, recv: corrected))
+    _ = try runtime.gymEngine.store.hear(.ok(try HelloResponse(json: ["serverTime": JSON(integerLiteral: corrected.wall + currentOffset), "epoch": "e", "schema": 16, "minSchema": 16])), timing: .init(send: corrected, recv: corrected))
     #expect(try runtime.storageRead { try $0.device().activeReplica.meta.serverOffsetMs } == currentOffset)
     let after = try controller.content(session: session, offer: before.state.offer)
     let shift = Double(firstOffset - currentOffset) / 1000
@@ -313,7 +313,7 @@ import SyncTesting
     #expect(initial.gym.hideWorkout())
     let identity = server.identity(email: "activity-open-pending@example.com")
     connectivity.set(online: false)
-    await #expect(throws: EngineError.unreachable) { try await runtime.engine.signIn(account: identity.account, token: identity.token) }
+    await #expect(throws: EngineError.unreachable) { try await runtime.gymEngine.signIn(account: identity.account, token: identity.token) }
 
     let app = try AppModel(runner: initial.runner, preferences: initial.preferences, runtime: runtime, telemetry: recorder)
     if deferred { app.cancelAuthentication(); app.sheet = nil }
@@ -489,26 +489,26 @@ import SyncTesting
     let directory = FileManager.default.temporaryDirectory.appending(path: "activity-owner-" + UUID().uuidString)
     let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]),
       directory: directory, service: "works.windmill.activity-test." + UUID().uuidString, syncTransport: transport)
-    defer { try? runtime.tokens.delete(for: owner.account) }
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    defer { try? runtime.gymEngine.tokens.delete(for: owner.account) }
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
-    let workout = gym.workout, replica = try runtime.engine.activeReplica()
+    let workout = gym.workout, replica = try runtime.gymEngine.activeReplica()
     gym.startWorkoutActivity()
     var record = try #require(try workout.activityRecord())
     record.activityID = systemActivityGone ? "previous-system-activity" : nil; record.dismissed = alreadyDismissed
     #expect(workout.keepActivity(record))
     gym.accountChanging = true
-    let cancelled = try await runtime.engine.signOut()
+    let cancelled = try await runtime.gymEngine.signOut()
     #expect(try workout.activityRecord()?.activityID == nil)
     #expect(try workout.activityRecord()?.dismissed == (systemActivityGone || alreadyDismissed))
     await cancelled.cancel()
-    #expect(try runtime.engine.activeReplica() == replica)
-    let signOut = try await runtime.engine.signOut()
+    #expect(try runtime.gymEngine.activeReplica() == replica)
+    let signOut = try await runtime.gymEngine.signOut()
     _ = try await signOut.finish(.keep)
-    #expect(try await runtime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await runtime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     gym.refresh(); workout.reconcile()
-    #expect(try runtime.engine.activeReplica() == replica)
+    #expect(try runtime.gymEngine.activeReplica() == replica)
     #expect(try workout.activityRecord()?.activityID == nil)
     #expect(try workout.activityRecord()?.dismissed == (systemActivityGone || alreadyDismissed))
     #expect(try workout.activityRecord()?.sessionID == record.sessionID)
@@ -528,25 +528,25 @@ import SyncTesting
   @Test func anonymousAdoptionOnTheSameReplicaRevokesTheOfferUntilExplicitRestore() async throws {
     let fault = WorkoutFaultTransport(), owner = fault.model.identity(email: "activity-adoption@example.com")
     let accountRuntime = try GymModelTests().runtime(transport: fault.model)
-    #expect(try await accountRuntime.engine.signIn(account: owner.account, token: owner.token).isComplete)
+    #expect(try await accountRuntime.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)
     let accountGym = GymModel(runner: accountRuntime.runner, runtime: accountRuntime)
     #expect(accountGym.run(SaveNoteCall(Note(id: accountGym.runner.mint(Note.self), title: "Account note")))?.receipt != nil)
-    await accountRuntime.engine.flushOnLeave()
+    await accountRuntime.gymEngine.flushOnLeave()
 
     let runtime = try WorkoutStateTests.faultRuntime(fault), recorder = TelemetryRecorder()
     let gym = GymModel(runner: runtime.runner, runtime: runtime, telemetry: recorder)
     _ = try #require(gym.startWorkout(following: ID("back-squat")))
     let workout = gym.workout
-    let old = try #require(workout.activityOffer()), replica = try runtime.engine.activeReplica()
+    let old = try #require(workout.activityOffer()), replica = try runtime.gymEngine.activeReplica()
     #expect(gym.isAnonymous && workout.sets.isEmpty)
-    let signIn = try await runtime.engine.signIn(account: owner.account, token: owner.token)
+    let signIn = try await runtime.gymEngine.signIn(account: owner.account, token: owner.token)
     #expect(!signIn.isComplete && signIn.decisions.map(\.product) == ["gym"])
     #expect(!gym.accountTransition && !workout.activityIdentityResolved)
     #expect(workout.activityOffer() == nil && !workout.logActivityOffer(old) && workout.sets.isEmpty)
     try await signIn.complete(["gym": .add])
     gym.refresh(); workout.reconcile()
     #expect(signIn.isComplete && gym.account == owner.account && !gym.isAnonymous)
-    #expect(try runtime.engine.activeReplica() == replica)
+    #expect(try runtime.gymEngine.activeReplica() == replica)
     #expect(workout.sessionId?.description == old.sessionID && workout.session?.isOpen == true)
     #expect(try workout.activityRecord() == nil)
     #expect(workout.activityOffer() == nil && !workout.logActivityOffer(old) && workout.sets.isEmpty)
@@ -565,7 +565,7 @@ import SyncTesting
     let identity = server.identity(email: "activity-pending-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
-    await remote.runtime?.engine.start()
+    await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, accountWorkout)
     let connectivity = SwitchedConnectivity()
     let local = try LineageFlowTests().fixture(server, seed: 122, connectivity: connectivity)
@@ -600,7 +600,7 @@ import SyncTesting
     #expect(local.account == nil && local.adoptionCounts[.gym]?["set"] == 2)
     for _ in 0..<3 where !local.pendingAdoptions.isEmpty { await local.adopt(.add, asked: local.pendingAdoptions) }
     #expect(local.account == identity.account)
-    await local.runtime?.engine.start()
+    await local.runtime?.gymEngine.start()
     #expect(await WorkoutStateTests.until {
       local.refresh()
       return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
@@ -620,7 +620,7 @@ import SyncTesting
     let identity = server.identity(email: "activity-pending-delete@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
-    await remote.runtime?.engine.start()
+    await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, accountWorkout)
     let local = try LineageFlowTests().fixture(server, seed: 124)
     defer { remote.gym.stop(); local.gym.stop() }
@@ -636,7 +636,7 @@ import SyncTesting
     for _ in 0..<4 where !local.pendingAdoptions.isEmpty { await local.adopt(.add, asked: local.pendingAdoptions) }
     #expect(local.account == identity.account)
     #expect(!local.gym.sets.contains { $0.id == deleted.id })
-    await local.runtime?.engine.start()
+    await local.runtime?.gymEngine.start()
     #expect(await WorkoutStateTests.until {
       local.refresh()
       return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
@@ -675,11 +675,11 @@ import SyncTesting
     workout.reconcile()
     let retained = workout.sets
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
-    await remote.runtime?.engine.start()
+    await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, accountWorkout)
     await delayed.gate.release(); try await signIn.value
     #expect(local.account == identity.account && local.pendingAdoptions.isEmpty)
-    await local.runtime?.engine.start()
+    await local.runtime?.gymEngine.start()
     #expect(await WorkoutStateTests.until {
       local.refresh()
       return local.gym.openSession?.id == accountWorkout && local.gym.adoptionWorkouts.contains { $0.session.id == id }
@@ -701,7 +701,7 @@ import SyncTesting
     let model = try LineageFlowTests().fixture(server, syncTransport: delayed, crashPoints: CrashPoints { point in
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private recovery snapshot detail") }
     }, telemetry: telemetry)
-    let runtime = try #require(model.runtime), originalReplica = try runtime.engine.activeReplica()
+    let runtime = try #require(model.runtime), originalReplica = try runtime.gymEngine.activeReplica()
     _ = try #require(model.gym.startWorkout(following: ID("bench-press")))
     let workout = model.gym.workout
     #expect(workout.logSet())
@@ -716,7 +716,7 @@ import SyncTesting
     fault.point.withLock { $0 = nil }
     model.refresh(); workout.reconcile()
     #expect(model.account == nil && model.gym.isAnonymous)
-    #expect(try runtime.engine.activeReplica() == originalReplica)
+    #expect(try runtime.gymEngine.activeReplica() == originalReplica)
     #expect(try runtime.storageRead { try $0.device().meta.pendingSignIn } == identity.account)
     #expect(!model.gym.accountTransition && !model.gym.replicaChanging && runtime.gymBinding.seatChanges == 0)
     #expect(workout.sets == retained && workout.logSet())
@@ -731,7 +731,7 @@ import SyncTesting
   func cancelledBindReleasesTrainingWithoutClearingTheAccountGuard(accountGuard: Bool) async throws {
     let server = JournalModelTransport(), gate = WorkoutSeatGate()
     let model = try LineageFlowTests().fixture(server, bindings: [gate])
-    let runtime = try #require(model.runtime), originalReplica = try runtime.engine.activeReplica()
+    let runtime = try #require(model.runtime), originalReplica = try runtime.gymEngine.activeReplica()
     _ = try #require(model.gym.startWorkout(following: ID("bench-press")))
     let workout = model.gym.workout
     #expect(workout.logSet())
@@ -744,7 +744,7 @@ import SyncTesting
     await #expect(throws: CancellationError.self) { try await signingIn.value }
     model.refresh(); workout.reconcile()
     #expect(model.account == nil && model.gym.isAnonymous && workout.sets == retained)
-    #expect(try runtime.engine.activeReplica() == originalReplica)
+    #expect(try runtime.gymEngine.activeReplica() == originalReplica)
     #expect(!model.gym.replicaChanging && runtime.gymBinding.seatChanges == 0)
     #expect(model.gym.accountTransition == accountGuard)
     model.gym.accountChanging = false

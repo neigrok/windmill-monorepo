@@ -165,7 +165,7 @@ final class GymModel {
   }
 
   func heldBack(_ record: RecordRef) -> Bool {
-    guard let status = runtime?.engine.status else { return authPaused }
+    guard let status = runtime?.gymEngine.status else { return authPaused }
     return authPaused || !status.online || status.upgradeRequired || status.failedPushes[Gym.scope]?.contains(record.key) == true
   }
 
@@ -175,13 +175,13 @@ final class GymModel {
       let types = [Routine.type, Exercise.type, ExerciseName.type, Session.type, TrainingSet.type,
                    Note.type, WeighIn.type, GymPreferences.type, Proposal.type, WorkoutProposal.type]
       scopeViews = try types.flatMap { type in
-        [try runtime.engine.records(Gym.scope, type, .drawn), try runtime.engine.records(Gym.scope, type, .stored)]
+        [try runtime.gymEngine.records(Gym.scope, type, .drawn), try runtime.gymEngine.records(Gym.scope, type, .stored)]
       }
     } catch { failRead(error); return }
     observationGeneration += 1
     observeScopes(observationGeneration)
     coach?.start()
-    let events = runtime.engine.events()
+    let events = runtime.gymEngine.events()
     observationTask = Task { [weak self] in
       for await _ in events {
         guard !Task.isCancelled else { return }
@@ -203,10 +203,10 @@ final class GymModel {
     guard observationGeneration == generation, let runtime else { return }
     withObservationTracking {
       for view in scopeViews { _ = view.state }
-      let status = runtime.engine.status
+      let status = runtime.gymEngine.status
       _ = status.account; _ = status.authPaused; _ = status.pendingSignIn; _ = status.ready; _ = status.sent
       _ = status.failedPushes; _ = status.online; _ = status.upgradeRequired
-      _ = runtime.engine.notices("gym").notices
+      _ = runtime.gymEngine.notices("gym").notices
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.observationGeneration == generation else { return }
@@ -214,7 +214,7 @@ final class GymModel {
         // The views land a change one by one, after the store holds it; the first landing reads it all. A status the
         // store does not hold (the connection, a failed push, the update) moves only what is unsent, which the views read
         // as they draw; the Live Activity reconciles here, since the account it serves is a status too.
-        if self.runtime?.engine.lastChange != self.readThrough { self.refresh() } else { self.existingWorkoutActivity?.schedule() }
+        if self.runtime?.gymEngine.lastChange != self.readThrough { self.refresh() } else { self.existingWorkoutActivity?.schedule() }
       }
     }
   }
@@ -225,7 +225,7 @@ final class GymModel {
   }
 
   func refresh() {
-    readThrough = runtime?.engine.lastChange
+    readThrough = runtime?.gymEngine.lastChange
     defer { existingWorkoutActivity?.schedule() }
     let wasReadFailed = readFailed
     let previousAccount = account, previousAnonymous = isAnonymous
@@ -342,14 +342,14 @@ final class GymModel {
     refresh()
     guard !readFailed else { return false }
     guard let runtime else { return !readFailed }
-    defer { runtime.engine.foreground() }
-    do { try runtime.engine.leave(); error = nil; refresh(); return !readFailed }
+    defer { runtime.gymEngine.foreground() }
+    do { try runtime.gymEngine.leave(); error = nil; refresh(); return !readFailed }
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error); return false }
   }
 
   func dismissNotice(_ id: String) {
     do {
-      try runtime?.engine.dismissNotice(id)
+      try runtime?.gymEngine.dismissNotice(id)
       notices.removeAll { $0.id == id }; refusal = nil; error = nil; refresh()
     } catch { self.error = String(localized: "Gym could not dismiss this message. Try again."); report("gym_action", error) }
   }
@@ -363,7 +363,7 @@ final class GymModel {
   func background() {
     workout.flushRack()
     rest.cancel()
-    do { try runtime?.engine.leave(); refresh() }
+    do { try runtime?.gymEngine.leave(); refresh() }
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error) }
   }
 
@@ -428,8 +428,8 @@ final class GymModel {
   func request(_ path: String, method: String = "GET", body: Data? = nil) async throws -> Data {
     guard !blocked else { throw AppFailure(message: String(localized: "Wait for the account change to finish.")) }
     guard let runtime, let baseURL = runtime.settings.baseURL,
-          let account = try runtime.account(), !runtime.engine.status.authPaused,
-          let token = runtime.tokens.token(for: account) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
+          let account = try runtime.account(), !runtime.gymEngine.status.authPaused,
+          let token = runtime.gymEngine.tokens.token(for: account) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
     guard path.hasPrefix("/v1/gym/"), !path.contains(".."),
           let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else { throw AppFailure(message: String(localized: "Gym could not open this request.")) }
@@ -450,7 +450,7 @@ final class GymModel {
       let (data, response) = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
       try Task.checkCancellation()
       guard generation == requestGeneration else { throw CancellationError() }
-      guard try runtime.account() == account, runtime.tokens.token(for: account) == token else { throw CancellationError() }
+      guard try runtime.account() == account, runtime.gymEngine.tokens.token(for: account) == token else { throw CancellationError() }
       guard let response = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
       status = response.statusCode
       guard (200..<300).contains(response.statusCode) else {

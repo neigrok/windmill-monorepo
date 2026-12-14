@@ -53,7 +53,7 @@ enum RoadmapFixture {
     #if DEBUG && targetEnvironment(simulator)
     if runtime.settings.board == "roadmap-unreadable" { return { _, _ in throw AppFailure(message: "The board's views cannot be made.") } }
     #endif
-    return { scope, type in try runtime.engine.records(scope, type, .drawn, visibleOnly: false) }
+    return { scope, type in try runtime.roadmapEngine.records(scope, type, .drawn, visibleOnly: false) }
   }
 
   // The store's fault hook. roadmap-unwritable's fails every commit before its transaction commits, as a full disk would,
@@ -204,11 +204,11 @@ enum RoadmapFixture {
   // stand in for the backend's (`BoardSharing`), and roadmap-cover-offline and roadmap-cover-no-connection have no
   // connection, the latter following nothing, so the phone holds no copy.
   static func sources(_ runtime: AppRuntime, telemetry: any Telemetry) -> RoadmapCover.Sources {
-    let engine = runtime.engine
+    let engine = runtime.roadmapEngine
     // The session the phone can send as now: the signed-in account's, none while it waits to be renewed.
     let credential = { () -> SessionToken? in
       guard !engine.status.authPaused, let account = try? runtime.account() else { return nil }
-      return runtime.tokens.token(for: account)
+      return runtime.roadmapEngine.tokens.token(for: account)
     }
     #if DEBUG && targetEnvironment(simulator)
     if let board = runtime.settings.board, ["roadmap-cover", "roadmap-nested"].contains(where: { board.hasPrefix($0) }) {
@@ -299,13 +299,13 @@ enum RoadmapFixture {
                                   directory: directory, service: UUID().uuidString, syncTransport: server, wall: clock)
       // The other phone goes once the board is planted; roadmap-two-phones keeps it until it has written.
       let retire = {
-        try? remote.tokens.delete(for: identity.account)
+        try? remote.roadmapEngine.tokens.delete(for: identity.account)
         try? FileManager.default.removeItem(at: directory)
       }
       // The other phone of roadmap-coach-proposal-changed writes once the launched phone holds the proposal.
       let writesLater = ["roadmap-two-phones", "roadmap-coach-proposal-changed"].contains(board)
       defer { if !writesLater { retire() } }
-      _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+      _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
       // The board's clock stands still, so the other phone makes each sending a second after the one before, and the
       // server receives it so: Done, newest first, and the account's roadmaps, most recent first, have an order.
       var sendings: Int64 = 0
@@ -313,9 +313,9 @@ enum RoadmapFixture {
         server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
-        try remote.engine.leave()
-        for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-          await remote.engine.flushOnLeave()
+        remote.replicas.leave()
+        for _ in 0..<40 where try remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+          await remote.replicas.flushOnLeave()
         }
       }
       var planted: CreateRoadmap.Result?
@@ -410,17 +410,17 @@ enum RoadmapFixture {
               return NSLog("Roadmap fixture: Rig the boat was not deleted.")
             }
             // The held delete let go into the queue, as leaving the app lets it go.
-            try? runtime.engine.leave()
-            runtime.engine.foreground()
+            try? runtime.roadmapEngine.leave()
+            runtime.roadmapEngine.foreground()
             return
           }
           defer { retire() }
           guard case .committed? = try? remote.roadmapRunner.runAct(ChangeStep(tree: sail.tree, step: rig, changes: .init(description: "Rig it on the trailer first."))) else {
             return NSLog("Roadmap fixture: the other phone's change to Rig the boat was not written.")
           }
-          try? remote.engine.leave()
-          for _ in 0..<40 where (try? remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } })) == true {
-            await remote.engine.flushOnLeave()
+          remote.replicas.leave()
+          for _ in 0..<40 where (try? remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } })) == true {
+            await remote.replicas.flushOnLeave()
           }
         }
       }
@@ -428,9 +428,9 @@ enum RoadmapFixture {
         Task { @MainActor in
           let step = await openedStep(in: model)
           if case .committed? = try? remote.roadmapRunner.runAct(AddSubtask(tree: tree, step: ID(RecordID(step)), item: Subtask.Changes(label: "Ask about the tide table"))) {
-            try? remote.engine.leave()
-            for _ in 0..<40 where (try? remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } })) == true {
-              await remote.engine.flushOnLeave()
+            remote.replicas.leave()
+            for _ in 0..<40 where (try? remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } })) == true {
+              await remote.replicas.flushOnLeave()
             }
           } else {
             NSLog("Roadmap fixture: the other phone's subtask was not written.")
@@ -464,7 +464,7 @@ enum RoadmapFixture {
         let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
                                     directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                     service: UUID().uuidString, syncTransport: server, wall: clock)
-        _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+        _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
         return remote
       }
       var sendings: Int64 = 0
@@ -472,9 +472,9 @@ enum RoadmapFixture {
         server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
-        try remote.engine.leave()
-        for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-          await remote.engine.flushOnLeave()
+        remote.replicas.leave()
+        for _ in 0..<40 where try remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+          await remote.replicas.flushOnLeave()
         }
       }
       let owner = try await phone("roadmap-owner@example.com")
@@ -520,7 +520,7 @@ enum RoadmapFixture {
         let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
                                     directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                     service: UUID().uuidString, syncTransport: server, wall: clock)
-        _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+        _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
         return remote
       }
       var sendings: Int64 = 0
@@ -528,9 +528,9 @@ enum RoadmapFixture {
         server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
-        try remote.engine.leave()
-        for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-          await remote.engine.flushOnLeave()
+        remote.replicas.leave()
+        for _ in 0..<40 where try remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+          await remote.replicas.flushOnLeave()
         }
       }
       let owner = try await phone("roadmap-owner@example.com")
@@ -632,20 +632,20 @@ enum RoadmapFixture {
                                   directory: directory, service: UUID().uuidString, syncTransport: server, wall: clock)
       // The other phone goes once the board is played out.
       let retire = {
-        try? remote.tokens.delete(for: identity.account)
+        try? remote.roadmapEngine.tokens.delete(for: identity.account)
         try? FileManager.default.removeItem(at: directory)
       }
       var playing = false
       defer { if !playing { retire() } }
-      _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+      _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
       var sendings: Int64 = 0
       let sent = { () async throws -> Void in
         server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
-        try remote.engine.leave()
-        for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-          await remote.engine.flushOnLeave()
+        remote.replicas.leave()
+        for _ in 0..<40 where try remote.roadmapEngine.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+          await remote.replicas.flushOnLeave()
         }
       }
       let other = remote.roadmapRunner
@@ -827,8 +827,8 @@ enum RoadmapFixture {
       guard let owner else { throw .failed }
       do {
         let held = { (roadmap: ID<RoadmapEntry>) throws -> RoadmapTree in
-          let records = try owner.engine.read(roadmap.tree) { scope in try RoadmapModel.treeTypes.flatMap { try scope.records($0, in: .drawn) } }
-          let overlay = try owner.engine.read(roadmap.overlay) { try $0.records(StepMark.type, in: .drawn) }
+          let records = try owner.roadmapEngine.read(roadmap.tree) { scope in try RoadmapModel.treeTypes.flatMap { try scope.records($0, in: .drawn) } }
+          let overlay = try owner.roadmapEngine.read(roadmap.overlay) { try $0.records(StepMark.type, in: .drawn) }
           return try RoadmapTree(id: roadmap, listed: nil, tree: records, overlay: overlay)
         }
         let shared = try held(ID(RecordID(tree)))
@@ -846,7 +846,7 @@ enum RoadmapFixture {
       if ProcessInfo.processInfo.arguments.contains("-fork-held") { try? await Task.sleep(for: .seconds(3_600)) }
       guard let owner, let reader, let sent else { throw .signedOut }
       do {
-        let source = try owner.engine.read(ID<RoadmapEntry>(RecordID(tree)).tree) { scope in
+        let source = try owner.roadmapEngine.read(ID<RoadmapEntry>(RecordID(tree)).tree) { scope in
           try RoadmapTree(id: ID(RecordID(tree)), listed: nil, tree: RoadmapModel.treeTypes.flatMap { try scope.records($0, in: .drawn) }, overlay: nil)
         }
         let steps = ImportedSteps(
@@ -883,8 +883,8 @@ enum RoadmapFixture {
     while true {
       if let undo = room.band?.undo {
         if undo.held {
-          try? runtime.engine.leave()
-          runtime.engine.foreground()
+          try? runtime.roadmapEngine.leave()
+          runtime.roadmapEngine.foreground()
         }
         try? runtime.roadmapRunner.release(undo.gesture)
       }

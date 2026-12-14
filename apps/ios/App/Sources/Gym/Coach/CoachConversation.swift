@@ -50,7 +50,7 @@ import SyncSchema
   var stopping: Bool { asking && coach?.stopping == true }
   var reconnecting: Bool { asking && coach?.reconnecting == true }
   var textLimit: Int { CoachRules.maxQuestionBytes }
-  var offline: Bool { CoachFixture.offline || gym.runtime?.engine.status.online == false }
+  var offline: Bool { CoachFixture.offline || gym.runtime?.gymEngine.status.online == false }
 
   // The conversation's messages in the order they were said, as the engine draws them.
   var messages: [CoachMessage] {
@@ -99,7 +99,7 @@ import SyncSchema
 
   // The views the room reads: this conversation's messages, and every thread and message for History.
   func observe() {
-    guard let engine = gym.runtime?.engine else { return }
+    guard let engine = gym.runtime?.gymEngine else { return }
     do {
       messagesView = try thread.map { try engine.records(Gym.scope, Gym.Types.message, where: "threadId", is: $0.record, .drawn) }
       threadsView = try engine.records(Gym.scope, Gym.Types.thread, .drawn)

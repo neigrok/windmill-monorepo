@@ -22,8 +22,8 @@ package enum PullerStep: Sendable, Hashable {
   // Look again now: the replica changed while the request was being built or answered, or an answer handled as a 401
   // answered a token the account has replaced since.
   case again
-  // Nothing to pull (nothing wanted, no replica that pulls, offline) and no fallback pull ahead, or the caller was
-  // cancelled before its turn: wait for a trigger.
+  // Nothing to pull (nothing wanted, no replica that pulls, offline, the store held for its composition: §2.4 Product
+  // rails) and no fallback pull ahead, or the caller was cancelled before its turn: wait for a trigger.
   case idle
   // Nothing to pull now, in the foreground: wait for a trigger, or `ms` until the fallback pull.
   case fallback(ms: Int64)
@@ -246,7 +246,7 @@ package actor Puller {
     defer { turns.pass() }
     guard frames.isEmpty else { return apply(frames.removeFirst()) }
     let pulled = await round()
-    guard pulled == .idle, core.isForeground else { return pulled }
+    guard pulled == .idle, core.isForeground, !core.holdsRequests else { return pulled }
     let mono = now()
     if let repull = core.doubts.withLock(\.nextDue), repull < fallbackDue ?? .max { return .repull(ms: max(0, repull - mono)) }
     guard let fallbackDue else { return .idle }
@@ -311,6 +311,7 @@ package actor Puller {
       backoff.reset()
     }
     guard !core.upgradeRequired else { return .stopped }
+    guard !core.holdsRequests else { return .idle }
     if core.isForeground, let fallbackDue, mono >= fallbackDue {
       self.fallbackDue = nil
       wants.all()

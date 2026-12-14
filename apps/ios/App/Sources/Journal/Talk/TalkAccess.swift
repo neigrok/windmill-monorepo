@@ -130,7 +130,7 @@ nonisolated final class TalkTelemetry: EventTelemetry, AiDiagnostics {
     // Nil while no account is signed in, or while the phone cannot read which one is, a failure its storage reports.
     @MainActor init?(_ runtime: AppRuntime) {
       guard let account = try? runtime.account() else { return nil }
-      self.init(account: account, paused: runtime.engine.status.authPaused)
+      self.init(account: account, paused: runtime.journalEngine.status.authPaused)
     }
 
     var description: String { "TalkAccess.Session(paused:\(paused))" }
@@ -456,9 +456,9 @@ extension TalkAccess {
                    clock: any AiClock = AiSystemClock()) throws -> TalkAccess {
     let talk = TalkTelemetry(telemetry)
     let transport = try transport ?? AiURLSessionTransport(origin: runtime.settings.baseURL ?? URL(string: "https://windmill.works")!, allowLoopbackHTTP: true)
-    let engine = runtime.engine
+    let engine = runtime.journalEngine
     let client = ServiceAiClient(transport: transport, clock: clock, diagnostics: talk,
-                                 credentials: { seat in AiCredentials(session: runtime.tokens.token(for: seat.key)?.value) },
+                                 credentials: { seat in AiCredentials(session: runtime.journalEngine.tokens.token(for: seat.key)?.value) },
                                  connection: { engine.status.online })
     return TalkAccess(session: { Session(runtime) }, pulled: { engine.pulledSinceStart(Journal.scope) },
                       subscription: SubscriptionREST(runtime: runtime, telemetry: talk), client: client, microphone: microphone,

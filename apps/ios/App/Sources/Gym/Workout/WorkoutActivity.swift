@@ -243,7 +243,7 @@ extension WorkoutState {
     guard let gym else { return }
     let workout = gym.workout
     if gym.openSession != nil { workout.reconcile() }
-    let currentOwner = (try? gym.runtime?.engine.activeReplica()).map { $0 + ":" + (gym.account ?? (gym.isAnonymous ? "anon" : "unresolved")) }
+    let currentOwner = (try? gym.runtime?.gymEngine.activeReplica()).map { $0 + ":" + (gym.account ?? (gym.isAnonymous ? "anon" : "unresolved")) }
     if ownerKnown && owner != currentOwner { await end(); requestedSession = nil }
     owner = currentOwner; ownerKnown = true
     if !gym.readFailed { publish(session: gym.openSession, offer: gym.openSession == nil || gym.workoutHidden ? nil : workout.activityOffer()) }
@@ -427,7 +427,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
       if !logged { OnboardingLaunch.current.doorOpened(); app.openActivityWorkout() }
       await gym.existingWorkoutActivity?.reconcile()
       guard logged else { return .opened }
-      app.runtime?.engine.foreground(); Task { await app.start() }
+      app.runtime?.gymEngine.foreground(); Task { await app.start() }
       return .loggedSet(offer, movement: gym.catalogue.find(ID(RecordID(offer.movementID)))?.name)
     } catch {
       telemetry?.failure("gym_activity_update", kind: "unexpected")

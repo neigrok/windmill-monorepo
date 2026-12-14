@@ -9,8 +9,8 @@ extension GymRESTClient {
       guard let runtime, try runtime.account() == expectedAccount else { throw CancellationError() }
     }
     guard !blocked, let runtime, let baseURL = runtime.settings.baseURL,
-          let owner = try runtime.account(), !runtime.engine.status.authPaused,
-          let token = runtime.tokens.token(for: owner) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
+          let owner = try runtime.account(), !runtime.gymEngine.status.authPaused,
+          let token = runtime.gymEngine.tokens.token(for: owner) else { throw AppFailure(message: String(localized: "Sign in to use this part of Gym.")) }
     guard (path == "/v1/oauth/grants" || path == "/v1/mcp-keys"), !path.contains(".."),
           let url = URL(string: path, relativeTo: baseURL)?.absoluteURL,
           url.host == baseURL.host, url.scheme == baseURL.scheme, url.port == baseURL.port else {
@@ -29,7 +29,7 @@ extension GymRESTClient {
       let (data, response) = try await withTaskCancellationHandler { try await task.value } onCancel: { task.cancel() }
       try Task.checkCancellation()
       guard generation == requestGeneration, !blocked, try runtime.account() == owner,
-            runtime.tokens.token(for: owner) == token else { throw CancellationError() }
+            runtime.gymEngine.tokens.token(for: owner) == token else { throw CancellationError() }
       guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
       guard (200..<300).contains(http.statusCode) else {
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]

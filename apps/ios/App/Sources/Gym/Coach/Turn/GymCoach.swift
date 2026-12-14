@@ -549,12 +549,12 @@ extension GymCoach {
     let origin = runtime.settings.baseURL ?? URL(string: "https://windmill.works")!
     let network = { try AiURLSessionTransport(origin: origin, allowLoopbackHTTP: ["127.0.0.1", "localhost"].contains(origin.host ?? "")) }
     let transport = WatchedAiTransport(try given ?? played ?? network()) { owner?.reconnecting = $0 && owner?.stopping != true }
-    let engine = runtime.engine
+    let engine = runtime.gymEngine
     // Signed in, the session asks the pass, with the installation beside it where this phone can read one; a session gone
     // is a seat changing. Signed out, the installation alone, which the played service never needs minted.
     let credentials: @MainActor @Sendable (Agent.Seat) throws -> AiCredentials = { seat in
       guard seat.kind == .bound else { return AiCredentials(installation: try runtime.installation.credentials.read()) }
-      guard let session = runtime.tokens.token(for: seat.key)?.value else { throw HostFailure.staleSeat }
+      guard let session = runtime.gymEngine.tokens.token(for: seat.key)?.value else { throw HostFailure.staleSeat }
       return AiCredentials(session: session, installation: try? runtime.installation.credentials.read())
     }
     let mints = played == nil

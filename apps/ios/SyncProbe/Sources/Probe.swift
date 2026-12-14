@@ -35,7 +35,7 @@ final class Probe {
       config: EngineConfig(appVersion: "probe", surface: .ios), store: store, transport: transport, tokens: tokens,
       forkGuard: storage.forkGuard, clock: EngineClock(wall: clock, sleeper: ContinuousClock()), random: SystemRandom(),
       connectivity: transport.connectivity)
-    lifecycle = AppLifecycle(engine: engine, signals: .application, time: RecordedBackgroundTime(ApplicationBackgroundTime(), log: log))
+    lifecycle = AppLifecycle(replicas: SyncReplicas(engine), signals: .application, time: RecordedBackgroundTime(ApplicationBackgroundTime(), log: log))
     events = EventRecorder(engine.events())
     try reauthenticate()
   }

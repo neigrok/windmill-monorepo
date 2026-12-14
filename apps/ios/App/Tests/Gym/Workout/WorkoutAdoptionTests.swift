@@ -184,7 +184,7 @@ struct FinishAheadOfSets: Action {
     let now = try remote.runner.moment().now.ms
     let onTheLog = finished("account-finished", exercise: ID("bench-press"), from: now - 40_000, to: now - 37_000, sets: [1_000])
     #expect(try remote.runner.run(onTheLog.importAction).receipt != nil)
-    await remote.runtime?.engine.start()
+    await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, onTheLog.session.id)
 
     let recorder = TelemetryRecorder()
@@ -200,7 +200,7 @@ struct FinishAheadOfSets: Action {
     try await local.signIn(server.identity(email: identity.email))
     #expect(local.pendingAdoptions.map(\.product) == ["gym"])
     await local.adopt(.add, asked: local.pendingAdoptions)
-    await local.runtime?.engine.start()
+    await local.runtime?.gymEngine.start()
     for _ in 0..<200 where local.gym.recoveryNotices.isEmpty { try await Task.sleep(for: .milliseconds(50)); local.refresh() }
 
     let review = try #require(local.gym.workoutsToReview.first)
@@ -224,7 +224,7 @@ struct FinishAheadOfSets: Action {
     #expect(local.gym.sets.filter { $0.sessionId == crossing }.map { ($0.id, $0.completedAt, $0.note) }.elementsEqual(
       [(sets[0].id, Instant(ms: now - 29_000), "Private set 0"), (sets[1].id, Instant(ms: now - 28_000), "Private set 1")], by: ==))
     #expect(local.gym.sessions.contains { $0.id == onTheLog.session.id } && local.gym.notices.isEmpty)
-    #expect(try local.runtime!.store.read { try $0.device().activeReplica.notices.allSatisfy(\.isDismissed) })
+    #expect(try local.runtime!.gymEngine.store.read { try $0.device().activeReplica.notices.allSatisfy(\.isDismissed) })
     #expect(recovered(recorder) == [
       ["action": "inspect", "reason": "session-overlap", "state": "opened"],
       ["action": "fix", "reason": "session-overlap", "state": "opened"],
@@ -237,18 +237,18 @@ struct FinishAheadOfSets: Action {
     let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-notices@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
-    await runtime.engine.start()
+    await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.log?.firstPullComplete == true })
     let now = try gym.runner.moment().now.ms
     var routine = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Private routine", entries: [RoutineEntry(exerciseId: ID("bench-press"))]))
     server.state.withLock { $0.server.refuse(code: .invalid) }
     guard case .saved = gym.save(&routine) else { Issue.record("the routine is saved on the phone"); return }
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     let copy = finished("refused-on-the-phone", exercise: ID("bench-press"), from: now - 90_000, to: now - 80_000, sets: [1_000])
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [copy]))?.receipt != nil)
     server.state.withLock { $0.server.refuse(code: Gym.Codes.unknownExercise) }
     #expect(gym.keepAdoptedWorkout(copy.session.id))
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
     let room = try #require(gym.recoveryNotices.first), owned = try #require(gym.recoveryNotices.last)
     #expect(room.subject == routine.current.id.ref && owned.subject == copy.session.id.ref)
@@ -260,7 +260,7 @@ struct FinishAheadOfSets: Action {
     #expect(gym.retryWorkout(copy.session.id))
     #expect(gym.recoveryNotices.map(\.notice.isDismissed) == [false, true] && gym.notices.map(\.id) == [room.id])
     #expect(waiting().isEmpty && gym.adoptionWorkouts == [copy])
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.adoptionWorkouts.isEmpty })
     #expect(gym.notices.map(\.id) == [room.id] && gym.recoveryNotices.map(\.notice.isDismissed) == [false, true])
     #expect(GymTransient(gym: gym).shown == .notice(room.id, "Gym could not accept this change. Try again."))
@@ -273,7 +273,7 @@ struct FinishAheadOfSets: Action {
       if fault.point.withLock({ $0 == point }) { throw AppFailure(message: "private recovery failure detail") }
     }, telemetry: recorder)
     try await model.signIn(server.identity(email: "recovery-failure@example.com"))
-    await model.runtime?.engine.start()
+    await model.runtime?.gymEngine.start()
     let gym = model.gym
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.log?.firstPullComplete == true })
     let now = try gym.runner.moment().now.ms
@@ -302,7 +302,7 @@ struct FinishAheadOfSets: Action {
     let identity = server.identity(email: "activity-conflict-adoption@example.com")
     try await remote.signIn(identity)
     let accountWorkout = try #require(remote.gym.startWorkout(following: ID("bench-press")))
-    await remote.runtime?.engine.start()
+    await remote.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(remote, accountWorkout)
 
     let connectivity = SwitchedConnectivity()
@@ -324,7 +324,7 @@ struct FinishAheadOfSets: Action {
     }.count } == 1)
     #expect(local.gym.workout.activityOffer() == nil && !local.gym.workout.logActivityOffer(openOffer))
     await local.adopt(.add, asked: local.pendingAdoptions)
-    await local.runtime?.engine.start()
+    await local.runtime?.gymEngine.start()
     try await AppModelTests().workoutSettled(local, finished)
     #expect(await WorkoutStateTests.until {
       local.refresh()
@@ -343,14 +343,14 @@ struct FinishAheadOfSets: Action {
     #expect(local.gym.workout.activityOffer() == nil)
     #expect(Set(local.gym.sets.filter { $0.sessionId == finished }.map { $0.id.description }) == [finishedOffer.setID])
     connectivity.set(online: false)
-    for _ in 0..<100 where local.runtime!.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(!local.runtime!.engine.status.online)
+    for _ in 0..<100 where local.runtime!.gymEngine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(!local.runtime!.gymEngine.status.online)
     local.gym.keepAdoptedWorkout(open)
     local.gym.keepAdoptedWorkout(open)
     #expect(try local.runner.read(Gym.scope) { try $0.commands().filter { $0.command.name == Gym.Commands.importSession && $0.command.args["id"] == open.json }.count } == 1)
     #expect(!local.gym.workout.logActivityOffer(openOffer) && local.gym.openSession?.id == accountWorkout)
     connectivity.set(online: true)
-    local.runtime!.engine.foreground()
+    local.runtime!.gymEngine.foreground()
     try await AppModelTests().workoutSettled(local, open)
     #expect(await WorkoutStateTests.until { local.refresh(); return local.gym.adoptionWorkouts.isEmpty })
     #expect(local.gym.adoptionWorkouts.isEmpty && local.gym.openSession?.id == accountWorkout)
@@ -474,20 +474,20 @@ struct FinishAheadOfSets: Action {
     let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
     try await model.signIn(server.identity(email: "recovery-owns@example.com"))
     let runtime = try #require(model.runtime), gym = model.gym
-    await runtime.engine.start()
+    await runtime.gymEngine.start()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.log?.firstPullComplete == true })
     let now = try gym.runner.moment().now.ms
     let id = ID<Session>("owned-session"), bench = ID<Exercise>("bench-press")
     #expect(gym.run(StartSession(id: id, startedAt: Instant(ms: now - 60_000)))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     let stranded = TrainingSet(id: ID("owned-stranded"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 50_000))
     server.state.withLock { $0.server.refuse(code: Gym.Codes.sessionFinished) }
     #expect(gym.run(AppendSet(stranded))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     let landed = TrainingSet(id: ID("owned-landed"), sessionId: id, exerciseId: bench, weightKg: 60, reps: 5, completedAt: Instant(ms: now - 40_000))
     #expect(gym.run(AppendSet(landed))?.receipt != nil)
     #expect(gym.run(FinishSession(id: id, finishedAt: Instant(ms: now - 30_000)))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     #expect(gym.run(SaveSignedOutWorkouts(workouts: [SignedOutWorkout(session: Session(id: id, startedAt: Instant(ms: now - 60_000)), sets: [stranded, landed])]))?.receipt != nil)
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 1 && gym.sets.contains { $0.id == landed.id } })
     #expect(gym.workoutsToReview.map { "\($0.id) \($0.reason.rawValue) \($0.strandedSets.map(\.id.description))" } == ["owned-session session-finished [\"owned-stranded\"]"] && gym.notices.isEmpty)
@@ -495,7 +495,7 @@ struct FinishAheadOfSets: Action {
     var edited = current; edited.weightKg = 70
     server.state.withLock { $0.server.refuse(code: .invalid) }
     #expect(gym.run(CorrectSet(edited, original: current))?.receipt != nil)
-    await runtime.engine.flushOnLeave()
+    await runtime.gymEngine.flushOnLeave()
     #expect(await WorkoutStateTests.until { model.refresh(); return gym.recoveryNotices.count == 2 })
     #expect(gym.notices.map(\.subject) == [landed.id.ref] && gym.error == "Gym could not accept this change. Try again.")
     #expect(gym.workoutsToReview.map(\.reason) == [.strandedSets])
@@ -504,7 +504,7 @@ struct FinishAheadOfSets: Action {
 
   // The saved workouts are parsed and reconciled once per engine change, not on every refresh.
   @Test func savedWorkoutsAreReadOncePerChange() async throws {
-    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault), engine = runtime.engine
+    let fault = WorkoutFaultTransport(), runtime = try WorkoutStateTests.faultRuntime(fault), engine = runtime.gymEngine
     let identity = fault.model.identity(email: "recovery-read-once@example.com")
     #expect(try await engine.signIn(account: identity.account, token: identity.token).isComplete)
     let gym = GymModel(runner: runtime.runner, runtime: runtime)

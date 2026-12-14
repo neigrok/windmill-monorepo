@@ -36,7 +36,7 @@ enum ShellFixture {
     if board == "update-required" { try? await model.signIn(server.identity(email: "update@example.com")) }
     model.openJournal(); model.journal.type("A page on this phone."); model.journal.done()
     server.state.withLock { $0.upgradeRequired = true }
-    if board == "update-required" { await runtime.engine.start() } else { model.keep() }
+    if board == "update-required" { await runtime.replicas.start() } else { model.keep() }
     return true
     #else
     return false

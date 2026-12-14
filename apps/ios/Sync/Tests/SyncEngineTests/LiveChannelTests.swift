@@ -526,7 +526,7 @@ struct LiveChannelTests {
     await rig.engine.settle()
     #expect(!rig.engine.status.upgradeRequired)
     rig.transport.willAnswerHello(426, Rig.failure("upgrade-required"))
-    _ = await rig.engine.hello(token: SessionToken("token-1"))
+    _ = try await rig.engine.hello(token: SessionToken("token-1"))
     #expect(await rig.engine.live.step() == .stopped)
     #expect(await rig.engine.live.step() == .stopped)
     #expect(rig.transport.calls.count == 2)

@@ -133,8 +133,8 @@ extension Contract {
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://" + host]), store: store, engine: engine,
-                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, tokens: tokens, revocations: InMemoryTokenStore())
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://" + host]), engine: engine,
+                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
     if signedIn {
       let identity = server.identity(email: "subscription-reader@example.com")
       _ = try await engine.signIn(account: identity.account, token: identity.token)
@@ -168,7 +168,7 @@ extension Contract {
     #expect(requests.map { $0.url?.absoluteString } == ["https://\(rig.host)/v1/subscription"])
     let request = try #require(requests.first)
     let account = try #require(try rig.runtime.account())
-    let token = try #require(rig.runtime.tokens.token(for: account))
+    let token = try #require(rig.runtime.replicas.primary.tokens.token(for: account))
     let bearer = request.value(forHTTPHeaderField: "Authorization") == "Bearer \(token.value)"
     #expect(bearer)
     #expect(request.httpMethod == "GET" && request.httpBody == nil)
@@ -231,7 +231,7 @@ extension Contract {
   @Test func withNoConnectionNoRequestIsMadeAndTheMetricSaysOffline() async throws {
     let rig = try await rig(.http(200, try Contract.subscription("active")))
     rig.network.set(online: false)
-    for _ in 0..<200 where rig.runtime.engine.status.online { try await Task.sleep(for: .milliseconds(5)) }
+    for _ in 0..<200 where rig.runtime.replicas.primary.status.online { try await Task.sleep(for: .milliseconds(5)) }
     #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .offline)
     #expect(PlayedSubscriptionRoute.requests(on: rig.host).isEmpty)
     #expect(rig.telemetry.all == [.event("api_request_failed", ["method": "GET", "route": "/v1/subscription", "operation": "subscription_read",
@@ -256,11 +256,11 @@ extension Contract {
     let rig = try await rig(.http(200, try Contract.subscription("active")), signedIn: false)
     #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .signedOut)
     let identity = rig.server.identity(email: "subscription-reader@example.com")
-    _ = try await rig.runtime.engine.signIn(account: identity.account, token: identity.token)
+    _ = try await rig.runtime.replicas.signIn(account: identity.account, token: identity.token)
     try rig.server.revoke(identity.token)
-    await rig.runtime.engine.start()
-    for _ in 0..<200 where !rig.runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
-    #expect(rig.runtime.engine.status.authPaused)
+    await rig.runtime.replicas.start()
+    for _ in 0..<200 where !rig.runtime.replicas.primary.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
+    #expect(rig.runtime.replicas.primary.status.authPaused)
     #expect(await failure { try await rig.reader.read() } as? SubscriptionFailure == .signedOut)
     #expect(PlayedSubscriptionRoute.requests(on: rig.host).isEmpty)
     #expect(rig.telemetry.all.isEmpty)
@@ -274,16 +274,16 @@ extension Contract {
     let account = try #require(try rig.runtime.account())
     switch change {
     case "account":
-      let signOut = try await rig.runtime.engine.signOut()
+      let signOut = try await rig.runtime.replicas.signOut()
       _ = try await signOut.finish(.keep)
       let identity = rig.server.identity(email: "other-subscription-reader@example.com")
-      _ = try await rig.runtime.engine.signIn(account: identity.account, token: identity.token)
-    case "token": try rig.runtime.tokens.save(SessionToken("replacement-token"), for: account)
+      _ = try await rig.runtime.replicas.signIn(account: identity.account, token: identity.token)
+    case "token": try rig.runtime.replicas.primary.tokens.save(SessionToken("replacement-token"), for: account)
     default:
-      try rig.server.revoke(try #require(rig.runtime.tokens.token(for: account)))
-      await rig.runtime.engine.start()
-      for _ in 0..<200 where !rig.runtime.engine.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
-      #expect(rig.runtime.engine.status.authPaused)
+      try rig.server.revoke(try #require(rig.runtime.replicas.primary.tokens.token(for: account)))
+      await rig.runtime.replicas.start()
+      for _ in 0..<200 where !rig.runtime.replicas.primary.status.authPaused { try await Task.sleep(for: .milliseconds(5)) }
+      #expect(rig.runtime.replicas.primary.status.authPaused)
     }
     held.answer(200, try Contract.subscription("active"))
     #expect(await failure { try await read.value } as? SubscriptionFailure == .stale)

@@ -54,7 +54,7 @@ enum BoardFixture {
       try? await model.signIn(identity)
       model.journal.type("An earlier page in Sam's account."); model.journal.save(); model.journal.done()
       if AdoptionFixture.workouts > 0 { AdoptionFixture.accountTraining(model) }
-      await runtime.engine.start(); try? await AppScenario.backedUp(model)
+      await runtime.replicas.start(); try? await AppScenario.backedUp(model)
       if let index = ProcessInfo.processInfo.arguments.firstIndex(of: "-delete-fixture"), index + 1 < ProcessInfo.processInfo.arguments.count {
         let mode = ProcessInfo.processInfo.arguments[index + 1]
         server.state.withLock { state in
@@ -84,7 +84,7 @@ enum BoardFixture {
     }
     if board.hasPrefix("05") { return }
     if board.hasPrefix("journal-empty-later") || board.hasPrefix("journal-history") {
-      guard let engine = model.runtime?.engine else { return }
+      guard let engine = model.runtime?.replicas.primary else { return }
       let count = board.hasPrefix("journal-history") ? 12 : 1
       for offset in 1...count {
         // Each saved page is today to its fixture runner; the app's past-day guard stays intact.
@@ -160,7 +160,7 @@ enum AdoptionFixture {
       _ = try? model.runner.run(AppendSet(set))
       _ = try? model.runner.run(FinishSession(id: id, finishedAt: Instant(ms: start + 120_000)))
     }
-    guard let engine = model.runtime?.engine, pages > 1 else { return }
+    guard let engine = model.runtime?.replicas.primary, pages > 1 else { return }
     for offset in 1..<pages {
       let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: now)) - offset * 86_400)
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: zone, holdRemovals: false)
@@ -193,7 +193,7 @@ enum ReturningFixture {
     // Each page is today to the runner that saves it, so the journal's past-day guard stays intact.
     let pages: [(AppRuntime) throws -> Void] = (0..<142).map { offset in { remote in
       let zone = FixedZone(offsetSeconds: DeviceZone().offsetSeconds(at: Instant(ms: now)) - offset * 86_400)
-      let runner = ActionRunner(replica: remote.engine, registry: SyncSchema.registry, zone: zone, holdRemovals: false)
+      let runner = ActionRunner(replica: remote.gymEngine, registry: remote.gymEngine.registry, zone: zone, holdRemovals: false)
       let day = try runner.read(Journal.scope) { $0.moment.today }
       _ = try runner.run(SavePage(day: day, document: PageDocument(body: BoardFixture.shortProse), retiring: ["placeholder", "scales"]))
     } }
@@ -226,12 +226,12 @@ enum ReturningFixture {
     defer { try? FileManager.default.removeItem(at: directory) }
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
       directory: directory, service: UUID().uuidString, syncTransport: server)
-    defer { try? remote.tokens.delete(for: identity.account) }
-    _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+    defer { try? remote.replicas.primary.tokens.delete(for: identity.account) }
+    _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
     for write in writes { try write(remote) }
-    try remote.engine.leave()
-    for _ in 0..<40 where try remote.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
-      await remote.engine.flushOnLeave()
+    remote.replicas.leave()
+    for _ in 0..<40 where try remote.replicas.primary.store.read({ try $0.device().activeReplica.outbox.contains { $0.state != .acked } }) {
+      await remote.replicas.flushOnLeave()
     }
   }
 }
@@ -295,13 +295,13 @@ enum AppScenario {
       await model.verifyCode(); if model.sheet == .adoption { await model.adopt(.add, asked: model.pendingAdoptions) }
       try await backedUp(model); let expectedPage = model.journal.document.body; steps.append("email-sign-in-backed-up")
       let account = try runtime.account() ?? ""
-      let replica = try runtime.store.read { try $0.device().activeReplica.meta.replica }
+      let replica = try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica }
       if runtime.settings.codeFile != nil {
         try await checkpoint(report, pending: "revoke-session", values: ["account": account], steps: steps)
-      } else if let token = runtime.tokens.token(for: account) {
+      } else if let token = runtime.replicas.primary.tokens.token(for: account) {
         try await runtime.auth.logout(token: token)
       }
-      await runtime.engine.start()
+      await runtime.replicas.start()
       for _ in 0..<200 {
         if model.authPaused { break }
         try await Task.sleep(for: .milliseconds(100))
@@ -313,11 +313,11 @@ enum AppScenario {
       else { model.sheet = .code }
       model.code = try code()
       await model.verifyCode(); try await backedUp(model)
-      guard !model.authPaused, try runtime.store.read({ try $0.device().activeReplica.meta.replica }) == replica else {
+      guard !model.authPaused, try runtime.replicas.primary.store.read({ try $0.device().activeReplica.meta.replica }) == replica else {
         throw AppFailure(message: "reauthentication changed replica lineage")
       }
       steps.append("same-account-reauthenticated-backed-up")
-      let signingOutToken = runtime.tokens.token(for: account)?.value ?? ""
+      let signingOutToken = runtime.replicas.primary.tokens.token(for: account)?.value ?? ""
       await model.beginSignOut(); await model.finishSignOut(.keep)
       guard model.account == nil else { throw AppFailure(message: "sign-out failed") }; steps.append("sign-out-keep")
       model.email = "journal-e2e@example.com"
@@ -377,14 +377,14 @@ enum GymConflictFixture {
     let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server"]),
       directory: directory, service: UUID().uuidString, syncTransport: server)
     let identity = server.identity(email: email)
-    defer { try? remote.tokens.delete(for: identity.account) }
-    _ = try await remote.engine.signIn(account: identity.account, token: identity.token)
+    defer { try? remote.replicas.primary.tokens.delete(for: identity.account) }
+    _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
     guard try remote.runner.run(StartSession(id: workout, startedAt: startedAt)).refusal == nil,
           try remote.runner.run(AppendSet(TrainingSet(id: set, sessionId: workout, exerciseId: ID("barbell-row"),
             weightKg: 35, reps: 11, completedAt: completedAt))).refusal == nil else {
       throw AppFailure(message: "The account workout could not be prepared.")
     }
-    try remote.engine.leave(); await remote.engine.flushOnLeave()
+    remote.replicas.leave(); await remote.replicas.flushOnLeave()
     let confirmed = server.state.withLock { state in
       let rows = state.server.state.rows[ScopeKey(.product(account: identity.account, name: "gym"))] ?? [:]
       return !state.persistenceFailed && rows[RecordKey(Session.type, workout.record)]?.lattice.fields["startedAt"]?.value == .of(startedAt)
