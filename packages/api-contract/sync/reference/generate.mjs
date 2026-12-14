@@ -11,6 +11,8 @@ import * as admitVectors from './vectors/admit.js';
 import * as actVectors from './vectors/acts.js';
 import * as commitVectors from './vectors/commit.js';
 import * as conformVectors from './vectors/conform.js';
+import * as bodiesVectors from './vectors/bodies.js';
+import * as versionsVectors from './vectors/versions.js';
 import * as credentialsVectors from './vectors/credentials.js';
 import * as digestVectors from './vectors/digest.js';
 import * as deriveVectors from './vectors/derive.js';
@@ -44,7 +46,7 @@ import * as writeVectors from './vectors/write.js';
 
 const BUILDERS = [
   scopedPredictionVectors,
-  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, conformVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
+  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, bodiesVectors, versionsVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, conformVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
 ];
 
 // Each corpus: its directory, and the builders of its files, each naming them relative to that directory.

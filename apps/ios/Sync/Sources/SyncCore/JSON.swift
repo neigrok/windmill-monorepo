@@ -8,7 +8,10 @@ public enum JSON: Sendable, CustomStringConvertible {
   case array([JSON])
   case object(Object)
 
+  // The most arrays and objects a value a device reads may nest.
   public static let maxDepth = 128
+  // The most arrays and objects a request body, or a cursor's JSON, may nest.
+  public static let bodyMaxDepth = 1000
   // §9.1: the widest integer on the wire, 2^53 − 1.
   public static let maxSafeInteger: Int64 = 9_007_199_254_740_991
 }
@@ -214,23 +217,41 @@ extension JSON {
 // MARK: - Parsing (RFC 8259, strict)
 
 extension JSON {
+  // A value a device reads, nested at most `maxDepth` deep.
   public init(parsing text: String) throws(JSONError) {
     try self.init(parsing: Array(text.utf8))
   }
 
   public init(parsing bytes: [UInt8]) throws(JSONError) {
-    var parser = JSONParser(bytes: bytes)
+    var parser = JSONParser(bytes: bytes, maxDepth: JSON.maxDepth)
+    self = try parser.document()
+  }
+
+  // A request body as the server reads it, or a cursor's JSON, nested at most `bodyMaxDepth` deep.
+  public init(parsingBody bytes: [UInt8]) throws(JSONError) {
+    var parser = JSONParser(bytes: bytes, maxDepth: JSON.bodyMaxDepth)
     self = try parser.document()
   }
 }
 
+// Reads one value left to right. The arrays and objects still open sit on a stack of its own, not the call stack, so a
+// value nested `maxDepth` deep reads on any thread.
 struct JSONParser {
-  let bytes: [UInt8]
-  var index = 0
-  var depth = 0
+  // An array or object being read: an array's items so far, or an object's pairs and the key its next value goes under.
+  struct Container {
+    let isObject: Bool
+    var items: [JSON] = []
+    var pairs: [(String, JSON)] = []
+    var key = ""
+  }
 
-  init(bytes: [UInt8]) {
+  let bytes: [UInt8]
+  let maxDepth: Int
+  var index = 0
+
+  init(bytes: [UInt8], maxDepth: Int) {
     self.bytes = bytes
+    self.maxDepth = maxDepth
   }
 
   mutating func document() throws(JSONError) -> JSON {
@@ -240,66 +261,69 @@ struct JSONParser {
     return value
   }
 
+  // Each turn reads one value's start: a scalar, an empty array or object, or one that opens. A value read completes the
+  // containers it ends, innermost first, until one goes on past a comma or none is open.
   mutating func value() throws(JSONError) -> JSON {
-    skipWhitespace()
-    guard let byte = peek() else { throw .syntax("a value is missing", offset: index) }
-    switch byte {
-    case UInt8(ascii: "{"): return try object()
-    case UInt8(ascii: "["): return try array()
-    case UInt8(ascii: "\""): return .string(try string())
-    case UInt8(ascii: "t"): try literal("true"); return .bool(true)
-    case UInt8(ascii: "f"): try literal("false"); return .bool(false)
-    case UInt8(ascii: "n"): try literal("null"); return .null
-    case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): return .number(try number())
-    default: throw .syntax("unexpected byte \(byte)", offset: index)
+    var open: [Container] = []
+    reading: while true {
+      skipWhitespace()
+      guard let byte = peek() else { throw .syntax("a value is missing", offset: index) }
+      var value: JSON
+      switch byte {
+      case UInt8(ascii: "["), UInt8(ascii: "{"):
+        guard open.count < maxDepth else { throw .tooDeep(limit: maxDepth, offset: index) }
+        index += 1
+        skipWhitespace()
+        let isObject = byte == UInt8(ascii: "{")
+        if peek() != UInt8(ascii: isObject ? "}" : "]") {
+          var container = Container(isObject: isObject)
+          if isObject { container.key = try key() }
+          open.append(container)
+          continue reading
+        }
+        index += 1
+        value = isObject ? .object(JSON.Object()) : .array([])
+      case UInt8(ascii: "\""): value = .string(try string())
+      case UInt8(ascii: "t"): try literal("true"); value = .bool(true)
+      case UInt8(ascii: "f"): try literal("false"); value = .bool(false)
+      case UInt8(ascii: "n"): try literal("null"); value = .null
+      case UInt8(ascii: "-"), UInt8(ascii: "0")...UInt8(ascii: "9"): value = .number(try number())
+      default: throw .syntax("unexpected byte \(byte)", offset: index)
+      }
+
+      while let innermost = open.indices.last {
+        if open[innermost].isObject {
+          open[innermost].pairs.append((open[innermost].key, value))
+        } else {
+          open[innermost].items.append(value)
+        }
+        skipWhitespace()
+        if peek() == UInt8(ascii: ",") {
+          index += 1
+          if open[innermost].isObject { open[innermost].key = try key() }
+          continue reading
+        }
+        let closed = open.removeLast()
+        if closed.isObject {
+          try expect(UInt8(ascii: "}"))
+          value = .object(try JSON.Object(closed.pairs))
+        } else {
+          try expect(UInt8(ascii: "]"))
+          value = .array(closed.items)
+        }
+      }
+      return value
     }
   }
 
-  mutating func object() throws(JSONError) -> JSON {
-    try enterContainer()
-    defer { depth -= 1 }
-    var pairs: [(String, JSON)] = []
+  // An object's next key, through its colon.
+  mutating func key() throws(JSONError) -> String {
     skipWhitespace()
-    if peek() == UInt8(ascii: "}") {
-      index += 1
-      return .object(JSON.Object())
-    }
-    while true {
-      skipWhitespace()
-      guard peek() == UInt8(ascii: "\"") else { throw .syntax("an object key must be a string", offset: index) }
-      let key = try string()
-      skipWhitespace()
-      try expect(UInt8(ascii: ":"))
-      pairs.append((key, try value()))
-      skipWhitespace()
-      if peek() == UInt8(ascii: ",") {
-        index += 1
-        continue
-      }
-      try expect(UInt8(ascii: "}"))
-      return .object(try JSON.Object(pairs))
-    }
-  }
-
-  mutating func array() throws(JSONError) -> JSON {
-    try enterContainer()
-    defer { depth -= 1 }
-    var items: [JSON] = []
+    guard peek() == UInt8(ascii: "\"") else { throw .syntax("an object key must be a string", offset: index) }
+    let key = try string()
     skipWhitespace()
-    if peek() == UInt8(ascii: "]") {
-      index += 1
-      return .array(items)
-    }
-    while true {
-      items.append(try value())
-      skipWhitespace()
-      if peek() == UInt8(ascii: ",") {
-        index += 1
-        continue
-      }
-      try expect(UInt8(ascii: "]"))
-      return .array(items)
-    }
+    try expect(UInt8(ascii: ":"))
+    return key
   }
 
   mutating func string() throws(JSONError) -> String {
@@ -418,12 +442,6 @@ struct JSONParser {
 
   mutating func expect(_ byte: UInt8) throws(JSONError) {
     guard peek() == byte else { throw .syntax("expected \(Character(Unicode.Scalar(byte)))", offset: index) }
-    index += 1
-  }
-
-  mutating func enterContainer() throws(JSONError) {
-    depth += 1
-    guard depth <= JSON.maxDepth else { throw .tooDeep(offset: index) }
     index += 1
   }
 

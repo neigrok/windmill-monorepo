@@ -3,6 +3,7 @@
 #include <json/json.h>
 
 #include <compare>
+#include <cstdint>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -26,7 +27,8 @@ std::string jcs(const Json::Value& value);
 // literal is, and an integer literal that Int64 or UInt64 holds stays that integer. Throws JsonError.
 Json::Value parseJson(std::string_view text);
 
-// §9.1 Integers: every integer on the wire is a JSON safe integer, at most 2^53 − 1 in magnitude.
+// §9.1 Integers: every integer on the wire is a JSON safe integer, at most kMaxSafeInteger, 2^53 − 1, in magnitude.
+inline constexpr std::int64_t kMaxSafeInteger = 9'007'199'254'740'991;
 bool isSafeInteger(const Json::Value& value);
 
 // The "bytewise" order of §3.2: the UTF-8 bytes of the two encodings, which differs from UTF-16 order

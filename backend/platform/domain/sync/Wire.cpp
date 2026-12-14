@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 
 namespace wm::sync {
 
@@ -15,13 +16,11 @@ bool isSeq(const Json::Value& value) {
   return isSafeInteger(value) && value.asDouble() >= 0;
 }
 
-bool isIdOfKey(const Json::Value& id) {
+// A record id: a string, or a tuple key, a nonempty array of record ids, which nests when a part is itself a tuple key.
+bool isRecordId(const Json::Value& id) {
   if (id.isString()) return true;
   if (!id.isArray() || id.empty()) return false;
-  for (const Json::Value& part : id) {
-    if (!part.isString()) return false;
-  }
-  return true;
+  return std::all_of(id.begin(), id.end(), isRecordId);
 }
 
 }
@@ -105,6 +104,21 @@ bool isAccountId(std::string_view id) {
   }
 }
 
+std::optional<VersionRefusal> versionRefusal(std::string_view version, std::int64_t minSchema) {
+  const bool negative = version.starts_with('-');
+  const std::string_view digits = version.substr(negative ? 1 : 0);
+  const bool decimal = !digits.empty() && std::all_of(digits.begin(), digits.end(), [](char c) { return c >= '0' && c <= '9'; });
+  if (!decimal || (digits.size() > 1 && digits.front() == '0')) return VersionRefusal::malformed;
+
+  std::int64_t magnitude = 0;
+  const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), magnitude);
+  if (error != std::errc{} || magnitude > kMaxSafeInteger) return VersionRefusal::malformed;
+
+  const std::int64_t schema = negative ? -magnitude : magnitude;
+  if (schema < minSchema) return VersionRefusal::upgradeRequired;
+  return std::nullopt;
+}
+
 Json::Value servedAsJson(const std::optional<UserId>& principal) {
   return principal ? Json::Value(principal->str()) : Json::Value(Json::nullValue);
 }
@@ -143,7 +157,7 @@ std::optional<Cursor> Cursor::decode(std::string_view text) {
   Cursor cursor{.epoch = wire["e"].asString(), .live = mode == "live", .seq = wire["s"].asUInt64()};
   if (wire.isMember("k")) {
     const Json::Value& k = wire["k"];
-    if (!k.isArray() || k.size() != 2 || !k[0].isString() || !isIdOfKey(k[1])) return std::nullopt;
+    if (!k.isArray() || k.size() != 2 || !k[0].isString() || !isRecordId(k[1])) return std::nullopt;
     cursor.key = std::pair(k[0].asString(), RecordId(k[1]));
   }
   if (cursor.live == wire.isMember("a")) return std::nullopt;

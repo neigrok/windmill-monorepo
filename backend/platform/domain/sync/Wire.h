@@ -81,6 +81,14 @@ inline constexpr std::size_t kAccountIdBytes = 64;
 // character, '"' or '\') and no '/', which ends the account in a scope key.
 bool isAccountId(std::string_view id);
 
+// Why a server refuses the registry version a request carries. A version that is not a JSON integer within the
+// safe-integer range is malformed (400); one below the server's minSchema must upgrade (426).
+enum class VersionRefusal { malformed, upgradeRequired };
+
+// The refusal of `version`, the text its carrier holds as the HTTP framework presents it, or nullopt for a version the
+// server serves. A JSON integer is `-?(0|[1-9][0-9]*)`, so `06`, `+6` and ` 6` are malformed and `-0` is zero.
+std::optional<VersionRefusal> versionRefusal(std::string_view version, std::int64_t minSchema);
+
 // §9.1 Principal as every answer from authentication on, and every change, gone and not-found frame, carries it:
 // `as`, the account served as, or null.
 Json::Value servedAsJson(const std::optional<UserId>& principal);
@@ -99,7 +107,8 @@ struct Cursor {
   std::optional<Seq> asOf;                         // present iff booting, at least seq
 
   std::string encode() const;
-  // Strict: nullopt unless the text is the canonical encoding of a cursor of this shape.
+  // Strict: nullopt unless the text is the canonical encoding of a cursor of this shape, its JSON read as a body is
+  // (parseJson).
   static std::optional<Cursor> decode(std::string_view text);
 };
 

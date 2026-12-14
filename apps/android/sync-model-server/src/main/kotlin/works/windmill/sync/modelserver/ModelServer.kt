@@ -37,7 +37,7 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
         if (received.size > limits.pushMaxBytes) return failure(413, "request-too-large", account, now)
         val request: Json; val replica: String; val intents: List<Json>; val ack: Long
         try {
-            request = Json.parse(received); request.expectKeys(listOf("account", "ackThrough", "intents", "replica"))
+            request = Json.parseBody(received); request.expectKeys(listOf("account", "ackThrough", "intents", "replica"))
             replica = request.member("replica").str(); require(replica.matches(Regex("rp_[0-9a-f]{32}")))
             request.member("account").str(); ack = request.member("ackThrough").long(0)
             intents = request.member("intents").arr().onEach { it.obj(); it.member("n").long(1) }.sortedBy { it.member("n").long() }
@@ -144,7 +144,7 @@ class ModelServer(val registry: Registry, val rules: ServerRules = NoServerRules
         if (credential.fails) return failure(401, "unauthenticated", null, now)
         if (received.size > limits.pullMaxBytes) return failure(413, "request-too-large", account, now)
         val scopes = try {
-            val request = Json.parse(received); request.expectKeys(listOf("scopes"))
+            val request = Json.parseBody(received); request.expectKeys(listOf("scopes"))
             request.member("scopes").arr().also { require(it.size <= limits.pullMaxScopes) }.map { entry -> entry.expectKeys(listOf("scope", "cursor")); entry.member("scope").str() to entry.member("cursor").orNull()?.str() }
         } catch (_: IllegalArgumentException) { return failure(400, "malformed", account, now) }
         val events = mutableListOf<LiveEvent>()

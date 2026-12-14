@@ -63,6 +63,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         };
         let first_lap = lap("lap00001", "run00001", 1);
         let second_lap = lap("lap00002", "run00002", 1);
+        let lap_type = first_lap.type_decl().id();
         let lap_no = first_lap.record().type_decl().field("no").unwrap();
         let groups = [
             SerialGroup::new(scope.clone(), first_lap.record(), lap_no),
@@ -199,6 +200,12 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             read.read_boot_page(&scope, &whole, budget).await.unwrap();
             counted.push(format!("read a boot page: {}", round_trips.take()));
 
+            read.holds_visible(&scope, &[card.id(), lap_type]).await.unwrap();
+            counted.push(format!("ask two types for a visible row: {}", round_trips.take()));
+
+            read.tally_visible(&scope, card.id()).await.unwrap();
+            counted.push(format!("tally a type's visible rows: {}", round_trips.take()));
+
             read.count_boot_rows(&scope, Seq::new(2).unwrap()).await.unwrap();
             counted.push(format!("count a boot's rows: {}", round_trips.take()));
 
@@ -248,6 +255,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read scopes: 1",
                     "read the clock floor: 2",
                     "read a boot page: 2",
+                    "ask two types for a visible row: 2",
+                    "tally a type's visible rows: 2",
                     "count a boot's rows: 2",
                     "read a live page: 1",
                     "read a type's rows: 2",
@@ -280,6 +289,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "read scopes: 1",
                     "read the clock floor: 1",
                     "read a boot page: 1",
+                    "ask two types for a visible row: 1",
+                    "tally a type's visible rows: 1",
                     "count a boot's rows: 1",
                     "read a live page: 1",
                     "read a type's rows: 1",

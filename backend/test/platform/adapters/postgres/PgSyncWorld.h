@@ -21,6 +21,7 @@
 
 // The sync engine over the isolated WM_SYNC_DATABASE_URL database (RUNNING.md §7).
 // Seeding wipes sync, probe and product rows (roadmap's go with their scopes); schema.sql and probe.sql must be applied.
+// A windmill world binds every product of the composition and keeps none's own state (seeds, receipts, claims).
 
 namespace wm::sync::test {
 
@@ -36,10 +37,12 @@ public:
       : store_(pgTestPool(), Limits{}.lockTimeoutMs), probe_(probe::registry()), gymProduct_(wm::gym::engine::registry()),
         journalProduct_(wm::journal::engine::registry()), roadmapProduct_(wm::roadmap::engine::registry()), catalog_(registryOf(product)),
         bound_(product) {
-    if (bound_ == WorldProduct::journal) journalProduct_.bindTo(catalog_);
-    else if (bound_ == WorldProduct::gym) gymProduct_.bindTo(catalog_);
-    else if (bound_ == WorldProduct::roadmap) roadmapProduct_.bindTo(catalog_);
-    else probe_.bindTo(catalog_);
+    for (const WorldProduct part : boundProducts(product)) {
+      if (part == WorldProduct::journal) journalProduct_.bindTo(catalog_);
+      else if (part == WorldProduct::gym) gymProduct_.bindTo(catalog_);
+      else if (part == WorldProduct::roadmap) roadmapProduct_.bindTo(catalog_);
+      else probe_.bindTo(catalog_);
+    }
     catalog_.seal();
     resetClock(Json::Value(Json::objectValue));
   }
@@ -81,8 +84,11 @@ public:
                               "sync_requests", "sync_replicas", "sync_scopes"}) {
       sql.exec(std::string("delete from ") + table);
     }
-    if (bound_ == WorldProduct::gym) {
+    if (bound_ == WorldProduct::gym || bound_ == WorldProduct::windmill)
       sql.exec("truncate gym_exercises,gym_routines,gym_sessions,gym_notes,gym_bodyweight,gym_preferences,gym_write_receipts,gym_proposal_applies,gym_workout_proposal_applies,gym_correction_receipts,gym_routine_creations,gym_note_saves,gym_exercise_updates,gym_threads,gym_messages cascade");
+    if (bound_ == WorldProduct::journal || bound_ == WorldProduct::windmill)
+      sql.exec("truncate journal_page_revision,journal_page,journal_sync_state,journal_claim_receipts,journal_content_clock cascade");
+    if (bound_ == WorldProduct::gym) {
       for (const auto& id : state["product"]["seeds"].getMemberNames()) {
         const Json::Value& seed = state["product"]["seeds"][id];
         const std::optional<int> loadCount = seed.isMember("loadCount") ? std::optional(seed["loadCount"].asInt()) : std::nullopt;
@@ -93,7 +99,6 @@ public:
 
     }
     if (bound_ == WorldProduct::journal) {
-      sql.exec("truncate journal_page_revision,journal_page,journal_sync_state,journal_claim_receipts,journal_content_clock cascade");
       productSeed_ = state["product"];
       journalInitial_.clear();
       for (const auto& key : state["rows"].getMemberNames()) for (const auto& row : state["rows"][key])

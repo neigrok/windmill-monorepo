@@ -3,14 +3,14 @@ use crate::declarations::names::{Name, Names};
 use crate::declarations::pattern::Pattern;
 use crate::declarations::reader::Members;
 use crate::errors::{RegistryError, Violation};
-use crate::id::ProductId;
+use crate::id::{ProductId, ProductName};
 use crate::json::Json;
 
 // A product of the registry: the surfaces it ships on, its device rows and its own refusal codes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProductDecl {
     id: ProductId,
-    name: Box<str>,
+    name: ProductName,
     surfaces: Box<[Surface]>,
     device: Box<[DeviceRow]>,
     codes: Box<[Box<str>]>,
@@ -55,6 +55,12 @@ impl ProductDecl {
             &["surfaces", "device", "codes"],
         )?;
         let id = names.product_id(name, members.place())?;
+        let Ok(product_name) = ProductName::new(name) else {
+            return Err(RegistryError::new(
+                members.place(),
+                Name::Product.refusal(name),
+            ));
+        };
 
         let surface_names = members.names("surfaces", Name::Text, 0)?.unwrap_or_default();
         let surfaces = surface_names
@@ -79,7 +85,7 @@ impl ProductDecl {
 
         Ok(Self {
             id,
-            name: name.into(),
+            name: product_name,
             surfaces,
             device: device.into_boxed_slice(),
             codes: codes.into_iter().map(Box::from).collect(),
@@ -90,7 +96,7 @@ impl ProductDecl {
         self.id
     }
 
-    pub fn name(&self) -> &str {
+    pub fn name(&self) -> &ProductName {
         &self.name
     }
 

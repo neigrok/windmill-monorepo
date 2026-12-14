@@ -45,7 +45,7 @@ for the `gym/` files, `../journal.registry.json` for the `journal/` files and `.
 | Role | Files |
 |---|---|
 | all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
-| server | `identity/table.json`, `admit/`, `text/`, `envelope/credentials.json`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
+| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json`, `gym/admit.json`, `journal/admit.json`, `journal/revisions.json`, `roadmap/admit.json` |
 | client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `push/conform.json`, `machine/intent.json`, `machine/replica.json`, `journal/client.json`, `journal/content-clock.json`, `journal/claim-edit.json`, `roadmap/client.json`, `undo/` |
 
 ## The probe product
@@ -961,14 +961,33 @@ null}` when the request sends none, and `{account: null, credential: 'unresolved
   is every `Cookie` piece (split on `;`) whose name, with space and tab trimmed, is `wm_session`, a
   bare `wm_session` with no `=` or an empty value included. A cookie's token is its value with only
   space and tab trimmed around it (RFC 6265): no quote is stripped and nothing is unescaped.
-- They resolve only as at most one `Authorization: Bearer <token>` (the scheme in any case) and at
-  most one `wm_session=<token>`, each token a key of `sessions`, and a cookie and header together naming
-  one account.
+- They resolve only as at most one `Authorization: Bearer <token>` and at most one `wm_session=<token>`,
+  each token a key of `sessions`, and a cookie and header together naming one account. An
+  `Authorization` value, with space and tab trimmed around it, is of that form when it is the scheme
+  `Bearer` in any ASCII case, one space, and an RFC 6750 `b64token` (`[A-Za-z0-9-._~+/]+=*`); a token
+  holding any other character, Unicode whitespace included, is a credential of another shape, even when
+  `sessions` holds it.
 - The vectors describe what the origin answers for the fields as the client sent them. A deployment
   runs them against the origin directly and through its edge, over HTTP/1.1 and HTTP/2 (engine.md
   §9.1). A vector whose field name is not a token may instead be refused there, with a bare `400` or a
   reset stream, since such a request is not valid HTTP; over HTTP/2 so may one whose field value starts
   or ends with space or tab (RFC 9113 §8.2.1), which HTTP/1.1 keeps outside the value (RFC 9112 §5).
+
+### envelope/bodies.json (server)
+
+`input: {body}` · `expect: {malformed}`: whether the server refuses a body as it parses it (engine.md
+§9.1 Keys and nesting, Numbers, Strings), which every endpoint answers `400 malformed` before reading
+its shape: a key repeated in one object (keys compare as the strings they decode to), arrays and objects
+nested deeper than 1000, a number literal that is not a finite double or a nonzero one that rounds to
+zero, a string holding an escaped lone surrogate. A cursor's JSON is read the same way (§9.4).
+
+### envelope/versions.json (server)
+
+`input: {version: string|null, minSchema}` · `expect: {refusal}`: §9.1 step 1, the registry version a
+request carries in `Sync-Schema` (or the live upgrade's `schema` parameter) as its HTTP framework
+presents it, `null` when it carries none. `refusal` is `malformed` (400) for a missing value or one that
+is not a JSON integer (`-?(0|[1-9][0-9]*)`) within the safe-integer range, `upgrade-required` (426) for
+one below `minSchema`, a negative one included, and `null` for a version the server goes on to serve.
 
 ### live/death.json (server)
 
@@ -1004,7 +1023,7 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
 ```ts
 {name, input: {state, account: string|null, credential?: 'unresolved', request: PullRequest, serverNow, limits?: {PULL_PAGE_BYTES?, PULL_MAX_BYTES?}},
        expect: {response: {status, body}, state?, live?}}
-{name, input: {state, account: string|null, credential?: 'unresolved', serverTime, version?}, expect: {response: {status, body}}}
+{name, input: {state, account: string|null, credential?: 'unresolved', serverTime, version?, composition?: 'windmill'}, expect: {response: {status, body}}}
 ```
 
 - Before each requested scope's page, pull runs every `beforePull` command of the scope's kind in its own
@@ -1026,12 +1045,15 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
 - An undecodable cursor, one of another epoch, or one ahead of the seq (0 for an absent product scope
   or overlay) answers `reset`. `self/…` for a request served as anonymous answers `not-found`.
 - `account` is the account the request is served as: the one a sent credential resolves to, or `null`
-  when the request carries none. `credential: 'unresolved'` (with `account: null`) is a credential sent
-  that resolves to no account, and an `account` outside §9.1's form (over `ACCOUNT_ID_BYTES` bytes, or
+  when the request carries none. `credential: 'unresolved'` is a credential sent that resolves to no
+  account, whatever `account` names (a session of that account revoked, say), so a runner sends one no
+  session holds, and an `account` outside §9.1's form (over `ACCOUNT_ID_BYTES` bytes, or
   holding a character `jcs` escapes or a `/`) is one whose account id does not resolve: pull, hello and
   push answer either `401 unauthenticated` before anything else, and a pull runs no `beforePull`
   (engine.md §9.1). Only a request with no credential is anonymous.
 - Every response body carries `serverTime`, `epoch` and `as`: `account`, or `null` on a 401.
+- `composition`, when present, names the composition `../composition.json` declares: hello serves it,
+  the registries it names composed, in the probe's place, so its products are the deployment's.
 - `version`, when present, is the composition's version for the vector: the probe registry with its `version`
   replaced by that value and every rule kept. Its `minVersion` stays the probe's below version 17
   (`HELLO_COMPOSITION_SCHEMA`) and is that value from it, since hello's `composition` is an envelope change.
@@ -1050,11 +1072,14 @@ A cursor decodes only if it is the unpadded base64url of the JCS of an object wi
 - `e`: a string;
 - `m`: `boot` or `live`;
 - `s`: an integer ≥ 0;
-- `k` (optional): `[type string, id]`, where the id is a string or an array of strings;
+- `k` (optional): `[type string, id]`, where the id is a record id: a string, or a nonempty array of
+  record ids, nested where a tuple key names a keyed type;
 - `a`: present iff `m` is `boot`, an integer ≥ `s`.
 
-Anything else answers `reset`: a padded or re-ordered encoding, an unknown key, a boot cursor without
-`a`, a live one with it, a negative `s`, or a malformed `k`.
+Its JSON is read as a body is (`envelope/bodies.json`). Anything else answers `reset`: a padded or
+re-ordered encoding, an unknown key, a boot cursor without `a`, a live one with it, a negative `s`, a
+malformed `k`, a `k` naming a type the registry does not declare, or JSON a body would be malformed
+for, such as an escaped lone surrogate.
 
 A boot page whose scan continues carries `k` (the last row's `[t, id]`) and `a`. A live page carries `k`
 only when it ends inside a seq.

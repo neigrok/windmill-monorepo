@@ -41,10 +41,16 @@ struct JSONTests {
     #expect(throws: JSONError.self) { try JSON(parsing: [0x22, 0xED, 0xA0, 0x80, 0x22]) }
   }
 
-  @Test func nestingStopsAtMaxDepth() throws {
+  // A value a device reads nests at most maxDepth deep; a request body or a cursor's JSON at most bodyMaxDepth, on a
+  // test thread's stack as on any other.
+  @Test func nestingStopsAtTheReadersMaxDepth() throws {
     let deepest = String(repeating: "[", count: JSON.maxDepth) + String(repeating: "]", count: JSON.maxDepth)
     #expect(try JSON(parsing: deepest).jcsText == deepest)
-    #expect(throws: JSONError.tooDeep(offset: JSON.maxDepth)) { try JSON(parsing: "[" + deepest + "]") }
+    #expect(throws: JSONError.tooDeep(limit: JSON.maxDepth, offset: JSON.maxDepth)) { try JSON(parsing: "[" + deepest + "]") }
+
+    let deepestBody = String(repeating: #"{"a":["#, count: JSON.bodyMaxDepth / 2) + String(repeating: "]}", count: JSON.bodyMaxDepth / 2)
+    #expect((try? JSON(parsingBody: Array(deepestBody.utf8))) != nil)
+    #expect(throws: JSONError.tooDeep(limit: JSON.bodyMaxDepth, offset: 3000)) { try JSON(parsingBody: Array(("[" + deepestBody + "]").utf8)) }
   }
 
   // §9.1: an integer read off the wire is a safe integer, at most 2^53 − 1 in magnitude.

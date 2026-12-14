@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::declarations::fields::{FieldDecl, FieldKind};
+use crate::declarations::identity::IdentityKind;
 use crate::declarations::registry::Registry;
 use crate::declarations::types::TypeDecl;
 use crate::errors::{RecordError, RecordFault};
@@ -11,6 +12,7 @@ use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
 use crate::json::{Json, Object};
 use crate::seq::{Seq, Serial};
 use crate::stamp::{ServerStamp, Stamp};
+use crate::text::tokens::Token;
 
 // An object's members against the names it may hold: any other name refuses it.
 pub struct ObjectMembers<'j> {
@@ -720,6 +722,36 @@ impl Record {
         peers
     }
 
+    // Visible: a singleton always, a type with life while alive, any other while a visibleWhen
+    // field holds a value other than null or "" (a text, a non-whitespace character) or, without
+    // visibleWhen, while it holds any register or text.
+    pub fn is_visible(&self) -> bool {
+        let type_decl = self.type_decl();
+        match type_decl.identity().kind() {
+            IdentityKind::Singleton => return true,
+            IdentityKind::Minted | IdentityKind::Derived | IdentityKind::Keyed => {}
+        }
+        if type_decl.life() {
+            return self.is_alive();
+        }
+        if type_decl.visible_when().is_empty() {
+            return !self.lattices.registers.is_empty() || !self.texts.is_empty();
+        }
+
+        let holds_value =
+            |field: &FieldDecl| match (self.text(field), self.lattices.register(field)) {
+                (Some(text), _) => {
+                    text.text().chars().any(|character| !Token::is_whitespace_char(character))
+                }
+                (None, Some(register)) => {
+                    !matches!(register.value(), Json::Null) && register.value().as_str() != Some("")
+                }
+                (None, None) => false,
+            };
+        let fields = type_decl.visible_when().iter().filter_map(|id| type_decl.field_by_id(*id));
+        fields.into_iter().any(holds_value)
+    }
+
     // A serial's peer group: the JCS of `{serialNext field: value}`, an absent register left out.
     pub fn serial_next(&self, serial: &FieldDecl) -> Canonical {
         let next: &[FieldId] = match serial.kind() {
@@ -883,7 +915,10 @@ mod tests {
                         "number": {"kind": "serial", "writer": "server", "serialNext": ["title"]}
                      }},
                     {"type": "pin", "scope": "product:p", "identity": "keyed", "idPattern": "^p[0-9]$",
-                     "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}}
+                     "life": false, "origins": ["replica"], "fields": {"done": {"kind": "lww", "writer": "client"}}},
+                    {"type": "label", "scope": "product:p", "identity": "keyed", "idPattern": "^l[0-9]$",
+                     "life": false, "visibleWhen": ["name"], "origins": ["replica"],
+                     "fields": {"name": {"kind": "lww", "writer": "client", "domain": {"type": "string"}}}}
                 ]
             }"#,
         )
@@ -909,6 +944,70 @@ mod tests {
         let record = Record::decode(task, &Json::parse(read.as_str().as_bytes()).unwrap()).unwrap();
 
         assert_eq!(record.encode(), read);
+    }
+
+    #[test]
+    fn a_record_is_visible_as_a_singleton_while_alive_or_while_a_visible_when_field_holds_a_value()
+    {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let probe = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let mini = task_registry();
+        let records = [
+            (probe.type_decl("meta"), r#"{}"#),
+            (
+                probe.type_decl("card"),
+                r#"{"life":["alive","5:0:r_aaaaaaaaaaaa"]}"#,
+            ),
+            (
+                probe.type_decl("card"),
+                r#"{"life":["dead","5:0:r_aaaaaaaaaaaa"]}"#,
+            ),
+            (
+                probe.type_decl("mark"),
+                r#"{"f":{"done":[null,"5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                probe.type_decl("mark"),
+                r#"{"f":{"done":[false,"5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                probe.type_decl("mark"),
+                r#"{"f":{"opens":["b_00000001","5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                probe.type_decl("mark"),
+                r#"{"x":{"memo":{"merged":false,"rev":1,"text":" \u00a0\n"}}}"#,
+            ),
+            (
+                probe.type_decl("mark"),
+                r#"{"x":{"memo":{"merged":false,"rev":1,"text":" Big task "}}}"#,
+            ),
+            (mini.type_decl("pin"), r#"{}"#),
+            (
+                mini.type_decl("pin"),
+                r#"{"f":{"done":[null,"5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                mini.type_decl("label"),
+                r#"{"f":{"name":["","5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+            (
+                mini.type_decl("label"),
+                r#"{"f":{"name":["Big task","5:0:r_aaaaaaaaaaaa"]}}"#,
+            ),
+        ];
+
+        let visible = records.map(|(declared, record)| {
+            let record = Json::parse(record.as_bytes()).unwrap();
+            Record::decode(declared.unwrap(), &record).unwrap().is_visible()
+        });
+
+        assert_eq!(
+            visible,
+            [
+                true, true, false, false, true, false, false, true, false, true, false, true
+            ]
+        );
     }
 
     #[test]

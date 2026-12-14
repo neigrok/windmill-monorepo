@@ -1,8 +1,33 @@
 import SyncCore
 
-// §9.1 credentials: what a request sends, read from its header fields as received, every occurrence kept in order, and
-// what they resolve to, which every endpoint takes. A framework's header map keeps one of two headers, so an adapter
-// hands over the fields themselves.
+// §9.1 what a request carries beside its body, which every endpoint checks before it: the registry version, and the
+// credentials, read from its header fields as received, every occurrence kept in order. A framework's header map keeps
+// one of two headers, so an adapter hands over the fields themselves.
+
+// Why a server refuses the registry version a request carries, its raw value the code it answers.
+public enum VersionRefusal: String, Sendable {
+  // 400: no version, or one that is not a JSON integer within the safe-integer range.
+  case malformed
+  // 426: a version below the server's minSchema, a negative one included.
+  case upgradeRequired = "upgrade-required"
+
+  // The refusal of `version`, its carrier's text as the HTTP framework presents it (nil when the request carries none);
+  // nil for a version the server serves. A JSON integer is `-?(0|[1-9][0-9]*)`, so `06`, `+6` and ` 6` are malformed and
+  // `-0` is zero.
+  public init?(version: String?, minSchema: Int64) {
+    let jsonInteger = #/-?(0|[1-9][0-9]*)/#.matchingSemantics(.unicodeScalar)
+    guard let version, version.wholeMatch(of: jsonInteger) != nil, let schema = Int64(version),
+          (-JSON.maxSafeInteger...JSON.maxSafeInteger).contains(schema) else {
+      self = .malformed
+      return
+    }
+    if schema < minSchema {
+      self = .upgradeRequired
+      return
+    }
+    return nil
+  }
+}
 
 // What a request's credentials resolved to: none was sent, so the request is anonymous; they resolved to an account; or
 // they were sent and resolved to none (revoked, expired, unknown or malformed, two of one kind, or two accounts). Ones
@@ -54,9 +79,9 @@ public enum Credential: Sendable, Hashable {
 }
 
 // One credential a request sends: an Authorization header, or a Cookie piece named the session cookie, whatever its
-// shape. Its token is the one `Bearer <token>` (the scheme in any ASCII case, one space, a token holding no whitespace)
-// or `wm_session=<token>` carries, the cookie's with only space and tab trimmed: no quote is stripped, nothing unescaped.
-// Any other shape carries none: another scheme, a bare `Bearer`, a bare `wm_session` with no `=`, or an empty value.
+// shape. Its token is the one `Bearer <token>` or `wm_session=<token>` carries, each value with only space and tab
+// trimmed: no quote is stripped, nothing unescaped. Any other shape carries none: another scheme or separator, a token
+// outside RFC 6750's b64token, a bare `wm_session` with no `=`, or an empty value.
 struct SentCredential: Hashable {
   enum Kind: Hashable {
     case authorization, cookie
@@ -88,7 +113,8 @@ struct SentCredential: Hashable {
     }
   }
 
-  // RFC 6265's whitespace around a cookie's name and value: space and tab only, so a no-break space, a NEL or a BOM stays.
+  // The whitespace around an Authorization value and a cookie's name and value (RFC 9110 OWS, RFC 6265): space and tab
+  // only, so a no-break space, a NEL or a BOM stays.
   static func trimmingSpaceAndTab(_ scalars: ArraySlice<Unicode.Scalar>) -> [Unicode.Scalar] {
     let spaceAndTab: Set<Unicode.Scalar> = [" ", "\t"]
     guard let first = scalars.firstIndex(where: { !spaceAndTab.contains($0) }),
@@ -96,17 +122,11 @@ struct SentCredential: Hashable {
     return Array(scalars[first...last])
   }
 
+  // The form `Bearer <token>`: the scheme in any ASCII case, one space, and an RFC 6750 b64token.
   static func bearerToken(_ value: [Unicode.Scalar]) -> String? {
-    let scheme = Array("bearer ".unicodeScalars)
-    guard value.count > scheme.count, value[..<scheme.count].map(asciiLowercased) == scheme else { return nil }
-    let token = value[scheme.count...]
-    guard !token.contains(where: isBearerSpace) else { return nil }
-    return String(String.UnicodeScalarView(token))
-  }
-
-  // The reference's ECMAScript `\s`, which a Bearer token holds none of: Unicode's White_Space less U+0085, plus U+FEFF.
-  static func isBearerSpace(_ scalar: Unicode.Scalar) -> Bool {
-    scalar == "\u{FEFF}" || (scalar != "\u{85}" && scalar.properties.isWhitespace)
+    let form = #/[Bb][Ee][Aa][Rr][Ee][Rr] ([A-Za-z0-9\-._~+\/]+=*)/#.matchingSemantics(.unicodeScalar)
+    let trimmed = String(String.UnicodeScalarView(trimmingSpaceAndTab(value[...])))
+    return trimmed.wholeMatch(of: form).map { String($0.1) }
   }
 
   static func asciiLowercased(_ scalar: Unicode.Scalar) -> Unicode.Scalar {

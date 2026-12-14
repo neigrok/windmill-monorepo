@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { compareBytes, decode64, encode64, hashText, utf8 } from '../../core/encoding.js';
 import { sha256 } from '../../core/sha256.js';
-import { Cursor } from '../../core/wire.js';
+import { Cursor, parseBody } from '../../core/wire.js';
 
 test('SHA-256 matches Node across padding, block and UTF-8 boundaries on repeated calls', () => {
   assert.equal(hashText(''), 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855');
@@ -63,4 +64,28 @@ test('cursors require canonical unpadded base64url, valid UTF-8 and a valid shap
   ]) assert.equal(Cursor.decode(text), null, String(text));
   const boot = { a: 9, e: 'epoch-😀', k: ['card', ['é', '😀']], m: 'boot', s: 8 };
   assert.deepEqual(Cursor.decode(Cursor.encode(boot)), boot);
+});
+
+test('a cursor key holds any record id, and a cursor reads as a body does', () => {
+  const nested = { e: 'ep-1', k: ['link', [['a', 'b'], 'c']], m: 'live', s: 2 };
+  assert.deepEqual(Cursor.decode(Cursor.encode(nested)), nested);
+
+  for (const json of [
+    '{"e":"ep-1","k":["card","\\ud800"],"m":"live","s":2}',
+    '{"e":"ep-1","k":["card",[]],"m":"live","s":2}',
+    '{"e":"ep-1","k":["card",[[]]],"m":"live","s":2}',
+    '{"e":"ep-1","k":["card",[1]],"m":"live","s":2}',
+    `{"e":"ep-1","k":["card",${'['.repeat(1000)}"x"${']'.repeat(1000)}],"m":"live","s":2}`,
+  ]) assert.equal(Cursor.decode(encode64(json)), null, json.slice(0, 60));
+});
+
+test('envelope/bodies.json replays through parseBody', () => {
+  for (const { name, input, expect } of JSON.parse(readFileSync(new URL('../../../corpus/envelope/bodies.json', import.meta.url), 'utf8'))) {
+    assert.equal(parseBody(input.body) === undefined, expect.malformed, name);
+  }
+});
+
+test('a body nests at most 1000 arrays and objects', () => {
+  assert.deepEqual(parseBody(`${'['.repeat(1000)}${']'.repeat(1000)}`).length, 1);
+  assert.equal(parseBody(`${'['.repeat(1001)}${']'.repeat(1001)}`), undefined);
 });

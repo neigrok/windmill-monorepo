@@ -100,7 +100,7 @@ where
             };
             let working = working.with_locked(held_tree);
 
-            let tree = working.intent().tree().map(access::tree_key);
+            let tree = working.intent().tree().map(ScopeKey::tree);
             let tree = tree.as_ref().and_then(|tree| working.head(tree));
             let scope_locks = access::scope_locks(registry, working.intent(), caller, tree);
             let held_scopes = transaction.scopes().lock(&scope_locks).await?;
@@ -197,7 +197,7 @@ where
             let mut target_locks = ScopeLocks::new();
             for target in &declared {
                 if let ScopePlace::Overlay { tree, .. } = target.place() {
-                    tree_locks.lock(access::tree_key(&tree), LockMode::KeyShare);
+                    tree_locks.lock(ScopeKey::tree(&tree), LockMode::KeyShare);
                 }
                 target_locks.lock(target.clone(), LockMode::NoKeyUpdate);
             }

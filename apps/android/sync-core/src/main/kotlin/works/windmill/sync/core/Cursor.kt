@@ -22,7 +22,7 @@ data class WireCursor(val epoch: String, val mode: String, val seq: Long, val ke
                 if (bits >= 8) { bits -= 8; bytes.add((buffer ushr bits).toByte()) }
             }
             require(bits == 0 || buffer and ((1 shl bits) - 1) == 0)
-            val json = Json.parse(bytes.toByteArray())
+            val json = Json.parseBody(bytes.toByteArray())
             json.expectKeys(listOf("e", "m", "s"), listOf("k", "a"))
             val key = json["k"]?.arr()?.also { require(it.size == 2) }?.let { RecordKey(it[0].str(), RecordID(it[1])) }
             val cursor = WireCursor(json.member("e").str(), json.member("m").str(), json.member("s").long(0), key, json["a"]?.long(0))

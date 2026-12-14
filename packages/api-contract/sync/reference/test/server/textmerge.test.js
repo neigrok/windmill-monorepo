@@ -125,6 +125,11 @@ test('the multiset INV-12 check fails a merge that drops one of two equal words'
   assert.equal(diff3('a b', 'a a b', 'a b').text, 'a a b');
 });
 
+test('diff3 merges a hunk of 120 000 tokens without overflowing the stack', () => {
+  const mine = 'word '.repeat(60_000).trimEnd();
+  assert.deepEqual(diff3('base', 'head', mine), { text: `head\n\n${mine}`, conflict: true });
+});
+
 test('diff3 is the identity on unchanged sides, and symmetric up to conflict order', () => {
   const rng = new Rng(3);
   for (let i = 0; i < 500; i += 1) {

@@ -475,6 +475,7 @@ private:
     if (!cursorText.isNull()) {
       cursor = Cursor::decode(cursorText.asString());
       if (!cursor || cursor->epoch != epoch || cursor->seq > (scope ? scope->seq : 0)) return answered(ref, "reset");
+      if (cursor->key && !catalog_.registry().type(cursor->key->first)) return answered(ref, "reset");
     }
     if (!scope) return rowsPage(ref, Page{.next = Cursor{.epoch = epoch, .live = true}}, 0, Digest256{});
     const bool boot = !cursor || !cursor->live;

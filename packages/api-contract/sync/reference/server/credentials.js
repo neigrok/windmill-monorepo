@@ -5,7 +5,9 @@ import { isAccountId } from '../core/wire.js';
 
 export const SESSION_COOKIE = 'wm_session';
 
-const BEARER = /^Bearer ([^\s]+)$/i;
+// An Authorization value, space and tab trimmed around it, of the form `Bearer <token>`: the scheme in any ASCII
+// case, one space, and an RFC 6750 b64token.
+const BEARER = /^[Bb][Ee][Aa][Rr][Ee][Rr] ([A-Za-z0-9\-._~+/]+=*)$/;
 
 // Header names compare in ASCII case only: a name holding any other letter names another header.
 const asciiLower = (text) => text.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
@@ -17,12 +19,13 @@ const trimWsp = (text) => text.replace(/^[ \t]+|[ \t]+$/g, '');
 // occurrence kept. Each Authorization header is one, whatever its shape; each Cookie piece named the
 // session cookie is one, a bare name with no `=` included. A cookie's token is its value with only
 // space and tab trimmed around it: no quote is stripped and nothing is unescaped. A credential whose
-// shape is not a token carries a null token.
+// shape is not a token carries a null token: a header of a shape other than BEARER after its space and
+// tab are trimmed, so another scheme, another separator or a token holding any other character.
 function sentCredentials(headers) {
   const sent = [];
   for (const [name, value] of headers) {
     const header = asciiLower(name);
-    if (header === 'authorization') sent.push({ kind: 'authorization', token: BEARER.exec(value)?.[1] ?? null });
+    if (header === 'authorization') sent.push({ kind: 'authorization', token: BEARER.exec(trimWsp(value))?.[1] ?? null });
     if (header !== 'cookie') continue;
     for (const piece of value.split(';')) {
       const at = piece.indexOf('=');

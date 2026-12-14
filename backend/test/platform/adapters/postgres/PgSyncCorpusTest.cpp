@@ -32,7 +32,12 @@ const char* needsPostgres() {
                             {"admit/requests.json", [](const Json::Value& input) { return test::requestsVector(world(), input); }},
                             {"push/serve.json", [](const Json::Value& input) { return test::pushVector(world(), input); }},
                             {"pull/serve.json", [](const Json::Value& input) { return test::pullVector(world(), input); }},
-                            {"pull/hello.json", [](const Json::Value& input) { return test::helloVector(world(), input); }},
+                            {"pull/hello.json",
+                             [](const Json::Value& input) {
+                               static test::PgWorld windmill(test::WorldProduct::windmill);
+                               if (test::helloWorldProduct(input) == test::WorldProduct::windmill) return test::helloVector(windmill, input);
+                               return test::helloVector(world(), input);
+                             }},
                             {"live/death.json", [](const Json::Value& input) { return test::liveDeathVector(world(), input); }},
                             {"envelope/credentials.json",
                              [](const Json::Value& input) {

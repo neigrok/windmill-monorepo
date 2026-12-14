@@ -229,7 +229,7 @@ mod tests {
         let refused = Composition::new(&manifest, &split_versions).err();
 
         let products: Vec<&str> =
-            joined.registry().products().iter().map(|product| product.name()).collect();
+            joined.registry().products().iter().map(|product| product.name().as_str()).collect();
         assert_eq!(
             (joined.name(), joined.version(), joined.min_version()),
             ("both", 2, 1)

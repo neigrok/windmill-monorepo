@@ -136,17 +136,15 @@ TEST(sync_api_answers_the_envelope_in_section_9_1_s_order) {
            (std::pair<int, std::string>{400, R"({"as":"u1","epoch":"ep-1","error":"malformed","serverTime":1700000000000})"}));
 }
 
-TEST(sync_schema_refusal_serves_a_decimal_integer_at_or_above_min_schema_past_int64_included) {
+TEST(sync_schema_refusal_answers_a_malformed_version_400_and_one_below_min_schema_426) {
   auto refusalOf = [](std::string_view version) {
     const std::optional<sync::SyncReply> refused = sync::schemaRefusal(version, 2, 1000, "ep-1");
     return refused ? std::to_string(refused->status) + " " + sync::jcs(refused->body) : std::string("served");
   };
   CHECK_EQ(refusalOf("2"), std::string("served"));
-  CHECK_EQ(refusalOf("3"), std::string("served"));
-  CHECK_EQ(refusalOf("99999999999999999999"), std::string("served"));
   CHECK_EQ(refusalOf("1"), std::string(R"(426 {"epoch":"ep-1","error":"upgrade-required","serverTime":1000})"));
-  CHECK_EQ(refusalOf("-99999999999999999999"), std::string(R"(426 {"epoch":"ep-1","error":"upgrade-required","serverTime":1000})"));
-  for (const std::string_view malformed : {"", "2.5", "two", " 2", "+2", "2,2"}) {
+  CHECK_EQ(refusalOf("-6"), std::string(R"(426 {"epoch":"ep-1","error":"upgrade-required","serverTime":1000})"));
+  for (const std::string_view malformed : {"", "06", "9007199254740992"}) {
     CHECK_EQ(refusalOf(malformed), std::string(R"(400 {"epoch":"ep-1","error":"malformed","serverTime":1000})"));
   }
 }

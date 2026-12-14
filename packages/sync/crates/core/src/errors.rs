@@ -1640,7 +1640,7 @@ impl fmt::Display for CursorError {
             ),
             Self::NotAKeyId(found) => write!(
                 formatter,
-                "the key's id {} is neither a string nor a nonempty array of strings",
+                "the key's id {} is not a record id: a string or a nonempty array of record ids",
                 FoundText::new(found)
             ),
             Self::LiveWithAsOf => formatter.write_str("a live cursor carries no asOf"),

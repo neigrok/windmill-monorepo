@@ -39,7 +39,7 @@ impl CursorMode {
     }
 }
 
-// The `[type, id]` of the last row a page sent, its id a string or a nonempty array of strings.
+// The `[type, id]` of the last row a page sent, its id any record id: nested where a tuple key names a keyed type.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CursorKey {
     type_name: Box<str>,
@@ -62,15 +62,7 @@ impl CursorKey {
             return Err(CursorError::NotAKeyType(type_name.clone()));
         };
 
-        let flat_id = match id {
-            Json::String(_) => true,
-            Json::Array(parts) => {
-                !parts.is_empty() && parts.iter().all(|part| part.as_str().is_some())
-            }
-            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Object(_) => false,
-        };
-        let record_id = RecordId::new(id).ok().filter(|_| flat_id);
-        let Some(record_id) = record_id else {
+        let Ok(record_id) = RecordId::new(id) else {
             return Err(CursorError::NotAKeyId(id.clone()));
         };
 
@@ -120,6 +112,16 @@ impl Cursor {
             seq,
             key,
         })
+    }
+
+    // A live cursor, which has no asOf to fall below its seq.
+    pub fn live(epoch: &str, seq: Seq, key: Option<CursorKey>) -> Self {
+        Self {
+            epoch: epoch.into(),
+            mode: CursorMode::Live,
+            seq,
+            key,
+        }
     }
 
     pub fn decode(text: &str) -> Result<Self, CursorError> {
@@ -212,6 +214,7 @@ mod tests {
     fn a_cursor_encodes_as_the_reference_does_and_decodes_to_itself() {
         let card = Json::String("card0001".into());
         let link = Json::parse(br#"["learn-rust","ship-it"]"#).unwrap();
+        let nested = Json::parse(br#"[["learn-rust","ship-it"],"today"]"#).unwrap();
         let boot = Cursor::new(
             "Epoch one",
             CursorMode::Boot {
@@ -228,6 +231,13 @@ mod tests {
             Some(CursorKey::new("link", RecordId::new(&link).unwrap())),
         )
         .unwrap();
+        let review = Cursor::new(
+            "Epoch one",
+            CursorMode::Live,
+            Seq::new(40).unwrap(),
+            Some(CursorKey::new("review", RecordId::new(&nested).unwrap())),
+        )
+        .unwrap();
         let bare = Cursor::new("é", CursorMode::Live, Seq::ZERO, None).unwrap();
         let caught_up = Cursor::new(
             "Epoch one",
@@ -242,6 +252,7 @@ mod tests {
         let encoded = [
             boot.encode(),
             live.encode(),
+            review.encode(),
             bare.encode(),
             caught_up.encode(),
         ];
@@ -252,11 +263,12 @@ mod tests {
             [
                 "eyJhIjoyMCwiZSI6IkVwb2NoIG9uZSIsImsiOlsiY2FyZCIsImNhcmQwMDAxIl0sIm0iOiJib290IiwicyI6MTB9",
                 "eyJlIjoiRXBvY2ggb25lIiwiayI6WyJsaW5rIixbImxlYXJuLXJ1c3QiLCJzaGlwLWl0Il1dLCJtIjoibGl2ZSIsInMiOjMwfQ",
+                "eyJlIjoiRXBvY2ggb25lIiwiayI6WyJyZXZpZXciLFtbImxlYXJuLXJ1c3QiLCJzaGlwLWl0Il0sInRvZGF5Il1dLCJtIjoibGl2ZSIsInMiOjQwfQ",
                 "eyJlIjoiw6kiLCJtIjoibGl2ZSIsInMiOjB9",
                 "eyJhIjoxMCwiZSI6IkVwb2NoIG9uZSIsIm0iOiJib290IiwicyI6MTB9",
             ]
         );
-        assert_eq!(decoded, [boot, live, bare, caught_up]);
+        assert_eq!(decoded, [boot, live, review, bare, caught_up]);
     }
 
     #[test]
@@ -273,7 +285,10 @@ mod tests {
             URL_SAFE_NO_PAD.encode(r#"{"e":"x","m":"live","s":1.5}"#),
             URL_SAFE_NO_PAD.encode(r#"{"e":"x","k":"card","m":"live","s":0}"#),
             URL_SAFE_NO_PAD.encode(r#"{"e":"x","k":[7,"card0001"],"m":"live","s":0}"#),
-            URL_SAFE_NO_PAD.encode(r#"{"e":"x","k":["link",[["learn-rust"]]],"m":"live","s":0}"#),
+            URL_SAFE_NO_PAD
+                .encode(r#"{"e":"x","k":["link",[["learn-rust"],[]]],"m":"live","s":0}"#),
+            URL_SAFE_NO_PAD.encode(r#"{"e":"x","k":["card","\ud800"],"m":"live","s":0}"#),
+            URL_SAFE_NO_PAD.encode(r#"{"e":"x","e":"x","m":"live","s":0}"#),
             URL_SAFE_NO_PAD.encode(r#"{"e":"x","m":"live","s":1e1}"#),
         ];
 
@@ -294,7 +309,9 @@ mod tests {
                 "s: 1.5 is not a seq from 0 to 2^53 - 1",
                 r#"the key "card" is not [type, id]"#,
                 "the key's type 7 is not a string",
-                r#"the key's id [["learn-rust"]] is neither a string nor a nonempty array of strings"#,
+                r#"the key's id [["learn-rust"],[]] is not a record id: a string or a nonempty array of record ids"#,
+                "not JSON: a lone surrogate at byte 22",
+                r#"not JSON: the key "e" at byte 9 repeats in its object"#,
                 "not canonical: the cursor re-encodes differently from byte 33",
             ]
         );

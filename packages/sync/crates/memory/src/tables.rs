@@ -3,6 +3,7 @@ use std::future::{Future, ready};
 use std::ops::{self, RangeBounds};
 use std::sync::Arc;
 
+use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
@@ -13,8 +14,8 @@ use sync_server::ports::store::{
     Account, Batch, Bound, Epoch, Feed, FeedMark, FeedPage, FeedPageBuilder, HeldScope,
     MetaRepository, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
     ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
-    RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, StoredResult, StoredRow,
-    TableWrite, TextField,
+    RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, StoredResult,
+    StoredRow, TableWrite, Tally, TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -337,29 +338,57 @@ impl ScopeRepository for MemoryScopes<'_> {
     }
 }
 
-// One scope's rows by type and id as last written, and its feed: each seq's rows by type and id.
+// One scope's rows by type and id as last written, and the indexes its reads walk: the live feed
+// holds every row and the boot feed the rows a boot keeps, each seq's rows by type, then by id bytes;
+// the visible index holds each type's visible rows with their ru. A read walks only its answer.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
     by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
-    feed: BTreeMap<Seq, BTreeSet<RecordKey>>,
+    live: BTreeMap<Seq, BTreeSet<RecordKey>>,
+    boot: BTreeMap<Seq, BTreeSet<RecordKey>>,
+    visible: BTreeMap<TypeId, BTreeMap<RecordId, EpochMs>>,
 }
 
 impl ScopeRows {
-    // A row takes its place in the feed at its seq, leaving the place its earlier write held.
+    // A row takes its place in each feed that keeps it at its seq, leaving the place its earlier write
+    // held, and in the visible index while its write says it is visible.
     pub fn insert(&mut self, write: RowWrite) {
-        let key = write.stored_row().address().key().clone();
-
+        let row = write.stored_row();
+        let key = row.address().key().clone();
         let typed = self.by_type.entry(key.type_id()).or_default();
+
         if let Some(earlier) = typed.get(key.id()) {
             let earlier_seq = earlier.stored_row().seq();
-            let at_seq = self.feed.entry(earlier_seq).or_default();
-            at_seq.remove(&key);
-            if at_seq.is_empty() {
-                self.feed.remove(&earlier_seq);
+            for feed in [&mut self.live, &mut self.boot] {
+                let Some(at_seq) = feed.get_mut(&earlier_seq) else {
+                    continue;
+                };
+                at_seq.remove(&key);
+                if at_seq.is_empty() {
+                    feed.remove(&earlier_seq);
+                }
             }
         }
 
-        self.feed.entry(write.stored_row().seq()).or_default().insert(key.clone());
+        for (feed, index) in [(Feed::Live, &mut self.live), (Feed::Boot, &mut self.boot)] {
+            if feed.keeps(row) {
+                index.entry(row.seq()).or_default().insert(key.clone());
+            }
+        }
+
+        let visible = self.visible.entry(key.type_id()).or_default();
+        match (write.visible(), row.state()) {
+            (true, RowState::Present { ru, .. }) => {
+                visible.insert(key.id().clone(), *ru);
+            }
+            (false, RowState::Present { .. }) | (_, RowState::Dead { .. } | RowState::Spent) => {
+                visible.remove(key.id());
+            }
+        }
+        if visible.is_empty() {
+            self.visible.remove(&key.type_id());
+        }
+
         typed.insert(key.id().clone(), write);
     }
 
@@ -384,7 +413,7 @@ impl ScopeRows {
         typed.flat_map(RowWrite::peer_serials)
     }
 
-    // The kept rows after the mark through `through`, while the page takes; none past `through`.
+    // The feed's rows after the mark through `through`, while the page takes; none past `through`.
     pub fn page(
         &self,
         after: Option<&FeedMark>,
@@ -392,13 +421,17 @@ impl ScopeRows {
         feed: Feed,
         budget: ByteCount,
     ) -> FeedPage {
+        let index = match feed {
+            Feed::Live => &self.live,
+            Feed::Boot => &self.boot,
+        };
         let from = match after {
             None => ops::Bound::Unbounded,
             Some(mark) if mark.key().is_some() => ops::Bound::Included(mark.seq()),
             Some(mark) => ops::Bound::Excluded(mark.seq()),
         };
         let up_to_through = (ops::Bound::Unbounded, through);
-        let in_range = self.feed.range((from, ops::Bound::Unbounded));
+        let in_range = index.range((from, ops::Bound::Unbounded));
         let mut page = FeedPageBuilder::new(budget);
         let mut last_key = None;
         'scan: for (seq, keys) in in_range.take_while(|(seq, _)| up_to_through.contains(*seq)) {
@@ -409,11 +442,8 @@ impl ScopeRows {
 
             for key in keys.range::<RecordKey, _>((within, ops::Bound::Unbounded)) {
                 let Some(row) = self.row(key) else {
-                    continue;
+                    unreachable!("a feed holds the keys of its scope's rows");
                 };
-                if !feed.keeps(row) {
-                    continue;
-                }
                 if !page.offer(row.seq(), row.wire().as_str()) {
                     break 'scan;
                 }
@@ -424,10 +454,24 @@ impl ScopeRows {
         page.finish(last_key.cloned())
     }
 
-    pub fn count(&self, through: Seq, feed: Feed) -> u64 {
-        let keys = self.feed.range(..=through).flat_map(|(_, keys)| keys);
-        let kept = keys.filter_map(|key| self.row(key)).filter(|row| feed.keeps(row));
+    // The rows a boot keeps through `through`.
+    pub fn count_boot(&self, through: Seq) -> u64 {
+        let kept = self.boot.range(..=through).flat_map(|(_, keys)| keys);
         kept.fold(0, |count, _| count + 1)
+    }
+
+    // Whether any of the types holds a visible row.
+    pub fn holds_visible(&self, types: &[TypeId]) -> bool {
+        types.iter().any(|type_id| self.visible.contains_key(type_id))
+    }
+
+    // The type's visible rows: how many, and the greatest ru among them.
+    pub fn tally_visible(&self, type_id: TypeId) -> Tally {
+        let Some(visible) = self.visible.get(&type_id) else {
+            return Tally::default();
+        };
+        let count = visible.values().fold(0, |count, _| count + 1);
+        Tally::new(count, visible.values().max().copied())
     }
 }
 
@@ -500,11 +544,19 @@ impl RowTable {
         rows.page(after, through, feed, budget)
     }
 
-    pub fn count(&self, scope: &ScopeKey, through: Seq, feed: Feed) -> u64 {
-        let Some(rows) = self.scopes.get(scope) else {
-            return 0;
-        };
-        rows.count(through, feed)
+    pub fn holds_visible(&self, scope: &ScopeKey, types: &[TypeId]) -> bool {
+        let rows = self.scopes.get(scope);
+        rows.is_some_and(|rows| rows.holds_visible(types))
+    }
+
+    pub fn tally_visible(&self, scope: &ScopeKey, type_id: TypeId) -> Tally {
+        let rows = self.scopes.get(scope);
+        rows.map(|rows| rows.tally_visible(type_id)).unwrap_or_default()
+    }
+
+    pub fn count_boot(&self, scope: &ScopeKey, through: Seq) -> u64 {
+        let rows = self.scopes.get(scope);
+        rows.map_or(0, |rows| rows.count_boot(through))
     }
 
     pub fn scope_keys(&self) -> impl Iterator<Item = &ScopeKey> {
@@ -761,5 +813,92 @@ impl RequestRepository for &RequestTable {
         key: &RequestKey,
     ) -> impl Future<Output = Result<Option<Request>, StoreFault>> + Send {
         ready(Ok(self.requests.get(key).cloned()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sync_core::declarations::registry::Registry;
+    use sync_core::json::Json;
+    use sync_core::row::Row;
+
+    use super::*;
+    use crate::state::{KeptSection, ServerState};
+
+    #[test]
+    fn a_boot_and_a_hello_walk_only_the_rows_they_answer_with_however_many_dead_and_spent_rows_lie_between()
+     {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Arc::new(Registry::load(&Json::parse(document).unwrap()).unwrap());
+        let board = registry.type_decl("board").unwrap().id();
+        let card = registry.type_decl("card").unwrap().id();
+
+        let spent_cards: Vec<String> = (2..=101)
+            .map(|seq| {
+                format!(
+                    r#"{{"t": "card", "id": "card{seq:04}", "born": "1000:0:r_aaaaaaaaaaaa",
+                        "lifeStamp": "2000:0:r_aaaaaaaaaaaa", "seq": {seq}}}"#
+                )
+            })
+            .collect();
+        let dead_boards: Vec<String> = (102..=201)
+            .map(|seq| {
+                format!(
+                    r#"{{"t": "board", "id": "b_{seq:08x}", "life": ["dead", "3000:0:r_aaaaaaaaaaaa"],
+                        "born": "1000:0:r_aaaaaaaaaaaa", "seq": {seq}, "rc": 1000, "ru": 3000}}"#
+                )
+            })
+            .collect();
+        let state = format!(
+            r#"{{"epoch": "Epoch one", "clock": {{"ms": 0, "counter": 0}}, "accounts": {{"John Doe": {{"name": "John Doe"}}}},
+                "scopes": {{"acct:John Doe/probe": {{"kind": "product", "owner": "John Doe", "state": "alive", "seq": 202,
+                    "counters": {{"card": 101}}, "digest": "00000000000000000000000000000000000000000000000000000000000000aa"}}}},
+                "rows": {{"acct:John Doe/probe": [
+                    {{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                        "f": {{"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": 1, "rc": 1000, "ru": 1000}},
+                    {{"t": "board", "id": "b_00000001", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"],
+                        "born": "2000:0:r_aaaaaaaaaaaa", "seq": 202, "rc": 2000, "ru": 2000}},
+                    {}]}},
+                "spent": {{"acct:John Doe/probe": [{}]}}}}"#,
+            dead_boards.join(","),
+            spent_cards.join(",")
+        );
+        let state = Json::parse(state.as_bytes()).unwrap();
+        let seeded = ServerState::<KeptSection>::seeded(&state, Arc::clone(&registry)).unwrap();
+        let scope = ScopeKey::parse("acct:John Doe/probe").unwrap();
+
+        let tables = seeded.store().snapshot().unwrap();
+        let mut rows = tables.rows().scope(&scope).unwrap().clone();
+        let walked = |rows: &ScopeRows| {
+            let boot = rows.boot.values().map(BTreeSet::len).sum::<usize>();
+            let visible: Vec<(TypeId, usize)> =
+                rows.visible.iter().map(|(type_id, ids)| (*type_id, ids.len())).collect();
+            let live = rows.live.values().map(BTreeSet::len).sum::<usize>();
+            (boot, visible, live)
+        };
+        let answered = |rows: &ScopeRows, as_of: u64| {
+            (
+                rows.count_boot(Seq::new(as_of).unwrap()),
+                rows.tally_visible(card),
+                rows.holds_visible(&[board]),
+            )
+        };
+
+        let seeded_walks = walked(&rows);
+        let seeded_answers = answered(&rows, 202);
+
+        let dead_board = Json::parse(
+            br#"{"t": "board", "id": "b_00000001", "life": ["dead", "4000:0:r_aaaaaaaaaaaa"],
+                "born": "2000:0:r_aaaaaaaaaaaa", "seq": 203, "rc": 2000, "ru": 4000}"#,
+        )
+        .unwrap();
+        let dead_board = Row::decode(&registry, &dead_board).unwrap();
+        rows.insert(RowWrite::new(scope, &dead_board));
+
+        let one_card = Tally::new(1, EpochMs::new(1000));
+        assert_eq!(seeded_walks, (2, vec![(board, 1), (card, 1)], 202));
+        assert_eq!(seeded_answers, (2, one_card, true));
+        assert_eq!(walked(&rows), (1, vec![(card, 1)], 202));
+        assert_eq!(answered(&rows, 203), (1, one_card, false));
     }
 }

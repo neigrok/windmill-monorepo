@@ -10,8 +10,6 @@ namespace wm::sync {
 
 namespace {
 
-constexpr std::int64_t kMaxSafe = 9'007'199'254'740'991;
-
 bool exactKeys(const Json::Value& value, const std::vector<std::string>& keys, const std::vector<std::string>& optional = {}) {
   if (!value.isObject()) return false;
   for (const std::string& key : keys) {
@@ -24,7 +22,7 @@ bool exactKeys(const Json::Value& value, const std::vector<std::string>& keys, c
 }
 
 bool isSeq(const Json::Value& value) {
-  return value.isIntegral() && value.asLargestInt() >= 0 && value.asLargestInt() <= kMaxSafe;
+  return value.isIntegral() && value.asLargestInt() >= 0 && value.asLargestInt() <= kMaxSafeInteger;
 }
 
 bool isStampText(const Json::Value& value) {

@@ -29,7 +29,16 @@ enum ServerHandlers {
       return ["text": .string(merged.text), "conflict": .bool(merged.conflict)]
     },
     "text/merge.json": { try textMerge($0) },
+    "envelope/bodies.json": { input in
+      let body = try input.member("body").asString()
+      return ["malformed": .bool((try? JSON(parsingBody: Array(body.utf8))) == nil)]
+    },
     "envelope/credentials.json": { try credentials($0) },
+    "envelope/versions.json": { input in
+      let version = try input.member("version").nullable { try $0.asString() }
+      let refusal = VersionRefusal(version: version, minSchema: try input.member("minSchema").asInteger())
+      return ["refusal": refusal.map { .string($0.rawValue) } ?? .null]
+    },
     "admit/requests.json": { try requests($0) },
     "journal/admit.json": { try admit($0, registry: journal, rules: JournalServerRules()) },
     "journal/revisions.json": { input in
@@ -62,11 +71,16 @@ enum ServerHandlers {
       return (file, run)
     })
 
-  // The probe's server over the vector's state and limits, at its `version`.
+  // The server over the vector's state and limits: the composition its `composition` names, with each product's rules,
+  // or else the probe's at its `version`.
   static func makeServer(_ input: JSON) throws -> ModelServer {
-    ModelServer(
-      registry: try probe.composed(atVersionOf: input), rules: ProbeServerRules(), state: try ServerState(json: input.member("state")),
-      limits: try ServerLimits(json: input["limits"]))
+    let state = try ServerState(json: input.member("state"))
+    let limits = try ServerLimits(json: input["limits"])
+    if let name = try input["composition"]?.asString() {
+      let composition = try Corpus.composition(name)
+      return ModelServer(registry: composition, rules: ComposedServerRules.windmill(registry: composition), state: state, limits: limits)
+    }
+    return ModelServer(registry: try probe.composed(atVersionOf: input), rules: ProbeServerRules(), state: state, limits: limits)
   }
 
   static func account(_ input: JSON) throws -> String? {

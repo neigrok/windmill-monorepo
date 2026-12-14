@@ -1,15 +1,19 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use sqlx::{PgConnection, PgPool, Row as _};
+use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, RecordKey, ScopeKey};
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
+use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
-    Batch, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite,
-    ScopeHead, SerialGroup, Store, TextField, WriteTransaction,
+    Batch, BootPosition, ReadTransaction, Revision, RevisionKey, RevisionRepository, RowAddress,
+    RowRepository, RowWrite, ScopeHead, SerialGroup, Store, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, with_store};
@@ -42,6 +46,157 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
     ];
     assert_eq!(beside_few_large, only_their_keys);
     assert_eq!(beside_thousands_small, only_their_keys);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn hello_and_boot_reads_walk_only_the_rows_they_answer_beside_few_large_scopes_or_thousands_of_small_ones()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("answered_few_large_scopes", async |store, pool| {
+        beside_few_large = answered_reads_beside(&store, &pool, 4, 1000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("answered_thousands_of_small_scopes", async |store, pool| {
+        beside_thousands_small = answered_reads_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let only_their_answers = [
+        "holds_visible of a board or a card, true: rows 1",
+        "holds_visible of a run, false: nothing",
+        "tally_visible of the cards, 20 last 1020: rows 21",
+        "count_boot_rows, 21: rows 21",
+        "read_boot_page, 21 rows: rows 21",
+    ];
+    assert_eq!(beside_few_large, only_their_answers);
+    assert_eq!(beside_thousands_small, only_their_answers);
+}
+
+// John's 20 cards and a board among 2000 dead boards and 2000 spent cards, beside other scopes of
+// `each` cards and dead boards, analyzed, then his hello and boot reads.
+async fn answered_reads_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let registry = probe_registry();
+    let card = registry.type_decl("card").unwrap();
+    let row = |scope: &ScopeKey, row: &str| {
+        let row = Row::decode(&registry, &Json::parse(row.as_bytes()).unwrap()).unwrap();
+        RowWrite::new(scope.clone(), &row)
+    };
+    let alive_card = |scope: &ScopeKey, n: u64, seq: u64| {
+        row(
+            scope,
+            &format!(
+                r#"{{"t": "card", "id": "card{n:05}", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                    "f": {{"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}}, "seq": {seq}, "rc": 1000, "ru": {}}}"#,
+                1000 + n
+            ),
+        )
+    };
+    let dead_board = |scope: &ScopeKey, n: u64, seq: u64| {
+        row(
+            scope,
+            &format!(
+                r#"{{"t": "board", "id": "b_{n:08x}", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], "seq": {seq}, "rc": 1000, "ru": 2000}}"#
+            ),
+        )
+    };
+    let spent_card = |scope: &ScopeKey, n: u64, seq: u64| {
+        let id = format!("card{:05}", 50000 + n);
+        let thin = format!(
+            r#"{{"born":"1000:0:r_aaaaaaaaaaaa","id":"{id}","life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":{seq},"t":"card"}}"#
+        );
+        RowWrite::spent(
+            scope.clone(),
+            Arc::clone(card),
+            RecordId::new(&Json::String(id.into())).unwrap(),
+            Seq::new(seq).unwrap(),
+            Canonical::new(&Json::parse(thin.as_bytes()).unwrap()),
+        )
+    };
+
+    let john = probe_scope("John Doe").with_seq(Seq::new(4001).unwrap());
+    let mut batch = Batch::new();
+    for n in 1..=2000 {
+        batch.put_row(dead_board(john.key(), n, 2 * n));
+        batch.put_row(spent_card(john.key(), n, 2 * n + 1));
+    }
+    for n in 1..=20 {
+        batch.put_row(alive_card(john.key(), n, 200 * n));
+    }
+    batch.put_row(row(
+        john.key(),
+        r#"{"t": "board", "id": "b_ffffffff", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "seq": 4001, "rc": 1000, "ru": 1000}"#,
+    ));
+    batch.put_scope(john.clone());
+    store.write().await.unwrap().commit(batch).await.unwrap();
+
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let jane = probe_scope(&format!("Jane Doe {user:04}")).with_seq(Seq::new(1).unwrap());
+            for n in 1..=each {
+                batch.put_row(alive_card(jane.key(), n, n));
+                batch.put_row(dead_board(jane.key(), n, n));
+            }
+            batch.put_scope(jane);
+        }
+        store.write().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let board = registry.type_id("board").unwrap();
+    let run = registry.type_id("run").unwrap();
+    let whole = BootPosition::new(Seq::new(4001).unwrap(), None).unwrap();
+    let mut read = store.read().await.unwrap();
+    let mut reads = Vec::new();
+
+    let before = index_reads(read.connection()).await;
+    let holds = read.holds_visible(john.key(), &[board, card.id()]).await.unwrap();
+    let after = index_reads(read.connection()).await;
+    let walked = read_between(&before, &after);
+    reads.push(format!(
+        "holds_visible of a board or a card, {holds}: {walked}"
+    ));
+
+    let before = index_reads(read.connection()).await;
+    let holds = read.holds_visible(john.key(), &[run]).await.unwrap();
+    let after = index_reads(read.connection()).await;
+    let walked = read_between(&before, &after);
+    reads.push(format!("holds_visible of a run, {holds}: {walked}"));
+
+    let before = index_reads(read.connection()).await;
+    let tally = read.tally_visible(john.key(), card.id()).await.unwrap();
+    let after = index_reads(read.connection()).await;
+    let walked = read_between(&before, &after);
+    let last = tally.last_written_at().map_or(0, EpochMs::get);
+    reads.push(format!(
+        "tally_visible of the cards, {} last {last}: {walked}",
+        tally.count()
+    ));
+
+    let before = index_reads(read.connection()).await;
+    let boot_rows = read.count_boot_rows(john.key(), Seq::new(4001).unwrap()).await.unwrap();
+    let after = index_reads(read.connection()).await;
+    let walked = read_between(&before, &after);
+    reads.push(format!("count_boot_rows, {boot_rows}: {walked}"));
+
+    let before = index_reads(read.connection()).await;
+    let page = read.read_boot_page(john.key(), &whole, ByteCount::new(1_000_000)).await.unwrap();
+    let after = index_reads(read.connection()).await;
+    let walked = read_between(&before, &after);
+    let paged = page.wire().matches(r#""seq":"#).count();
+    reads.push(format!("read_boot_page, {paged} rows: {walked}"));
+
+    reads
 }
 
 // John's 2000 laps and titles beside other scopes of `each`, analyzed, then his keyed reads.
@@ -239,6 +394,10 @@ fn read_between(
         if scans > &scans_before {
             read.push(format!("{table} scanned {}", scans - scans_before));
         }
+    }
+
+    if read.is_empty() {
+        return "nothing".to_string();
     }
     read.join(", ")
 }

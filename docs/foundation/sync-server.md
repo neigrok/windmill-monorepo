@@ -112,7 +112,8 @@ packages/sync/
                      commands/    capture.rs restore.rs
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
-                     accounts.rs columns.rs errors.rs migrate.rs  (+ migrations/0001_sync.sql)
+                     accounts.rs columns.rs errors.rs migrate.rs
+                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
     memory/src/      store.rs tables.rs state.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs commands.rs elsewhere.rs
@@ -221,9 +222,13 @@ create table sync.rows (
   hash     bytea check (octet_length(hash) = 32),  -- h(wire), iff the row counts in the digest
   rc       bigint,                                 -- none iff spent
   ru       bigint,
+  boot     boolean not null,                       -- in a boot: present, or derived and dead or spent
+  visible  boolean not null,                       -- a present row's record is visible (engine.md §7.6)
   primary key (scope_id, type, id)
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
+create index rows_boot on sync.rows (scope_id, seq, type, id) where boot;
+create index rows_visible on sync.rows (scope_id, type, ru) where visible;
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
@@ -291,6 +296,23 @@ create table sync.requests (             -- (account, request_id) and its parts
   `find_max_serials` reads a group's greatest as one backward probe of `row_serials_groups`, whatever
   its size, and the primary key's `(scope_id, type, id)` prefix finds a row's entries for its next
   write.
+- **`boot` and `visible`** are what a row's write derives for the reads that answer only some rows,
+  written by the commit's rows statement beside the row, as `row_serials` is. `boot` is
+  `Feed::Boot.keeps` of the stored row, and `visible` is `Record::is_visible` of the record the
+  `RowWrite` was built from (§6.1). Each has the partial index its reads walk, so a dead or spent row
+  costs a boot or a hello nothing:
+  - a boot page reads `rows_boot` from its mark and `count_boot_rows` counts it through `as_of`;
+    `sync.read_feed` opens one query per feed, so the boot's plan names `r.boot` and the planner
+    sees the partial index, and a live page reads `rows_feed`;
+  - `holds_visible(scope, types)` is one `exists` over the types, each one ordered probe of
+    `rows_visible` (`order by ru desc limit 1`): a bare `exists` lets the planner cost a sequential
+    scan to its first match beside a few large scopes, and read a whole table for a scope that holds
+    none;
+  - `tally_visible(scope, type)` counts the type's entries of `rows_visible` and takes its greatest
+    `ru` as one backward probe of it, in one statement.
+
+  SQL cannot derive either flag, so migration `0002` adds both without a default, and a store that
+  already holds rows refuses it.
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
@@ -387,16 +409,17 @@ pub trait Store: Send + Sync + 'static {
     `commit(batch)` issues one statement per table it touches, then commits: the rows statement keeps
     `sync.row_serials` and the revisions statement applies the prunes, each in the same statement.
     A row goes in as a `RowWrite`, by `Batch::put_row(&mut self, row: RowWrite)`, and is built from
-    the `Row` its writer holds, so its peer serials come from that record and no write decodes:
-    `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
-    `row.record().peer_serials()`, and `RowWrite::spent(scope: ScopeKey, type_decl: Arc<TypeDecl>,
-    id: RecordId, seq: Seq, thin: Canonical) -> RowWrite` stores a spent id's thin form, holding
-    none. A `StoredRow` read back has no record, so it cannot enter a batch as it is: only
-    `RowWrite::decoded(stored_row: StoredRow) -> Result<RowWrite, StoreFault>`, which decodes it
-    once for its peers, takes one, and only the corpus dump calls it. `Batch::rows(&self)` answers
-    `&BTreeMap<RowAddress, RowWrite>`, and a store reads `stored_row()` and `peer_serials()` from
-    each. A read decodes nothing for peers: `StoredRow::loaded` takes the stored columns as they
-    are and returns the row, infallibly.
+    the `Row` its writer holds, so its peer serials and its visibility come from that record and no
+    write decodes: `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
+    `row.record().peer_serials()` and `row.record().is_visible()`, and `RowWrite::spent(scope:
+    ScopeKey, type_decl: Arc<TypeDecl>, id: RecordId, seq: Seq, thin: Canonical) -> RowWrite` stores
+    a spent id's thin form, holding no peer and not visible. A `StoredRow` read back has no record,
+    so it cannot enter a batch as it is: only `RowWrite::decoded(stored_row: StoredRow) ->
+    Result<RowWrite, StoreFault>`, which decodes it once for its peers and visibility, takes one, and
+    only the corpus dump calls it. `Batch::rows(&self)` answers `&BTreeMap<RowAddress, RowWrite>`,
+    and a store reads `stored_row()`, `peer_serials()` and `visible()` from each. A read decodes
+    nothing for either: `StoredRow::loaded` takes the stored columns as they are and returns the
+    row, infallibly, and `RowState::Present` holds the hash, `rc` and `ru` alone.
     Deleting scopes and their rows (G3–G5) comes with retention (§9.3).
 - **Product storage.** A product's tables are not the store's. Each product defines its own async
   storage trait, and each store's write transaction implements it in the product's crate: the
@@ -408,7 +431,13 @@ pub trait Store: Send + Sync + 'static {
   - `read_boot_page(scope, &BootPosition, budget)`: rows with `seq ≤ as_of` that are present, or
     dead or spent of a derived type. A `BootPosition` refuses a mark past its `as_of`;
   - `count_boot_rows(scope, as_of)`: those rows counted;
-  - `read_live_page(scope, &FeedMark, budget)`: every row, dead ones thin.
+  - `read_live_page(scope, &FeedMark, budget)`: every row, dead ones thin;
+  - `holds_visible(scope, types)` and `tally_visible(scope, type)`: a hello's visible rows.
+
+  No read walks a row it does not answer with, beyond what engine.md forces: a boot's `total` counts
+  its kept rows and a tally its visible ones. Both stores keep one shape: each scope's rows carry a
+  boot index, the rows a boot keeps by seq, and a visible index per type (PostgreSQL's `rows_boot`
+  and `rows_visible`, §5.1), so a scope's dead and spent rows cost its boot and its hello nothing.
 
   For products there are the typed range reads `find_rows(scope, type)` and
   `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s.
@@ -661,9 +690,15 @@ The service runs two tokio runtimes:
 
 ### §8.1 Hello, push and pull
 
-- **Order of checks.** Each door checks engine.md §9.1's envelope in order: credential, size measured
-  while the body streams and before it is parsed, shape, then version. It answers with engine.md §9.6's
-  closed list of codes.
+- **Order of checks.** Each action checks engine.md §9.1's envelope in its order: version, credential
+  through the principal port, size, shape, then count. It answers with engine.md §9.6's closed list of
+  codes; a refusal before the credential resolves carries no `as`, and a `401` carries `as: null`. The
+  version is a JSON integer in the safe range or `400 malformed`, and one below `minSchema` is `426`.
+  A `Received` request keeps each header line as sent, its value as bytes: a credential whose value is
+  not UTF-8, or not of its form, is malformed and answers `401`, never the anonymous answer. The HTTP
+  door measures the body while it streams and stops reading past the endpoint's bound, so an action
+  takes a body already read. The epoch every answer carries is read once per request, in a snapshot of
+  its own that closes before anything waits (§9.2: it changes only while the service is stopped).
 - **Push** (§6.2). It reads `serverNow` once and admits each intent in turn, each in its own
   transaction.
 - **Pull** (§6.7) runs each requested scope in three steps:
@@ -674,9 +709,19 @@ The service runs two tokio runtimes:
 
   No read connection is held while an admission waits. A page is assembled into one buffer from stored
   `wire` bytes, and `PULL_PAGE_BYTES` is checked as each row is appended, against its known length.
-  The page's `seq` and `digest` are the head's, from the same snapshot.
-- **Hello** (§9.2). It answers from one read snapshot. From `HELLO_COMPOSITION_SCHEMA` it adds
-  `composition`, the composition's name (R-9).
+  The page's `seq` and `digest` are the head's, from the same snapshot, which checks access again. A
+  scope kind that declares no `beforePull` command skips steps 1 and 2. A run's answer does not change
+  the pull: whatever it answers, step 3 reads the page, and a refused or faulted run is logged with its
+  scope, command and answer. The seam is the `ports::before_pull::BeforePull` port. Until commands run,
+  `UnboundBeforePull::new(&Registry)` binds only a registry that declares no `beforePull` command, and
+  refuses any other naming its commands, so no service serves those scopes without them; the tests and
+  the conformance runner record each run instead.
+- **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
+  `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
+  `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
+  the composition's name (R-9). A row's stored visibility is derived, as it is written, from its type's
+  `visibleWhen` and `life` in the registry; a deployment whose registry changes either for a type it
+  already stores backfills that visibility before it serves.
 
 ### §8.2 The live hub (`sync_server::live`)
 
@@ -786,6 +831,10 @@ bulk write, and a service runs it once, before it serves.
   - poison answers;
   - live sockets, subscriptions, queue depth and slow-consumer closes;
   - sweep counts.
+- **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
+  made it: a refused or faulted `beforePull` run (`warn`, its scope, command and answer), a pull body
+  that is not a pull request (`info`, the `PullRequestError`) and a cursor reset (`info`, its scope and
+  `ResetCause`).
 - **Reports.** The service reports `503 unavailable` once per window, as engine.md §9.6 says the C++
   server does. Client-visible refusals are never reported as failures.
 
@@ -862,7 +911,12 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - a fault injected at every statement of an admission, after which nothing is written and nothing is
   published;
 - every keyed statement reading only its keys' index entries, counted in the transaction beside a
-  few large scopes and again beside thousands of small ones, after a plain `ANALYZE`.
+  few large scopes and again beside thousands of small ones, after a plain `ANALYZE`;
+- a hello's reads and a boot's page and count, beside the same two layouts, reading only the rows
+  they answer with however many dead and spent rows lie between them;
+- `holds_visible`, `tally_visible` and `count_boot_rows` answering as the memory store does through
+  rows written, killed, spent and revived, and every corpus state seeded into PostgreSQL answering
+  every scope's hello reads as the memory store does.
 
 The memory store serializes its writers globally instead: of two overlapping commits the first wins
 and the other fails transient, and a transaction that wrote nothing commits without moving the store

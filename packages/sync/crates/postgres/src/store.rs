@@ -11,7 +11,7 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, MetaRepository, ReadTransaction,
-    ScopeHead, ScopeRepository, Store, WriteTransaction,
+    ScopeHead, ScopeRepository, Store, Tally, WriteTransaction,
 };
 
 use crate::accounts::PgAccounts;
@@ -226,9 +226,27 @@ impl ReadTransaction for PgRead {
         rows.read_page(scope, position.after(), through, Feed::Boot, budget).await
     }
 
+    async fn holds_visible(
+        &mut self,
+        scope: &ScopeKey,
+        types: &[TypeId],
+    ) -> Result<bool, StoreFault> {
+        let mut rows = PgRows::new(&mut self.transaction, &self.registry);
+        rows.holds_visible(scope, types).await
+    }
+
+    async fn tally_visible(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<Tally, StoreFault> {
+        let mut rows = PgRows::new(&mut self.transaction, &self.registry);
+        rows.tally_visible(scope, type_id).await
+    }
+
     async fn count_boot_rows(&mut self, scope: &ScopeKey, as_of: Seq) -> Result<u64, StoreFault> {
         let mut rows = PgRows::new(&mut self.transaction, &self.registry);
-        rows.count(scope, as_of, Feed::Boot).await
+        rows.count_boot(scope, as_of).await
     }
 
     async fn read_live_page(

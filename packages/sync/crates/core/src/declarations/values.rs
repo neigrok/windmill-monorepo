@@ -4,9 +4,9 @@ use crate::declarations::fields::{FieldDecl, FieldKind};
 use crate::declarations::identity::{IdRule, Identity};
 use crate::declarations::leaves::{Found, Leaf, LeafBase, LeafScope};
 use crate::declarations::registry::Registry;
-use crate::declarations::types::TypeDecl;
+use crate::declarations::types::{ScopeKind, TypeDecl};
 use crate::errors::{ValueError, ValueFault};
-use crate::id::CommandId;
+use crate::id::{CommandId, ScopeRef};
 use crate::json::Json;
 use crate::seq::Serial;
 
@@ -28,6 +28,24 @@ pub fn check_serial(value: &Json) -> Result<(), ValueError> {
 
 // Values against the registry's declarations, each refusal naming where it sits and why.
 impl Registry {
+    // D-4: the kind of scope a reference names, a declared product's or a tree's or overlay's whose
+    // tree id the governing type mints; none for any other reference, a device scope's among them.
+    pub fn scope_kind(&self, scope: &ScopeRef) -> Option<ScopeKind> {
+        let (tree, kind) = match scope {
+            ScopeRef::Product(product) => {
+                return self.product_id(product.as_str()).map(ScopeKind::Product);
+            }
+            ScopeRef::Device(_) => return None,
+            ScopeRef::Tree(tree) => (tree, ScopeKind::Tree),
+            ScopeRef::Overlay(tree) => (tree, ScopeKind::Overlay),
+        };
+
+        let governor = self.types().get(self.governor()?.index())?;
+        let tree_id = Json::String(tree.as_str().into());
+        self.check_id(governor, &tree_id).ok()?;
+        Some(kind)
+    }
+
     // D-8: an id of the type, followed through keys down to the singleton, pattern or domain ids they name.
     pub fn check_id(&self, declared: &TypeDecl, id: &Json) -> Result<(), ValueError> {
         if !self.declares(declared) {

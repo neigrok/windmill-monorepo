@@ -3,11 +3,13 @@
 // PULL_MAX_BYTES to show the body bound.
 
 import { CONSTANTS } from '../core/constants.js';
+import { encode64 } from '../core/encoding.js';
+import { jcs } from '../core/jcs.js';
 import { Cursor } from '../core/wire.js';
 import { TICK_AFTER_MS } from '../probe/product.js';
 import { hello, pull } from '../server/pull.js';
 import { ServerState } from '../server/state.js';
-import { overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, vector } from './fixtures.js';
+import { overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope, vector, windmill } from './fixtures.js';
 
 const NOW = 1_000_000;
 const PROBE_A = 'acct:A/probe';
@@ -29,12 +31,14 @@ function pulled(name, { state, account, credential, request, serverNow = NOW, li
   return vector(name, input, expect);
 }
 
-// `version`, when given, composes the probe registry at that version.
-function helloed(name, { state, account, credential, serverTime = NOW, version }) {
+// `version`, when given, composes the probe registry at that version; `composition`, when given, serves the
+// composition that manifest names in the probe's place.
+function helloed(name, { state, account, credential, serverTime = NOW, version, composition }) {
   const input = { state, account, serverTime };
   if (credential) input.credential = credential;
   if (version !== undefined) input.version = version;
-  const composed = version === undefined ? registry : registryAt(version);
+  if (composition !== undefined) input.composition = composition;
+  const composed = composition !== undefined ? windmill : version === undefined ? registry : registryAt(version);
   return vector(name, input, { response: hello({ state: new ServerState(state), registry: composed, account, credential, serverTime }) });
 }
 
@@ -102,6 +106,42 @@ function days() {
   });
 }
 
+// Three cards in A's product scope, the last two sharing the head seq.
+function sharedHead() {
+  return serverState({
+    scopes: { [PROBE_A]: productScope('A') },
+    rows: {
+      [PROBE_A]: [
+        row({ t: 'card', id: 'card0001', life: ['alive', st(1000)], born: st(1000), f: { title: ['Big task', st(1000)] }, seq: 1 }),
+        row({ t: 'card', id: 'card0002', life: ['alive', st(2000)], born: st(2000), f: { title: ['Small task', st(2000)] }, seq: 2 }),
+        row({ t: 'card', id: 'card0003', life: ['alive', st(2000)], born: st(2000), f: { title: ['Other task', st(2000)] }, seq: 2 }),
+      ],
+    },
+  });
+}
+
+// One alive card at seq 1, then rows a boot keeps none of up to the head: a spent card and a dead board.
+function unkeptAbove() {
+  return serverState({
+    scopes: { [PROBE_A]: productScope('A') },
+    rows: {
+      [PROBE_A]: [
+        row({ t: 'card', id: 'card0001', life: ['alive', st(1000)], born: st(1000), f: { title: ['Big task', st(1000)] }, seq: 1 }),
+        row({ t: 'board', id: BOARD, life: ['dead', st(3000)], born: st(1500), seq: 3 }),
+      ],
+    },
+    spent: { [PROBE_A]: [{ t: 'card', id: 'card0002', born: st(1200), lifeStamp: st(2000), seq: 2 }] },
+  });
+}
+
+// The tree of an owner the state holds no account row for.
+function ownerWithoutAccount() {
+  return serverState({
+    scopes: { [TREE]: treeScope('C', BOARD) },
+    rows: { [TREE]: [row({ t: 'meta', id: 'meta', f: { title: ['Plan', st(2000)] }, seq: 1 })] },
+  });
+}
+
 function cursor(fields) {
   return Cursor.encode(fields);
 }
@@ -158,6 +198,13 @@ function serve() {
     pulled('a boot cursor whose asOf is below its seq is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'boot', s: 2, k: ['board', BOARD], a: 1 })) }),
     pulled('a live cursor carrying asOf is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 2, a: 2 })) }),
     pulled('a cursor whose key is not [type, id] is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 1, k: 'zz' })) }),
+    pulled('a cursor key holds any record id: a nested tuple id resumes after it in UTF-8 byte order of its JCS', {
+      state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 4, k: ['card', [['card0003'], 'x']] })),
+    }),
+    pulled('a cursor key naming a type the registry does not declare is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 1, k: ['zz', 'x'] })) }),
+    pulled('a cursor holding an escaped lone surrogate is reset, as a body holding one is malformed', {
+      state: plain, account: 'A', request: request('self/probe', encode64('{"e":"ep-1","k":["card","\\ud800"],"m":"live","s":1}')),
+    }),
     pulled('a cursor with a negative seq is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: -3 })) }),
     pulled('a cursor with an unknown field is reset', { state: plain, account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 2, x: 1 })) }),
     pulled('a padded encoding of a valid cursor is reset', { state: plain, account: 'A', request: request('self/probe', `${Buffer.from('{"e":"ep-1","m":"live","s":2}').toString('base64')}`) }),
@@ -192,6 +239,19 @@ function serve() {
     }),
     pulled('a pull body over PULL_MAX_BYTES is 413, before its shape is read', {
       state: plain, account: 'A', limits: { PULL_MAX_BYTES: 32 }, request: { scopes: [{ scope: 'self/probe' }] },
+    }),
+    pulled('a pull body of exactly PULL_MAX_BYTES is served', {
+      state: plain, account: 'A', limits: { PULL_MAX_BYTES: Buffer.byteLength(jcs(request('self/probe'))) }, request: request('self/probe'),
+    }),
+    pulled('a live page that ends inside the head seq carries a key, so it has more', {
+      state: sharedHead(), account: 'A', limits: { PULL_PAGE_BYTES: 150 }, request: request('self/probe', cursor({ e: 'ep-1', m: 'live', s: 1 })),
+    }),
+    pulled('a boot page past the last kept row ends live at asOf, the rows above it up to asOf being kept none', {
+      state: unkeptAbove(), account: 'A', request: request('self/probe', cursor({ e: 'ep-1', m: 'boot', s: 1, k: ['card', 'card0001'], a: 3 })),
+    }),
+    pulled('a tree whose owner has no account row names its owner as empty', { state: ownerWithoutAccount(), account: 'C', request: request(`tree/${BOARD}`) }),
+    pulled('a credential that no longer resolves, a session of A revoked, answers 401: it is never served as A', {
+      state: plain, account: 'A', credential: 'unresolved', request: request('self/probe'),
     }),
     pulled('a pull body other than {scopes: [{scope, cursor}]} is 400 malformed', { state: plain, account: 'A', request: { scopes: [{ scope: 'self/probe' }] } }),
     pulled('a sent credential that resolves to no account answers 401, never the anonymous answer: no page, and no beforePull runs', {
@@ -235,8 +295,24 @@ function hellos() {
       ],
     },
   });
+  const JOURNAL_A = 'acct:A/journal';
+  const page = (id, body, seq) => row({ t: 'page', id, x: { body: { text: body, rev: 1, merged: false } }, seq });
+  const blankPage = serverState({
+    scopes: { [JOURNAL_A]: productScope('A') },
+    rows: { [JOURNAL_A]: [page('2026-01-02', ' \u00a0\n', 1)] },
+  });
+  const writtenPage = serverState({
+    scopes: { [JOURNAL_A]: productScope('A') },
+    rows: { [JOURNAL_A]: [page('2026-01-01', 'Big day', 1), page('2026-01-02', ' \u00a0\n', 2)] },
+  });
   return [
     helloed('an account holding an alive primary record holds records', { state: state(), account: 'A' }),
+    helloed('a journal page without life whose visibleWhen body is blank is not visible: the account holds none', {
+      state: blankPage, account: 'A', composition: 'windmill',
+    }),
+    helloed('a written page is counted and a blank one is not, though the blank one was written last; a product without a headline has no holdings', {
+      state: writtenPage, account: 'A', composition: 'windmill',
+    }),
     helloed('a sent credential that resolves to no account answers 401', { state: state(), account: null, credential: 'unresolved' }),
     helloed('a credential that resolves to an account id over ACCOUNT_ID_BYTES answers 401', { state: state(), account: 'a'.repeat(65) }),
     helloed('a credential that resolves to an account id holding / answers 401, since a scope key\'s / ends its account', { state: state(), account: 'A/overlay' }),

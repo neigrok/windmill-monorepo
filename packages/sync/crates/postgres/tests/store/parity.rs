@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::slice;
 use std::sync::Arc;
 
-use sync_core::id::{RecordId, RecordKey};
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
@@ -10,9 +12,9 @@ use sync_core::seq::{Seq, Serial};
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::ports::store::{
-    Batch, Epoch, HeldScope, LockMode, Revision, RevisionKey, RevisionRepository, RowAddress,
-    RowRepository, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, TextField,
-    WriteTransaction,
+    Batch, Epoch, HeldScope, LockMode, ReadTransaction, Revision, RevisionKey, RevisionRepository,
+    RowAddress, RowRepository, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup,
+    Store, TextField, WriteTransaction,
 };
 
 use crate::database::{
@@ -68,6 +70,39 @@ async fn kept_after_each<S: Store>(
         kept.push(write.revisions().find(keys).await.unwrap());
     }
     kept
+}
+
+// Each batch committed on its own, then each scope's hello reads of its types and its boot's count.
+async fn hello_reads_after_each<S: Store>(
+    store: &S,
+    registry: &Registry,
+    batches: Vec<Batch>,
+    asked: &[(ScopeKey, Vec<TypeId>)],
+) -> Vec<Vec<String>> {
+    let mut answered = Vec::new();
+    for batch in batches {
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut read = store.read().await.unwrap();
+        let mut reads = Vec::new();
+        for (scope, types) in asked {
+            let holds = read.holds_visible(scope, types).await.unwrap();
+            let boot_rows = read.count_boot_rows(scope, Seq::new(9).unwrap()).await.unwrap();
+            reads.push(format!("{scope}: holds {holds}, boots {boot_rows}"));
+
+            for type_id in types {
+                let tally = read.tally_visible(scope, *type_id).await.unwrap();
+                let name = registry.type_decl_by_id(*type_id).name();
+                let last = tally.last_written_at().map(EpochMs::get);
+                reads.push(format!(
+                    "{scope} {name}: {} visible, last {last:?}",
+                    tally.count()
+                ));
+            }
+        }
+        answered.push(reads);
+    }
+    answered
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -483,6 +518,155 @@ async fn row_serials_follow_the_memory_store_through_four_hundred_random_commits
         let compared = format!("{entries_compared} entries, {serials_compared} greatest serials");
         assert_eq!(mismatches, Vec::<String>::new());
         assert_eq!(compared, "4052 entries, 3487 greatest serials");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_and_revived() {
+    let registry = serial_registry();
+    with_registry_store("parity_hello", Arc::clone(&registry), async |store, _pool| {
+        let type_id = |name: &str| registry.type_id(name).unwrap();
+        let card = registry.type_decl("card").unwrap();
+        let tree_id = TreeId::new("b_00000001").unwrap();
+        let john = probe_scope("John Doe");
+        let tree = ScopeHead::tree(
+            tree_id.clone(),
+            AccountId::new("John Doe").unwrap(),
+            john.key().clone(),
+            type_id("board"),
+        )
+        .unwrap();
+        let overlay = ScopeHead::overlay(AccountId::new("Jane Doe").unwrap(), tree_id);
+        let spent_card = r#"{"born":"1200:0:r_aaaaaaaaaaaa","id":"card0002","life":["dead","2050:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
+
+        let batches = || {
+            let mut written = Batch::new();
+            written.put_scope(john.clone());
+            written.put_scope(tree.clone());
+            written.put_scope(overlay.clone());
+            for (scope, row) in [
+                (&john, r#"{"t": "board", "id": "b_00000001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+                    "seq": 1, "rc": 1000, "ru": 1000}"#),
+                (&john, r#"{"t": "card", "id": "card0001", "life": ["alive", "1100:0:r_aaaaaaaaaaaa"], "born": "1100:0:r_aaaaaaaaaaaa",
+                    "f": {"title": ["Big task", "1100:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1100, "ru": 1100}"#),
+                (&john, r#"{"t": "card", "id": "card0002", "life": ["alive", "1200:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {"title": ["Small task", "1200:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1200, "ru": 1200}"#),
+                (&john, r#"{"t": "lap", "id": "lap00001", "life": ["alive", "1300:0:r_aaaaaaaaaaaa"], "born": "1300:0:r_aaaaaaaaaaaa",
+                    "f": {"at": [1300, "1300:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1300, "ru": 1300}"#),
+                (&tree, r#"{"t": "meta", "id": "meta", "f": {"title": ["Plan", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#),
+                (&tree, r#"{"t": "tag", "id": "ash", "life": ["alive", "1400:0:r_aaaaaaaaaaaa"], "born": "1400:0:r_aaaaaaaaaaaa",
+                    "f": {"label": ["Ash", "1400:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1400, "ru": 1400}"#),
+                (&overlay, r#"{"t": "mark", "id": "oak", "x": {"memo": {"merged": false, "rev": 1, "text": "  \n"}},
+                    "seq": 1, "rc": 1500, "ru": 1500}"#),
+                (&overlay, r#"{"t": "mark", "id": "elm", "f": {"done": [true, "1600:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1600, "ru": 1600}"#),
+            ] {
+                written.put_row(row_write(&registry, scope.key(), row));
+            }
+
+            let mut killed = Batch::new();
+            for (scope, row) in [
+                (&john, r#"{"t": "board", "id": "b_00000001", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], "seq": 2, "rc": 1000, "ru": 2000}"#),
+                (&john, r#"{"t": "lap", "id": "lap00001", "life": ["dead", "2100:0:r_aaaaaaaaaaaa"], "born": "1300:0:r_aaaaaaaaaaaa",
+                    "f": {"at": [1300, "1300:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1300, "ru": 2100}"#),
+                (&tree, r#"{"t": "tag", "id": "ash", "life": ["dead", "2200:0:r_aaaaaaaaaaaa"], "born": "1400:0:r_aaaaaaaaaaaa",
+                    "f": {"label": ["Ash", "1400:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1400, "ru": 2200}"#),
+                (&overlay, r#"{"t": "mark", "id": "oak", "x": {"memo": {"merged": false, "rev": 2, "text": "Big task"}},
+                    "seq": 2, "rc": 1500, "ru": 2300}"#),
+                (&overlay, r#"{"t": "mark", "id": "elm", "f": {"done": [null, "2400:0:r_aaaaaaaaaaaa"]}, "seq": 2, "rc": 1600, "ru": 2400}"#),
+            ] {
+                killed.put_row(row_write(&registry, scope.key(), row));
+            }
+            killed.put_row(RowWrite::spent(
+                john.key().clone(),
+                Arc::clone(card),
+                RecordId::new(&Json::String("card0002".into())).unwrap(),
+                Seq::new(2).unwrap(),
+                Canonical::new(&Json::parse(spent_card.as_bytes()).unwrap()),
+            ));
+
+            let mut revived = Batch::new();
+            for (scope, row) in [
+                (&john, r#"{"t": "lap", "id": "lap00001", "life": ["alive", "3000:0:r_aaaaaaaaaaaa"], "born": "1300:0:r_aaaaaaaaaaaa",
+                    "f": {"at": [1300, "1300:0:r_aaaaaaaaaaaa"]}, "seq": 3, "rc": 1300, "ru": 3000}"#),
+                (&john, r#"{"t": "card", "id": "card0003", "life": ["alive", "3200:0:r_aaaaaaaaaaaa"], "born": "3200:0:r_aaaaaaaaaaaa",
+                    "f": {"title": ["New task", "3200:0:r_aaaaaaaaaaaa"]}, "seq": 3, "rc": 3200, "ru": 3200}"#),
+                (&tree, r#"{"t": "tag", "id": "ash", "life": ["alive", "3100:0:r_aaaaaaaaaaaa"], "born": "1400:0:r_aaaaaaaaaaaa",
+                    "f": {"label": ["Ash", "1400:0:r_aaaaaaaaaaaa"]}, "seq": 3, "rc": 1400, "ru": 3100}"#),
+            ] {
+                revived.put_row(row_write(&registry, scope.key(), row));
+            }
+
+            vec![written, killed, revived]
+        };
+        let asked = [
+            (john.key().clone(), vec![type_id("board"), type_id("card"), type_id("lap")]),
+            (john.key().clone(), vec![type_id("board")]),
+            (john.key().clone(), vec![type_id("run")]),
+            (john.key().clone(), vec![]),
+            (tree.key().clone(), vec![type_id("meta"), type_id("tag")]),
+            (overlay.key().clone(), vec![type_id("mark")]),
+        ];
+
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let in_memory = hello_reads_after_each(&memory, &registry, batches(), &asked).await;
+        let in_postgres = hello_reads_after_each(&store, &registry, batches(), &asked).await;
+
+        assert_eq!(in_postgres, in_memory);
+        assert_eq!(
+            in_postgres,
+            [
+                [
+                    "acct:John Doe/probe: holds true, boots 4",
+                    "acct:John Doe/probe board: 1 visible, last Some(1000)",
+                    "acct:John Doe/probe card: 2 visible, last Some(1200)",
+                    "acct:John Doe/probe lap: 1 visible, last Some(1300)",
+                    "acct:John Doe/probe: holds true, boots 4",
+                    "acct:John Doe/probe board: 1 visible, last Some(1000)",
+                    "acct:John Doe/probe: holds false, boots 4",
+                    "acct:John Doe/probe run: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 4",
+                    "tree:b_00000001: holds true, boots 2",
+                    "tree:b_00000001 meta: 1 visible, last Some(1000)",
+                    "tree:b_00000001 tag: 1 visible, last Some(1400)",
+                    "acct:Jane Doe/overlay/b_00000001: holds true, boots 2",
+                    "acct:Jane Doe/overlay/b_00000001 mark: 1 visible, last Some(1600)",
+                ],
+                [
+                    "acct:John Doe/probe: holds true, boots 1",
+                    "acct:John Doe/probe board: 0 visible, last None",
+                    "acct:John Doe/probe card: 1 visible, last Some(1100)",
+                    "acct:John Doe/probe lap: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 1",
+                    "acct:John Doe/probe board: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 1",
+                    "acct:John Doe/probe run: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 1",
+                    "tree:b_00000001: holds true, boots 2",
+                    "tree:b_00000001 meta: 1 visible, last Some(1000)",
+                    "tree:b_00000001 tag: 0 visible, last None",
+                    "acct:Jane Doe/overlay/b_00000001: holds true, boots 2",
+                    "acct:Jane Doe/overlay/b_00000001 mark: 1 visible, last Some(2300)",
+                ],
+                [
+                    "acct:John Doe/probe: holds true, boots 3",
+                    "acct:John Doe/probe board: 0 visible, last None",
+                    "acct:John Doe/probe card: 2 visible, last Some(3200)",
+                    "acct:John Doe/probe lap: 1 visible, last Some(3000)",
+                    "acct:John Doe/probe: holds false, boots 3",
+                    "acct:John Doe/probe board: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 3",
+                    "acct:John Doe/probe run: 0 visible, last None",
+                    "acct:John Doe/probe: holds false, boots 3",
+                    "tree:b_00000001: holds true, boots 2",
+                    "tree:b_00000001 meta: 1 visible, last Some(1000)",
+                    "tree:b_00000001 tag: 1 visible, last Some(3100)",
+                    "acct:Jane Doe/overlay/b_00000001: holds true, boots 2",
+                    "acct:Jane Doe/overlay/b_00000001 mark: 1 visible, last Some(2300)",
+                ],
+            ]
+        );
     })
     .await;
 }

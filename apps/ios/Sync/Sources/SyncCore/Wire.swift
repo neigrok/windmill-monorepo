@@ -18,7 +18,8 @@ extension Hasher {
 
 // MARK: - Record ids
 
-// A string id, or a tuple key's array of strings; identity and order are the UTF-8 bytes of its JCS (§9.1).
+// A string id, or a tuple key: a non-empty array of record ids, nested where a tuple key's part is itself a tuple key.
+// Identity and order are the UTF-8 bytes of its JCS (§9.1).
 public struct RecordID: Sendable, Hashable, Comparable, CustomStringConvertible, ExpressibleByStringLiteral {
   public let json: JSON
   public let jcs: [UInt8]
@@ -42,11 +43,16 @@ public struct RecordID: Sendable, Hashable, Comparable, CustomStringConvertible,
   }
 
   public init(json: JSON) throws(JSONError) {
-    switch json {
-    case .string(let id): self.init(id)
-    case .array(let parts) where !parts.isEmpty: self.init(tuple: try parts.map { part throws(JSONError) in try part.asString() })
-    default: throw JSONError.shape("an id is a string or a non-empty array of strings, found \(json.jcsText)")
+    func isRecordID(_ json: JSON) -> Bool {
+      switch json {
+      case .string: true
+      case .array(let parts): !parts.isEmpty && parts.allSatisfy(isRecordID)
+      case .null, .bool, .number, .object: false
+      }
     }
+    guard isRecordID(json) else { throw JSONError.shape("an id is a string or a non-empty array of ids, found \(json.jcsText)") }
+    self.json = json
+    jcs = json.jcs
   }
 
   // The id's stored text is its JCS, so a string id and a tuple key can never read back as one another.
@@ -61,9 +67,10 @@ public struct RecordID: Sendable, Hashable, Comparable, CustomStringConvertible,
     return nil
   }
 
+  // A tuple key's parts when each is a string id; nil for a string id, or for a tuple key one of whose parts nests.
   public var parts: [String]? {
     guard case .array(let parts) = json else { return nil }
-    return parts.map { if case .string(let part) = $0 { part } else { "" } }
+    return try? parts.map { part throws(JSONError) in try part.asString() }
   }
 
   public var description: String { string ?? text }
@@ -558,10 +565,10 @@ public struct Cursor: Sendable, Hashable {
     self.asOf = asOf
   }
 
-  // A text that is not the unpadded base64url of a cursor of this shape, `s` and `a` safe integers (§9.1), or that does
-  // not re-encode to itself, is nil.
+  // A text that is not the unpadded base64url of a cursor of this shape, its JSON read as a body is and `s` and `a`
+  // safe integers (§9.1), or that does not re-encode to itself, is nil.
   public init?(decoding text: String) {
-    guard let bytes = Base64URL.decode(text), let json = try? JSON(parsing: bytes), case .object(let object) = json,
+    guard let bytes = Base64URL.decode(text), let json = try? JSON(parsingBody: bytes), case .object(let object) = json,
           object.keys.allSatisfy({ ["e", "m", "s", "k", "a"].contains($0) }),
           case .string(let epoch)? = object["e"], case .string(let modeText)? = object["m"], let mode = Mode(rawValue: modeText),
           let seq = try? object["s"]?.asInteger(atLeast: 0)

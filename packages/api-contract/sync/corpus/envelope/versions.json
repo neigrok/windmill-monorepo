@@ -1,0 +1,222 @@
+[
+  {
+    "name": "a version above minSchema is served",
+    "input": {
+      "version": "6",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": null
+    }
+  },
+  {
+    "name": "a version at minSchema is served",
+    "input": {
+      "version": "2",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": null
+    }
+  },
+  {
+    "name": "a version below minSchema must upgrade",
+    "input": {
+      "version": "1",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "upgrade-required"
+    }
+  },
+  {
+    "name": "zero must upgrade",
+    "input": {
+      "version": "0",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "upgrade-required"
+    }
+  },
+  {
+    "name": "a negative version is a JSON integer below minSchema: it must upgrade",
+    "input": {
+      "version": "-6",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "upgrade-required"
+    }
+  },
+  {
+    "name": "minus zero is a JSON integer, zero: it must upgrade",
+    "input": {
+      "version": "-0",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "upgrade-required"
+    }
+  },
+  {
+    "name": "the greatest safe integer is served",
+    "input": {
+      "version": "9007199254740991",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": null
+    }
+  },
+  {
+    "name": "the least safe integer must upgrade",
+    "input": {
+      "version": "-9007199254740991",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "upgrade-required"
+    }
+  },
+  {
+    "name": "a version past the safe-integer range is malformed",
+    "input": {
+      "version": "9007199254740992",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a negative version past the safe-integer range is malformed",
+    "input": {
+      "version": "-9007199254740992",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a version of 400 digits is malformed",
+    "input": {
+      "version": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "no version is malformed",
+    "input": {
+      "version": null,
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "an empty version is malformed",
+    "input": {
+      "version": "",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a leading zero is not a JSON integer: malformed",
+    "input": {
+      "version": "06",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a plus sign is not a JSON integer: malformed",
+    "input": {
+      "version": "+6",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a lone minus sign is malformed",
+    "input": {
+      "version": "-",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a fraction is malformed, even a whole one",
+    "input": {
+      "version": "6.0",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "an exponent is malformed",
+    "input": {
+      "version": "1e1",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a hexadecimal version is malformed",
+    "input": {
+      "version": "0x6",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "space around the version is no part of a JSON integer: malformed",
+    "input": {
+      "version": " 6",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a digit of another script is malformed: ARABIC-INDIC DIGIT SIX",
+    "input": {
+      "version": "٦",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  },
+  {
+    "name": "a fullwidth digit is malformed",
+    "input": {
+      "version": "６",
+      "minSchema": 2
+    },
+    "expect": {
+      "refusal": "malformed"
+    }
+  }
+]

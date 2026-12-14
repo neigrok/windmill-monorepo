@@ -12,6 +12,16 @@ pub enum Principal {
     Anonymous,
 }
 
+impl Principal {
+    // The account served, none for anonymous.
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Self::Account(session) => Some(session.account()),
+            Self::Anonymous => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionId(Box<str>);
 

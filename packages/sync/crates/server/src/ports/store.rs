@@ -5,7 +5,6 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdentityKind;
-use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
@@ -187,6 +186,20 @@ pub trait ReadTransaction: Send {
         position: &BootPosition,
         budget: ByteCount,
     ) -> impl Future<Output = Result<FeedPage, StoreFault>> + Send;
+
+    // A hello's holdsRecords: whether the scope holds a visible row of any of the types, asked once.
+    fn holds_visible(
+        &mut self,
+        scope: &ScopeKey,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+
+    // A hello's holdings: the scope's visible rows of the type, tallied where they are stored.
+    fn tally_visible(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Tally, StoreFault>> + Send;
 
     // The rows a boot at `as_of` keeps, counted.
     fn count_boot_rows(
@@ -1084,28 +1097,20 @@ pub enum Feed {
 }
 
 impl Feed {
-    // Whether the read keeps the type's dead and spent rows: a boot keeps only a derived type's.
-    pub fn keeps_dead(self, type_decl: &TypeDecl) -> bool {
-        match self {
-            Self::Live => true,
-            Self::Boot => match type_decl.identity().kind() {
-                IdentityKind::Derived => true,
-                IdentityKind::Minted | IdentityKind::Keyed | IdentityKind::Singleton => false,
-            },
-        }
-    }
-
+    // Whether the read keeps the row: a boot keeps a dead or spent one only of a derived type.
     pub fn keeps(self, row: &StoredRow) -> bool {
-        match row.state() {
-            RowState::Present { .. } => true,
-            RowState::Dead { .. } | RowState::Spent => self.keeps_dead(row.type_decl()),
-        }
-    }
+        let derived = match row.type_decl().identity().kind() {
+            IdentityKind::Derived => true,
+            IdentityKind::Minted | IdentityKind::Keyed | IdentityKind::Singleton => false,
+        };
 
-    // The names of the registry's types whose dead and spent rows the read keeps.
-    pub fn dead_kept(self, registry: &Registry) -> Vec<&str> {
-        let types = registry.types().iter().filter(|declared| self.keeps_dead(declared));
-        types.map(|declared| declared.name()).collect()
+        match (self, row.state()) {
+            (Self::Live, RowState::Present { .. } | RowState::Dead { .. } | RowState::Spent) => {
+                true
+            }
+            (Self::Boot, RowState::Present { .. }) => true,
+            (Self::Boot, RowState::Dead { .. } | RowState::Spent) => derived,
+        }
     }
 }
 
@@ -1181,6 +1186,31 @@ impl FeedPage {
     }
 }
 
+// A hello's holdings: how many visible rows of one type a scope holds, and the greatest ru among them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    count: u64,
+    last_written_at: Option<EpochMs>,
+}
+
+impl Tally {
+    pub fn new(count: u64, last_written_at: Option<EpochMs>) -> Self {
+        Self {
+            count,
+            last_written_at,
+        }
+    }
+
+    pub fn count(self) -> u64 {
+        self.count
+    }
+
+    // The greatest ru among the rows, none when there are none.
+    pub fn last_written_at(self) -> Option<EpochMs> {
+        self.last_written_at
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum TableWrite<T> {
     Put(T),
@@ -1212,19 +1242,22 @@ impl ResultWrite {
     }
 }
 
-// A row as a batch writes it: its stored form, and the serials its record holds as a peer.
+// A row as a batch writes it: its stored form, and what its record holds for the store's indexes,
+// the serials it holds as a peer and whether it is visible.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWrite {
     stored_row: StoredRow,
     peer_serials: Vec<PeerSerial>,
+    visible: bool,
 }
 
 impl RowWrite {
-    // The row its writer holds, stored, with the peer serials of its record.
+    // The row its writer holds, stored, with its record's peer serials and visibility.
     pub fn new(scope: ScopeKey, row: &Row) -> Self {
         Self {
             stored_row: StoredRow::new(scope, row),
             peer_serials: row.record().peer_serials(),
+            visible: row.record().is_visible(),
         }
     }
 
@@ -1239,19 +1272,24 @@ impl RowWrite {
         Self {
             stored_row: StoredRow::spent(scope, type_decl, id, seq, thin),
             peer_serials: Vec::new(),
+            visible: false,
         }
     }
 
-    // A row read back, written again whole: its record decoded once for the serials it holds.
+    // A row read back, written again whole: its record decoded once for its serials and visibility.
     pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
-        let peer_serials = match stored_row.row()? {
-            Some(row) => row.record().peer_serials(),
-            None => Vec::new(),
+        let Some(row) = stored_row.row()? else {
+            return Ok(Self {
+                stored_row,
+                peer_serials: Vec::new(),
+                visible: false,
+            });
         };
 
         Ok(Self {
+            peer_serials: row.record().peer_serials(),
+            visible: row.record().is_visible(),
             stored_row,
-            peer_serials,
         })
     }
 
@@ -1261,6 +1299,10 @@ impl RowWrite {
 
     pub fn peer_serials(&self) -> &[PeerSerial] {
         &self.peer_serials
+    }
+
+    pub fn visible(&self) -> bool {
+        self.visible
     }
 }
 

@@ -37,6 +37,7 @@ impl Registry {
         "types",
         "commands",
     ];
+    pub const HELLO_COMPOSITION_SCHEMA: u64 = 17;
 
     pub fn load(document: &Json) -> Result<Self, RegistryError> {
         let members = Members::new(document, "registry", Self::MEMBERS)?;
@@ -266,13 +267,13 @@ impl Registry {
         let mut owners: BTreeMap<&str, &str> = BTreeMap::new();
         for product in products {
             for code in product.codes() {
-                let Some(first) = owners.insert(code, product.name()) else {
+                let Some(first) = owners.insert(code, product.name().as_str()) else {
                     continue;
                 };
                 let violation = Violation::CodeTwice {
                     code: code.clone(),
                     first: first.into(),
-                    second: product.name().into(),
+                    second: product.name().as_str().into(),
                 };
                 return Err(RegistryError::new("products", violation));
             }
@@ -338,7 +339,8 @@ impl Registry {
     }
 
     pub fn product_id(&self, name: &str) -> Option<ProductId> {
-        let index = self.products.binary_search_by(|product| product.name().cmp(name)).ok()?;
+        let index =
+            self.products.binary_search_by(|product| product.name().as_str().cmp(name)).ok()?;
         Some(self.products[index].id())
     }
 
@@ -397,9 +399,28 @@ impl Registry {
         self.opener
     }
 
+    // The product's primary types, a visible record of any of which holds records.
+    pub fn primary_types(&self, product: ProductId) -> Vec<TypeId> {
+        let declared =
+            self.types.iter().filter(|declared| declared.scope() == ScopeKind::Product(product));
+        declared.filter(|declared| declared.primary()).map(|declared| declared.id()).collect()
+    }
+
+    // The product's one headline type, whose visible records a hello tallies.
+    pub fn headline_type(&self, product: ProductId) -> Option<TypeId> {
+        let declared =
+            self.types.iter().filter(|declared| declared.scope() == ScopeKind::Product(product));
+        declared.filter(|declared| declared.headline()).map(|declared| declared.id()).next()
+    }
+
     // The server-internal commands that run before every pull of a scope of this kind.
     pub fn before_pull(&self, scope: ScopeKind) -> &[CommandId] {
         self.before_pull.get(&scope).map_or(&[], |commands| commands)
+    }
+
+    // R-9: a hello names the composition it serves from this registry version on.
+    pub fn hello_names_composition(&self) -> bool {
+        self.version >= Self::HELLO_COMPOSITION_SCHEMA
     }
 }
 

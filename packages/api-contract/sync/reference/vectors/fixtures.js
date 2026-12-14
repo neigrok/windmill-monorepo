@@ -2,7 +2,7 @@
 // and server states whose digests and counters are computed from their rows.
 
 import { readFileSync } from 'node:fs';
-import { HELLO_COMPOSITION_SCHEMA } from '../core/composition.js';
+import { HELLO_COMPOSITION_SCHEMA, composeRegistry } from '../core/composition.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
 import { compactRow, isAlive } from '../core/rows.js';
@@ -21,6 +21,13 @@ export function registryAt(version) {
   return new Registry({ ...probe, version, minVersion });
 }
 export const product = new ProbeProduct();
+
+// The deployment's composition, `windmill`: `../composition.json` and the registries it names beside it (a hello
+// vector's `composition`, corpus/README.md).
+const contractDocument = (name) => JSON.parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'));
+const windmillManifest = contractDocument('composition.json');
+export const windmill = new Registry(composeRegistry(windmillManifest,
+  Object.fromEntries(windmillManifest.registries.map((name) => [name, contractDocument(name)]))));
 
 export const ACTOR = 'r_aaaaaaaaaaaa';
 export const OTHER = 'r_bbbbbbbbbbbb';
