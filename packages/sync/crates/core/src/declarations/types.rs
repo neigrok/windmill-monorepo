@@ -435,6 +435,11 @@ impl TypeDecl {
         self.whole_put
     }
 
+    // The ref field the registry marks as its parent, one at most.
+    pub fn parent(&self) -> Option<&FieldDecl> {
+        self.fields.iter().find(|field| field.parent())
+    }
+
     pub fn leaves(&self) -> &[Leaf] {
         &self.leaves
     }

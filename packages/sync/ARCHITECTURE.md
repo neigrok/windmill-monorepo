@@ -121,24 +121,29 @@ links it yet: the C++ server in `backend/platform` serves every product.
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_by_type`, `find_holders`, `find_max_serials`, `lock`,
-    `lock_ids`). Two writes happen ahead of the commit, insert-then-lock: `ScopeRepository::lock`
+    its queries are verbs (`find`, `find_children`, `find_holders`, `find_max_serials`, `lock`,
+    `lock_ids`, `lock_governed`). Two writes happen ahead of the commit, insert-then-lock: `ScopeRepository::lock`
     inserts a `ScopeLocks` entry's head when its scope is absent and answers each `HeldScope` with
     whether it did, as `ReplicaRepository::bind` answers `Bound`. Every other write goes into the
     `Batch` `commit` applies: one uniform write per table, a replica's results and their prune as one
-    `ResultWrite`, and each text field's revision prune to its latest n. A read transaction
-    answers the heads, the accounts a page header names, the clock floor, the pages and totals of a
-    pull from a `BootPosition` or a `FeedMark`, a hello's visible rows (`holds_visible` for any of a
-    product's primary types, `tally_visible` for its headline type, as a `Tally` of count and greatest
-    `ru`), and decoded rows by type or id. Its data: `ScopeHead`
+    `ResultWrite`, and each text field's revision prune to its latest n; `rollback` ends a write
+    undone once the store has freed its locks, which every stopped admission attempt awaits before
+    it answers or waits.
+    A read transaction answers the heads, the accounts a page header names, the clock floor, the
+    pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
+    (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
+    a `Tally` of count and greatest `ru`), and decoded rows by type or id. Its data: `ScopeHead`
     (one constructor per kind; a tree keeps its governor's `RowAddress`, and every head the greatest
     ms of a `ServerStamp` it stores, as `clock_ms`, so no replica's stamp raises the clock floor),
     `StoredRow` (a row as stored: its declaration, its `wire`, and as `RowState` its hash, `rc` and
     `ru` while present, its body while dead and revivable, or nothing when spent, read back as stored
     with nothing decoded; it decodes back to a `Row` through its own declaration, so no registry
     meets a stored row), `RowWrite` (a row as a `Batch` writes it: the `StoredRow` of the `Row` its
-    writer holds with what that record holds for the store's indexes, its `peer_serials` and whether
-    it is `visible` (engine.md §7.6), or a spent id's thin form holding none and not visible, so a
+    writer holds with what that record holds for the store's indexes, its `peer_serials`, whether
+    it is `visible` (engine.md §7.6) and the `parent` its parent field names where what it stores
+    holds fields (present, or dead with a body), so a thin dead row names none, as a store rebuilt
+    from its dump reads it; or a spent id's thin form holding none, not visible and naming no
+    parent, so a
     row read back cannot be written back without its record; only the corpus dump decodes a row read
     back into one), `Revision`, `Replica`, `StoredResult`,
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
@@ -191,8 +196,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
 - **`sync_memory`** is the store in memory. `tables` holds one type per table, each behind its own
   `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each kept as
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
-  and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, where
-  each id is held, each tree's overlays, and the clock floor. A read walks only the rows it answers
+  and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, its
+  child ids per type and the parent their writes named, where each id is held, each tree's overlays,
+  and the clock floor. A read walks only the rows it answers
   with, so dead and spent rows cost a boot and a hello nothing. The
   product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
   `CommittedTables`, the tables as last committed, which the store and each `MemoryWrite` share
@@ -220,8 +226,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `sync.scopes`, never a join, so the planner probes each table by the whole key. The rows statement
   also keeps `sync.row_serials`, each `RowWrite`'s peer serials under the sha256 of their
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
-  `row_serials_groups` per group, and writes each row's `boot` (`Feed::Boot.keeps`) and `visible`
-  (the `RowWrite`'s) flags, which the partial indexes `rows_boot` and `rows_visible` hold: a boot's
+  `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
+  `rows_children` holds per scope, type and parent so `find_children` is one probe per parent, and
+  its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
+  `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
   no read walks a dead or spent row it does not answer with; the revisions statement cuts each
@@ -236,12 +244,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
   stored, recomputing nothing; it checks each stored text is canonical (one parse per text), and
   decodes no record it doesn't answer: `find_rows` and
   `find_rows_by_ids` decode the rows they return, and the corpus dump's `find_all` decodes each row
-  once, for its `RowWrite`'s peers and visibility. `columns` reads one column into its domain type
+  once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
   map product storage reuses, and `MigrateError`. `migrate` is a forward-only `Migrator` per schema
   under a session advisory lock with its ledger in `{schema}.migrations`; `SYNC` carries
-  `migrations/0001_sync.sql` and `0002_boot_and_visible.sql`, which adds the two flags without a
-  default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries.
+  `migrations/0001_sync.sql`, `0002_boot_and_visible.sql`, which adds the two flags without a
+  default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and
+  `0003_children.sql`, which adds `parent` and `rows_children` and refuses a store holding rows for
+  the same reason. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`) in `tables`, which `memory`
   implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
@@ -286,6 +296,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   trip through PostgreSQL: `PgServerState` seeds the state the memory codec reads into a `PgStore`
   with one commit, then reads every table back into memory tables to dump, and a product's
   `PgSection` moves its own section.
+  Its `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
+  memory or in a migrated PostgreSQL database `PgServerState` seeds, and `tests/support/database.rs`
+  gives both test binaries their `sync_pg_test_*` database.
 
 ## Crates
 
@@ -307,7 +320,8 @@ the crates outside `ALLOWED_EDGES`, a normal dependency of `sync_core` outside
 `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and `OUTSIDE_ALLOWED_EDGES`
 (`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for `sync_server`).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
-answer as it does.
+answer as it does. `sync_server`'s own tests run over the memory store and the probe; the engine
+over either store is `sync_conformance`'s to test, as it already depends on every store.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
 `TestRunner::new_with_rng(Config::with_cases(1_000), …)`. The join laws draw stamps from two
@@ -325,9 +339,10 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-The PostgreSQL tests (`sync_postgres`'s own and the corpus round trip) build ignored unless
-`SYNC_TEST_DATABASE_URL` names a database at build time; each creates a `sync_pg_test_*` database beside
-it and drops it after. Locally, for a server on the `/tmp` socket:
+The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus round trip and
+admission cycle over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
+build time; each creates a `sync_pg_test_*` database beside it and drops it after. Locally, for a
+server on the `/tmp` socket:
 
 ```sh
 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test --locked

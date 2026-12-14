@@ -13,8 +13,8 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::ports::store::{
     Batch, Epoch, HeldScope, LockMode, ReadTransaction, Revision, RevisionKey, RevisionRepository,
-    RowAddress, RowRepository, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup,
-    Store, TextField, WriteTransaction,
+    RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository,
+    SerialGroup, Store, StoredRow, TextField, WriteTransaction,
 };
 
 use crate::database::{
@@ -70,6 +70,38 @@ async fn kept_after_each<S: Store>(
         kept.push(write.revisions().find(keys).await.unwrap());
     }
     kept
+}
+
+// What admission reads of a parent and a tree: each parent list's children, and the overlays locked.
+#[derive(Debug, PartialEq)]
+struct Related {
+    children: Vec<Vec<StoredRow>>,
+    governed: Vec<ScopeHead>,
+}
+
+// Each batch committed on its own, then the children asked and the trees' overlays locked in a write
+// that rolls back, in either store.
+async fn related_after_each<S: Store>(
+    store: &S,
+    batches: Vec<Batch>,
+    asked: &[(Vec<RowAddress>, TypeId)],
+    trees: &[ScopeKey],
+) -> Vec<Related> {
+    let mut related = Vec::new();
+    for batch in batches {
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let mut write = store.write().await.unwrap();
+        let mut children = Vec::new();
+        for (parents, child_type) in asked {
+            children.push(write.rows().find_children(parents, *child_type).await.unwrap());
+        }
+        let governed = write.scopes().lock_governed(trees).await.unwrap();
+        write.rollback().await.unwrap();
+
+        related.push(Related { children, governed });
+    }
+    related
 }
 
 // Each batch committed on its own, then each scope's hello reads of its types and its boot's count.
@@ -793,6 +825,216 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
                 "Jane 2, Jane 3, Jane 6, John 5",
             ]
         );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn children_and_governed_overlays_follow_memory_as_children_move_die_and_are_spent() {
+    let registry = serial_registry();
+    with_registry_store("parity_related", Arc::clone(&registry), async |store, _pool| {
+        let type_id = |name: &str| registry.type_id(name).unwrap();
+        let id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+        let account = |name: &str| AccountId::new(name).unwrap();
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let jane = probe_scope("Jane Doe").with_seq(Seq::new(1).unwrap());
+        let first_tree = TreeId::new("b_00000001").unwrap();
+        let second_tree = TreeId::new("b_00000002").unwrap();
+        let tree = ScopeHead::tree(
+            first_tree.clone(),
+            account("John Doe"),
+            john.key().clone(),
+            type_id("board"),
+        )
+        .unwrap();
+        let overlay = |reader: &str, tree: &TreeId| ScopeHead::overlay(account(reader), tree.clone());
+
+        let child = |scope: &ScopeHead, child_type: &str, id: &str, run: &str, life: &str| {
+            let row = format!(
+                r#"{{"t": "{child_type}", "id": "{id}", "life": ["{life}", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["{run}", "1200:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1200, "ru": 1300}}"#
+            );
+            row_write(&registry, scope.key(), &row)
+        };
+        let first_run = r#"{"t": "run", "id": "run00001", "life": ["alive", "1100:0:srv"], "born": "1100:0:srv",
+            "f": {"startedAt": [1100, "1100:0:srv"]}, "seq": 1, "rc": 1100, "ru": 1100}"#;
+        let spent_leg = r#"{"born":"1200:0:r_aaaaaaaaaaaa","id":"leg00001","life":["dead","1300:0:r_aaaaaaaaaaaa"],"seq":1,"t":"leg"}"#;
+
+        let batches = || {
+            let mut written = Batch::new();
+            written.put_scope(john.clone());
+            written.put_scope(jane.clone());
+            written.put_scope(tree.clone());
+            written.put_scope(overlay("Jane Doe", &first_tree));
+            written.put_scope(overlay("Kate Roe", &first_tree));
+            written.put_scope(overlay("John Doe", &second_tree));
+            written.put_row(row_write(&registry, john.key(), first_run));
+            written.put_row(child(&john, "lap", "lap00001", "run00001", "alive"));
+            written.put_row(child(&john, "lap", "lap00002", "run00001", "alive"));
+            written.put_row(child(&john, "lap", "lap00003", "run00002", "alive"));
+            written.put_row(child(&john, "leg", "leg00001", "run00001", "alive"));
+            written.put_row(child(&jane, "lap", "lap00004", "run00001", "alive"));
+
+            let mut moved = Batch::new();
+            let dead_at = EpochMs::new(5_000).unwrap();
+            moved.put_scope(overlay("Kate Roe", &first_tree).killed(dead_at));
+            moved.put_scope(overlay("Lee Roe", &first_tree));
+            moved.put_row(child(&john, "lap", "lap00002", "run00002", "alive"));
+            moved.put_row(child(&john, "lap", "lap00001", "run00001", "dead"));
+            moved.put_row(RowWrite::spent(
+                john.key().clone(),
+                Arc::clone(registry.type_decl("leg").unwrap()),
+                id("leg00001"),
+                Seq::new(1).unwrap(),
+                Canonical::new(&Json::parse(spent_leg.as_bytes()).unwrap()),
+            ));
+
+            vec![written, moved]
+        };
+        let address = |scope: &ScopeHead, type_name: &str, record: &str| {
+            RowAddress::new(scope.key().clone(), RecordKey::new(type_id(type_name), id(record)))
+        };
+        let runs = vec![
+            address(&john, "run", "run00002"),
+            address(&john, "lap", "run00001"),
+            address(&jane, "run", "run00001"),
+            address(&john, "run", "run00001"),
+            address(&john, "run", "run00002"),
+        ];
+        let asked = [
+            (runs, type_id("lap")),
+            (vec![address(&john, "run", "run00001")], type_id("leg")),
+        ];
+        let trees = [
+            ScopeKey::tree(&first_tree),
+            ScopeKey::tree(&second_tree),
+            ScopeKey::tree(&TreeId::new("b_00000003").unwrap()),
+        ];
+
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        let in_memory = related_after_each(&memory, batches(), &asked, &trees).await;
+        let in_postgres = related_after_each(&store, batches(), &asked, &trees).await;
+
+        let described: Vec<Vec<String>> = in_postgres
+            .iter()
+            .map(|related| {
+                let mut lines: Vec<String> = related
+                    .children
+                    .iter()
+                    .map(|children| {
+                        let children: Vec<String> = children
+                            .iter()
+                            .map(|row| {
+                                let state = match row.state() {
+                                    RowState::Present { .. } => "present",
+                                    RowState::Dead { .. } => "dead",
+                                    RowState::Spent => "spent",
+                                };
+                                let id = row.address().key().id().canonical().as_str();
+                                format!("{} {id} {state}", row.address().scope())
+                            })
+                            .collect();
+                        children.join(", ")
+                    })
+                    .collect();
+                let governed: Vec<&str> =
+                    related.governed.iter().map(|head| head.key().as_str()).collect();
+                lines.push(governed.join(", "));
+                lines
+            })
+            .collect();
+        assert_eq!(in_postgres, in_memory);
+        assert_eq!(
+            described,
+            [
+                [
+                    r#"acct:Jane Doe/probe "lap00004" present, acct:John Doe/probe "lap00001" present, acct:John Doe/probe "lap00002" present, acct:John Doe/probe "lap00003" present"#,
+                    r#"acct:John Doe/probe "leg00001" present"#,
+                    "acct:Jane Doe/overlay/b_00000001, acct:John Doe/overlay/b_00000002, acct:Kate Roe/overlay/b_00000001",
+                ],
+                [
+                    r#"acct:Jane Doe/probe "lap00004" present, acct:John Doe/probe "lap00001" dead, acct:John Doe/probe "lap00002" present, acct:John Doe/probe "lap00003" present"#,
+                    "",
+                    "acct:Jane Doe/overlay/b_00000001, acct:John Doe/overlay/b_00000002, acct:Kate Roe/overlay/b_00000001, acct:Lee Roe/overlay/b_00000001",
+                ],
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_thin_dead_child_is_no_child_in_postgres_in_memory_or_in_a_store_built_from_a_dump() {
+    let document = include_str!("../../../../../api-contract/sync/probe.registry.json");
+    let lap_start = document.find("    {\n      \"type\": \"lap\",").unwrap();
+    let lap_end = lap_start + document[lap_start..].find("\n    },").unwrap();
+    let spent_laps = &document[lap_start..lap_end];
+    let kept_laps = spent_laps.replacen("\"deadRows\": \"spent\"", "\"deadRows\": \"keep\"", 1);
+    assert_ne!(
+        kept_laps, spent_laps,
+        "the probe's laps are spent when dead"
+    );
+    let document = document.replacen(spent_laps, &kept_laps, 1);
+    let registry = Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap());
+
+    with_registry_store("thin_child", Arc::clone(&registry), async |store, _pool| {
+        let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let lap = |id: &str, life: &str| {
+            let row = format!(
+                r#"{{"t": "lap", "id": "{id}", "life": ["{life}", "1300:0:r_aaaaaaaaaaaa"], "born": "1200:0:r_aaaaaaaaaaaa",
+                    "f": {{"at": [1200, "1200:0:r_aaaaaaaaaaaa"], "runId": ["run00001", "1200:0:r_aaaaaaaaaaaa"]}},
+                    "seq": 1, "rc": 1200, "ru": 1300}}"#
+            );
+            row_write(&registry, john.key(), &row)
+        };
+        let batch = || {
+            let mut batch = Batch::new();
+            batch.put_scope(john.clone());
+            batch.put_row(lap("lap00001", "dead"));
+            batch.put_row(lap("lap00002", "alive"));
+            batch
+        };
+        let memory = MemoryStore::new(Tables::new(Epoch::new("ep-1"), AccountTable::default(), ()));
+        memory.write().await.unwrap().commit(batch()).await.unwrap();
+        store.write().await.unwrap().commit(batch()).await.unwrap();
+
+        let dump = store.read().await.unwrap().find_all().await.unwrap();
+        let mut tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
+        tables.apply(&dump);
+        let from_dump = MemoryStore::new(tables);
+
+        let address = |type_name: &str, id: &str| {
+            let id = RecordId::new(&Json::String(id.into())).unwrap();
+            RowAddress::new(john.key().clone(), RecordKey::new(registry.type_id(type_name).unwrap(), id))
+        };
+        let run = [address("run", "run00001")];
+        let lap_type = registry.type_id("lap").unwrap();
+
+        let mut write = store.write().await.unwrap();
+        let thin_lap = write.rows().lock(&[address("lap", "lap00001")]).await.unwrap();
+        let children_in_postgres = write.rows().find_children(&run, lap_type).await.unwrap();
+        write.rollback().await.unwrap();
+
+        let children_in_memory = memory.write().await.unwrap().rows().find_children(&run, lap_type);
+        let children_from_dump = from_dump.write().await.unwrap().rows().find_children(&run, lap_type);
+
+        let thin_state: Vec<&RowState> = thin_lap.iter().map(StoredRow::state).collect();
+        let children: Vec<&str> = children_in_postgres
+            .iter()
+            .map(|row| row.address().key().id().canonical().as_str())
+            .collect();
+        let dead = RowState::Dead {
+            body: None,
+            rc: EpochMs::new(1_200).unwrap(),
+            ru: EpochMs::new(1_300).unwrap(),
+        };
+        assert_eq!(thin_state, [&dead]);
+        assert_eq!(children_in_memory, children_in_postgres);
+        assert_eq!(children_from_dump, children_in_postgres);
+        assert_eq!(children, [r#""lap00002""#]);
     })
     .await;
 }

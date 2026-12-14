@@ -268,6 +268,8 @@ impl<'j> JoinedSoFar<'j> {
             }
         }
 
+        let parent = after.type_decl().parent().and_then(|field| after.lattices().register(field));
+        let parent = parent.map(|register| register.value().clone());
         if !after.is_alive() && !after.type_decl().revivable() {
             after = after.without_fields();
         }
@@ -295,10 +297,11 @@ impl<'j> JoinedSoFar<'j> {
             Some(joined) => joined.is_new(),
             None => identified.is_new(),
         };
-        let earlier = joined_before.map_or(&[][..], JoinedRecord::archived);
         let record = JoinedRecord::new(address, after, is_new, changed)
-            .with_archived(earlier.to_vec())
-            .with_archived(archived);
+            .with_earlier(joined_before)
+            .with_archived(archived)
+            .with_write(identified.op(), pending.source())
+            .with_parent(parent);
         Ok(record)
     }
 
@@ -339,7 +342,7 @@ mod tests {
     use super::*;
     use crate::admission::identity::{self, Identified, Op};
     use crate::admission::shape;
-    use crate::admission::working::Appended;
+    use crate::admission::working::{Appended, ScopedEffects};
     use crate::ports::product::{
         CommandDelta, CommandOutcome, Effects, IdState, Origin, TextReplacement,
     };
@@ -456,8 +459,8 @@ mod tests {
         let mut effects = Effects::new();
         effects.push(scope.clone(), replaced);
         let outcome = CommandOutcome::new(effects, Vec::new(), None);
-        let appended =
-            identity::apply_effects(&working, Effect::commanded(outcome.effects())).unwrap();
+        let effects = ScopedEffects::commanded(&scope, outcome.effects());
+        let appended = identity::apply_effects(&working, &effects).unwrap();
         let working = working.with_command(outcome).with_appended(appended);
 
         let working = JoinPass::new(working, None, MAX_RECORD_BYTES).run().unwrap();

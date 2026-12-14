@@ -96,15 +96,18 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             for (target in (declared - scope).sorted()) {
                 if (ScopeKey.resolve(target.ref, origin.account) != target) throw Refusal("forbidden")
                 if (registry.scopeKind(target.ref) == null || target.tree?.let { tree -> registry.governingType?.let { registry.isId(Json.of(tree), it) } != true } == true) throw Refusal("invalid")
-                state.scopes[target.text]?.let {
-                    if (it.owner != origin.account) throw Refusal("forbidden")
-                    if (it.state == "dead") throw Refusal("scope-dead")
-                }
-                if (target.kind == "overlay") when (val access = state.access(target, origin.account, registry)) {
-                    "absent", "writable" -> Unit
-                    "gone" -> throw Refusal("scope-dead")
-                    "readable" -> throw Refusal("forbidden")
-                    else -> throw Refusal(access)
+                when {
+                    target.kind == "product" -> state.scopes[target.text]?.let {
+                        if (it.owner != origin.account) throw Refusal("forbidden")
+                        if (it.state == "dead") throw Refusal("scope-dead")
+                    }
+                    // A target answers as the caller's intent in it would, so a tree it cannot read is not-found.
+                    target.kind == "overlay" || state.scopes[target.text] != null -> when (val access = state.access(target, origin.account, registry)) {
+                        "absent", "writable" -> Unit
+                        "gone" -> throw Refusal("scope-dead")
+                        "readable" -> throw Refusal("forbidden")
+                        else -> throw Refusal(access)
+                    }
                 }
             }
         }

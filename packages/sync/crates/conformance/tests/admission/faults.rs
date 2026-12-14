@@ -3,7 +3,7 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ReplicaId, RequestId};
 use sync_core::json::Json;
-use sync_core::seq::IntentNumber;
+use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::{
@@ -11,8 +11,9 @@ use sync_server::errors::{
 };
 use sync_server::ports::product::Origin;
 use sync_server::refusal::{Refusal, RefusalCode};
-use sync_server::runtimes::InlineRuntime;
+use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
+use crate::cycles::{board_death, ok, state};
 use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
@@ -46,7 +47,7 @@ fn a_transient_failure_before_the_intent_is_taken_rolls_back_and_records_nothing
     let transient = StoreFault::Transient(TransientCause::Deadlock(report));
     assert_eq!(admitted, Err(AdmitError::Transient(transient)));
     assert_eq!(engine.dumped().unwrap(), before);
-    assert_eq!(watch.calls(), ["write", "replicas.bind"]);
+    assert_eq!(watch.calls(), ["write", "replicas.bind", "rollback"]);
 }
 
 #[test]
@@ -144,7 +145,259 @@ fn a_server_origin_fault_is_refused_internal_at_its_first_fault() {
             "scopes.lock",
             "rows.lock_ids",
             "rows.find_holders",
-            "rows.lock"
+            "rows.lock",
+            "rollback",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transient_rollback_at_contention_answers_transient_while_the_owner_commits() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        TokioRuntime::new(),
+    );
+    let engine = Arc::new(engine.unwrap());
+    let john = AccountId::new("John Doe").unwrap();
+    let kate = AccountId::new("Kate Roe").unwrap();
+
+    let before_kates_write = Arc::new(tokio::sync::Mutex::new(()));
+    let held_kates_write = Arc::clone(&before_kates_write).lock_owned().await;
+    watch.pause("write", before_kates_write);
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
+    };
+    while watch.calls().is_empty() {
+        tokio::task::yield_now().await;
+    }
+
+    watch.inject(Some(Injected::Transient("rollback")));
+    let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
+    let johns = engine.admit(&john, &Origin::Server { request: None }, &death).await;
+    let calls_while_kate_waits = watch.calls();
+
+    drop(held_kates_write);
+    let kates = kates.await.unwrap();
+
+    let report = AdapterReport::new("watched", "a deadlock injected at rollback");
+    let transient = StoreFault::Transient(TransientCause::Deadlock(report));
+    assert_eq!(
+        [johns, kates],
+        [
+            Err(AdmitError::Transient(transient)),
+            ok(Seq::new(2).unwrap())
+        ]
+    );
+    assert_eq!(
+        calls_while_kate_waits,
+        [
+            "write",
+            "write",
+            "scopes.lock",
+            "rows.lock_ids",
+            "rows.find_holders",
+            "rows.lock",
+            "scopes.find",
+            "meta.find_epoch",
+            "scopes.lock",
+            "scopes.lock_governed",
+            "rollback",
+        ]
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_faulted_rollback_at_contention_refuses_a_server_origin_internal() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        TokioRuntime::new(),
+    );
+    let engine = Arc::new(engine.unwrap());
+    let john = AccountId::new("John Doe").unwrap();
+    let kate = AccountId::new("Kate Roe").unwrap();
+
+    let before_kates_write = Arc::new(tokio::sync::Mutex::new(()));
+    let held_kates_write = Arc::clone(&before_kates_write).lock_owned().await;
+    watch.pause("write", before_kates_write);
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let mark = Json::parse(
+            br#"{"scope": "self/overlay/b_00000001", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
+    };
+    while watch.calls().is_empty() {
+        tokio::task::yield_now().await;
+    }
+
+    watch.inject(Some(Injected::Fault("rollback")));
+    let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
+    let johns = engine.admit(&john, &Origin::Server { request: None }, &death).await;
+    let calls_while_kate_waits = watch.calls();
+
+    drop(held_kates_write);
+    let kates = kates.await.unwrap();
+
+    let refused = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
+    assert_eq!(
+        [johns, kates],
+        [Ok(Admitted::Answered(refused)), ok(Seq::new(2).unwrap())]
+    );
+    assert_eq!(
+        calls_while_kate_waits,
+        [
+            "write",
+            "write",
+            "scopes.lock",
+            "rows.lock_ids",
+            "rows.find_holders",
+            "rows.lock",
+            "scopes.find",
+            "meta.find_epoch",
+            "scopes.lock",
+            "scopes.lock_governed",
+            "rollback",
+        ]
+    );
+}
+
+#[test]
+fn a_refusal_whose_rollback_fails_is_still_answered_and_stored() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    watch.inject(Some(Injected::Fault("rollback")));
+
+    let kate = AccountId::new("Kate Roe").unwrap();
+    let origin = Origin::Replica {
+        replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+        n: IntentNumber::new(1).unwrap(),
+    };
+    let missing_tree = Json::parse(
+        br#"{"scope": "self/overlay/b_00000009", "d": [
+            {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+    )
+    .unwrap();
+    let admitted = finished(engine.admit(&kate, &origin, &missing_tree));
+
+    let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));
+    assert_eq!(admitted, Ok(Admitted::Answered(not_found)));
+    assert_eq!(
+        watch.calls(),
+        [
+            "write",
+            "replicas.bind",
+            "scopes.lock",
+            "scopes.lock",
+            "rollback",
+            "write",
+            "replicas.bind",
+            "commit",
+        ]
+    );
+
+    let state = Json::parse(engine.dumped().unwrap().as_bytes()).unwrap();
+    let results = state.get("results").cloned().unwrap_or(Json::Null);
+    assert_eq!(
+        sync_core::jcs::Canonical::new(&results).as_str(),
+        r#"{"rp_0000000000000000000000000000000c":[{"digest":"d6b5708605c7c1a98f3fcc8f895e96bf8e11bbf8dfe4f5225b75003f30ffe504","faults":0,"n":1,"result":{"code":"not-found","s":"refused"}}]}"#
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn step_r_and_its_fault_count_each_roll_back_a_failed_bind() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        TokioRuntime::new(),
+    );
+    let engine = Arc::new(engine.unwrap());
+    let before = engine.dumped().unwrap();
+
+    let after_rollback = Arc::new(tokio::sync::Mutex::new(()));
+    let held_after_rollback = Arc::clone(&after_rollback).lock_owned().await;
+    watch.pause("rolled back", after_rollback);
+    let kates = {
+        let engine = Arc::clone(&engine);
+        let kate = AccountId::new("Kate Roe").unwrap();
+        let replica = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let missing_tree = Json::parse(
+            br#"{"scope": "self/overlay/b_00000009", "d": [
+                {"t": "mark", "id": "oak", "f": {"done": [true, "3000:0:r_cccccccccccc"]}}]}"#,
+        )
+        .unwrap();
+        tokio::spawn(async move { engine.admit(&kate, &replica, &missing_tree).await })
+    };
+    for _ in 0..1_000 {
+        tokio::task::yield_now().await;
+    }
+
+    watch.inject(Some(Injected::Fault("replicas.bind")));
+    drop(held_after_rollback);
+    let kates = kates.await.unwrap();
+
+    let fault = || {
+        let report = AdapterReport::new("watched", "a timeout injected at replicas.bind");
+        StoreFault::Fault(FaultCause::StatementTimeout(report))
+    };
+    assert_eq!(
+        kates,
+        Err(AdmitError::Faulted {
+            fault: fault(),
+            count: FaultCount::Uncounted(Box::new(fault())),
+        })
+    );
+    assert_eq!(engine.dumped().unwrap(), before);
+    assert_eq!(
+        watch.calls(),
+        [
+            "write",
+            "replicas.bind",
+            "scopes.lock",
+            "scopes.lock",
+            "rollback",
+            "write",
+            "replicas.bind",
+            "rollback",
+            "write",
+            "replicas.bind",
+            "rollback",
         ]
     );
 }

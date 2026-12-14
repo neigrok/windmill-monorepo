@@ -1,18 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::ScopeKey;
+use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::jcs::Canonical;
 use sync_core::limits::LIVE_INLINE_BYTES;
 use sync_core::seq::Seq;
 
 use crate::admission::caps::Counts;
 use crate::admission::working::{HeldRow, Working};
-use crate::ports::product::{Change, RevisionsKept};
+use crate::ports::product::{Change, Committed, Origin, RevisionsKept};
 use crate::ports::publisher::Frame;
 use crate::ports::store::{Batch, Epoch, ScopeHead, TextField};
 
-// Steps 13 and 14: the batch to commit, the changes a projection reads, the frames to publish.
+// Steps 13 to 15: the batch to commit, the changes a projection reads, and the frames to publish.
 #[derive(Debug)]
 pub struct Applied {
     batch: Batch,
@@ -72,7 +72,8 @@ impl Applied {
             written.entry(scope.clone()).or_default().push(stored.wire().clone());
             batch.put_row(row_write);
             let before = held.and_then(HeldRow::row).cloned();
-            changes.push(Change::new(scope.clone(), before, after));
+            let created_by = record.created_by().clone();
+            changes.push(Change::new(scope.clone(), before, after, created_by));
             heads.insert(scope.clone(), head);
         }
 
@@ -121,6 +122,38 @@ impl Applied {
         }
     }
 
+    // Step 15: each killed scope over its applied head, its death after every change frame.
+    pub fn with_deaths(mut self, killed: Vec<ScopeHead>) -> Self {
+        let tree_owners: BTreeMap<ScopeKey, AccountId> = killed
+            .iter()
+            .filter(|head| match head.key().place() {
+                ScopePlace::Tree(_) => true,
+                ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
+            })
+            .map(|head| (head.key().clone(), head.owner().clone()))
+            .collect();
+
+        for head in killed {
+            let tree = match head.key().place() {
+                ScopePlace::Tree(_) => head.key().clone(),
+                ScopePlace::Overlay { tree, .. } => ScopeKey::tree(&tree),
+                ScopePlace::Product { .. } => {
+                    unreachable!("a death kills trees and overlays alone")
+                }
+            };
+            let Some(tree_owner) = tree_owners.get(&tree) else {
+                unreachable!("an overlay dies with its tree, locked before it");
+            };
+
+            self.frames.push(Frame::Death {
+                scope: head.key().clone(),
+                tree_owner: tree_owner.clone(),
+            });
+            self.batch.put_scope(head);
+        }
+        self
+    }
+
     // `rows` as a frame inlines them: the jcs array of the rows as stored, given up once past the bound.
     pub fn inline_rows(rows: &[Canonical]) -> Option<Box<str>> {
         let mut array = String::from("[");
@@ -152,13 +185,27 @@ impl Applied {
     // The origin scope's seq after the admission, the one an `ok` names.
     pub fn seq(&self, working: &Working) -> Seq {
         let origin = working.intent().scope();
-        let applied = self.batch.scopes().get(origin).map(ScopeHead::seq);
-        let locked = working.head(origin).map(ScopeHead::seq);
-        applied.or(locked).unwrap_or(Seq::ZERO)
+        if let Some(applied) = self.batch.scopes().get(origin) {
+            return applied.seq();
+        }
+
+        let Some(locked) = working.head(origin) else {
+            unreachable!(
+                "step 3.5 locks the origin scope, and step 3.7 refuses one it found absent"
+            );
+        };
+        locked.seq()
     }
 
-    pub fn into_parts(self) -> (Batch, Vec<Change>, Vec<Frame>) {
-        (self.batch, self.changes, self.frames)
+    // What the commit takes: the batch, what the projection reads, and the frames to publish after.
+    pub fn into_parts(self, origin: &Origin, working: &Working) -> (Batch, Committed, Vec<Frame>) {
+        let committed = Committed::new(
+            origin.clone(),
+            working.server_now(),
+            self.changes,
+            working.created().clone(),
+        );
+        (self.batch, committed, self.frames)
     }
 }
 

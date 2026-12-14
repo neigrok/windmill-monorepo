@@ -7,13 +7,14 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{AccountId, RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::record::{Born, LifeState};
 
-use crate::admission::working::{Appended, Effect, HeldRow, JoinedRecord, Working};
+use crate::admission::working::{Appended, Effect, HeldRow, JoinedRecord, ScopedEffects, Working};
+use crate::errors::{FaultCause, StoreFault};
 use crate::ports::product::{IdState, IntentDelta, Stamped, WriteStamp};
 use crate::ports::store::{RowAddress, ScopeHead};
 use crate::refusal::{Refusal, RefusalCode};
 
 // §4.1: what a delta's shape asks of its record.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Op {
     Create,
     Update,
@@ -193,8 +194,8 @@ pub fn global_keys(registry: &Registry, addresses: &[RowAddress]) -> Vec<RecordK
     keys.into_iter().cloned().collect()
 }
 
-// Step 14: each new alive governing record whose tree no scope holds yet creates it, the caller's.
-pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeHead>, Refusal> {
+// Step 14: each new alive governing record creates its absent tree; an id no tree holds faults.
+pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeHead>, StoreFault> {
     let mut created = Vec::new();
     for record in working.records().in_order() {
         let type_decl = record.after().type_decl();
@@ -202,9 +203,11 @@ pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeH
             continue;
         }
 
-        let id = record.address().key().id().to_json();
-        let Some(tree) = id.as_str().and_then(|id| TreeId::new(id).ok()) else {
-            return Err(Refusal::new(RefusalCode::Invalid));
+        let id = record.address().key().id();
+        let tree = id.to_json().as_str().and_then(|id| TreeId::new(id).ok());
+        let Some(tree) = tree else {
+            let id = Box::new(id.clone());
+            return Err(StoreFault::Fault(FaultCause::GoverningIdNoTree { id }));
         };
         let key = ScopeKey::named(&ScopePlace::Tree(tree.clone()));
         if working.head(&key).is_some() || working.tree(&key).is_some() {
@@ -213,7 +216,9 @@ pub fn created_trees(working: &Working, caller: &AccountId) -> Result<Vec<ScopeH
 
         let scope = record.address().scope().clone();
         let head = ScopeHead::tree(tree, caller.clone(), scope, type_decl.id());
-        let head = head.map_err(|_| Refusal::new(RefusalCode::Invalid))?;
+        let Ok(head) = head else {
+            unreachable!("a tree id taken from a record id is a record id");
+        };
         created.push(head);
     }
     Ok(created)
@@ -264,26 +269,28 @@ pub fn apply(working: &Working) -> Result<BTreeMap<RecordKey, Identified>, Refus
     Ok(identified)
 }
 
-// Steps 5 and 6 for generated deltas, against the record as joined so far or as stored.
-pub fn apply_effects(
-    working: &Working,
-    effects: BTreeMap<ScopeKey, Vec<Effect>>,
-) -> Result<Vec<Appended>, Refusal> {
+// Steps 5 and 6 for generated deltas in admission order, each scope's ops before its identities.
+pub fn apply_effects(working: &Working, effects: &ScopedEffects) -> Result<Vec<Appended>, Refusal> {
     let mut appended = Vec::new();
 
-    for (scope, effects) in effects {
+    for (scope, effects) in effects.in_order() {
+        let mut ops = Vec::with_capacity(effects.len());
         for effect in effects {
+            let delta = effect.delta();
+            let Some(op) = Op::new(delta.type_decl(), delta.born(), delta.life()) else {
+                return Err(Refusal::new(RefusalCode::Invalid));
+            };
+            ops.push(op);
+        }
+
+        for (effect, op) in effects.iter().zip(ops) {
             let delta = effect.delta();
             let type_decl = delta.type_decl();
             let key = RecordKey::new(type_decl.id(), delta.id().clone());
             let address = RowAddress::new(scope.clone(), key);
 
-            let Some(op) = Op::new(type_decl, delta.born(), delta.life()) else {
-                return Err(Refusal::new(RefusalCode::Invalid));
-            };
-
             let joined = working.records().get(&address).map(JoinedRecord::after);
-            let state = match (joined, &effect) {
+            let state = match (joined, effect) {
                 (Some(joined), Effect::Check(_)) if joined.is_alive() => IdState::Alive {
                     born: joined.lattices().born().copied(),
                 },
@@ -303,7 +310,7 @@ pub fn apply_effects(
             appended.push(Appended::new(
                 scope.clone(),
                 Identified::new(op, state),
-                effect,
+                effect.clone(),
             ));
         }
     }

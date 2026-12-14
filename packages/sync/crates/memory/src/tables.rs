@@ -4,6 +4,7 @@ use std::ops::{self, RangeBounds};
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopePlace, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::record::PeerSerial;
@@ -289,6 +290,16 @@ impl<'t> MemoryScopes<'t> {
     pub fn head(&self, key: &ScopeKey) -> Option<&ScopeHead> {
         self.table.head(key).or_else(|| self.inserted.scopes().head(key))
     }
+
+    // The overlays stored and those this transaction's lock passes inserted, as one key order.
+    pub fn governed(&self, trees: &[ScopeKey]) -> Vec<ScopeHead> {
+        let stored = self.table.find_governed(trees);
+        let inserted = self.inserted.scopes().find_governed(trees);
+
+        let mut governed: Vec<ScopeHead> = stored.into_iter().chain(inserted).collect();
+        governed.sort_by(|left, right| left.key().cmp(right.key()));
+        governed
+    }
 }
 
 // A memory store serializes its writers at commit, so a lock takes nothing and reads the snapshot.
@@ -324,34 +335,30 @@ impl ScopeRepository for MemoryScopes<'_> {
         ready(Ok(held))
     }
 
-    // The overlays stored and those this transaction's lock passes inserted, as one key order.
     fn lock_governed(
         &mut self,
         trees: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
-        let stored = self.table.find_governed(trees);
-        let inserted = self.inserted.scopes().find_governed(trees);
-
-        let mut governed: Vec<ScopeHead> = stored.into_iter().chain(inserted).collect();
-        governed.sort_by(|left, right| left.key().cmp(right.key()));
-        ready(Ok(governed))
+        ready(Ok(self.governed(trees)))
     }
 }
 
 // One scope's rows by type and id as last written, and the indexes its reads walk: the live feed
 // holds every row and the boot feed the rows a boot keeps, each seq's rows by type, then by id bytes;
-// the visible index holds each type's visible rows with their ru. A read walks only its answer.
+// the visible index holds each type's visible rows with their ru, and the children index each type's
+// ids by the parent their writes name. A read walks only its answer.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
     by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
     live: BTreeMap<Seq, BTreeSet<RecordKey>>,
     boot: BTreeMap<Seq, BTreeSet<RecordKey>>,
     visible: BTreeMap<TypeId, BTreeMap<RecordId, EpochMs>>,
+    children: BTreeMap<TypeId, BTreeMap<RecordId, BTreeSet<RecordId>>>,
 }
 
 impl ScopeRows {
-    // A row takes its place in each feed that keeps it at its seq, leaving the place its earlier write
-    // held, and in the visible index while its write says it is visible.
+    // A row takes its place in each feed that keeps it at its seq, in the visible index while its write
+    // says it is visible and under the parent its write names, leaving the places its earlier write held.
     pub fn insert(&mut self, write: RowWrite) {
         let row = write.stored_row();
         let key = row.address().key().clone();
@@ -366,6 +373,15 @@ impl ScopeRows {
                 at_seq.remove(&key);
                 if at_seq.is_empty() {
                     feed.remove(&earlier_seq);
+                }
+            }
+
+            if let Some(parent) = earlier.parent() {
+                let by_parent = self.children.entry(key.type_id()).or_default();
+                let siblings = by_parent.entry(parent.clone()).or_default();
+                siblings.remove(key.id());
+                if siblings.is_empty() {
+                    by_parent.remove(parent);
                 }
             }
         }
@@ -389,7 +405,31 @@ impl ScopeRows {
             self.visible.remove(&key.type_id());
         }
 
+        if let Some(parent) = write.parent() {
+            let by_parent = self.children.entry(key.type_id()).or_default();
+            by_parent.entry(parent.clone()).or_default().insert(key.id().clone());
+        }
+
         typed.insert(key.id().clone(), write);
+    }
+
+    // The child type's rows whose parent field, a ref to the parent's type, names it; in id order.
+    pub fn find_children(&self, parent: &RecordKey, child_type: TypeId) -> Vec<StoredRow> {
+        let Some(typed) = self.by_type.get(&child_type) else {
+            return Vec::new();
+        };
+
+        let ids = self.children.get(&child_type).and_then(|by_parent| by_parent.get(parent.id()));
+        ids.into_iter()
+            .flatten()
+            .filter_map(|id| typed.get(id))
+            .map(RowWrite::stored_row)
+            .filter(|row| {
+                let target = row.type_decl().parent().and_then(FieldDecl::target);
+                target == Some(parent.type_id())
+            })
+            .cloned()
+            .collect()
     }
 
     pub fn row(&self, key: &RecordKey) -> Option<&StoredRow> {
@@ -524,6 +564,19 @@ impl RowTable {
         greatest
     }
 
+    // Each parent's children of the type in the parent's scope, by parent and then by id.
+    pub fn find_children(&self, parents: &[RowAddress], child_type: TypeId) -> Vec<StoredRow> {
+        let wanted: BTreeSet<&RowAddress> = parents.iter().collect();
+        wanted
+            .into_iter()
+            .filter_map(|parent| {
+                let rows = self.scopes.get(parent.scope())?;
+                Some(rows.find_children(parent.key(), child_type))
+            })
+            .flatten()
+            .collect()
+    }
+
     // Where a global id is held: every scope with a row of it, present, dead or spent.
     pub fn find_key_holders(&self, key: &RecordKey) -> Vec<RowAddress> {
         let scopes = self.holders.get(key).into_iter().flatten();
@@ -605,12 +658,12 @@ impl RowRepository for &RowTable {
         ready(Ok(RowTable::find_max_serials(self, groups)))
     }
 
-    fn find_by_type(
+    fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        parents: &[RowAddress],
+        child_type: TypeId,
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
-        ready(Ok(RowTable::find_by_type(self, scope, type_id)))
+        ready(Ok(RowTable::find_children(self, parents, child_type)))
     }
 }
 
@@ -818,7 +871,10 @@ impl RequestRepository for &RequestTable {
 
 #[cfg(test)]
 mod tests {
+    use std::slice;
+
     use sync_core::declarations::registry::Registry;
+    use sync_core::id::ScopeRef;
     use sync_core::json::Json;
     use sync_core::row::Row;
 
@@ -900,5 +956,74 @@ mod tests {
         assert_eq!(seeded_answers, (2, one_card, true));
         assert_eq!(walked(&rows), (1, vec![(card, 1)], 202));
         assert_eq!(answered(&rows, 203), (1, one_card, false));
+    }
+
+    #[test]
+    fn a_child_moved_to_another_parent_leaves_the_first_and_a_dead_child_numbers_no_peer() {
+        let document = Json::parse(
+            br#"{
+                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+                "types": [
+                    {"type": "run", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^[a-z0-9]{8}$", "mint": {"prefix": "", "alphabet": "abcdefgh", "length": 8},
+                     "life": true, "revivable": false, "deadRows": "spent", "origins": ["replica"], "fields": {}},
+                    {"type": "lap", "scope": "product:p", "identity": "minted", "idSpace": "global",
+                     "idPattern": "^[a-z0-9]{8}$", "mint": {"prefix": "", "alphabet": "abcdefgh", "length": 8},
+                     "life": true, "revivable": true, "deadRows": "keep", "origins": ["replica"],
+                     "fields": {
+                        "runId": {"kind": "const", "writer": "client", "ref": "run", "parent": true},
+                        "no": {"kind": "serial", "writer": "server", "serialNext": ["runId"]}
+                     }}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let registry = Registry::load(&document).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let scope = ScopeKey::new(&ScopeRef::new("self/p").unwrap(), Some(&john)).unwrap();
+        let lap = |id: &str, run: &str, life: &str, no: u64| {
+            let wire = format!(
+                r#"{{"t": "lap", "id": "{id}", "born": "1000:0:r_aaaaaaaaaaaa",
+                    "life": ["{life}", "2000:0:r_aaaaaaaaaaaa"],
+                    "f": {{"runId": ["{run}", "1000:0:r_aaaaaaaaaaaa"]}}, "v": {{"no": {no}}},
+                    "seq": {no}, "rc": 1000, "ru": 2000}}"#
+            );
+            let row = Row::decode(&registry, &Json::parse(wire.as_bytes()).unwrap()).unwrap();
+            RowWrite::new(scope.clone(), &row)
+        };
+
+        let mut rows = RowTable::default();
+        rows.insert(lap("aaaaaaaa", "runaaaaa", "alive", 1));
+        rows.insert(lap("bbbbbbbb", "runaaaaa", "dead", 5));
+        rows.insert(lap("cccccccc", "runaaaaa", "alive", 6));
+        rows.insert(lap("cccccccc", "runbbbbb", "alive", 7));
+
+        let run_type = registry.type_decl("run").unwrap().id();
+        let lap_type = registry.type_decl("lap").unwrap();
+        let run_id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
+        let run = |id: &str| RowAddress::new(scope.clone(), RecordKey::new(run_type, run_id(id)));
+        let lap_named_as_the_run = RowAddress::new(
+            scope.clone(),
+            RecordKey::new(lap_type.id(), run_id("runaaaaa")),
+        );
+        let children = |parent: RowAddress| {
+            let found = rows.find_children(&[parent], lap_type.id());
+            let ids = found.iter().map(|row| row.address().key().id().canonical().as_str());
+            ids.map(str::to_string).collect::<Vec<String>>()
+        };
+        let under_the_first_run = children(run("runaaaaa"));
+        let under_the_second_run = children(run("runbbbbb"));
+        let under_a_lap = children(lap_named_as_the_run);
+
+        let new_lap = lap("dddddddd", "runaaaaa", "alive", 1);
+        let new_lap = new_lap.stored_row().row().unwrap().unwrap();
+        let serial = lap_type.field("no").unwrap();
+        let group = SerialGroup::new(scope, new_lap.record(), serial);
+        let greatest = rows.find_max_serials(slice::from_ref(&group));
+
+        assert_eq!(under_the_first_run, [r#""aaaaaaaa""#, r#""bbbbbbbb""#]);
+        assert_eq!(under_the_second_run, [r#""cccccccc""#]);
+        assert_eq!(under_a_lap, Vec::<String>::new());
+        assert_eq!(greatest, BTreeMap::from([(group, Serial::new(1).unwrap())]));
     }
 }

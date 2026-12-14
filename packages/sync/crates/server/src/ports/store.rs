@@ -65,6 +65,9 @@ pub trait WriteTransaction: Send {
     fn requests(&mut self) -> Self::Requests<'_>;
 
     fn commit(self, batch: Batch) -> impl Future<Output = Result<(), StoreFault>> + Send;
+
+    // Undoes the transaction, every lock it took free once this returns: every stopped attempt's end.
+    fn rollback(self) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 pub trait MetaRepository: Send {
@@ -116,11 +119,11 @@ pub trait RowRepository: Send {
         groups: &[SerialGroup],
     ) -> impl Future<Output = Result<BTreeMap<SerialGroup, Serial>, StoreFault>> + Send;
 
-    // Every row of one type in a locked scope, in id order: a serial's peers and a rule's reads.
-    fn find_by_type(
+    // The child type's rows whose parent field names one of these parents, in one statement.
+    fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        parents: &[RowAddress],
+        child_type: TypeId,
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
 }
 
@@ -1243,21 +1246,31 @@ impl ResultWrite {
 }
 
 // A row as a batch writes it: its stored form, and what its record holds for the store's indexes,
-// the serials it holds as a peer and whether it is visible.
+// the serials it holds as a peer, whether it is visible and the parent it names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RowWrite {
     stored_row: StoredRow,
     peer_serials: Vec<PeerSerial>,
     visible: bool,
+    parent: Option<RecordId>,
 }
 
 impl RowWrite {
-    // The row its writer holds, stored, with its record's peer serials and visibility.
+    // The row its writer holds, stored; its parent read from what it stores, as a dump reads it.
     pub fn new(scope: ScopeKey, row: &Row) -> Self {
+        let stored_row = StoredRow::new(scope, row);
+        let parent = match stored_row.state() {
+            RowState::Present { .. } | RowState::Dead { body: Some(_), .. } => {
+                row.record().parent()
+            }
+            RowState::Dead { body: None, .. } | RowState::Spent => None,
+        };
+
         Self {
-            stored_row: StoredRow::new(scope, row),
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
+            parent,
+            stored_row,
         }
     }
 
@@ -1273,22 +1286,26 @@ impl RowWrite {
             stored_row: StoredRow::spent(scope, type_decl, id, seq, thin),
             peer_serials: Vec::new(),
             visible: false,
+            parent: None,
         }
     }
 
-    // A row read back, written again whole: its record decoded once for its serials and visibility.
+    // A row read back, written again whole: its record decoded once for its serials, visibility and
+    // parent.
     pub fn decoded(stored_row: StoredRow) -> Result<Self, StoreFault> {
         let Some(row) = stored_row.row()? else {
             return Ok(Self {
                 stored_row,
                 peer_serials: Vec::new(),
                 visible: false,
+                parent: None,
             });
         };
 
         Ok(Self {
             peer_serials: row.record().peer_serials(),
             visible: row.record().is_visible(),
+            parent: row.record().parent(),
             stored_row,
         })
     }
@@ -1303,6 +1320,10 @@ impl RowWrite {
 
     pub fn visible(&self) -> bool {
         self.visible
+    }
+
+    pub fn parent(&self) -> Option<&RecordId> {
+        self.parent.as_ref()
     }
 }
 

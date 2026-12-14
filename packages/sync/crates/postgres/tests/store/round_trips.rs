@@ -71,6 +71,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         ];
         let lap_key = |row: &Row| RecordKey::new(row.type_decl().id(), row.id().clone());
         let ids = [card_key.clone(), lap_key(&first_lap), lap_key(&second_lap)];
+        let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
+        let first_run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
+        let first_run = RowAddress::new(scope.clone(), first_run);
 
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
         let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
@@ -137,8 +140,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.rows().lock(slice::from_ref(&address)).await.unwrap();
             counted.push(format!("lock rows: {}", round_trips.take()));
 
-            write.rows().find_by_type(&scope, card.id()).await.unwrap();
-            counted.push(format!("find a type's rows: {}", round_trips.take()));
+            write.rows().find_children(slice::from_ref(&first_run), lap_type).await.unwrap();
+            counted.push(format!("find a run's laps: {}", round_trips.take()));
 
             write.revisions().find(&[first_title.clone(), first_body.clone()]).await.unwrap();
             counted.push(format!("find two fields' revisions: {}", round_trips.take()));
@@ -179,6 +182,12 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             let untouched = counted_store.write().await.unwrap();
             untouched.commit(Batch::new()).await.unwrap();
             counted.push(format!("begin and commit nothing: {}", round_trips.take()));
+            let released = round_trips.take_once_released(&counted_pool).await;
+            counted.push(format!("return the connection: {released}"));
+
+            let undone = counted_store.write().await.unwrap();
+            undone.rollback().await.unwrap();
+            counted.push(format!("begin and roll back: {}", round_trips.take()));
             let released = round_trips.take_once_released(&counted_pool).await;
             counted.push(format!("return the connection: {released}"));
 
@@ -238,7 +247,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 2",
                     "find two groups' greatest serials: 2",
                     "lock rows: 2",
-                    "find a type's rows: 2",
+                    "find a run's laps: 2",
                     "find two fields' revisions: 2",
                     "bind a replica: 2",
                     "lock a replica: 2",
@@ -248,6 +257,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "commit six tables with serials and prunes: 13",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
+                    "return the connection: 1",
+                    "begin and roll back: 2",
                     "return the connection: 1",
                     "begin a read: 1",
                     "read the epoch: 1",
@@ -272,7 +283,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find three ids' holders: 1",
                     "find two groups' greatest serials: 1",
                     "lock rows: 1",
-                    "find a type's rows: 1",
+                    "find a run's laps: 1",
                     "find two fields' revisions: 1",
                     "bind a replica: 1",
                     "lock a replica: 1",
@@ -282,6 +293,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "commit six tables with serials and prunes: 7",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
+                    "return the connection: 1",
+                    "begin and roll back: 2",
                     "return the connection: 1",
                     "begin a read: 1",
                     "read the epoch: 1",

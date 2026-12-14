@@ -9,7 +9,7 @@ use crate::admission::working::Working;
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::product::{IdState, Locked};
 use crate::ports::store::{
-    RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, WriteTransaction,
+    RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, StoredRow, WriteTransaction,
 };
 
 // The admission's locks as a rule or command reads them: transaction, staged rows, declared scopes.
@@ -48,6 +48,19 @@ impl<'a, W: WriteTransaction> LockedView<'a, W> {
 
         let scope = Box::new(scope.clone());
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
+    }
+
+    // Rows an engine rule reads in the locked scopes, such as step 10's parents, in one call.
+    pub async fn lock_rows(
+        &mut self,
+        addresses: &[RowAddress],
+    ) -> Result<Vec<StoredRow>, StoreFault> {
+        let scopes: BTreeSet<&ScopeKey> = addresses.iter().map(RowAddress::scope).collect();
+        for scope in scopes {
+            self.confine(scope).await?;
+        }
+
+        self.transaction.rows().lock(addresses).await
     }
 }
 
@@ -88,28 +101,27 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
         Ok(heads)
     }
 
-    async fn find_rows(
+    async fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
-    ) -> Result<Vec<Row>, StoreFault> {
-        self.confine(scope).await?;
-        let stored = self.transaction.rows().find_by_type(scope, type_id).await?;
-        let mut rows: BTreeMap<RecordId, Row> = BTreeMap::new();
-        for row in &stored {
-            if let Some(row) = row.row()? {
-                rows.insert(row.id().clone(), row);
-            }
+        parents: &[RowAddress],
+        child_type: TypeId,
+    ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
+        if parents.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let scopes: BTreeSet<&ScopeKey> = parents.iter().map(RowAddress::scope).collect();
+        for scope in scopes {
+            self.confine(scope).await?;
         }
 
-        let staged = self.working.records().in_order().filter(|record| {
-            record.address().scope() == scope && record.address().key().type_id() == type_id
-        });
-        for record in staged {
-            let row = self.working.staged_row(record);
-            rows.insert(row.id().clone(), row);
+        let stored = self.transaction.rows().find_children(parents, child_type).await?;
+        let mut children = BTreeMap::new();
+        for row in &stored {
+            if let Some(child) = row.row()? {
+                children.insert(row.address().clone(), child);
+            }
         }
-        Ok(rows.into_values().collect())
+        Ok(children)
     }
 
     async fn find_stored(

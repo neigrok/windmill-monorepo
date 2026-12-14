@@ -228,6 +228,11 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
 
         ready(committed.commit(began_at, &inserted, &batch, product))
     }
+
+    // A snapshot holds no lock: its transaction ends undone as it goes.
+    fn rollback(self) -> impl Future<Output = Result<(), StoreFault>> + Send {
+        ready(Ok(()))
+    }
 }
 
 // A read transaction over the snapshot it began on.
