@@ -12,7 +12,7 @@ use sync_core::seq::{Seq, Serial};
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{
     Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, RowAddress, RowRepository, RowState,
-    RowWrite, SerialGroup, StoredRow,
+    RowWrite, SerialGroup, StoredRow, Tally,
 };
 
 use crate::columns::Column;
@@ -32,7 +32,8 @@ impl<'t> PgRows<'t> {
         }
     }
 
-    // The feed's rows after the mark and through `through`, offered as stored until the page stops.
+    // The feed's rows after the mark and through `through`, offered as stored until the page stops: a
+    // boot's from `rows_boot`, so it never reads a row it does not keep.
     pub async fn read_page(
         &mut self,
         scope: &ScopeKey,
@@ -44,6 +45,10 @@ impl<'t> PgRows<'t> {
         let after_key = after.and_then(FeedMark::key);
         let after_type = after_key.map(|key| self.registry.type_decl_by_id(key.type_id()).name());
         let after_id = after_key.map(|key| key.id().canonical().as_str().as_bytes());
+        let boot_feed = match feed {
+            Feed::Live => false,
+            Feed::Boot => true,
+        };
 
         let rows = sqlx::query(
             "select seq, type, id, wire from sync.read_feed($1, $2, $3, $4, $5, $6, $7)",
@@ -53,7 +58,7 @@ impl<'t> PgRows<'t> {
         .bind(after_type)
         .bind(after_id)
         .bind(through.map(|seq| seq.get().cast_signed()))
-        .bind(feed.dead_kept(self.registry))
+        .bind(boot_feed)
         .bind(i64::try_from(budget.get()).unwrap_or(i64::MAX))
         .fetch_all(&mut *self.connection)
         .await
@@ -77,28 +82,83 @@ impl<'t> PgRows<'t> {
         Ok(page.finish(last_key))
     }
 
-    // The scope's rows a feed through `through` keeps, counted.
-    pub async fn count(
-        &mut self,
-        scope: &ScopeKey,
-        through: Seq,
-        feed: Feed,
-    ) -> Result<u64, StoreFault> {
+    // The scope's rows a boot through `through` keeps, counted in `rows_boot` alone.
+    pub async fn count_boot(&mut self, scope: &ScopeKey, through: Seq) -> Result<u64, StoreFault> {
         let counted: i64 = sqlx::query_scalar(
             "select count(*)
              from sync.rows r
              where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
-               and r.seq <= $2
-               and (r.state = 'present' or r.type = any($3::text[]))",
+               and r.boot and r.seq <= $2",
         )
         .bind(scope.as_str())
         .bind(through.get().cast_signed())
-        .bind(feed.dead_kept(self.registry))
         .fetch_one(&mut *self.connection)
         .await
         .map_err(store_fault)?;
 
         Ok(Column::new("count(sync.rows)").count(counted)?)
+    }
+
+    // Whether the scope holds a visible row of any of the types: each type one ordered probe of
+    // `rows_visible`, which a planner costing an `exists` to its first match might scan past.
+    pub async fn holds_visible(
+        &mut self,
+        scope: &ScopeKey,
+        types: &[TypeId],
+    ) -> Result<bool, StoreFault> {
+        let types: Vec<&str> =
+            types.iter().map(|type_id| self.registry.type_decl_by_id(*type_id).name()).collect();
+
+        sqlx::query_scalar(
+            "select exists (
+               select from unnest($2::text[]) as k(type)
+               cross join lateral (
+                 select from sync.rows r
+                 where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+                   and r.type = k.type and r.visible
+                 order by r.ru desc
+                 limit 1
+               ) as held
+             )",
+        )
+        .bind(scope.as_str())
+        .bind(types)
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(store_fault)
+    }
+
+    // The scope's visible rows of the type counted in `rows_visible`, and the greatest ru among them
+    // one backward probe of it.
+    pub async fn tally_visible(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> Result<Tally, StoreFault> {
+        let tallied = sqlx::query(
+            "select
+               (select count(*) from sync.rows r
+                where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+                  and r.type = $2 and r.visible) as count,
+               (select r.ru from sync.rows r
+                where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+                  and r.type = $2 and r.visible
+                order by r.ru desc
+                limit 1) as last_written_at",
+        )
+        .bind(scope.as_str())
+        .bind(self.registry.type_decl_by_id(type_id).name())
+        .fetch_one(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        let count: i64 = tallied.try_get("count").map_err(store_fault)?;
+        let last_written_at: Option<i64> =
+            tallied.try_get("last_written_at").map_err(store_fault)?;
+
+        let count = Column::new("count(sync.rows)").count(count)?;
+        let last_written_at = last_written_at.map(|ru| Column::new("sync.rows.ru").epoch_ms(ru));
+        Ok(Tally::new(count, last_written_at.transpose()?))
     }
 
     // The type's present and dead rows of the scope, decoded, in id order; with ids, only theirs.
@@ -169,7 +229,7 @@ impl<'t> PgRows<'t> {
         let mut columns = RowColumns::new();
         let mut serials = SerialColumns::new();
         for write in batch.rows().values() {
-            columns.push(write.stored_row());
+            columns.push(write);
             serials.push(write);
         }
 
@@ -177,12 +237,12 @@ impl<'t> PgRows<'t> {
             "with written as (
                select * from unnest($1::text[], $2::text[], $3::bytea[], $4::bigint[], $5::text[],
                                     $6::bytea[], $7::bytea[], $8::bytea[], $9::bigint[],
-                                    $10::bigint[])
-                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru)
+                                    $10::bigint[], $11::boolean[], $12::boolean[])
+                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru, boot, visible)
              ),
              numbered as (
-               select * from unnest($11::text[], $12::text[], $13::bytea[], $14::text[],
-                                    $15::bytea[], $16::bigint[])
+               select * from unnest($13::text[], $14::text[], $15::bytea[], $16::text[],
+                                    $17::bytea[], $18::bigint[])
                  as n(scope, type, id, field, next, serial)
              ),
              unnumbered as (
@@ -204,13 +264,15 @@ impl<'t> PgRows<'t> {
                on conflict (scope_id, type, id, field) do update set
                  grp = excluded.grp, serial = excluded.serial
              )
-             insert into sync.rows (scope_id, type, id, seq, state, wire, body, hash, rc, ru)
+             insert into sync.rows (scope_id, type, id, seq, state, wire, body, hash, rc, ru, boot,
+                                    visible)
              select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.seq,
-                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru
+                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru, w.boot, w.visible
              from written w
              on conflict (scope_id, type, id) do update set
                seq = excluded.seq, state = excluded.state, wire = excluded.wire,
-               body = excluded.body, hash = excluded.hash, rc = excluded.rc, ru = excluded.ru",
+               body = excluded.body, hash = excluded.hash, rc = excluded.rc, ru = excluded.ru,
+               boot = excluded.boot, visible = excluded.visible",
         );
         let write = columns.bind(write);
         serials.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
@@ -386,7 +448,7 @@ impl RowRepository for PgRows<'_> {
     }
 }
 
-// Stored rows as `sync.rows`' columns, one array each for an `unnest`, and read back from them.
+// Row writes as `sync.rows`' columns, one array each for an `unnest`, and stored rows read back.
 #[derive(Default)]
 pub struct RowColumns<'r> {
     scopes: Vec<&'r str>,
@@ -399,6 +461,8 @@ pub struct RowColumns<'r> {
     hashes: Vec<Option<[u8; 32]>>,
     created: Vec<Option<i64>>,
     updated: Vec<Option<i64>>,
+    boots: Vec<bool>,
+    visibles: Vec<bool>,
 }
 
 impl<'r> RowColumns<'r> {
@@ -406,8 +470,13 @@ impl<'r> RowColumns<'r> {
         Self::default()
     }
 
-    // A row's wire and body as their canonical bytes; spent, it keeps no times.
-    pub fn push(&mut self, row: &'r StoredRow) {
+    // A row's wire and body as their canonical bytes, spent keeping no times, beside whether a boot
+    // keeps it and whether its write found it visible.
+    pub fn push(&mut self, write: &'r RowWrite) {
+        let row = write.stored_row();
+        self.boots.push(Feed::Boot.keeps(row));
+        self.visibles.push(write.visible());
+
         self.scopes.push(row.address().scope().as_str());
         self.types.push(row.type_decl().name());
         self.ids.push(row.address().key().id().canonical().as_str().as_bytes());
@@ -439,7 +508,7 @@ impl<'r> RowColumns<'r> {
         }
     }
 
-    // The ten arrays in the column order of `sync.rows`, from the query's first parameter.
+    // The twelve arrays in the column order of `sync.rows`, from the query's first parameter.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
@@ -455,6 +524,8 @@ impl<'r> RowColumns<'r> {
             .bind(self.hashes)
             .bind(self.created)
             .bind(self.updated)
+            .bind(self.boots)
+            .bind(self.visibles)
     }
 
     // A stored row as kept: its wire and body checked canonical, its hash read, not recomputed.
@@ -549,7 +620,7 @@ impl<'r> SerialColumns<'r> {
         }
     }
 
-    // The six arrays in the column order of `sync.row_serials`, after the rows' ten.
+    // The six arrays in the column order of `sync.row_serials`, after the rows' twelve.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,

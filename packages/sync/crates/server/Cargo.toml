@@ -7,6 +7,7 @@ publish.workspace = true
 [dependencies]
 sync_core = { path = "../core" }
 tokio = { version = "1.54", default-features = false, features = ["rt", "sync", "time"] }
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 sync_memory = { path = "../memory" }

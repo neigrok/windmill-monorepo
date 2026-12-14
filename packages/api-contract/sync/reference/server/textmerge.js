@@ -75,14 +75,21 @@ function touches(x, y) {
   return x.start <= y.end && y.start <= x.end;
 }
 
+// Appends one token at a time: a spread call passes every token as an argument, and a hunk of about 100 000 tokens
+// overflows the stack.
+function append(out, tokens) {
+  for (const token of tokens) out.push(token);
+}
+
 function sideText(base, lo, hi, hunks) {
   const out = [];
   let position = lo;
   for (const hunk of hunks) {
-    out.push(...base.slice(position, hunk.start), ...hunk.tokens);
+    append(out, base.slice(position, hunk.start));
+    append(out, hunk.tokens);
     position = hunk.end;
   }
-  out.push(...base.slice(position, hi));
+  append(out, base.slice(position, hi));
   return out.join('');
 }
 
@@ -116,7 +123,7 @@ export function diff3(baseText, headText, mineText, limits = CONSTANTS) {
   let conflict = false;
   let position = 0;
   for (const region of regions) {
-    out.push(...base.slice(position, region.start));
+    append(out, base.slice(position, region.start));
     position = region.end;
     const heads = region.hunks.filter((hunk) => hunk.side === 'head');
     const mines = region.hunks.filter((hunk) => hunk.side === 'mine');
@@ -137,7 +144,7 @@ export function diff3(baseText, headText, mineText, limits = CONSTANTS) {
       conflict = true;
     }
   }
-  out.push(...base.slice(position));
+  append(out, base.slice(position));
   return { text: out.join(''), conflict };
 }
 

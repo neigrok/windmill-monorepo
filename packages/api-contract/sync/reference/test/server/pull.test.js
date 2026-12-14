@@ -9,7 +9,7 @@ import { admit } from '../../server/admit.js';
 import { scopeKeyOf } from '../../server/access.js';
 import { deathFrameFor, hello, pull } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
-import { Rng, product, registry, registryAt, serverState } from '../../vectors/fixtures.js';
+import { Rng, product, registry, registryAt, serverState, windmill } from '../../vectors/fixtures.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../../../corpus/${path}`, import.meta.url), 'utf8'));
 
@@ -31,7 +31,8 @@ test('live/death.json replays through deathFrameFor', () => {
 
 test('pull/hello.json replays through hello', () => {
   for (const { name, input, expect } of read('pull/hello.json')) {
-    const composed = input.version === undefined ? registry : registryAt(input.version);
+    const probe = input.version === undefined ? registry : registryAt(input.version);
+    const composed = input.composition === 'windmill' ? windmill : probe;
     assert.equal(jcs(hello({ state: new ServerState(input.state), registry: composed, account: input.account, credential: input.credential, serverTime: input.serverTime })), jcs(expect.response), name);
   }
 });

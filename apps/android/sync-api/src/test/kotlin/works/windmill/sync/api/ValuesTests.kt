@@ -44,13 +44,12 @@ class ValuesTests {
     @Test fun recordIdsAreJcsIdentityAndUtf8Ordered() {
         assertEquals(RecordID.pair("a", "b"), RecordID.fromText("[\"a\",\"b\"]"))
         assertNotEquals(RecordID("[\"a\",\"b\"]"), RecordID.pair("a", "b"))
-        assertEquals(listOf("a", "b"), RecordID.pair("a", "b").parts)
         assertNull(RecordID.pair("a", "b").string)
-        assertNull(RecordID("a").parts)
         assertEquals("\"a\"", RecordID("a").text)
+        assertEquals("[[\"a\",\"b\"],\"c\"]", RecordID.fromText("[[\"a\",\"b\"],\"c\"]").text)
         assertTrue(RecordID("\uE000") < RecordID("😀"))
         assertTrue(RecordKey("a", RecordID("z")) < RecordKey("b", RecordID("a")))
-        for (invalid in listOf("[]", "1", "null", "[\"a\",1]")) assertThrows(JsonError::class.java) { RecordID.fromText(invalid) }
+        for (invalid in listOf("[]", "1", "null", "[\"a\",1]", "[\"a\",[]]")) assertThrows(JsonError::class.java) { RecordID.fromText(invalid) }
     }
 
     @Test fun scopeDecodingHasExactlyTheFourWireShapes() {

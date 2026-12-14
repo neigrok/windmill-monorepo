@@ -151,7 +151,7 @@ async fn a_page_reads_one_row_past_its_budget_and_no_further() {
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         let returned: i64 = sqlx::query_scalar(
-            "select count(*) from sync.read_feed($1, null, null, null, null, null, 1)",
+            "select count(*) from sync.read_feed($1, null, null, null, null, false, 1)",
         )
         .bind(scope.as_str())
         .fetch_one(&pool)
@@ -226,8 +226,8 @@ async fn a_page_scans_the_feed_index_from_its_mark_in_chunks_however_deep_the_ma
         assert_eq!(
             fetched,
             [
-                r#"after card0010 up to Some("\"card0011\""): 10 rows by index, 0 scans"#,
-                r#"after card0900 up to Some("\"card0901\""): 10 rows by index, 0 scans"#,
+                r#"after card0010 up to Some("\"card0011\""): 2 rows by index, 0 scans"#,
+                r#"after card0900 up to Some("\"card0901\""): 2 rows by index, 0 scans"#,
             ]
         );
         assert_eq!(whole_rows, 1000);

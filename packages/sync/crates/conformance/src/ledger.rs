@@ -29,7 +29,7 @@ pub enum Node {
     Admission,
     AdmissionRules,
     CommandsCalls,
-    PushPullHello,
+    Push,
     DoorsLive,
 }
 
@@ -60,7 +60,7 @@ impl PendingVector {
 }
 
 pub const LEDGER: Ledger = {
-    use Node::{AdmissionRules, CommandsCalls, DoorsLive, PushPullHello};
+    use Node::{AdmissionRules, CommandsCalls, DoorsLive, Push};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
@@ -94,7 +94,9 @@ pub const LEDGER: Ledger = {
         ("derive/slug.json", Claimed(Runner::DeriveIds)),
         ("digest/row.json", Claimed(Runner::DigestRow)),
         ("digest/scope.json", Claimed(Runner::DigestScope)),
-        ("envelope/credentials.json", Pending(DoorsLive)),
+        ("envelope/bodies.json", Claimed(Runner::EnvelopeBodies)),
+        ("envelope/credentials.json", Claimed(Runner::EnvelopeCredentials)),
+        ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
         ("fracindex/between.json", Client),
         ("fracindex/drop.json", Client),
         ("gym/admit.json", Product),
@@ -125,18 +127,18 @@ pub const LEDGER: Ledger = {
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
         ("machine/scope.json", Pending(AdmissionRules)),
-        ("protocol/hello.jsonl", Pending(PushPullHello)),
-        ("protocol/join.jsonl", Pending(PushPullHello)),
+        ("protocol/hello.jsonl", Pending(Push)),
+        ("protocol/join.jsonl", Pending(Push)),
         ("protocol/live.jsonl", Pending(DoorsLive)),
-        ("protocol/pull.jsonl", Pending(PushPullHello)),
-        ("protocol/push.jsonl", Pending(PushPullHello)),
-        ("protocol/skew.jsonl", Pending(PushPullHello)),
-        ("protocol/whole.jsonl", Pending(PushPullHello)),
-        ("pull/hello.json", Pending(PushPullHello)),
+        ("protocol/pull.jsonl", Pending(Push)),
+        ("protocol/push.jsonl", Pending(Push)),
+        ("protocol/skew.jsonl", Pending(Push)),
+        ("protocol/whole.jsonl", Pending(Push)),
+        ("pull/hello.json", Claimed(Runner::PullHello)),
         ("pull/pages.json", Client),
-        ("pull/serve.json", Pending(PushPullHello)),
+        ("pull/serve.json", Claimed(Runner::PullServe)),
         ("push/conform.json", Client),
-        ("push/serve.json", Pending(PushPullHello)),
+        ("push/serve.json", Pending(Push)),
         ("refs/traversal.json", Client),
         ("refusal/base-unknown.json", Client),
         ("refusal/fold.json", Client),
@@ -205,6 +207,11 @@ pub const LEDGER: Ledger = {
             "admit/shape.json",
             "an instant argument at the bound is admitted",
             CommandsCalls,
+        ),
+        PendingVector::new(
+            "pull/serve.json",
+            "beforePull: probe.tick ends a run started TICK_AFTER_MS ago before the page, and leaves a fresh one open",
+            Push,
         ),
     ])
 };

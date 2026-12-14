@@ -363,14 +363,29 @@ impl OpenText {
         self.open.push(OpenContainer {
             closing,
             empty: true,
+            #[cfg(debug_assertions)]
+            last_member: None,
         });
+    }
+
+    // Whether `name` follows, in UTF-16 order, the member written last at `depth`, which it becomes.
+    #[cfg(debug_assertions)]
+    fn follows(&mut self, depth: usize, name: &str) -> bool {
+        let Some(container) = self.open.get_mut(depth) else {
+            unreachable!("a writer's own container stays open while the writer lives");
+        };
+        let last = container.last_member.replace(name.into());
+        last.is_none_or(|last| last.encode_utf16().lt(name.encode_utf16()))
     }
 }
 
-// An object or an array open in a text: the byte that closes it, and whether it holds a value yet.
+// An object or an array open in a text: the byte that closes it, whether it holds a value yet, and
+// in a debug build the name of the member written last, which jcs orders before the next.
 struct OpenContainer {
     closing: char,
     empty: bool,
+    #[cfg(debug_assertions)]
+    last_member: Option<Box<str>>,
 }
 
 // An object written member by member, in jcs order, from typed values only.
@@ -411,6 +426,15 @@ impl Default for ObjectWriter<OpenText> {
 // A nested writer has no finish: its container closes when its opener writes again or finishes.
 impl<T: BorrowMut<OpenText>> ObjectWriter<T> {
     fn member(&mut self, name: &str) -> &mut String {
+        #[cfg(debug_assertions)]
+        {
+            let follows = self.text.borrow_mut().follows(self.depth, name);
+            assert!(
+                follows,
+                "jcs orders the member {name:?} before one already written"
+            );
+        }
+
         let text = self.text.borrow_mut().next_value(self.depth);
         Canonical::write_str(name, text);
         text.push(':');
@@ -425,12 +449,32 @@ impl<T: BorrowMut<OpenText>> ObjectWriter<T> {
         self.member(name).push_str(value.as_str());
     }
 
+    // An array of canonical items as a store kept them, comma-joined, written verbatim.
+    pub fn stored_items(&mut self, name: &str, joined: &str) {
+        let text = self.member(name);
+        text.push('[');
+        text.push_str(joined);
+        text.push(']');
+    }
+
     pub fn count(&mut self, name: &str, count: u64) {
         Number::write_count(count, self.member(name));
     }
 
     pub fn str(&mut self, name: &str, text: &str) {
         Canonical::write_str(text, self.member(name));
+    }
+
+    pub fn str_or_null(&mut self, name: &str, text: Option<&str>) {
+        let value = self.member(name);
+        match text {
+            Some(text) => Canonical::write_str(text, value),
+            None => value.push_str("null"),
+        }
+    }
+
+    pub fn null(&mut self, name: &str) {
+        self.member(name).push_str("null");
     }
 
     pub fn bool(&mut self, name: &str, value: bool) {
@@ -475,6 +519,16 @@ pub struct ArrayWriter<'w> {
 impl ArrayWriter<'_> {
     pub fn json(&mut self, value: &Json) {
         Canonical::write(value, self.text.next_value(self.depth));
+    }
+
+    pub fn object(&mut self) -> ObjectWriter<&mut OpenText> {
+        self.text.next_value(self.depth);
+        self.text.open('{', '}');
+
+        ObjectWriter {
+            text: &mut *self.text,
+            depth: self.depth + 1,
+        }
     }
 
     pub fn canonical(&mut self, value: &Canonical) {
@@ -663,16 +717,34 @@ mod tests {
         writer.count("c", 10);
         let mut tags = writer.array("d");
         tags.str("x");
+        let mut pages = writer.array("e");
+        pages.object().str("kind", "reset");
+        pages.object().stored_items("rows", r#"{"t":"card"},{"t":"lap"}"#);
+        writer.stored_items("f", "");
+        writer.str_or_null("g", None);
         let canonical = writer.finish();
 
         assert_eq!(
             canonical.as_str(),
-            r#"{"a":{"text":"Big \"task\"","u":[null,"5:0:r_aaaaaaaaaaaa"]},"b":true,"c":10,"d":["x"]}"#
+            r#"{"a":{"text":"Big \"task\"","u":[null,"5:0:r_aaaaaaaaaaaa"]},"b":true,"c":10,"d":["x"],"e":[{"kind":"reset"},{"rows":[{"t":"card"},{"t":"lap"}]}],"f":[],"g":null}"#
         );
         assert_eq!(
             Canonical::parse(canonical.as_str().as_bytes()),
             Ok(canonical)
         );
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = r#"jcs orders the member "epoch" before one already written"#)]
+    fn a_writer_orders_members_by_utf16_units_within_each_object_and_refuses_one_out_of_order() {
+        let mut writer = ObjectWriter::new();
+
+        let mut pages = writer.object("pages");
+        pages.str("\u{1f600}", "Big task");
+        pages.str("\u{ff21}", "Small task");
+        writer.count("serverTime", 1000);
+        writer.str("epoch", "Epoch one");
     }
 
     #[test]

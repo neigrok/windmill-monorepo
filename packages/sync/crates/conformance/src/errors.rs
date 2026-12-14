@@ -4,7 +4,7 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use sync_core::errors::{JoinError, JsonError, RecordError, RegistryError};
+use sync_core::errors::{CompositionError, JoinError, JsonError, RecordError, RegistryError};
 
 use crate::names::{CorpusPath, EntryName};
 
@@ -76,6 +76,10 @@ pub enum CorpusError {
     RegistryRefused {
         path: PathBuf,
         error: RegistryError,
+    },
+    CompositionRefused {
+        directory: PathBuf,
+        error: CompositionError,
     },
 }
 
@@ -198,6 +202,13 @@ impl fmt::Display for CorpusError {
                     formatter,
                     "the registry {} is refused: {error}",
                     path.display()
+                )
+            }
+            Self::CompositionRefused { directory, error } => {
+                write!(
+                    formatter,
+                    "the composition in {} is refused: {error}",
+                    directory.display()
                 )
             }
         }

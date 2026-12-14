@@ -46,8 +46,8 @@ for (const [path, run] of [
   });
 }
 
-const server = new Set(['identity/table.json', 'envelope/credentials.json', 'push/serve.json',
-  'pull/serve.json', 'pull/hello.json', 'live/death.json', 'machine/scope.json',
+const server = new Set(['identity/table.json', 'envelope/bodies.json', 'envelope/credentials.json', 'envelope/versions.json',
+  'push/serve.json', 'pull/serve.json', 'pull/hello.json', 'live/death.json', 'machine/scope.json',
   'gym/admit.json', 'journal/admit.json', 'journal/revisions.json', 'roadmap/admit.json']);
 function inventory(directory = corpus, prefix = '') {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => entry.isDirectory()

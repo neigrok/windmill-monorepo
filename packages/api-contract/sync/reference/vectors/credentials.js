@@ -7,8 +7,13 @@ import { vector } from './fixtures.js';
 
 const SESSIONS = { 's-ann': 'A', 's-ann-phone': 'A', 's-bob': 'B' };
 
-function served(name, headers) {
-  return vector(name, { headers, sessions: SESSIONS }, { principal: principalOf(headers, SESSIONS) });
+function served(name, headers, sessions = SESSIONS) {
+  return vector(name, { headers, sessions }, { principal: principalOf(headers, sessions) });
+}
+
+// A token outside the Bearer form, held by a live session of B: the header still resolves to no one.
+function outsideTheForm(name, token) {
+  return served(name, [['Authorization', `Bearer ${token}`]], { ...SESSIONS, [token]: 'B' });
 }
 
 function credentials() {
@@ -31,6 +36,21 @@ function credentials() {
     served('two Authorization headers do not resolve, even when both name the account', [['Authorization', 'Bearer s-ann'], ['Authorization', 'Bearer s-ann-phone']]),
     served('an Authorization header of another shape does not resolve', [['Authorization', 'Basic czphbm4=']]),
     served('a Bearer header without a token does not resolve', [['Authorization', 'Bearer']]),
+    served('space and tab around an Authorization value are trimmed', [['Authorization', ' \tBearer s-bob\t ']]),
+    served('the Bearer scheme compares in ASCII case', [['Authorization', 'bEARER s-bob']]),
+    served('a b64token may end in = padding', [['Authorization', 'Bearer czbob==']], { ...SESSIONS, 'czbob==': 'B' }),
+    served('a tab between the scheme and the token is not the form', [['Authorization', 'Bearer\ts-bob']]),
+    served('two spaces between the scheme and the token are not the form', [['Authorization', 'Bearer  s-bob']]),
+    outsideTheForm('a token holding a line tabulation (U+000B) does not resolve', 's-\u000Bbob'),
+    outsideTheForm('a token holding a form feed (U+000C) does not resolve', 's-\u000Cbob'),
+    outsideTheForm('a token holding a no-break space (U+00A0) does not resolve', 's-\u00A0bob'),
+    outsideTheForm('a token holding a line separator (U+2028) does not resolve', 's-\u2028bob'),
+    outsideTheForm('a token holding an ideographic space (U+3000) does not resolve', 's-\u3000bob'),
+    outsideTheForm('a token holding a zero width no-break space (U+FEFF) does not resolve', 's-\uFEFFbob'),
+    outsideTheForm('a token ending in a no-break space does not resolve: only space and tab are trimmed', 's-bob\u00A0'),
+    outsideTheForm('a token holding a character outside b64token does not resolve', 's!bob'),
+    outsideTheForm('a token with = before its end does not resolve', 's=bob'),
+    outsideTheForm('a token of = padding alone does not resolve: a b64token holds a character before its padding', '='),
     served('a cookie and a header naming one account serve it', [['Cookie', 'wm_session=s-ann'], ['Authorization', 'Bearer s-ann-phone']]),
     served('a cookie and a header naming different accounts do not resolve', [['Cookie', 'wm_session=s-ann'], ['Authorization', 'Bearer s-bob']]),
     served('a malformed cookie beside a header that resolves does not resolve', [['Cookie', 'wm_session'], ['Authorization', 'Bearer s-ann']]),

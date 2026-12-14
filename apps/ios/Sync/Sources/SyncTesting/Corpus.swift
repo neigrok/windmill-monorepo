@@ -49,7 +49,7 @@ public enum Corpus {
   public static let roles: [(entry: String, role: CorpusRole)] = [
     ("constants.json", .all), ("stamp/", .all), ("hlc/tick.json", .all), ("hlc/observe.json", .all), ("jcs/", .all),
     ("join/", .all), ("derive/", .all), ("registry/", .all), ("identity/seeded.json", .all), ("digest/", .all), ("protocol/", .all),
-    ("identity/table.json", .server), ("admit/", .server), ("text/", .server), ("envelope/credentials.json", .server),
+    ("identity/table.json", .server), ("admit/", .server), ("text/", .server), ("envelope/", .server),
     ("push/serve.json", .server), ("pull/serve.json", .server), ("pull/hello.json", .server), ("live/death.json", .server),
     ("machine/scope.json", .server), ("gym/admit.json", .server),
     ("journal/admit.json", .server), ("journal/revisions.json", .server), ("roadmap/admit.json", .server),
@@ -87,13 +87,29 @@ public enum Corpus {
 
   // A registry file beside the corpus, `<name>.registry.json`: a product's, or the probe's.
   public static func registryFile(_ name: String) throws -> JSON {
-    let file = try root().deletingLastPathComponent().appendingPathComponent("\(name).registry.json")
-    return try JSON(parsing: [UInt8](Data(contentsOf: file)))
+    try contractFile("\(name).registry.json")
   }
 
   // The test-only product the corpus is written against.
   public static func probeRegistry() throws -> Registry {
     try Registry(json: registryFile("probe"))
+  }
+
+  // The composition a vector names (a hello vector's `composition`): the one `composition.json` beside the corpus
+  // declares, the product registries it names composed under its name.
+  public static func composition(_ name: String) throws -> Registry {
+    let manifest = try contractFile("composition.json")
+    guard try manifest.member("composition").asString() == name else {
+      throw CorpusError.malformed(file: "composition.json", reason: "it declares no composition \(name)")
+    }
+    let registries = try manifest.member("registries").asArray().map { try Registry(json: contractFile($0.asString())) }
+    return try Registry(name: name, composing: registries)
+  }
+
+  // A file of the sync contract, beside the corpus.
+  static func contractFile(_ name: String) throws -> JSON {
+    let file = try root().deletingLastPathComponent().appendingPathComponent(name)
+    return try JSON(parsing: [UInt8](Data(contentsOf: file)))
   }
 
   public static func paths() throws -> [String] {

@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 use std::future::{Future, ready};
 use std::ops;
+use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::task::{Context, Poll, Waker};
 
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::limits::ByteCount;
@@ -11,13 +13,23 @@ use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause}
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, ReadTransaction, RowAddress,
-    ScopeHead, Store, WriteTransaction,
+    ScopeHead, Store, Tally, WriteTransaction,
 };
 
 use crate::tables::{
     Inserted, MemoryReplicas, MemoryScopes, MetaTable, RequestTable, ResultTable, RevisionTable,
     RowTable, Tables,
 };
+
+// A memory future's output: every future over the memory store and its credentials is ready when
+// first polled.
+pub fn finished<F: Future>(future: F) -> F::Output {
+    let mut context = Context::from_waker(Waker::noop());
+    match pin!(future).poll(&mut context) {
+        Poll::Ready(output) => output,
+        Poll::Pending => unreachable!("a memory future is ready when first polled"),
+    }
+}
 
 // The store in memory: snapshot reads, and the first of two overlapping commits wins.
 pub struct MemoryStore<P> {
@@ -272,12 +284,28 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(page))
     }
 
+    fn holds_visible(
+        &mut self,
+        scope: &ScopeKey,
+        types: &[TypeId],
+    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
+        ready(Ok(self.tables.rows().holds_visible(scope, types)))
+    }
+
+    fn tally_visible(
+        &mut self,
+        scope: &ScopeKey,
+        type_id: TypeId,
+    ) -> impl Future<Output = Result<Tally, StoreFault>> + Send {
+        ready(Ok(self.tables.rows().tally_visible(scope, type_id)))
+    }
+
     fn count_boot_rows(
         &mut self,
         scope: &ScopeKey,
         as_of: Seq,
     ) -> impl Future<Output = Result<u64, StoreFault>> + Send {
-        ready(Ok(self.tables.rows().count(scope, as_of, Feed::Boot)))
+        ready(Ok(self.tables.rows().count_boot(scope, as_of)))
     }
 
     fn read_live_page(
@@ -323,10 +351,8 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
 
 #[cfg(test)]
 mod tests {
-    use std::pin::pin;
     use std::slice;
     use std::sync::atomic::{AtomicU64, Ordering};
-    use std::task::{Context, Poll, Waker};
     use std::thread;
 
     use sync_core::clock::EpochMs;
@@ -346,15 +372,6 @@ mod tests {
     use super::*;
     use crate::state::{KeptSection, ServerState};
     use crate::tables::AccountTable;
-
-    // The memory store's futures are ready at once.
-    fn finished<F: Future>(future: F) -> F::Output {
-        let mut context = Context::from_waker(Waker::noop());
-        match pin!(future).poll(&mut context) {
-            Poll::Ready(output) => output,
-            Poll::Pending => unreachable!("a memory store future is ready when made"),
-        }
-    }
 
     fn probe_registry() -> Arc<Registry> {
         let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");

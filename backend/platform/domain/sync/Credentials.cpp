@@ -30,13 +30,20 @@ bool equalsIgnoringAsciiCase(std::string_view text, std::string_view lowerCase) 
          std::equal(text.begin(), text.end(), lowerCase.begin(), [](char a, char b) { return asciiLower(a) == b; });
 }
 
-// `Bearer <token>`: the scheme in any case, one space, and a token holding no whitespace.
+// RFC 6750 b64token's characters before its `=` padding.
+bool isB64TokenCharacter(char c) {
+  return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~' ||
+         c == '+' || c == '/';
+}
+
+// `Bearer <token>`: the scheme in any ASCII case, one space, and an RFC 6750 b64token, `[A-Za-z0-9-._~+/]+=*`.
 std::optional<std::string_view> bearerToken(std::string_view value) {
-  constexpr std::string_view scheme = "bearer";
-  if (value.size() < scheme.size() + 2 || !equalsIgnoringAsciiCase(value.substr(0, scheme.size()), scheme) || value[scheme.size()] != ' ')
-    return std::nullopt;
-  const std::string_view token = value.substr(scheme.size() + 1);
-  if (std::any_of(token.begin(), token.end(), isWhitespace)) return std::nullopt;
+  constexpr std::string_view scheme = "bearer ";
+  if (value.size() <= scheme.size() || !equalsIgnoringAsciiCase(value.substr(0, scheme.size()), scheme)) return std::nullopt;
+
+  const std::string_view token = value.substr(scheme.size());
+  const std::string_view unpadded = token.substr(0, token.find_last_not_of('=') + 1);
+  if (unpadded.empty() || !std::all_of(unpadded.begin(), unpadded.end(), isB64TokenCharacter)) return std::nullopt;
   return token;
 }
 

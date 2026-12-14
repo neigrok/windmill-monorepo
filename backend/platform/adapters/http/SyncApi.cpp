@@ -4,8 +4,8 @@
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/application/WriteObservation.h"
 #include "platform/domain/sync/Jcs.h"
+#include "platform/domain/sync/Wire.h"
 
-#include <charconv>
 #include <utility>
 
 namespace wm::sync {
@@ -35,7 +35,7 @@ void SyncApi::onWorker(const drogon::HttpRequestPtr& req, Reply&& reply, std::fu
 
 void SyncApi::hello(const drogon::HttpRequestPtr& req, Reply&& reply) {
   onWorker(req, std::move(reply), [this, req] {
-    if (std::optional<SyncReply> refused = versionRefusal(req)) return *refused;
+    if (std::optional<SyncReply> refused = versionReply(req)) return *refused;
     return deps_.service->hello(credentialOf(req));
   });
 }
@@ -43,19 +43,19 @@ void SyncApi::hello(const drogon::HttpRequestPtr& req, Reply&& reply) {
 void SyncApi::push(const drogon::HttpRequestPtr& req, Reply&& reply) {
   onWorker(req, std::move(reply), [this, req] {
     TimeBudget budget(deps_.limits.pushWorkMs);
-    if (std::optional<SyncReply> refused = versionRefusal(req)) return *refused;
+    if (std::optional<SyncReply> refused = versionReply(req)) return *refused;
     return deps_.service->push(credentialOf(req), req->body(), budget);
   });
 }
 
 void SyncApi::pull(const drogon::HttpRequestPtr& req, Reply&& reply) {
   onWorker(req, std::move(reply), [this, req] {
-    if (std::optional<SyncReply> refused = versionRefusal(req)) return *refused;
+    if (std::optional<SyncReply> refused = versionReply(req)) return *refused;
     return deps_.service->pull(credentialOf(req), req->body());
   });
 }
 
-std::optional<SyncReply> SyncApi::versionRefusal(const drogon::HttpRequestPtr& req) const {
+std::optional<SyncReply> SyncApi::versionReply(const drogon::HttpRequestPtr& req) const {
   // Drogon presents a repeated header as its first value.
   return schemaRefusal(req->getHeader("sync-schema"), deps_.minSchema, deps_.clock->nowMs(), deps_.epoch);
 }
@@ -65,15 +65,15 @@ Credential SyncApi::credentialOf(const drogon::HttpRequestPtr& req) const {
 }
 
 std::optional<SyncReply> schemaRefusal(std::string_view version, std::int64_t minSchema, Ms serverTime, const std::string& epoch) {
+  const std::optional<VersionRefusal> refusal = versionRefusal(version, minSchema);
+  if (!refusal) return std::nullopt;
+
   const Json::Value envelope = SyncReply::envelope(serverTime, epoch);
-  std::int64_t schema = 0;
-  const auto [end, error] = std::from_chars(version.data(), version.data() + version.size(), schema);
-  const bool decimal = !version.empty() && end == version.data() + version.size();
-  if (!decimal || (error != std::errc{} && error != std::errc::result_out_of_range)) return SyncReply::refused(400, envelope, "malformed");
-  // A decimal integer past int64 is past every version, and below minSchema only when it is negative.
-  const bool below = error == std::errc::result_out_of_range ? version.front() == '-' : schema < minSchema;
-  if (below) return SyncReply::refused(426, envelope, "upgrade-required");
-  return std::nullopt;
+  switch (*refusal) {
+    case VersionRefusal::malformed: break;
+    case VersionRefusal::upgradeRequired: return SyncReply::refused(426, envelope, "upgrade-required");
+  }
+  return SyncReply::refused(400, envelope, "malformed");
 }
 
 drogon::HttpResponsePtr responseOf(const SyncReply& reply) {

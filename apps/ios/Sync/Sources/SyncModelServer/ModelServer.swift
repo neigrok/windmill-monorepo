@@ -70,7 +70,7 @@ public struct ModelServer: Sendable {
     let serverNow = physNow(wall: wall)
     guard !credential.fails, let account = credential.account else { return failure(401, "unauthenticated", as: nil, at: serverNow) }
     guard body.count <= limits.pushMaxBytes else { return failure(413, "request-too-large", as: account, at: serverNow) }
-    guard let request = (try? JSON(parsing: body)).flatMap(PushBody.init) else {
+    guard let request = (try? JSON(parsingBody: body)).flatMap(PushBody.init) else {
       return failure(400, "malformed", as: account, at: serverNow)
     }
     guard request.intents.count <= limits.pushMaxIntents else { return failure(413, "request-too-large", as: account, at: serverNow) }
@@ -287,7 +287,7 @@ public struct ModelServer: Sendable {
     guard !credential.fails else { return failure(401, "unauthenticated", as: nil, at: serverNow) }
     let account = credential.account
     guard body.count <= limits.pullMaxBytes else { return failure(413, "request-too-large", as: account, at: serverNow) }
-    guard let scopes = (try? JSON(parsing: body)).flatMap(PullBody.init)?.scopes, scopes.count <= limits.pullMaxScopes else {
+    guard let scopes = (try? JSON(parsingBody: body)).flatMap(PullBody.init)?.scopes, scopes.count <= limits.pullMaxScopes else {
       return failure(400, "malformed", as: account, at: serverNow)
     }
     var events: [LiveEvent] = []

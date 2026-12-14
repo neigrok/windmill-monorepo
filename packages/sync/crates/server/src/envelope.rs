@@ -1,0 +1,382 @@
+use std::str;
+
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::AccountId;
+use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::number::Number;
+
+use crate::errors::CredentialsFault;
+use crate::ports::principal::{Credentials, Principal, SessionToken};
+use crate::ports::store::Epoch;
+
+// A request as its door read it: the version it carries, its header lines as received, every
+// occurrence kept and in order, each value its bytes, and its body, which the door may stop reading
+// past the endpoint's bound.
+pub struct Received<'r> {
+    schema: Option<&'r str>,
+    headers: &'r [(&'r str, &'r [u8])],
+    body: &'r [u8],
+}
+
+impl<'r> Received<'r> {
+    pub fn new(
+        schema: Option<&'r str>,
+        headers: &'r [(&'r str, &'r [u8])],
+        body: &'r [u8],
+    ) -> Self {
+        Self {
+            schema,
+            headers,
+            body,
+        }
+    }
+
+    pub fn headers(&self) -> &'r [(&'r str, &'r [u8])] {
+        self.headers
+    }
+
+    pub fn body(&self) -> &'r [u8] {
+        self.body
+    }
+
+    // The version, then whom the credential serves, both decided before anything is read.
+    pub async fn envelope<C: Credentials>(
+        &self,
+        registry: &Registry,
+        credentials: &C,
+    ) -> Result<Envelope, CredentialsFault> {
+        if let Err(code) = self.check_version(registry.min_version()) {
+            return Ok(Envelope::Refused(code));
+        }
+
+        let sent = SentCredentials::new(self.headers);
+        let Some(principal) = sent.resolve(credentials).await? else {
+            return Ok(Envelope::Refused(ErrorCode::Unauthenticated));
+        };
+        Ok(Envelope::Served(principal))
+    }
+
+    // A JSON integer within the safe-integer range, or `malformed`; below `min_schema`, a negative one
+    // included, `upgrade-required`.
+    pub fn check_version(&self, min_schema: u64) -> Result<(), ErrorCode> {
+        let Some(version) = self.schema else {
+            return Err(ErrorCode::Malformed);
+        };
+        let digits = version.strip_prefix('-').unwrap_or(version);
+        let integer = match digits.as_bytes() {
+            [b'0'] => true,
+            [b'1'..=b'9', rest @ ..] => rest.iter().all(u8::is_ascii_digit),
+            _ => false,
+        };
+        if !integer {
+            return Err(ErrorCode::Malformed);
+        }
+
+        let safe =
+            digits.parse::<u64>().ok().filter(|magnitude| *magnitude <= Number::MAX_SAFE_COUNT);
+        let Some(magnitude) = safe else {
+            return Err(ErrorCode::Malformed);
+        };
+        let negative = digits.len() < version.len() && magnitude > 0;
+        if negative || magnitude < min_schema {
+            return Err(ErrorCode::UpgradeRequired);
+        }
+        Ok(())
+    }
+}
+
+// What a request's version and credential make of it: served as its principal, or refused with a code.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Envelope {
+    Served(Principal),
+    Refused(ErrorCode),
+}
+
+// What a request sent, read from every Authorization header and every session cookie as received. A
+// credential of any other shape, two of one kind, or a token that is not UTF-8 resolves to no one.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SentCredentials {
+    None,
+    Unresolvable,
+    Bearer(Box<str>),
+    Cookie(Box<str>),
+    Both { cookie: Box<str>, bearer: Box<str> },
+}
+
+impl SentCredentials {
+    pub const SESSION_COOKIE: &str = "wm_session";
+    const BEARER: &[u8] = b"bearer ";
+    const TOKEN_MARKS: &[u8] = b"-._~+/";
+
+    // Names compare in ASCII case only, and a value sheds the space and tab around it. An Authorization
+    // value is `Bearer` in any ASCII case, one space and an RFC 6750 b64token; a cookie's token is its
+    // value as sent, neither unquoted nor unescaped.
+    pub fn new(headers: &[(&str, &[u8])]) -> Self {
+        let mut bearers: Vec<Option<&str>> = Vec::new();
+        let mut cookies: Vec<Option<&str>> = Vec::new();
+
+        for &(name, value) in headers {
+            let value = Self::trimmed(value);
+            if name.eq_ignore_ascii_case("authorization") {
+                let scheme = value.get(..Self::BEARER.len());
+                let token = value.get(Self::BEARER.len()..).unwrap_or_default();
+                let marks = token
+                    .iter()
+                    .take_while(|byte| {
+                        byte.is_ascii_alphanumeric() || Self::TOKEN_MARKS.contains(byte)
+                    })
+                    .count();
+                let (_, padding) = token.split_at(marks);
+                let bearer = scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case(Self::BEARER))
+                    && marks > 0
+                    && padding.iter().all(|&byte| byte == b'=');
+                bearers.push(str::from_utf8(token).ok().filter(|_| bearer));
+            }
+            if !name.eq_ignore_ascii_case("cookie") {
+                continue;
+            }
+
+            for piece in value.split(|&byte| byte == b';') {
+                let mut parts = piece.splitn(2, |&byte| byte == b'=');
+                let cookie = Self::trimmed(parts.next().unwrap_or_default());
+                let token = Self::trimmed(parts.next().unwrap_or_default());
+                if cookie != Self::SESSION_COOKIE.as_bytes() {
+                    continue;
+                }
+                cookies.push(str::from_utf8(token).ok().filter(|token| !token.is_empty()));
+            }
+        }
+
+        match (bearers.as_slice(), cookies.as_slice()) {
+            ([], []) => Self::None,
+            ([Some(bearer)], []) => Self::Bearer(Box::from(*bearer)),
+            ([], [Some(cookie)]) => Self::Cookie(Box::from(*cookie)),
+            ([Some(bearer)], [Some(cookie)]) => Self::Both {
+                cookie: Box::from(*cookie),
+                bearer: Box::from(*bearer),
+            },
+            (_, _) => Self::Unresolvable,
+        }
+    }
+
+    // Anonymous with none sent; the account a live session holds the token for, and with both sent,
+    // the cookie's session when the bearer's names the same account; none, a 401, otherwise.
+    pub async fn resolve<C: Credentials>(
+        &self,
+        credentials: &C,
+    ) -> Result<Option<Principal>, CredentialsFault> {
+        let (served, beside) = match self {
+            Self::None => return Ok(Some(Principal::Anonymous)),
+            Self::Unresolvable => return Ok(None),
+            Self::Bearer(token) | Self::Cookie(token) => (token, None),
+            Self::Both { cookie, bearer } => (cookie, Some(bearer)),
+        };
+
+        let Some(session) = credentials.resolve(&SessionToken::new(served)).await? else {
+            return Ok(None);
+        };
+        let Some(beside) = beside else {
+            return Ok(Some(Principal::Account(session)));
+        };
+
+        let Some(other) = credentials.resolve(&SessionToken::new(beside)).await? else {
+            return Ok(None);
+        };
+        if other.account() != session.account() {
+            return Ok(None);
+        }
+        Ok(Some(Principal::Account(session)))
+    }
+
+    // Space and tab, the only whitespace around a field value (RFC 9110) and around a cookie's name
+    // and value (RFC 6265): one rule for all three.
+    fn trimmed(mut value: &[u8]) -> &[u8] {
+        while let [b' ' | b'\t', rest @ ..] = value {
+            value = rest;
+        }
+        while let [rest @ .., b' ' | b'\t'] = value {
+            value = rest;
+        }
+        value
+    }
+}
+
+// The closed list of error codes an endpoint answers in its envelope.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ErrorCode {
+    Malformed,
+    Unauthenticated,
+    RequestTooLarge,
+    UpgradeRequired,
+    Unavailable,
+}
+
+impl ErrorCode {
+    pub fn status(self) -> HttpStatus {
+        match self {
+            Self::Malformed => HttpStatus(400),
+            Self::Unauthenticated => HttpStatus(401),
+            Self::RequestTooLarge => HttpStatus(413),
+            Self::UpgradeRequired => HttpStatus(426),
+            Self::Unavailable => HttpStatus(503),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Malformed => "malformed",
+            Self::Unauthenticated => "unauthenticated",
+            Self::RequestTooLarge => "request-too-large",
+            Self::UpgradeRequired => "upgrade-required",
+            Self::Unavailable => "unavailable",
+        }
+    }
+}
+
+// The HTTP status an answer carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HttpStatus(u16);
+
+impl HttpStatus {
+    pub const OK: Self = Self(200);
+
+    pub fn get(self) -> u16 {
+        self.0
+    }
+}
+
+// An endpoint's answer: its status, and its body written once, in jcs order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Answer {
+    status: HttpStatus,
+    body: Canonical,
+}
+
+impl Answer {
+    pub fn ok(body: Canonical) -> Self {
+        Self {
+            status: HttpStatus::OK,
+            body,
+        }
+    }
+
+    // Refused before anyone was served, by its version or its credential: a 401 carries `as: null`,
+    // the rest no `as`.
+    pub fn refused(code: ErrorCode, epoch: &Epoch, server_time: EpochMs) -> Self {
+        let mut body = ObjectWriter::new();
+        match code {
+            ErrorCode::Unauthenticated => body.null("as"),
+            ErrorCode::Malformed
+            | ErrorCode::RequestTooLarge
+            | ErrorCode::UpgradeRequired
+            | ErrorCode::Unavailable => {}
+        }
+        body.str("epoch", epoch.as_str());
+        body.str("error", code.name());
+        body.count("serverTime", server_time.get());
+
+        Self {
+            status: code.status(),
+            body: body.finish(),
+        }
+    }
+
+    // Refused once served as `served`: `{as, epoch, error, serverTime}`.
+    pub fn error(
+        code: ErrorCode,
+        served: Option<&AccountId>,
+        epoch: &Epoch,
+        server_time: EpochMs,
+    ) -> Self {
+        let mut body = ObjectWriter::new();
+        body.str_or_null("as", served.map(AccountId::as_str));
+        body.str("epoch", epoch.as_str());
+        body.str("error", code.name());
+        body.count("serverTime", server_time.get());
+
+        Self {
+            status: code.status(),
+            body: body.finish(),
+        }
+    }
+
+    pub fn status(&self) -> HttpStatus {
+        self.status
+    }
+
+    pub fn body(&self) -> &Canonical {
+        &self.body
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credentials_resolve_only_as_one_bearer_b64token_and_one_session_cookie_naming_one_account() {
+        let requests: [&[(&str, &str)]; 11] = [
+            &[("Accept", "application/json")],
+            &[("authorization", " Bearer john-phone==\t")],
+            &[("Cookie", "theme=dark;\t wm_session = john-web ")],
+            &[
+                ("Authorization", "bEARER john-phone"),
+                ("Cookie", "wm_session=john-web"),
+            ],
+            &[("Authorization", "Bearer  john-phone")],
+            &[("Authorization", "Bearer john\u{a0}phone")],
+            &[("Authorization", "Bearer john=phone")],
+            &[("Authorization", "Basic am9objpkb2U=")],
+            &[("Cookie", "wm_session=john-web; wm_session=john-web")],
+            &[("Cookie", "wm_session")],
+            &[("Coo\u{212a}ie", "wm_session=john-web")],
+        ];
+
+        let sent = requests.map(|request| {
+            let lines: Vec<(&str, &[u8])> =
+                request.iter().map(|&(name, value)| (name, value.as_bytes())).collect();
+            SentCredentials::new(&lines)
+        });
+
+        assert_eq!(
+            sent,
+            [
+                SentCredentials::None,
+                SentCredentials::Bearer("john-phone==".into()),
+                SentCredentials::Cookie("john-web".into()),
+                SentCredentials::Both {
+                    cookie: "john-web".into(),
+                    bearer: "john-phone".into()
+                },
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::None,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_credential_that_is_not_utf8_resolves_to_no_one_and_is_never_taken_for_none() {
+        let requests: [&[(&str, &[u8])]; 3] = [
+            &[("Authorization", b"Bearer john-\xffphone".as_slice())],
+            &[("Cookie", b"wm_session=john-\xffweb".as_slice())],
+            &[("Cookie", b"theme=\xff; wm_session=john-web".as_slice())],
+        ];
+
+        let sent = requests.map(SentCredentials::new);
+
+        assert_eq!(
+            sent,
+            [
+                SentCredentials::Unresolvable,
+                SentCredentials::Unresolvable,
+                SentCredentials::Cookie("john-web".into()),
+            ]
+        );
+    }
+}

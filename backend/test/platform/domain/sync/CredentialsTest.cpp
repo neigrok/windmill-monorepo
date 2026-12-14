@@ -33,7 +33,7 @@ std::string sentText(const HeaderOccurrences& occurrences) {
 
 TEST(a_header_line_is_read_as_received_with_space_and_tab_trimmed_around_its_value_and_nothing_else) {
   CHECK_EQ(sentText({{"Cookie", " \t wm_session=a \t "}, {"Authorization", "  Bearer b\t"}}), std::string("cookie a\nauthorization b\n"));
-  CHECK_EQ(sentText({{"Authorization", "Bearer b\r"}}), std::string("authorization b\r\n"));
+  CHECK_EQ(sentText({{"Authorization", "Bearer b\r"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "\x0B" "Bearer b"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Cookie", "wm_session=a\x0C"}}), std::string("cookie a\x0C\n"));
 }
@@ -56,19 +56,20 @@ TEST(only_space_and_tab_are_whitespace_a_no_break_space_is_part_of_the_name_or_t
   CHECK_EQ(sentText({{"Cookie", "wm_session=\xC2\xA0" "a"}}), std::string("cookie \xC2\xA0" "a\n"));
   CHECK_EQ(sentText({{"Cookie", "wm_session=\xA0" "a\xA0"}}), std::string("cookie \xA0" "a\xA0\n"));
   CHECK_EQ(sentText({{"Cookie", "\xA0" "wm_session=a"}, {"Cookie", "\xC2\xA0" "wm_session=b"}}), std::string());
-  CHECK_EQ(sentText({{"Authorization", "Bearer a\xA0" "b"}}), std::string("authorization a\xA0" "b\n"));
 }
 
-TEST(an_authorization_value_carries_a_token_only_as_bearer_one_space_and_no_space_or_tab_after) {
+TEST(an_authorization_value_carries_a_token_only_as_bearer_one_space_and_a_b64token) {
   CHECK_EQ(sentText({{"Authorization", "bEaReR t-1"}}), std::string("authorization t-1\n"));
+  CHECK_EQ(sentText({{"Authorization", "Bearer aZ09-._~+/=="}}), std::string("authorization aZ09-._~+/==\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearer  t-1"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearer t 1"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearer t\t1"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearer\tt-1"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearert-1"}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", "Bearer "}}), std::string("authorization -\n"));
+  CHECK_EQ(sentText({{"Authorization", "Bearer =="}}), std::string("authorization -\n"));
   CHECK_EQ(sentText({{"Authorization", ""}}), std::string("authorization -\n"));
-  CHECK_EQ(sentText({{"Authorization", "Bearer \"t-1\""}}), std::string("authorization \"t-1\"\n"));
+  CHECK_EQ(sentText({{"Authorization", "Bearer \"t-1\""}}), std::string("authorization -\n"));
 }
 
 TEST(two_credentials_of_one_kind_are_refused_before_any_token_is_resolved) {

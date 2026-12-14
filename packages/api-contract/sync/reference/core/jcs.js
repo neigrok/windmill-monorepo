@@ -7,6 +7,11 @@ const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[
 
 export class JcsError extends Error {}
 
+// A string no UTF-8 text holds: one with a surrogate that pairs with none.
+export function holdsLoneSurrogate(text) {
+  return LONE_SURROGATE.test(text);
+}
+
 export function jcs(value) {
   if (value === null) return 'null';
   if (value === true) return 'true';
@@ -16,7 +21,7 @@ export function jcs(value) {
     return Object.is(value, -0) ? '0' : String(value);
   }
   if (typeof value === 'string') {
-    if (LONE_SURROGATE.test(value)) throw new JcsError('string holds a lone surrogate');
+    if (holdsLoneSurrogate(value)) throw new JcsError('string holds a lone surrogate');
     return JSON.stringify(value);
   }
   if (Array.isArray(value)) return `[${value.map(jcs).join(',')}]`;

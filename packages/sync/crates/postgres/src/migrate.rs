@@ -7,11 +7,14 @@ use crate::errors::MigrateError;
 // The engine's schema: its tables, and the functions a lock pass, a bind and a feed page run.
 pub const SYNC: Migrator = Migrator::new(
     "sync",
-    &[Migration::new(
-        1,
-        "sync",
-        include_str!("../migrations/0001_sync.sql"),
-    )],
+    &[
+        Migration::new(1, "sync", include_str!("../migrations/0001_sync.sql")),
+        Migration::new(
+            2,
+            "boot_and_visible",
+            include_str!("../migrations/0002_boot_and_visible.sql"),
+        ),
+    ],
 );
 
 // Applies the engine's schema; a product service runs it before its own migrations.

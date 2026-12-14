@@ -1527,9 +1527,10 @@ alike), its `seq` and its scope digest all come from one snapshot:
    - `not-found`: absent; or no read access; or dead, to a non-owner.
    - `gone`: dead, to its owner. An overlay answers as its tree does: `gone` only to the tree's
      owner.
-2. **Reset.** An undecodable cursor (§9.4), `cursor.epoch ≠ epoch` or `cursor.seq > scope.seq` →
-   `reset`, an absent scope's seq being 0. Then an absent product scope, or an absent overlay of a
-   readable alive tree, answers an empty live page at seq 0 with digest 0, whatever the cursor.
+2. **Reset.** An undecodable cursor (§9.4), one whose key names a type the registry does not declare,
+   `cursor.epoch ≠ epoch` or `cursor.seq > scope.seq` → `reset`, an absent scope's seq being 0. Then an
+   absent product scope, or an absent overlay of a readable alive tree, answers an empty live page at
+   seq 0 with digest 0, whatever the cursor.
    `cursor = null` → boot with `asOf := scope.seq`.
 3. **Boot page.**
    - Rows with `seq ≤ asOf` and `(seq, type, id) > (cursor.seq, cursor.key)`, in that order, from
@@ -1553,7 +1554,8 @@ alike), its `seq` and its scope digest all come from one snapshot:
 
 Before a scope is pulled, each `beforePull` command of its scope (§2.4) runs in its own admission,
 with the server origin of the scope's owner (`server(owner)`), and commits before the pull's
-snapshot is taken. An absent scope runs none.
+snapshot is taken. An absent scope, or one its principal cannot read, runs none. A run's answer does not
+change the pull: whatever it answers, the scope's page is read after it, from a fresh snapshot.
 
 ### §6.8 Live push
 
@@ -3264,10 +3266,12 @@ JSON over HTTPS and WebSocket. Every response carries `serverTime` and `epoch`, 
 and pull in the header `Sync-Schema`, and the live socket's upgrade request, to which a browser
 `WebSocket` cannot add headers, in the query parameter `schema` (`/v1/sync/live?schema=<version>`).
 The server reads each request's version from that carrier only, as its HTTP framework presents it. A
-missing value, or one that is not a decimal integer, → `400 malformed`; a version below the server's
-`minSchema` → `426 upgrade-required`. A change to any request or response envelope shape raises
-registry `version`, and `minVersion` with it (§2.4), so a client that speaks the older shape is answered
-`426` at the version check, never `400` at the shape check. A browser cannot read the status of a
+missing value, or one that is not a JSON integer (`-?(0|[1-9][0-9]*)`) within the safe-integer range,
+→ `400 malformed`, so `06` and `+6` are malformed; a version below the server's `minSchema`, a negative
+one such as `-6` included, → `426 upgrade-required` (`envelope/versions`, §11.1). A change to any
+request or response envelope shape raises registry `version`, and `minVersion` with it (§2.4), so a
+client that speaks the older shape is answered `426` at the version check, never `400` at the shape
+check. A browser cannot read the status of a
 refused upgrade, so a web client learns a `426` from its hello, push or pull (§7.5). Keyed ids
 declared as arrays (`edge: [from, to]`) have their `jcs` as identity.
 
@@ -3276,10 +3280,12 @@ cookie `wm_session` in every `Cookie` field line, as received; header names comp
 only. Any edge in front of it (a reverse proxy) MUST forward these fields without removing, merging
 away or reordering occurrences, and MUST NOT rewrite them. Every `Authorization` header and every
 session cookie is a credential sent, whatever its shape. A cookie's token is its value with only
-space and tab trimmed around it (RFC 6265): no quote is stripped and nothing is unescaped. The
-credentials resolve, making the request their account's, only when the request sends at most one
-`Authorization` header and at most one session cookie, each of its form
-(`Authorization: Bearer <token>`, `wm_session=<token>`) and each token held by a live session, and a
+space and tab trimmed around it (RFC 6265): no quote is stripped and nothing is unescaped. An
+`Authorization` value, with space and tab trimmed around it, is of its form when it is the scheme
+`Bearer` in any ASCII case (RFC 7235), one space, and an RFC 6750 `b64token` (`[A-Za-z0-9-._~+/]+=*`);
+anything else is a malformed credential. The credentials resolve, making the request their account's,
+only when the request sends at most one `Authorization` header and at most one session cookie, each of
+its form (`Authorization: Bearer <token>`, `wm_session=<token>`) and each token held by a live session, and a
 cookie and a header sent together name one account. For every other request that sends a credential,
 the server MUST answer `401 unauthenticated`, on hello, push, pull and the live upgrade alike: two
 `Authorization` headers; a scheme other than `Bearer`; two session cookies, in one `Cookie` field
@@ -3372,6 +3378,9 @@ deeper than 1000, is malformed.
 **Numbers.** A number literal whose value is not a finite double (such as `1e400`), or a nonzero
 literal that rounds to zero (such as `1e-400`), makes a body malformed. A client sends numbers as
 `jcs` prints them, which never produces either.
+
+**Strings.** A string, a key or a value, holding an escaped surrogate that pairs with none (`"\ud800"`)
+makes a body malformed: no UTF-8 text holds one, so `jcs` never prints one.
 
 **Integers.** Every integer on the wire is a JSON safe integer, at most 2^53 − 1 in magnitude: `n`,
 `ackThrough`, `lastN`, `seq`, `rev`, `total`, `retryAfterMs`, a cursor's `s` and `a`, a `time`,
@@ -3481,11 +3490,14 @@ A cursor is the unpadded base64url of `jcs({e, m, s, k?, a?})`:
 - `m`: `boot` or `live`;
 - `s`: a seq, at least 0;
 - `k`: the `[type, id]` of the last row sent, when a boot page or a page ending inside a seq
-  continues after it. A cursor without `k` stands after every row of its seq;
+  continues after it. `id` is any record id: a string, or a tuple key's nonempty array whose parts are
+  record ids in turn, so it nests where a key names a keyed type (§2.4 Types `key`). A cursor without
+  `k` stands after every row of its seq;
 - `a`: the boot's `asOf`, present iff `m = boot`, with `a ≥ s`.
 
 Clients decode cursors (§7.5). Decoding is strict: a text that is not unpadded base64url of a cursor
-of this shape, or that does not re-encode to itself, is undecodable, and the server answers `reset`
+of this shape, whose JSON a body holding it would make malformed (§9.1 Keys and nesting, Numbers,
+Strings), or that does not re-encode to itself, is undecodable, and the server answers `reset`
 (§6.7 step 2).
 
 ### §9.5 Live: WebSocket `/v1/sync/live`
@@ -3651,7 +3663,7 @@ vectors assume.
 | Role | Files |
 |---|---|
 | all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
-| server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/credentials`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope`, `gym/admit`, `journal/admit`, `journal/revisions` |
+| server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope`, `gym/admit`, `journal/admit`, `journal/revisions` |
 | client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `push/conform`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
 
 Runners assert exact equality, comparing values by `jcs`.

@@ -36,6 +36,11 @@ pub enum Runner {
     TextMerge,
     IdentityTable,
     Admit,
+    PullServe,
+    PullHello,
+    EnvelopeCredentials,
+    EnvelopeBodies,
+    EnvelopeVersions,
 }
 
 impl Runner {
@@ -65,6 +70,11 @@ impl Runner {
             Self::TextMerge => families::text::merges(file)?,
             Self::IdentityTable => families::identity::table(file)?,
             Self::Admit => families::admit::admissions(file)?,
+            Self::PullServe => families::pull::serves(file)?,
+            Self::PullHello => families::pull::hellos(file)?,
+            Self::EnvelopeCredentials => families::envelope::credentials(file)?,
+            Self::EnvelopeBodies => families::envelope::bodies(file)?,
+            Self::EnvelopeVersions => families::envelope::versions(file)?,
         };
 
         Ok(Run::new(answers))

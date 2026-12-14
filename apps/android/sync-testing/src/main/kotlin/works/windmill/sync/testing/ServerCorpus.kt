@@ -9,8 +9,19 @@ object ServerCorpus {
         val corpus = Corpus(File(root, "sync/corpus"))
         val probe = Registry(Json.parse(File(root, "sync/probe.registry.json").readBytes()))
         fun registry(product: String) = Registry(Json.parse(File(root, "sync/$product.registry.json").readBytes()))
+        // The composition a hello vector's `composition` names: the one composition.json declares, its registries composed under its name.
+        fun composition(name: String): Registry {
+            val manifest = Json.parse(File(root, "sync/composition.json").readBytes())
+            require(manifest.member("composition").str() == name) { "composition.json declares no composition $name" }
+            return Registry.compose(name, manifest.member("registries").arr().map { Registry(Json.parse(File(root, "sync/${it.str()}").readBytes())) })
+        }
         fun credential(input: Json): Credential = if (input["credential"] == Json.of("unresolved")) Credential.Unresolved else input.member("account").orNull()?.str()?.let(Credential::Account) ?: Credential.Absent
-        fun server(input: Json) = ModelServer(probe.forVector(input), ProbeServerRules(), ServerState(input.member("state")), ServerLimits(input["limits"]))
+        fun server(input: Json): ModelServer {
+            val state = ServerState(input.member("state")); val limits = ServerLimits(input["limits"])
+            val name = input["composition"]?.str() ?: return ModelServer(probe.forVector(input), ProbeServerRules(), state, limits)
+            val composed = composition(name)
+            return ModelServer(composed, ComposedServerRules(composed, mapOf("gym" to GymServerRules(), "journal" to JournalServerRules(), "roadmap" to RoadmapServerRules())), state, limits)
+        }
         fun admit(input: Json, registry: Registry = probe, rules: ServerRules = ProbeServerRules()): Json {
             val origin = input.member("origin"); val account = origin.member("account").str()
             val from = if (origin.member("kind").str() == "replica") IntentOrigin(account, origin.member("replica").str(), origin.member("n").long()) else IntentOrigin(account)
@@ -50,6 +61,14 @@ object ServerCorpus {
                     val merged = TextMerge.merge(TextState(input.member("stored")), TextBase.fromJson(input.member("base")), input.member("mine").str()) { rev -> input.member("revisions").arr().firstOrNull { it.member("rev").long() == rev }?.member("text")?.str() }
                     Json.objectOf("text" to Json.of(merged.text), "conflict" to Json.of(merged.conflict), "merged" to Json.of(merged.merged), "baseText" to Json.of(merged.baseText))
                 } catch (refusal: Refusal) { Json.objectOf("refuse" to Json.of(refusal.code)) }
+            },
+            "envelope/bodies.json" to { input ->
+                val body = input.member("body").str()
+                Json.objectOf("malformed" to Json.of(try { Json.parseBody(body.encodeToByteArray()); false } catch (_: JsonError) { true }))
+            },
+            "envelope/versions.json" to { input ->
+                val refusal = VersionRefusal.check(input.member("version").orNull()?.str(), input.member("minSchema").long())
+                Json.objectOf("refusal" to (refusal?.code?.let(Json::of) ?: Json.Null))
             },
             "envelope/credentials.json" to { input ->
                 val c = Credential.resolve(input.member("headers").arr().map { it.arr().let { pair -> require(pair.size == 2); pair[0].str() to pair[1].str() } }, input.member("sessions").obj().mapValues { it.value.str() })

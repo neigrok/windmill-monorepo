@@ -3,14 +3,14 @@
 public enum JSONError: Error, Equatable, CustomStringConvertible {
   case syntax(String, offset: Int)
   case duplicateKey(String)
-  case tooDeep(offset: Int)
+  case tooDeep(limit: Int, offset: Int)
   case shape(String)
 
   public var description: String {
     switch self {
     case .syntax(let reason, let offset): "JSON syntax: \(reason) at byte \(offset)"
     case .duplicateKey(let key): "JSON object repeats the key \(JSON.string(key).jcsText)"
-    case .tooDeep(let offset): "JSON nests deeper than \(JSON.maxDepth) at byte \(offset)"
+    case .tooDeep(let limit, let offset): "JSON nests deeper than \(limit) at byte \(offset)"
     case .shape(let reason): "JSON shape: \(reason)"
     }
   }

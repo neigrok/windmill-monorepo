@@ -67,6 +67,8 @@ struct Feed {
       return answer("reset")
     case .some(let cursor?) where !cursor.epoch.isSameID(as: state.epoch) || cursor.seq > seq:
       return answer("reset")
+    case .some(let cursor?) where cursor.key.map({ registry.type($0.type) == nil }) ?? false:
+      return answer("reset")
     case .some(let cursor?) where cursor.mode == .boot && access != .absent:
       body = boot(rows, asOf: cursor.asOf ?? seq, after: cursor, epoch: state.epoch)
     case .some(let cursor?):

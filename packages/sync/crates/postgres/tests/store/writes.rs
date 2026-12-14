@@ -159,6 +159,46 @@ async fn a_spent_id_is_held_but_reads_as_no_row_and_a_dead_revivable_row_reads_w
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn the_rows_table_refuses_a_present_row_out_of_boots_and_a_dead_row_a_hello_counts() {
+    with_store("row_flags", async |store, pool| {
+        let registry = probe_registry();
+        let head = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
+        let scope = head.key().clone();
+
+        let ash = r#"{"t": "tag", "id": "ash", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"label": ["Ash", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
+        let elm = r#"{"t": "tag", "id": "elm", "life": ["dead", "2000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
+            "f": {"label": ["Elm", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 2000}"#;
+        let mut batch = Batch::new();
+        batch.put_scope(head);
+        batch.put_row(row_write(&registry, &scope, ash));
+        batch.put_row(row_write(&registry, &scope, elm));
+        store.write().await.unwrap().commit(batch).await.unwrap();
+
+        let out_of_boots = sqlx::query("update sync.rows set boot = false where state = 'present'")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+        let dead_counted = sqlx::query("update sync.rows set visible = true where state = 'dead'")
+            .execute(&pool)
+            .await
+            .unwrap_err();
+
+        let refused_by = [out_of_boots, dead_counted]
+            .map(|error| error.as_database_error().and_then(|error| error.constraint()).map(str::to_owned));
+        assert_eq!(
+            refused_by,
+            [
+                Some("rows_present_boot".to_owned()),
+                Some("rows_visible_present".to_owned())
+            ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn the_clock_floor_is_the_greatest_server_stamp_any_scope_stores() {
     with_store("clock_floor", async |store, _pool| {
         let stamp = |ms: u64| ServerStamp::new(Stamp::new(ms, 0, Actor::SERVER).unwrap()).unwrap();

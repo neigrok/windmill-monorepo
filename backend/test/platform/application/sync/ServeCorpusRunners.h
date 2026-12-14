@@ -166,26 +166,37 @@ inline void protocolTranscript(SyncWorld& world, const std::vector<Json::Value>&
   }
 }
 
-// pull/hello.json: §9.2 at the vector's serverTime, over the probe registry at the vector's `version` when it gives one, and
-// from kHelloCompositionSchema at minimum that version, since hello's `composition` is an envelope change (§2.4).
+// The world a pull/hello.json vector runs over: the deployment's composition when its `composition` names it, else the
+// probe.
+inline WorldProduct helloWorldProduct(const Json::Value& input) {
+  return input["composition"] == Json::Value("windmill") ? WorldProduct::windmill : WorldProduct::probe;
+}
+
+// pull/hello.json: §9.2 at the vector's serverTime, over the world's catalog (helloWorldProduct). A vector's `version`
+// composes the probe registry at that version instead, and from kHelloCompositionSchema at minimum that version, since
+// hello's `composition` is an envelope change (§2.4).
 inline Json::Value helloVector(SyncWorld& world, const Json::Value& input) {
   BlockingThread::Mark blocking;
   world.seed(input["state"]);
+  wm::fake::FakeClock clock;
+  clock.now = input["serverTime"].asUInt64();
+
+  if (!input.isMember("version")) {
+    Admission admission(world.catalog(), world.store(), world.feed, world.clock(), world.failures);
+    SyncService service(world.catalog(), world.store(), admission, clock);
+    return object({{"response", responseOf(world, service.hello(credentialOf(world, input)))}});
+  }
 
   Json::Value document = parseJson(probe::registryText());
-  if (input.isMember("version")) {
-    const std::int64_t version = input["version"].asInt64();
-    document["version"] = Json::Int64{version};
-    if (version >= kHelloCompositionSchema) document["minVersion"] = Json::Int64{version};
-  }
+  const std::int64_t version = input["version"].asInt64();
+  document["version"] = Json::Int64{version};
+  if (version >= kHelloCompositionSchema) document["minVersion"] = Json::Int64{version};
   const Registry registry(document);
   SyncCatalog catalog(registry);
   world.bindTo(catalog);
   catalog.seal();
 
   Admission admission(catalog, world.store(), world.feed, world.clock(), world.failures);
-  wm::fake::FakeClock clock;
-  clock.now = input["serverTime"].asUInt64();
   SyncService service(catalog, world.store(), admission, clock);
   return object({{"response", responseOf(world, service.hello(credentialOf(world, input)))}});
 }

@@ -5,7 +5,8 @@ import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST } from '../core/digest.js';
 import { jcs } from '../core/jcs.js';
 import { compareFeed, compareRecords, isAlive, isVisible, thinRow } from '../core/rows.js';
-import { Cursor, bodyBytes } from '../core/wire.js';
+import { utf8 } from '../core/encoding.js';
+import { Cursor, parseBody } from '../core/wire.js';
 import { accessOf, scopeKeyOf } from './access.js';
 import { credentialFails } from './credentials.js';
 import { admit } from './admit.js';
@@ -77,6 +78,7 @@ function pullOne(state, registry, account, ref, cursorText, limits) {
   if (cursorText !== null) {
     cursor = Cursor.decode(cursorText);
     if (cursor === null || cursor.e !== state.epoch || cursor.s > (scope?.seq ?? 0)) return { scope: ref, kind: 'reset' };
+    if (cursor.k !== undefined && registry.type(cursor.k[0]) === undefined) return { scope: ref, kind: 'reset' };
   }
   if (scope === undefined) {
     return { scope: ref, kind: 'rows', rows: [], cursor: Cursor.encode({ e: state.epoch, m: 'live', s: 0 }), more: false, seq: 0, digest: ZERO_DIGEST };
@@ -114,18 +116,19 @@ function isWellFormedPull(request) {
       && typeof entry.scope === 'string' && (entry.cursor === null || typeof entry.cursor === 'string'));
 }
 
-// The envelope is checked in §9.1's order, the body received being `jcs(request)`. `account` is the
+// The envelope is checked in §9.1's order, the body received being `body`, `jcs(request)` unless given. `account` is the
 // account the request is served as: the one its credential resolves to, or null when it carries none or
 // one that resolves to no account (`credential: 'unresolved'`). A credential that fails (credentialFails)
 // is answered 401, never served as anonymous. Every answer carries `account` as `as`, and a 401 null.
-export function pull({ state, registry, product, account = null, credential, request, serverNow, limits = CONSTANTS }) {
+export function pull({ state, registry, product, account = null, credential, request, body = jcs(request), serverNow, limits = CONSTANTS }) {
   const answer = (status, error, as = account) => ({ state, response: { status, body: { serverTime: serverNow, epoch: state.epoch, as, error } }, live: [] });
   if (credentialFails(account, credential)) return answer(401, 'unauthenticated', null);
-  if (bodyBytes(request) > limits.PULL_MAX_BYTES) return answer(413, 'request-too-large');
-  if (!isWellFormedPull(request) || request.scopes.length > limits.PULL_MAX_SCOPES) return answer(400, 'malformed');
+  if (utf8(body).length > limits.PULL_MAX_BYTES) return answer(413, 'request-too-large');
+  const received = parseBody(body);
+  if (!isWellFormedPull(received) || received.scopes.length > limits.PULL_MAX_SCOPES) return answer(400, 'malformed');
   let current = state;
   const live = [];
-  const pages = request.scopes.map(({ scope, cursor }) => {
+  const pages = received.scopes.map(({ scope, cursor }) => {
     const ran = beforePull(current, registry, product, account, scope, serverNow, limits);
     current = ran.state;
     live.push(...ran.live);

@@ -2,9 +2,10 @@ import SyncModelServer
 import Testing
 
 // §9.1 credentials from raw headers, past what envelope/credentials.json pins, each answer `server/credentials.js`'s on
-// the same headers: header names and the scheme in ASCII case only (a dotless ı is no `i`), a Bearer token holding no `\s`
-// (a NEL may sit in it, a BOM may not), a cookie's name and value trimmed of space and tab only (a no-break space, NEL or
-// BOM stays), a value of only space and tab, a token holding `=`, and empty pieces.
+// the same headers: header names and the scheme in ASCII case only (a dotless ı is no `i`), an Authorization value trimmed
+// of space and tab, its token an RFC 6750 b64token (a NEL or a BOM is outside it), a cookie's name and value trimmed of
+// space and tab only (a no-break space, NEL or BOM stays), a value of only space and tab, a token holding `=`, and empty
+// pieces.
 
 struct CredentialsTests {
   @Test func rawHeadersResolveAsTheReferenceReadsThem_9_1() {
@@ -14,9 +15,9 @@ struct CredentialsTests {
       ([("Authorization", "bearer s-bob")], .account("B")),
       ([("AUTHORIZATION", "BEARER s-bob")], .account("B")),
       ([("Authorization", "Bearer  s-ann")], .unresolved),
-      ([("Authorization", "Bearer s-ann ")], .unresolved),
+      ([("Authorization", "Bearer s-ann \t")], .account("A")),
       ([("Authorization", "")], .unresolved),
-      ([("Authorization", "Bearer s\u{85}x")], .account("A")),
+      ([("Authorization", "Bearer s\u{85}x")], .unresolved),
       ([("Authorization", "Bearer s\u{FEFF}x")], .unresolved),
       ([("Author\u{131}zation", "Bearer s-ann")], .absent),
       ([("Cookie", "wm_session = s-ann")], .account("A")),

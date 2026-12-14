@@ -4,7 +4,7 @@ import Testing
 
 // §9.1 wire values are the same only byte for byte: a scope reference by its text, every other value by its JSON, so a
 // canonically equivalent look-alike ("\u{E9}" and "e\u{301}", "\u{212A}" and "K") is always another value. U+0000 is
-// found at any depth, and a cursor decodes only safe integers.
+// found at any depth, a record id nests, and a cursor decodes only safe integers.
 
 struct WireTests {
   @Test func scopeReferencesAreTheSameOnlyByteForByte() {
@@ -65,6 +65,15 @@ struct WireTests {
       "a", ["a", 1, true, .null], ["a": ["b": "c"]], "\u{1}", 0,
     ]
     #expect(values.map(\.holdsNul) == [true, true, true, true, true, false, false, false, false, false])
+  }
+
+  // A record id is a string or a non-empty array of record ids, so a tuple key nests where a part is itself a tuple key; a
+  // nested one has no string parts.
+  @Test func aRecordIDIsAStringOrANonEmptyArrayOfRecordIDs() throws {
+    let texts = [#""a""#, #"["a","b"]"#, #"[["a","b"],"c"]"#, "[]", #"["a",[]]"#, #"["a",1]"#, "null"]
+    #expect(texts.map { (try? RecordID(json: JSON(parsing: $0)))?.text } == [#""a""#, #"["a","b"]"#, #"[["a","b"],"c"]"#, nil, nil, nil, nil])
+    #expect(RecordID.pair("a", "b").parts == ["a", "b"])
+    #expect(try RecordID(text: #"[["a","b"],"c"]"#).parts == nil)
   }
 
   // §9.1 Integers: a cursor whose `s` or `a` is beyond 2^53 − 1 in magnitude is undecodable.

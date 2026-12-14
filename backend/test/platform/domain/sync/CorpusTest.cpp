@@ -343,6 +343,28 @@ Json::Value scopeMachine(const Json::Value& input) {
   return object({{"error", true}});
 }
 
+// Whether the server's reading of a body refuses it.
+Json::Value bodyMalformed(const Json::Value& input) {
+  try {
+    parseJson(input["body"].asString());
+    return object({{"malformed", false}});
+  } catch (const JsonError&) {
+    return object({{"malformed", true}});
+  }
+}
+
+// The refusal of the version a request carries. Drogon presents a carrier that is absent as "".
+Json::Value versionRefused(const Json::Value& input) {
+  const std::string version = input["version"].isNull() ? std::string() : input["version"].asString();
+  const std::optional<VersionRefusal> refusal = versionRefusal(version, input["minSchema"].asInt64());
+  if (!refusal) return object({{"refusal", Json::Value()}});
+  switch (*refusal) {
+    case VersionRefusal::malformed: break;
+    case VersionRefusal::upgradeRequired: return object({{"refusal", "upgrade-required"}});
+  }
+  return object({{"refusal", "malformed"}});
+}
+
 // The constants the corpus assumes, against the ones the server applies.
 void serverConstants(const Json::Value& constants) {
   const Limits limits;
@@ -392,7 +414,7 @@ void transcriptOverFakes(const std::vector<Json::Value>& lines) {
 }
 
 Json::Value helloOverFakes(const Json::Value& input) {
-  test::FakeWorld world;
+  test::FakeWorld world(test::helloWorldProduct(input));
   return test::helloVector(world, input);
 }
 
@@ -451,7 +473,9 @@ Json::Value liveDeathOverFakes(const Json::Value& input) {
       {"pull/serve.json", pullOverFakes},
       {"pull/hello.json", helloOverFakes},
       {"live/death.json", liveDeathOverFakes},
+      {"envelope/bodies.json", bodyMalformed},
       {"envelope/credentials.json", credentialsOverFakes},
+      {"envelope/versions.json", versionRefused},
       {"protocol/", corpus::Transcript{transcriptOverFakes}},
 
       {"hlc/offset.json", corpus::ClientRole{"§10.4 offset samples"}},

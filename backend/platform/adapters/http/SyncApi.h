@@ -51,7 +51,7 @@ private:
   // answers 503 as well.
   void onWorker(const drogon::HttpRequestPtr& req, Reply&& reply, std::function<SyncReply()> work);
   // §9.1's first check, on the version the header Sync-Schema carries.
-  std::optional<SyncReply> versionRefusal(const drogon::HttpRequestPtr& req) const;
+  std::optional<SyncReply> versionReply(const drogon::HttpRequestPtr& req) const;
   // The credential the request's header lines send as received (SentCaller); the access log learns the account it is
   // served as.
   Credential credentialOf(const drogon::HttpRequestPtr& req) const;
@@ -64,8 +64,8 @@ void registerSyncRoutes(drogon::HttpAppFramework& app, const std::shared_ptr<Syn
 
 // §9.1: the check every request passes first, on the registry version as Drogon presents its one carrier:
 // hello, push and pull carry it in the header Sync-Schema, the live socket's upgrade in the query parameter
-// `schema`, and a carrier that is absent presents "". 400 malformed unless it is a decimal integer, 426
-// upgrade-required below `minSchema`.
+// `schema`, and a carrier that is absent presents "". The version's refusal (versionRefusal) answered: 400 malformed,
+// or 426 upgrade-required.
 std::optional<SyncReply> schemaRefusal(std::string_view version, std::int64_t minSchema, Ms serverTime, const std::string& epoch);
 
 // A reply as the wire carries it: its status, and its body as JCS.

@@ -3,12 +3,13 @@ package works.windmill.sync.core
 data class RecordID(val json: Json) : Comparable<RecordID> {
     constructor(id: String) : this(Json.of(id))
     constructor(parts: List<String>) : this(Json.Arr(parts.map(Json::of)))
+    // A string, or a tuple key: a non-empty array of record ids, nested where a tuple key's part is itself a tuple key.
     init {
-        if (json !is Json.Str && (json !is Json.Arr || json.values.isEmpty() || json.values.any { it !is Json.Str })) throw JsonError("record-id")
+        fun isRecordID(json: Json): Boolean = json is Json.Str || json is Json.Arr && json.values.isNotEmpty() && json.values.all(::isRecordID)
+        if (!isRecordID(json)) throw JsonError("record-id")
     }
     val text: String get() = json.jcs
     val string: String? get() = (json as? Json.Str)?.value
-    val parts: List<String>? get() = (json as? Json.Arr)?.values?.map { it.str() }
     override fun compareTo(other: RecordID): Int = compareBytes(text, other.text)
     override fun toString(): String = string ?: text
     companion object {

@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use sync_core::errors::{JsonError, RecordError, StampError};
+use sync_core::errors::{CursorError, JsonError, RecordError, StampError};
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::seq::{IntentNumber, Seq};
@@ -195,11 +195,106 @@ impl fmt::Display for PositionError {
 
 impl Error for PositionError {}
 
+// Why a pull body is not a pull request, every one answered `400 malformed`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum PullRequestError {
+    NotJson(JsonError),
+    NotScopes,
+    NotAScope { at: usize },
+    TooManyScopes { count: usize, max: usize },
+}
+
+impl fmt::Display for PullRequestError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotJson(error) => write!(formatter, "the pull body is not JSON: {error}"),
+            Self::NotScopes => formatter.write_str("the pull body is not exactly {scopes: [...]}"),
+            Self::NotAScope { at } => write!(
+                formatter,
+                "scopes[{at}] is not exactly {{scope: string, cursor: string or null}}"
+            ),
+            Self::TooManyScopes { count, max } => {
+                write!(formatter, "the pull names {count} scopes, more than {max}")
+            }
+        }
+    }
+}
+
+impl Error for PullRequestError {}
+
+// Why a pull answers a scope `reset`: the cursor it sent, read against the scope's head.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ResetCause {
+    Undecodable(CursorError),
+    UndeclaredType(Box<str>),
+    OtherEpoch { cursor: Box<str>, epoch: Box<str> },
+    Ahead { cursor: Seq, head: Seq },
+}
+
+impl fmt::Display for ResetCause {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Undecodable(error) => write!(formatter, "the cursor is undecodable: {error}"),
+            Self::UndeclaredType(name) => {
+                write!(
+                    formatter,
+                    "the cursor's key names {name}, a type the registry does not declare"
+                )
+            }
+            Self::OtherEpoch { cursor, epoch } => {
+                write!(
+                    formatter,
+                    "the cursor is of epoch {cursor}, the store's is {epoch}"
+                )
+            }
+            Self::Ahead { cursor, head } => write!(
+                formatter,
+                "the cursor stands at seq {}, past the scope's seq {}",
+                cursor.get(),
+                head.get()
+            ),
+        }
+    }
+}
+
+impl Error for ResetCause {}
+
+// Why an endpoint gave no answer: a store or the sessions failed it, which its door answers `503`.
+#[derive(Debug, PartialEq)]
+pub enum ActionFault {
+    Store(StoreFault),
+    Credentials(CredentialsFault),
+}
+
+impl From<StoreFault> for ActionFault {
+    fn from(fault: StoreFault) -> Self {
+        Self::Store(fault)
+    }
+}
+
+impl From<CredentialsFault> for ActionFault {
+    fn from(fault: CredentialsFault) -> Self {
+        Self::Credentials(fault)
+    }
+}
+
+impl fmt::Display for ActionFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Store(fault) => write!(formatter, "the store failed the request: {fault}"),
+            Self::Credentials(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for ActionFault {}
+
 // A product whose commands and registry disagree, found when its binding is built.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
+    UnboundBeforePull(Box<[Box<str>]>),
 }
 
 impl fmt::Display for BindingError {
@@ -212,6 +307,11 @@ impl fmt::Display for BindingError {
             Self::UndeclaredCommand(name) => write!(
                 formatter,
                 "the product runs the command {name:?}, which its registry does not declare"
+            ),
+            Self::UnboundBeforePull(names) => write!(
+                formatter,
+                "the registry declares the beforePull commands {names:?}, which nothing runs: a pull \
+                 would serve their scopes' pages without them"
             ),
         }
     }

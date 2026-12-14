@@ -1048,6 +1048,7 @@ dependencies = [
  "sync_memory",
  "sync_probe",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use sync_core::composition::Composition;
 use sync_core::declarations::registry::Registry;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -14,14 +17,18 @@ use crate::names::{CorpusPath, EntryName};
 use crate::postgres::PgServerState;
 use crate::probe::{CONTRACT, load_probe_registry, load_registry};
 
-// The product whose registry reads a file's states: its directory's, kept as written, or the probe.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// The product whose registry reads a file's states: its directory's, kept as written, or the probe;
+// a vector that names the contract's composition reads its states under it, kept as written.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum StateProduct {
     Probe,
     Kept(PathBuf),
+    Composed,
 }
 
 impl StateProduct {
+    const COMPOSITION: &str = "windmill";
+
     pub fn new(path: &CorpusPath) -> Self {
         let Some((directory, _)) = path.as_str().split_once('/') else {
             return Self::Probe;
@@ -35,10 +42,30 @@ impl StateProduct {
         Self::Kept(registry)
     }
 
+    // The composition a vector's input names, or the file's product when it names none; a name
+    // other than the contract's composition is no product.
+    pub fn read_by(self, input: &Json) -> Result<Self, &'static str> {
+        match input.get("composition").map(Json::as_str) {
+            None => Ok(self),
+            Some(Some(Self::COMPOSITION)) => Ok(Self::Composed),
+            Some(_) => Err("composition is not 'windmill'"),
+        }
+    }
+
     pub fn registry(&self) -> Result<Arc<Registry>, CorpusError> {
         let registry = match self {
             Self::Probe => load_probe_registry()?,
             Self::Kept(path) => load_registry(path)?,
+            Self::Composed => {
+                let directory = Path::new(CONTRACT);
+                let composition = Composition::load(directory).map_err(|error| {
+                    CorpusError::CompositionRefused {
+                        directory: PathBuf::from(directory),
+                        error,
+                    }
+                })?;
+                composition.registry().clone()
+            }
         };
 
         Ok(Arc::new(registry))
@@ -49,8 +76,10 @@ impl StateProduct {
         let dumped = match self {
             Self::Probe => ServerState::<MemoryProbeTables>::seeded(state, Arc::clone(registry))
                 .and_then(|seeded| seeded.dump()),
-            Self::Kept(_) => ServerState::<KeptSection>::seeded(state, Arc::clone(registry))
-                .and_then(|seeded| seeded.dump()),
+            Self::Kept(_) | Self::Composed => {
+                ServerState::<KeptSection>::seeded(state, Arc::clone(registry))
+                    .and_then(|seeded| seeded.dump())
+            }
         };
 
         match dumped {
@@ -71,7 +100,9 @@ impl StateProduct {
             Self::Probe => {
                 PgServerState::<MemoryProbeTables>::round_trip(state, registry, store).await
             }
-            Self::Kept(_) => PgServerState::<KeptSection>::round_trip(state, registry, store).await,
+            Self::Kept(_) | Self::Composed => {
+                PgServerState::<KeptSection>::round_trip(state, registry, store).await
+            }
         };
 
         match dumped {
@@ -81,18 +112,21 @@ impl StateProduct {
     }
 }
 
-// A state a corpus file writes at one entry: a vector's input or expectation, or a script line's.
+// A state a corpus file writes at one entry, a vector's input or expectation or a script line's, and
+// the product that reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WrittenState<'j> {
     entry: EntryName,
     state: &'j Json,
+    product: StateProduct,
 }
 
 impl<'j> WrittenState<'j> {
-    pub fn new(entry: &str, state: &'j Json) -> Self {
+    pub fn new(entry: &str, state: &'j Json, product: StateProduct) -> Self {
         Self {
             entry: EntryName::new(entry),
             state,
+            product,
         }
     }
 
@@ -107,6 +141,10 @@ impl<'j> WrittenState<'j> {
 
     pub fn state(&self) -> &'j Json {
         self.state
+    }
+
+    pub fn product(&self) -> &StateProduct {
+        &self.product
     }
 }
 
@@ -146,34 +184,40 @@ impl RoundTrip {
 
 // Every server state a file writes, as the memory store writes it back.
 pub fn round_trips(file: &CorpusFile) -> Result<Vec<RoundTrip>, CorpusError> {
-    let server_states = server_states(file);
-    if server_states.is_empty() {
-        return Ok(Vec::new());
-    }
+    let mut registries: BTreeMap<StateProduct, Arc<Registry>> = BTreeMap::new();
+    let mut round_trips = Vec::new();
+    for written in server_states(file)? {
+        let registry = match registries.entry(written.product().clone()) {
+            Entry::Occupied(loaded) => Arc::clone(loaded.get()),
+            Entry::Vacant(absent) => Arc::clone(absent.insert(written.product().registry()?)),
+        };
 
-    let product = StateProduct::new(file.path());
-    let registry = product.registry()?;
-
-    let round_trips = server_states.into_iter().map(|written| {
         let expected = Canonical::new(written.state()).as_str().to_string();
-        let answered = product.round_trip(&registry, written.state());
-        RoundTrip::new(written.entry().clone(), expected, answered)
-    });
-    Ok(round_trips.collect())
+        let answered = written.product().round_trip(&registry, written.state());
+        round_trips.push(RoundTrip::new(written.entry().clone(), expected, answered));
+    }
+    Ok(round_trips)
 }
 
-// Every server state a file writes: an object with an epoch and a clock, at any vector or line.
-pub fn server_states(file: &CorpusFile) -> Vec<WrittenState<'_>> {
+// Every server state a file writes, an object with an epoch and a clock at any vector or line, with
+// the product that reads it.
+pub fn server_states(file: &CorpusFile) -> Result<Vec<WrittenState<'_>>, CorpusError> {
+    let product = StateProduct::new(file.path());
+
     let mut written = Vec::new();
     match file.document() {
         Document::Vectors(vectors) => {
             for vector in vectors {
                 let name = vector.name().as_str();
+                let read_by = product.clone().read_by(vector.input());
+                let read_by = read_by.map_err(|reason| file.malformed(vector, reason))?;
                 if let Some(state) = vector.input().get("state") {
-                    written.push(WrittenState::new(&format!("{name} input.state"), state));
+                    let entry = format!("{name} input.state");
+                    written.push(WrittenState::new(&entry, state, read_by.clone()));
                 }
                 if let Some(state) = vector.expect().get("state") {
-                    written.push(WrittenState::new(&format!("{name} expect.state"), state));
+                    let entry = format!("{name} expect.state");
+                    written.push(WrittenState::new(&entry, state, read_by));
                 }
             }
         }
@@ -181,21 +225,17 @@ pub fn server_states(file: &CorpusFile) -> Vec<WrittenState<'_>> {
             for (index, line) in lines.iter().enumerate() {
                 let line_number = index + 1;
                 if let Some(state) = line.get("server") {
-                    written.push(WrittenState::new(
-                        &format!("line {line_number} server"),
-                        state,
-                    ));
+                    let entry = format!("line {line_number} server");
+                    written.push(WrittenState::new(&entry, state, product.clone()));
                 }
                 if let Some(state) = line.get("state") {
-                    written.push(WrittenState::new(
-                        &format!("line {line_number} state"),
-                        state,
-                    ));
+                    let entry = format!("line {line_number} state");
+                    written.push(WrittenState::new(&entry, state, product.clone()));
                 }
             }
         }
         Document::Constants(_) => {}
     }
 
-    written.into_iter().filter(WrittenState::is_server_state).collect()
+    Ok(written.into_iter().filter(WrittenState::is_server_state).collect())
 }

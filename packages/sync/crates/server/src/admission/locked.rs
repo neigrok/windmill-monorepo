@@ -4,7 +4,7 @@ use std::slice;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
 use sync_core::row::Row;
 
-use crate::admission::access::{self, Reader};
+use crate::access::Reader;
 use crate::admission::working::Working;
 use crate::errors::{FaultCause, StoreFault};
 use crate::ports::product::{IdState, Locked};
@@ -69,9 +69,9 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
             ScopePlace::Tree(tree) => tree,
         };
 
-        let key = access::tree_key(&tree);
+        let key = ScopeKey::tree(&tree);
         let heads = self.transaction.scopes().find(slice::from_ref(&key)).await?;
-        let reader = Reader::new(self.caller);
+        let reader = Reader::new(Some(self.caller));
         Ok(heads.iter().any(|head| reader.reads(head)))
     }
 

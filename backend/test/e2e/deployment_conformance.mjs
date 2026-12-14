@@ -61,9 +61,13 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // ── the corpus's sessions, minted straight into the table ────────────────────────────────────────────────────────────
 const psql = (sql) => execFileSync('psql', [DB, '-tAq', '-v', 'ON_ERROR_STOP=1', '-c', sql], { encoding: 'utf8' }).trim();
-const sessions = corpus[0].input.sessions;
+// One table for every case: the union of theirs, each token held by the one account every case gives it.
+const sessions = {};
 for (const vector of corpus) {
-  if (JSON.stringify(vector.input.sessions) !== JSON.stringify(sessions)) throw new Error(`${vector.name}: another session table`);
+  for (const [token, alias] of Object.entries(vector.input.sessions)) {
+    if ((sessions[token] ?? alias) !== alias) throw new Error(`${vector.name}: ${JSON.stringify(token)} is ${alias}'s, and ${sessions[token]}'s in another case`);
+    sessions[token] = alias;
+  }
 }
 const accountOf = {};
 for (const alias of new Set(Object.values(sessions))) {
@@ -312,6 +316,7 @@ async function served(endpoint, answer, connection) {
 const TOKEN = /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/;
 function mayRefuse(vector, http2) {
   if (vector.input.headers.some(([name]) => !TOKEN.test(name))) return 'a field name that is not a token';
+  if (vector.input.headers.some(([, value]) => /[\x00-\x08\x0a-\x1f\x7f]/.test(value))) return 'a field value holding a control character other than tab (RFC 9110 §5.5)';
   if (http2 && vector.input.headers.some(([, value]) => /^[ \t]|[ \t]$/.test(value))) return 'a field value that starts or ends with space or tab';
   return null;
 }

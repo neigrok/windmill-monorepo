@@ -319,7 +319,7 @@ impl ScopePlace {
 impl ScopeKey {
     pub fn new(scope: &ScopeRef, principal: Option<&AccountId>) -> Result<Self, IdError> {
         match (scope, principal) {
-            (ScopeRef::Tree(tree), _) => Ok(Self::named(&ScopePlace::Tree(tree.clone()))),
+            (ScopeRef::Tree(tree), _) => Ok(Self::tree(tree)),
             (ScopeRef::Product(product), Some(account)) => Ok(Self::named(&ScopePlace::Product {
                 account: account.clone(),
                 product: product.clone(),
@@ -333,6 +333,10 @@ impl ScopeKey {
             }
             (ScopeRef::Device(_), _) => Err(IdError::Device(scope.to_string().into())),
         }
+    }
+
+    pub fn tree(tree: &TreeId) -> Self {
+        Self::named(&ScopePlace::Tree(tree.clone()))
     }
 
     pub fn named(place: &ScopePlace) -> Self {

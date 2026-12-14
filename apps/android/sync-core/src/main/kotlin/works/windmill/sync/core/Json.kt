@@ -67,7 +67,7 @@ sealed class Json {
         else -> false
     }
 
-    // How many containers nest here: what the parser counts against MAX_DEPTH.
+    // How many containers nest here: what the parser counts against MAX_DEPTH or BODY_MAX_DEPTH.
     val depth: Int get() = when (this) {
         is Arr -> 1 + (values.maxOfOrNull { it.depth } ?: 0)
         is Obj -> 1 + (members.values.maxOfOrNull { it.depth } ?: 0)
@@ -89,12 +89,21 @@ sealed class Json {
 
     companion object {
         const val MAX_SAFE_INTEGER = 9_007_199_254_740_991L
+        // The most arrays and objects a value a device reads may nest.
         const val MAX_DEPTH = 128
-        fun parse(text: String): Json = Parser(text).document()
+        // The most arrays and objects a request body, or a cursor's JSON, may nest.
+        const val BODY_MAX_DEPTH = 1000
+        fun parse(text: String): Json = Parser(text, MAX_DEPTH).document()
         fun parse(bytes: ByteArray): Json {
             val text = try { bytes.decodeToString(throwOnInvalidSequence = true) }
                 catch (_: Exception) { throw JsonError("utf8") }
             return parse(text)
+        }
+        // A request body as the server reads it, or a cursor's JSON, nested at most BODY_MAX_DEPTH deep.
+        fun parseBody(bytes: ByteArray): Json {
+            val text = try { bytes.decodeToString(throwOnInvalidSequence = true) }
+                catch (_: Exception) { throw JsonError("utf8") }
+            return Parser(text, BODY_MAX_DEPTH).document()
         }
         fun of(value: String): Json = Str(value)
         fun of(value: Boolean): Json = Bool(value)
@@ -189,7 +198,7 @@ internal object Decimal {
     }
 }
 
-internal class Parser(val text: String) {
+internal class Parser(val text: String, val maxDepth: Int) {
     var index = 0
     var depth = 0
     fun document(): Json {
@@ -219,7 +228,7 @@ internal class Parser(val text: String) {
         return value
     }
     fun container(): Json {
-        if (++depth > Json.MAX_DEPTH) throw JsonError("too-deep")
+        if (++depth > maxDepth) throw JsonError("too-deep")
         val objectMode = text[index++] == '{'
         val end = if (objectMode) '}' else ']'
         val members = mutableListOf<Pair<String, Json>>()

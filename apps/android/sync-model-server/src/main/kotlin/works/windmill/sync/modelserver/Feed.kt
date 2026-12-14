@@ -25,6 +25,7 @@ internal class Feed(val registry: Registry, val limits: ServerLimits) {
         val rows = if (access == "absent") emptyList() else state.allFeedRows(key).sortedWith(compareBy<Row> { it.seq }.thenBy { it.key })
         val decoded = cursor?.let { try { WireCursor.decode(it) } catch (_: IllegalArgumentException) { return answer("reset") } }
         if (decoded != null && (decoded.epoch != state.epoch || decoded.seq > seq)) return answer("reset")
+        if (decoded?.key?.let { registry.type(it.type) == null } == true) return answer("reset")
         val boot = access != "absent" && (decoded == null || decoded.mode == "boot")
         val asOf = if (boot) decoded?.at ?: seq else null
         val kept = if (boot) rows.filter { it.seq <= asOf!! && (it.lattice.life == null || it.isAlive || registry.type(it.key.type)?.identity == "derived") } else rows

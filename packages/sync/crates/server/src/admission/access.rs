@@ -4,6 +4,7 @@ use sync_core::declarations::commands::ArgumentKind;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 
+use crate::access::Reader;
 use crate::admission::shape::Intent;
 use crate::admission::working::Working;
 use crate::ports::product::Origin;
@@ -17,7 +18,7 @@ pub fn tree_locks(intent: &Intent) -> Option<ScopeLocks> {
     };
 
     let mut locks = ScopeLocks::new();
-    locks.lock(tree_key(&tree), LockMode::KeyShare);
+    locks.lock(ScopeKey::tree(&tree), LockMode::KeyShare);
     Some(locks)
 }
 
@@ -37,7 +38,7 @@ pub fn scope_locks(
             account,
             tree: tree_id,
         } => {
-            let readable = tree.is_some_and(|tree| Reader::new(caller).reads(tree));
+            let readable = tree.is_some_and(|tree| Reader::new(Some(caller)).reads(tree));
             if readable {
                 locks.create(ScopeHead::overlay(account, tree_id), LockMode::NoKeyUpdate);
             } else {
@@ -59,7 +60,7 @@ pub fn scope_locks(
         let named = command.args().get(argument.name()).and_then(|value| value.as_str());
         let tree = named.and_then(|named| TreeId::new(named).ok());
         if let (true, Some(tree)) = (governs, tree) {
-            locks.lock(tree_key(&tree), LockMode::Share);
+            locks.lock(ScopeKey::tree(&tree), LockMode::Share);
         }
     }
     locks
@@ -73,17 +74,17 @@ pub fn refuse(
     origin: &Origin,
 ) -> Result<(), Refusal> {
     let intent = working.intent();
-    let reader = Reader::new(caller);
+    let reader = Reader::new(Some(caller));
     match intent.scope().place() {
         ScopePlace::Product { .. } => {}
         ScopePlace::Tree(tree) => {
-            let tree = reader.tree(working.head(&tree_key(&tree)))?;
+            let tree = reader.tree(working.head(&ScopeKey::tree(&tree))).admitted()?;
             if tree.owner() != caller {
                 return Err(Refusal::new(RefusalCode::Forbidden));
             }
         }
         ScopePlace::Overlay { tree, .. } => {
-            reader.tree(working.head(&tree_key(&tree)))?;
+            reader.tree(working.head(&ScopeKey::tree(&tree))).admitted()?;
         }
     }
 
@@ -139,7 +140,7 @@ pub fn refuse_target(
     }
 
     if let ScopePlace::Overlay { tree, .. } = target.place() {
-        Reader::new(caller).tree(working.head(&tree_key(&tree)))?;
+        Reader::new(Some(caller)).tree(working.head(&ScopeKey::tree(&tree))).admitted()?;
     }
     Ok(())
 }
@@ -157,50 +158,6 @@ pub fn refuse_absent_targets(
     Ok(())
 }
 
-// D-4 for one caller: who reads a tree, and what a tree it cannot read answers.
-#[derive(Clone, Copy, Debug)]
-pub struct Reader<'c> {
-    caller: &'c AccountId,
-}
-
-impl<'c> Reader<'c> {
-    pub fn new(caller: &'c AccountId) -> Self {
-        Self { caller }
-    }
-
-    // Its owner reads an alive tree, and so does everyone once the tree is open.
-    pub fn reads(&self, tree: &ScopeHead) -> bool {
-        let alive = match tree.state() {
-            ScopeState::Alive => true,
-            ScopeState::Dead { .. } => false,
-        };
-        alive && (tree.owner() == self.caller || tree.open())
-    }
-
-    // A tree, or `not-found` when absent or unread, and `scope-dead` to its owner once dead.
-    pub fn tree<'h>(&self, tree: Option<&'h ScopeHead>) -> Result<&'h ScopeHead, Refusal> {
-        let Some(tree) = tree else {
-            return Err(Refusal::new(RefusalCode::NotFound));
-        };
-
-        let dead = match tree.state() {
-            ScopeState::Alive => false,
-            ScopeState::Dead { .. } => true,
-        };
-        if dead && tree.owner() == self.caller {
-            return Err(Refusal::new(RefusalCode::ScopeDead));
-        }
-        if !self.reads(tree) {
-            return Err(Refusal::new(RefusalCode::NotFound));
-        }
-        Ok(tree)
-    }
-}
-
-pub fn tree_key(tree: &TreeId) -> ScopeKey {
-    ScopeKey::named(&ScopePlace::Tree(tree.clone()))
-}
-
 #[cfg(test)]
 mod tests {
     use sync_core::clock::EpochMs;
@@ -211,50 +168,6 @@ mod tests {
     use super::*;
     use crate::admission::shape;
     use crate::ports::store::HeldScope;
-
-    #[test]
-    fn a_tree_reads_to_its_owner_while_alive_to_everyone_once_open_and_answers_scope_dead_to_its_owner_alone()
-     {
-        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
-        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
-        let john = AccountId::new("John Doe").unwrap();
-        let jane = AccountId::new("Jane Doe").unwrap();
-        let governing = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
-        let tree = ScopeHead::tree(
-            TreeId::new("tree0001").unwrap(),
-            john.clone(),
-            governing.key().clone(),
-            registry.type_decl("board").unwrap().id(),
-        )
-        .unwrap();
-        let open = tree.clone().with_open(true);
-        let dead = open.clone().killed(EpochMs::new(5_000).unwrap());
-
-        let to_john = Reader::new(&john);
-        let to_jane = Reader::new(&jane);
-        let answers = [
-            to_john.tree(Some(&tree)).map(ScopeHead::open),
-            to_jane.tree(Some(&tree)).map(ScopeHead::open),
-            to_jane.tree(Some(&open)).map(ScopeHead::open),
-            to_john.tree(Some(&dead)).map(ScopeHead::open),
-            to_jane.tree(Some(&dead)).map(ScopeHead::open),
-            to_jane.tree(None).map(ScopeHead::open),
-        ];
-
-        let not_found = Refusal::new(RefusalCode::NotFound);
-        let scope_dead = Refusal::new(RefusalCode::ScopeDead);
-        assert_eq!(
-            answers,
-            [
-                Ok(false),
-                Err(not_found.clone()),
-                Ok(true),
-                Err(scope_dead),
-                Err(not_found.clone()),
-                Err(not_found),
-            ]
-        );
-    }
 
     #[test]
     fn a_target_is_refused_unless_the_callers_own_and_alive_and_an_absent_one_waits_for_a_created_tree()

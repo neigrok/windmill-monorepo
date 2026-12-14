@@ -4,6 +4,7 @@
 #include "platform/application/sync/SyncCatalog.h"
 #include "platform/domain/sync/Jcs.h"
 #include "platform/domain/sync/Scope.h"
+#include "platform/infra/SyncProducts.h"
 #include "products/probe/ProbeRegistry.h"
 #include "products/gym/sync/GymProduct.h"
 #include "products/journal/sync/JournalProduct.h"
@@ -27,17 +28,25 @@
 
 namespace wm::sync::test {
 
-// The product a world's engine binds, each under its own registry.
-enum class WorldProduct { probe, gym, journal, roadmap };
+// The product a world's engine binds, each under its own registry, or `windmill`: the deployment's composition, every
+// product it names under the registry they compose.
+enum class WorldProduct { probe, gym, journal, roadmap, windmill };
 
 inline const Registry& registryOf(WorldProduct product) {
   switch (product) {
     case WorldProduct::gym: return wm::gym::engine::registry();
     case WorldProduct::journal: return wm::journal::engine::registry();
     case WorldProduct::roadmap: return wm::roadmap::engine::registry();
+    case WorldProduct::windmill: return productRegistry();
     case WorldProduct::probe: break;
   }
   return probe::registry();
+}
+
+// The products a world binds: the composition's for `windmill`, else the one it names.
+inline std::vector<WorldProduct> boundProducts(WorldProduct product) {
+  if (product == WorldProduct::windmill) return {WorldProduct::gym, WorldProduct::journal, WorldProduct::roadmap};
+  return {product};
 }
 
 class SyncWorld {
@@ -180,22 +189,26 @@ private:
   std::optional<ServerClock> clock_;
 };
 
-// The engine over the in-memory probe, gym, journal or roadmap binding.
+// The engine over the in-memory probe, gym, journal or roadmap binding, or all of the composition's. Each product keeps
+// the types its own registry declares; a windmill world keeps no product's own state (seeds, receipts, claims).
 class FakeWorld final : public SyncWorld {
 public:
   explicit FakeWorld(WorldProduct product = WorldProduct::probe)
       : catalog_(registryOf(product)), probeProduct_(receipts_), gymProduct_(gymState_), journalProduct_(journalState_), bound_(product) {
-    std::map<std::string, TypeStore*> stores;
-    for (const TypeDef& type : catalog_.registry().types()) {
-      if (bound_ == WorldProduct::journal) types_.push_back(std::make_unique<wm::journal::engine::test::FakeJournalType>(type));
-      else if (bound_ == WorldProduct::gym) types_.push_back(std::make_unique<wm::gym::engine::test::FakeGymType>(type));
-      else types_.push_back(std::make_unique<fake::FakeTypeStore>(type, 1));
-      stores.emplace(type.name, types_.back().get());
+    for (const WorldProduct part : boundProducts(product)) {
+      std::map<std::string, TypeStore*> stores;
+      for (const TypeDef& declared : registryOf(part).types()) {
+        const TypeDef& type = *catalog_.registry().type(declared.name);
+        if (part == WorldProduct::journal) types_.push_back(std::make_unique<wm::journal::engine::test::FakeJournalType>(type));
+        else if (part == WorldProduct::gym) types_.push_back(std::make_unique<wm::gym::engine::test::FakeGymType>(type));
+        else types_.push_back(std::make_unique<fake::FakeTypeStore>(type, 1));
+        stores.emplace(type.name, types_.back().get());
+      }
+      if (part == WorldProduct::journal) journalProduct_.bindTo(catalog_, stores);
+      else if (part == WorldProduct::gym) gymProduct_.bindTo(catalog_, stores);
+      else if (part == WorldProduct::roadmap) roadmapProduct_.bindTo(catalog_, stores);
+      else probeProduct_.bindTo(catalog_, stores);
     }
-    if (bound_ == WorldProduct::journal) journalProduct_.bindTo(catalog_, stores);
-    else if (bound_ == WorldProduct::gym) gymProduct_.bindTo(catalog_, stores);
-    else if (bound_ == WorldProduct::roadmap) roadmapProduct_.bindTo(catalog_, stores);
-    else probeProduct_.bindTo(catalog_, stores);
     catalog_.seal();
     seed(Json::Value(Json::objectValue));
   }

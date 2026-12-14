@@ -49,9 +49,10 @@ private:
 };
 
 // One credential a request sends: an Authorization line, or a Cookie piece named the session cookie, whatever its
-// shape. Its token is the token of `Authorization: Bearer <token>` (the scheme in any case) or of `wm_session=<token>`,
-// verbatim: no quote is stripped and nothing is unescaped, and `digest` is that token's digest. Any other shape carries
-// none and resolves to no account: another scheme, a bare `Bearer`, a bare `wm_session` with no `=`, or an empty value.
+// shape. Its token is the token of `Authorization: Bearer <token>` (the scheme in any ASCII case, one space, and an
+// RFC 6750 b64token) or of `wm_session=<token>`, verbatim: no quote is stripped and nothing is unescaped, and `digest` is
+// that token's digest. Any other shape carries none and resolves to no account: another scheme or separator, a token
+// holding any other character, a bare `wm_session` with no `=`, or an empty value.
 struct SentCredential {
   enum class Kind { authorization, cookie };
 

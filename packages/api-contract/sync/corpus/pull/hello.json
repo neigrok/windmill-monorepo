@@ -252,6 +252,176 @@
     }
   },
   {
+    "name": "a journal page without life whose visibleWhen body is blank is not visible: the account holds none",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 1,
+            "counters": {},
+            "digest": "1bc77f385093d74acbc7224b9378e9e5278819f1c98411d29097b130eaef21f3"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-01-02",
+              "x": {
+                "body": {
+                  "text": "  \n",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "serverTime": 1000000,
+      "composition": "windmill"
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 16,
+          "minSchema": 16,
+          "holdsRecords": {
+            "gym": false,
+            "journal": false,
+            "roadmap": false
+          },
+          "holdings": {
+            "gym": {
+              "count": 0,
+              "lastWrittenAt": null
+            },
+            "journal": {
+              "count": 0,
+              "lastWrittenAt": null
+            }
+          }
+        }
+      }
+    }
+  },
+  {
+    "name": "a written page is counted and a blank one is not, though the blank one was written last; a product without a headline has no holdings",
+    "input": {
+      "state": {
+        "epoch": "ep-1",
+        "clock": {
+          "ms": 0,
+          "counter": 0
+        },
+        "accounts": {
+          "A": {
+            "name": "Ann"
+          },
+          "B": {
+            "name": "Bob"
+          }
+        },
+        "scopes": {
+          "acct:A/journal": {
+            "kind": "product",
+            "owner": "A",
+            "state": "alive",
+            "seq": 2,
+            "counters": {},
+            "digest": "cca1cfef6600ff841156944dc6fb43db7be547adf4f91817d3eb3b1cdbe96e8e"
+          }
+        },
+        "rows": {
+          "acct:A/journal": [
+            {
+              "t": "page",
+              "id": "2026-01-01",
+              "x": {
+                "body": {
+                  "text": "Big day",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 1,
+              "rc": 1000,
+              "ru": 1000
+            },
+            {
+              "t": "page",
+              "id": "2026-01-02",
+              "x": {
+                "body": {
+                  "text": "  \n",
+                  "rev": 1,
+                  "merged": false
+                }
+              },
+              "seq": 2,
+              "rc": 2000,
+              "ru": 2000
+            }
+          ]
+        }
+      },
+      "account": "A",
+      "serverTime": 1000000,
+      "composition": "windmill"
+    },
+    "expect": {
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 1000000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 16,
+          "minSchema": 16,
+          "holdsRecords": {
+            "gym": false,
+            "journal": true,
+            "roadmap": false
+          },
+          "holdings": {
+            "gym": {
+              "count": 0,
+              "lastWrittenAt": null
+            },
+            "journal": {
+              "count": 1,
+              "lastWrittenAt": 1000
+            }
+          }
+        }
+      }
+    }
+  },
+  {
     "name": "a sent credential that resolves to no account answers 401",
     "input": {
       "state": {
