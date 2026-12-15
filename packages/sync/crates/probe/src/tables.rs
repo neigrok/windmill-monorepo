@@ -1,9 +1,12 @@
 use std::future::Future;
 
-use sync_core::id::ScopeKey;
+use sync_core::clock::EpochMs;
+use sync_core::id::{RecordId, ScopeKey};
+use sync_core::jcs::Canonical;
 use sync_server::errors::StoreFault;
 
-// The probe's storage, which each store's write transaction implements: receipts, copies, branches.
+// The probe's storage, which each store's write transaction implements: what its commands keep of
+// their calls, and what they find an alive record by.
 pub trait ProbeTables: Send {
     fn find_receipt(
         &mut self,
@@ -22,6 +25,27 @@ pub trait ProbeTables: Send {
         scope: &ScopeKey,
         child: &str,
     ) -> impl Future<Output = Result<Option<Branch>, StoreFault>> + Send;
+
+    // The least open run of the scope.
+    fn find_open_run(
+        &mut self,
+        scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Option<RecordId>, StoreFault>> + Send;
+
+    // The scope's open runs that started by this time, by id.
+    fn find_runs_started_by(
+        &mut self,
+        scope: &ScopeKey,
+        at: EpochMs,
+    ) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send;
+
+    // The least alive record of the type found by this value: a board by its owner, a tag by its label.
+    fn find_by_value(
+        &mut self,
+        scope: &ScopeKey,
+        type_name: &str,
+        value: &Canonical,
+    ) -> impl Future<Output = Result<Option<RecordId>, StoreFault>> + Send;
 
     fn write(
         &mut self,
@@ -53,7 +77,15 @@ impl Branch {
     }
 }
 
-// One row a probe command or the projection writes into the probe's tables.
+// What a command finds an alive record by: an open run by when it started, a board by the step that
+// owns it, a tag by its label.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Finding {
+    OpenRun { started_at: Option<EpochMs> },
+    Value(Canonical),
+}
+
+// One row a probe command or the projection writes; a record without a finding leaves the findings.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProbeWrite {
     Receipt {
@@ -70,5 +102,11 @@ pub enum ProbeWrite {
         scope: ScopeKey,
         child: Box<str>,
         branch: Branch,
+    },
+    Finding {
+        scope: ScopeKey,
+        type_name: Box<str>,
+        id: RecordId,
+        finding: Option<Finding>,
     },
 }

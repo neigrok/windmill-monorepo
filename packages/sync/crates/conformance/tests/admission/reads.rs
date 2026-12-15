@@ -1,0 +1,394 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use sync_core::clock::EpochMs;
+use sync_core::id::{AccountId, ScopeKey, ScopePlace, ScopeRef, TreeId};
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
+use sync_probe::binding::ProbeBinding;
+use sync_probe::elsewhere::ProbeElsewhere;
+use sync_probe::projection::ProbeProjection;
+use sync_server::errors::RuleError;
+use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
+use sync_server::ports::product::{
+    Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Effects, IntentView, Locked,
+    Origin, ReadScope, Replay, RevisionsKept, Rules, ServerDelta,
+};
+use sync_server::runtimes::InlineRuntime;
+
+use crate::watched::Watch;
+use crate::{ProbeEngine, finished};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AskedAt {
+    Replay,
+    Declare,
+    Run,
+    DeclaredRun,
+    UndeclaredRun,
+    OverlaysRun,
+    DeclaredCheck,
+}
+
+// A scope as its proof opens it: its alive rows, and its head's seq.
+async fn read<T, L: Locked<T>>(scope: &ReadScope<L>, locked: &mut L) -> Result<Json, RuleError> {
+    let rows = locked.find_alive_rows(scope).await?;
+    let seq = locked.head(scope).map(|head| head.seq().get());
+
+    let read = format!("{} rows at {seq:?}", rows.len());
+    Ok(Json::String(read.into()))
+}
+
+// A product that asks for one tree at one step, and answers what its command read last.
+#[derive(Clone)]
+struct Asking {
+    at: AskedAt,
+    tree: TreeId,
+}
+
+impl<T: Send> Commands<T> for Asking {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        if self.at != AskedAt::Replay {
+            return Ok(None);
+        }
+
+        let tree = locked.readable(&self.tree)?;
+        let read = read(&tree, locked).await?;
+        let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(read));
+        Ok(Some(Replay::new(Declared::default(), outcome)))
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        match self.at {
+            AskedAt::Replay => unreachable!("a replay declares its own scopes"),
+            AskedAt::Run | AskedAt::UndeclaredRun | AskedAt::DeclaredCheck => {
+                Ok(Declared::default())
+            }
+            AskedAt::Declare => {
+                locked.readable(&self.tree)?;
+                Ok(Declared::default())
+            }
+            AskedAt::DeclaredRun => {
+                let tree = ScopeKey::tree(&self.tree);
+                Ok(Declared::new(BTreeSet::from([tree])))
+            }
+            AskedAt::OverlaysRun => {
+                let overlay = ScopeKey::named(&ScopePlace::Overlay {
+                    account: call.intent().caller().clone(),
+                    tree: self.tree.clone(),
+                });
+                Ok(Declared::new(BTreeSet::from([overlay])))
+            }
+        }
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let tree = match self.at {
+            AskedAt::Replay => unreachable!("a replay holds its outcome"),
+            AskedAt::Declare | AskedAt::DeclaredCheck => locked.own_scope(),
+            AskedAt::Run | AskedAt::OverlaysRun => locked.readable(&self.tree)?,
+            AskedAt::DeclaredRun | AskedAt::UndeclaredRun => {
+                locked.declared(&ScopeKey::tree(&self.tree))?
+            }
+        };
+        let read = read(&tree, locked).await?;
+        Ok(CommandOutcome::new(Effects::new(), Vec::new(), Some(read)))
+    }
+}
+
+impl<T: Send> Rules<T> for Asking {
+    async fn declare<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        if self.at != AskedAt::DeclaredCheck {
+            return Ok(Declared::default());
+        }
+
+        let tree = ScopeKey::tree(&self.tree);
+        Ok(Declared::new(BTreeSet::from([tree])))
+    }
+
+    async fn check<L: Locked<T>>(
+        &self,
+        _intent: &IntentView<'_>,
+        _joined: &[Change],
+        locked: &mut L,
+    ) -> Result<Effects<ServerDelta>, RuleError> {
+        if self.at == AskedAt::DeclaredCheck {
+            let tree = locked.declared(&ScopeKey::tree(&self.tree))?;
+            read(&tree, locked).await?;
+        }
+        Ok(Effects::new())
+    }
+}
+
+// A builder that names trees, and answers what it read in the one it asks for.
+#[derive(Clone)]
+struct AskingBuilder {
+    scope: ScopeRef,
+    named: Vec<TreeId>,
+    tree: TreeId,
+}
+
+impl<T> IntentBuilder<T> for AskingBuilder {
+    fn initial(&self) -> Initial<'_> {
+        Initial::Scope {
+            scope: &self.scope,
+            trees: &self.named,
+        }
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        let tree = locked.readable(&self.tree)?;
+        let read = read(&tree, locked).await?;
+        Ok(Built::Nothing { detail: Some(read) })
+    }
+}
+
+// Jane's private tree 1, dead tree 2 and open tree 3 and John's tree 4, each a meta and a tag, with
+// John's overlays of the two he may read.
+pub(crate) fn four_trees() -> String {
+    let zero = "0".repeat(64);
+    let head = |id: &str, owner: &str, state: &str| {
+        format!(
+            r#""tree:{id}": {{"kind": "tree", "owner": "{owner}", {state}, "seq": 2, "counters": {{}}, "digest": "{zero}",
+                "governedBy": "acct:{owner}/probe#board#{id}"}}"#
+        )
+    };
+    let board = |id: &str, life: &str| {
+        format!(
+            r#"{{"t": "board", "id": "{id}", "life": ["{life}", "1000:0:r_bbbbbbbbbbbb"], "born": "1000:0:r_bbbbbbbbbbbb",
+                "seq": 1, "rc": 1000, "ru": 1000}}"#
+        )
+    };
+    let rows = |id: &str, visibility: &str| {
+        format!(
+            r#""tree:{id}": [
+                {{"t": "meta", "id": "meta", "f": {{"visibility": ["{visibility}", "1000:0:srv"]}}, "seq": 1, "rc": 1000, "ru": 1000}},
+                {{"t": "tag", "id": "oak", "life": ["alive", "1000:0:r_bbbbbbbbbbbb"], "born": "1000:0:r_bbbbbbbbbbbb",
+                  "f": {{"label": ["Oak", "1000:0:r_bbbbbbbbbbbb"]}}, "seq": 2, "rc": 1000, "ru": 1000}}]"#
+        )
+    };
+    let overlay = |id: &str| {
+        format!(
+            r#""acct:John Doe/overlay/{id}": {{"kind": "overlay", "owner": "John Doe", "state": "alive", "seq": 1,
+                "counters": {{}}, "digest": "{zero}", "governedBy": "tree:{id}"}}"#
+        )
+    };
+    let product = |owner: &str| {
+        format!(
+            r#""acct:{owner}/probe": {{"kind": "product", "owner": "{owner}", "state": "alive", "seq": 1, "counters": {{}},
+                "digest": "{zero}"}}"#
+        )
+    };
+
+    let heads = [
+        product("Jane Doe"),
+        product("John Doe"),
+        head("b_00000001", "Jane Doe", r#""state": "alive""#),
+        head(
+            "b_00000002",
+            "Jane Doe",
+            r#""state": "dead", "deadAt": 3000"#,
+        ),
+        head("b_00000003", "Jane Doe", r#""state": "alive""#),
+        head("b_00000004", "John Doe", r#""state": "alive""#),
+        overlay("b_00000003"),
+        overlay("b_00000004"),
+    ];
+    let janes_boards = [
+        board("b_00000001", "alive"),
+        board("b_00000002", "dead"),
+        board("b_00000003", "alive"),
+    ];
+    let trees = [
+        rows("b_00000001", "private"),
+        rows("b_00000002", "public"),
+        rows("b_00000003", "public"),
+        rows("b_00000004", "private"),
+    ];
+    format!(
+        r#"{{"epoch": "ep-1", "clock": {{"ms": 0, "counter": 0}},
+            "accounts": {{"Jane Doe": {{"name": "Jane Doe"}}, "John Doe": {{"name": "John Doe"}}}},
+            "scopes": {{{}}},
+            "rows": {{"acct:Jane Doe/probe": [{}], "acct:John Doe/probe": [{}], {}}}}}"#,
+        heads.join(", "),
+        janes_boards.join(", "),
+        board("b_00000004", "alive"),
+        trees.join(", "),
+    )
+}
+
+// What John's copy of the tree `named` answers while the product asks for `tree` at a step.
+fn asked(at: AskedAt, named: &str, tree: &str) -> String {
+    let binding = ProbeBinding::new().unwrap();
+    let registry = Arc::clone(binding.registry());
+    let asking = Asking {
+        at,
+        tree: TreeId::new(tree).unwrap(),
+    };
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        asking.clone(),
+        asking,
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+
+    let copy = format!(
+        r#"{{"scope": "self/probe", "cmd": {{"name": "probe.copy", "args": {{"src": "{named}", "dst": "b_0000000a"}}}}}}"#
+    );
+    let copy = Json::parse(copy.as_bytes()).unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &copy));
+    match admitted {
+        Ok(admitted) => Canonical::new(&admitted.to_json()).as_str().to_string(),
+        Err(error) => format!("{error:?}"),
+    }
+}
+
+// What John's builder in `scope`, naming the trees `named`, answers while it asks for `tree`.
+fn built(scope: &str, named: &[&str], tree: &str) -> String {
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+
+    let admits = InOrder::new(AskingBuilder {
+        scope: ScopeRef::new(scope).unwrap(),
+        named: named.iter().map(|tree| TreeId::new(tree).unwrap()).collect(),
+        tree: TreeId::new(tree).unwrap(),
+    });
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(b"{}").unwrap();
+    let called = finished(engine.engine().call(&john, None, "read", &args, &admits));
+    Canonical::new(&called.unwrap().to_json()).as_str().to_string()
+}
+
+#[test]
+fn a_tree_the_caller_cannot_read_is_not_found_whether_private_dead_or_absent_wherever_a_product_asks_for_it()
+ {
+    let trees = [
+        "b_00000001",
+        "b_00000002",
+        "b_00000009",
+        "b_00000003",
+        "b_00000004",
+    ];
+
+    let at_replay = trees.map(|tree| asked(AskedAt::Replay, tree, tree));
+    let at_declare = trees.map(|tree| asked(AskedAt::Declare, tree, tree));
+    let at_run = trees.map(|tree| asked(AskedAt::Run, tree, tree));
+    let at_declared_run = trees.map(|tree| asked(AskedAt::DeclaredRun, tree, tree));
+    let at_overlays_run = trees.map(|tree| asked(AskedAt::OverlaysRun, "b_0000000b", tree));
+    let at_declared_check = trees.map(|tree| asked(AskedAt::DeclaredCheck, "b_0000000b", tree));
+    let in_a_builder = trees.map(|tree| built("self/probe", &[tree], tree));
+    let in_an_overlays_builder =
+        trees.map(|tree| built(&format!("self/overlay/{tree}"), &[], tree));
+
+    let not_found = r#"{"code":"not-found","s":"refused"}"#;
+    let forbidden = r#"{"code":"forbidden","s":"refused"}"#;
+    let one_row = r#"{"detail":"1 rows at Some(1)","s":"ok","seq":1,"write":[]}"#;
+    let two_rows = r#"{"detail":"2 rows at Some(2)","s":"ok","seq":1,"write":[]}"#;
+    let two_rows_built = r#"{"detail":"2 rows at Some(2)","s":"ok","seq":1}"#;
+    assert_eq!(
+        at_replay,
+        [not_found, not_found, not_found, two_rows, two_rows]
+    );
+    assert_eq!(
+        at_declare,
+        [not_found, not_found, not_found, one_row, one_row]
+    );
+    assert_eq!(
+        at_run,
+        [not_found, not_found, not_found, two_rows, two_rows]
+    );
+    assert_eq!(
+        at_declared_run,
+        [not_found, not_found, not_found, forbidden, two_rows]
+    );
+    assert_eq!(
+        at_overlays_run,
+        [not_found, not_found, not_found, two_rows, two_rows]
+    );
+    assert_eq!(
+        at_declared_check,
+        [not_found, not_found, not_found, forbidden, one_row]
+    );
+    assert_eq!(
+        in_a_builder,
+        [
+            not_found,
+            not_found,
+            not_found,
+            two_rows_built,
+            two_rows_built
+        ]
+    );
+    assert_eq!(in_an_overlays_builder, in_a_builder);
+}
+
+#[test]
+fn a_tree_the_intent_names_nowhere_is_the_same_fault_whether_private_dead_absent_open_or_the_callers()
+ {
+    let trees = [
+        "b_00000001",
+        "b_00000002",
+        "b_00000009",
+        "b_00000003",
+        "b_00000004",
+    ];
+
+    let asked = trees.map(|tree| asked(AskedAt::Run, "b_0000000b", tree));
+    let built = trees.map(|tree| built("self/probe", &["b_0000000b"], tree));
+
+    let internal = r#"{"code":"internal","s":"refused"}"#;
+    assert_eq!(asked, [internal; 5]);
+    assert_eq!(built, [internal; 5]);
+}
+
+#[test]
+fn a_tree_the_intent_names_and_nobody_declared_is_not_read_as_a_declared_one() {
+    let trees = [
+        "b_00000001",
+        "b_00000002",
+        "b_00000009",
+        "b_00000003",
+        "b_00000004",
+    ];
+
+    let asked = trees.map(|tree| asked(AskedAt::UndeclaredRun, tree, tree));
+
+    assert_eq!(asked, [r#"{"code":"internal","s":"refused"}"#; 5]);
+}

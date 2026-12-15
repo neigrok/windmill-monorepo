@@ -78,6 +78,10 @@ impl<S: Store> Store for RecordedStore<S> {
     type Write = S::Write;
     type Read = RecordedRead<S::Read>;
 
+    fn registry(&self) -> &Arc<Registry> {
+        self.store.registry()
+    }
+
     async fn write(&self) -> Result<Self::Write, StoreFault> {
         self.log.record_opening("write");
         let writes = self.log.events().iter().filter(|event| *event == "write").count();

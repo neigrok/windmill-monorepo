@@ -8,6 +8,7 @@ use sync_core::delta::{TextBase, TextWrite};
 use sync_core::digest::RowHash;
 use sync_core::id::{AccountId, FieldId, RecordKey, ScopeKey};
 use sync_core::json::Json;
+use sync_core::limits::ByteCount;
 use sync_core::record::Record;
 use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
@@ -18,8 +19,8 @@ use crate::admission::result;
 use crate::admission::shape::Intent;
 use crate::errors::StoreFault;
 use crate::ports::product::{
-    Change, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView, Origin,
-    ServerDelta, Source,
+    Change, CommandCall, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView,
+    Origin, ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
     Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, Stored, StoredRow,
@@ -39,7 +40,9 @@ pub struct Working {
     trees: BTreeMap<ScopeKey, ScopeHead>,
     revisions: BTreeMap<RevisionKey, Revision>,
     identified: BTreeMap<RecordKey, Identified>,
+    built_detail: Option<Json>,
     command: Option<CommandOutcome>,
+    generated_bytes: ByteCount,
     appended: Vec<Appended>,
     records: Records,
     intent_joined: bool,
@@ -59,7 +62,9 @@ impl Working {
             trees: BTreeMap::new(),
             revisions: BTreeMap::new(),
             identified: BTreeMap::new(),
+            built_detail: None,
             command: None,
+            generated_bytes: ByteCount::new(0),
             appended: Vec::new(),
             records: Records::new(),
             intent_joined: false,
@@ -70,6 +75,14 @@ impl Working {
     // §6.3: the intent a builder built from what the locks of the one it opened hold.
     pub fn with_intent(self, intent: Intent) -> Self {
         Self { intent, ..self }
+    }
+
+    // What a builder that called no command read or minted for its result.
+    pub fn with_built_detail(self, built_detail: Option<Json>) -> Self {
+        Self {
+            built_detail,
+            ..self
+        }
     }
 
     // The scopes a lock pass held; those it inserted are created by this admission.
@@ -137,6 +150,13 @@ impl Working {
     pub fn with_appended(mut self, appended: Vec<Appended>) -> Self {
         self.appended.extend(appended);
         self
+    }
+
+    pub fn with_generated_bytes(self, generated_bytes: ByteCount) -> Self {
+        Self {
+            generated_bytes,
+            ..self
+        }
     }
 
     // A join pass's records. The first pass's stamp is the one the write map carries.
@@ -214,6 +234,11 @@ impl Working {
         self.command.as_ref()
     }
 
+    // The `EFFECT_MAX_BYTES` budget this admission has taken so far.
+    pub fn generated_bytes(&self) -> ByteCount {
+        self.generated_bytes
+    }
+
     pub fn appended(&self) -> &[Appended] {
         &self.appended
     }
@@ -274,8 +299,24 @@ impl Working {
         )
     }
 
+    // The intent's command as a product reads it, beside the view it was called in.
+    pub fn call<'w>(&'w self, view: IntentView<'w>) -> Option<CommandCall<'w>> {
+        let command = self.intent.command()?;
+        let args = command.args();
+        Some(CommandCall::new(
+            view,
+            command.id(),
+            args,
+            command.sent_args(),
+        ))
+    }
+
+    // The result's own detail: the command's once one ran, else the one a builder gave.
     pub fn detail(&self) -> Option<&Json> {
-        self.command.as_ref().and_then(CommandOutcome::detail)
+        match &self.command {
+            Some(command) => command.detail(),
+            None => self.built_detail.as_ref(),
+        }
     }
 
     // The seq a scope's change takes: one past its head.
@@ -348,10 +389,7 @@ impl HeldRow {
 
     // The record in its place, or the thin record a spent id died in.
     pub fn record(&self) -> &Record {
-        match &self.stored {
-            Stored::Row(row) => row.record(),
-            Stored::Spent(spent) => spent.record(),
-        }
+        self.stored.record()
     }
 
     pub fn row(&self) -> Option<&Row> {
@@ -416,13 +454,19 @@ impl Effect {
             Self::Check(delta) => delta,
         }
     }
+
+    pub fn to_json(&self) -> Json {
+        match self {
+            Self::Command(command) => command.to_json(),
+            Self::Check(delta) => delta.to_json(),
+        }
+    }
 }
 
-// What a command or the check appends by scope, read only in admission order: origin, then targets.
+// What a command or the check generated, by scope in admission order: the origin, then the targets.
 #[derive(Debug)]
 pub struct ScopedEffects {
-    origin: ScopeKey,
-    scopes: BTreeMap<ScopeKey, Vec<Effect>>,
+    scopes: Vec<(ScopeKey, Vec<Effect>)>,
 }
 
 impl ScopedEffects {
@@ -432,10 +476,7 @@ impl ScopedEffects {
             let deltas = deltas.iter().cloned().map(Effect::Command).collect();
             (scope.clone(), deltas)
         });
-        Self {
-            origin: origin.clone(),
-            scopes: scopes.collect(),
-        }
+        Self::new(origin, scopes.collect())
     }
 
     // The rules' deltas, as step 10 appends them.
@@ -444,16 +485,34 @@ impl ScopedEffects {
             let deltas = deltas.iter().cloned().map(Effect::Check).collect();
             (scope.clone(), deltas)
         });
+        Self::new(origin, scopes.collect())
+    }
+
+    pub fn new(origin: &ScopeKey, mut scopes: BTreeMap<ScopeKey, Vec<Effect>>) -> Self {
+        let origin_first = scopes.remove_entry(origin);
         Self {
-            origin: origin.clone(),
-            scopes: scopes.collect(),
+            scopes: origin_first.into_iter().chain(scopes).collect(),
         }
     }
 
     pub fn in_order(&self) -> impl Iterator<Item = (&ScopeKey, &[Effect])> {
-        let origin = self.scopes.get_key_value(&self.origin);
-        let targets = self.scopes.iter().filter(|(scope, _)| **scope != self.origin);
-        origin.into_iter().chain(targets).map(|(scope, effects)| (scope, effects.as_slice()))
+        self.scopes.iter().map(|(scope, effects)| (scope, effects.as_slice()))
+    }
+
+    // The effects of the first `scopes` scopes alone.
+    pub fn first(mut self, scopes: usize) -> Self {
+        self.scopes.truncate(scopes);
+        self
+    }
+
+    pub fn addresses(&self) -> impl Iterator<Item = RowAddress> {
+        self.in_order().flat_map(|(scope, effects)| {
+            effects.iter().map(|effect| {
+                let delta = effect.delta();
+                let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
+                RowAddress::new(scope.clone(), key)
+            })
+        })
     }
 }
 
@@ -496,30 +555,58 @@ impl<'w> Pending<'w> {
         }
     }
 
-    // The kept revisions its text writes name as `{rev}` bases, which the merge reads.
+    // Every text it writes, by field: a merge, or a command's replacement.
+    pub fn texts(&self) -> BTreeMap<FieldId, HeadWrite<'w>> {
+        let server_delta = match self {
+            Self::Intent(IntentDelta::Replica { delta, .. }) => {
+                let merges = delta.texts();
+                return merges
+                    .map(|(field, write)| (field.id(), HeadWrite::Merge(write)))
+                    .collect();
+            }
+            Self::Intent(IntentDelta::Server(delta)) => delta,
+            Self::Effect(appended) => appended.effect().delta(),
+        };
+        let replacements = match self {
+            Self::Intent(_) => None,
+            Self::Effect(appended) => match appended.effect() {
+                Effect::Command(command) => Some(command.replacements()),
+                Effect::Check(_) => None,
+            },
+        };
+
+        let merges =
+            server_delta.texts().iter().map(|(field, write)| (*field, HeadWrite::Merge(write)));
+        let replacements = replacements.into_iter().flatten();
+        let replacements =
+            replacements.map(|(field, replacement)| (*field, HeadWrite::Replace(replacement)));
+        merges.chain(replacements).collect()
+    }
+
+    // The kept revisions its merges name as `{rev}` bases.
     pub fn revision_bases(&self, intent_scope: &ScopeKey) -> Vec<RevisionKey> {
         let address = self.address(intent_scope);
-        let base = |field: FieldId, write: &TextWrite| match write.base() {
+        let bases = self.texts().into_iter().filter_map(|(field, write)| match write {
+            HeadWrite::Merge(write) => Some((field, write.base())),
+            HeadWrite::Replace(_) => None,
+        });
+
+        let revisions = bases.filter_map(|(field, base)| match base {
             TextBase::Rev(rev) => Some(RevisionKey::new(
                 TextField::new(address.clone(), field),
                 *rev,
             )),
             TextBase::Text(_) => None,
-        };
-
-        match self {
-            Self::Intent(IntentDelta::Replica { delta, .. }) => {
-                delta.texts().filter_map(|(field, write)| base(field.id(), write)).collect()
-            }
-            Self::Intent(IntentDelta::Server(delta)) => {
-                delta.texts().iter().filter_map(|(field, write)| base(*field, write)).collect()
-            }
-            Self::Effect(appended) => {
-                let texts = appended.effect().delta().texts();
-                texts.iter().filter_map(|(field, write)| base(*field, write)).collect()
-            }
-        }
+        });
+        revisions.collect()
     }
+}
+
+// One text as a delta writes it: merged over its base, or whole in place of the head.
+#[derive(Clone, Copy, Debug)]
+pub enum HeadWrite<'w> {
+    Merge(&'w TextWrite),
+    Replace(&'w TextReplacement),
 }
 
 // The records an admission joined, in the order it first joined each.

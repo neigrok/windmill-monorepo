@@ -163,18 +163,13 @@ pub fn id_state(type_decl: &TypeDecl, address: &RowAddress, working: &Working) -
         return held.id_state();
     }
 
-    if working.is_held_elsewhere(address) {
-        return IdState::Foreign;
-    }
-
-    if !type_decl.governs() {
-        return IdState::None;
-    }
-    let tree = governed_tree(address.key()).and_then(|tree| working.tree(&tree));
-    match tree.map(ScopeHead::governor) {
-        Some(governor) if governor != Some(address) => IdState::Foreign,
-        Some(_) | None => IdState::None,
-    }
+    let tree = if type_decl.governs() {
+        governed_tree(address.key())
+    } else {
+        None
+    };
+    let governed = tree.as_ref().and_then(|tree| working.tree(tree));
+    IdState::fresh(address, working.is_held_elsewhere(address), governed)
 }
 
 // The tree a governing record's id names: `tree:<id>`, when the id is a tree id.

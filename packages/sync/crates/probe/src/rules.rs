@@ -25,11 +25,14 @@ pub struct ProbeRules {
 
 impl ProbeRules {
     pub fn new(registry: &Registry) -> Result<Self, ProbeError> {
-        let run = registry.type_decl("run").ok_or(ProbeError::Undeclared("the type run"))?;
-        let lap = registry.type_decl("lap").ok_or(ProbeError::Undeclared("the type lap"))?;
+        let run = registry.type_decl("run").ok_or(ProbeError::NoType("run"))?;
+        let lap = registry.type_decl("lap").ok_or(ProbeError::NoType("lap"))?;
         let run_id = lap.parent().filter(|field| field.target() == Some(run.id()));
         if run_id.is_none() {
-            return Err(ProbeError::Undeclared("the parent field lap.runId"));
+            return Err(ProbeError::NotItsParent {
+                type_name: "lap",
+                name: "runId",
+            });
         }
 
         Ok(Self {
@@ -112,15 +115,13 @@ impl<T: ProbeTables> Rules<T> for ProbeRules {
         joined: &[Change],
         locked: &mut L,
     ) -> Result<Effects<ServerDelta>, RuleError> {
-        let dying = self.dying_runs(joined).map_err(RuleError::Refused)?;
+        let dying = self.dying_runs(joined)?;
 
-        let runs: Vec<RowAddress> = dying
-            .iter()
-            .map(|run| {
-                let key = RecordKey::new(self.run.id(), run.after().id().clone());
-                RowAddress::new(run.scope().clone(), key)
-            })
-            .collect();
+        let mut runs = Vec::new();
+        for run in &dying {
+            let key = RecordKey::new(self.run.id(), run.after().id().clone());
+            runs.push((locked.declared(run.scope())?, key));
+        }
         let laps = locked.find_children(&runs, self.lap.id()).await?;
 
         let mut effects = Effects::new();

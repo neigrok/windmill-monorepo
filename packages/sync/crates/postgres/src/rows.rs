@@ -461,6 +461,24 @@ impl RowRepository for PgRows<'_> {
 
         children.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
     }
+
+    // The scope's alive rows in the order of `rows_alive`, which holds no dead or spent one.
+    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
+        let alive = sqlx::query(
+            "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+             from sync.rows r
+             where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
+               and r.state = 'present'
+             order by r.type, r.id",
+        )
+        .bind(scope.as_str())
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        alive.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+    }
 }
 
 // Row writes as `sync.rows`' columns, one array each for an `unnest`, and stored rows read back.

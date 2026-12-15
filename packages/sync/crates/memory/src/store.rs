@@ -5,6 +5,7 @@ use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll, Waker};
 
+use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
@@ -33,12 +34,14 @@ pub fn finished<F: Future>(future: F) -> F::Output {
 
 // The store in memory: snapshot reads, and the first of two overlapping commits wins.
 pub struct MemoryStore<P> {
+    registry: Arc<Registry>,
     committed: Arc<CommittedTables<P>>,
 }
 
 impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
-    pub fn new(tables: Tables<P>) -> Self {
+    pub fn new(registry: Arc<Registry>, tables: Tables<P>) -> Self {
         Self {
+            registry,
             committed: Arc::new(CommittedTables::new(tables)),
         }
     }
@@ -51,6 +54,10 @@ impl<P: Clone + Send + Sync + 'static> MemoryStore<P> {
 impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
     type Write = MemoryWrite<P>;
     type Read = MemoryRead<P>;
+
+    fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
 
     fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send {
         let committed = Arc::clone(&self.committed);
@@ -361,7 +368,6 @@ mod tests {
     use std::thread;
 
     use sync_core::clock::EpochMs;
-    use sync_core::declarations::registry::Registry;
     use sync_core::digest::PayloadDigest;
     use sync_core::id::{ProductName, ReplicaId, ScopePlace, TreeId};
     use sync_core::jcs::Canonical;
@@ -390,7 +396,7 @@ mod tests {
             AccountTable::default(),
             KeptSection::default(),
         );
-        MemoryStore::new(tables)
+        MemoryStore::new(probe_registry(), tables)
     }
 
     fn seeded(state: &[u8]) -> ServerState<KeptSection> {
@@ -676,7 +682,7 @@ mod tests {
                 ]}
             }"#,
         );
-        let registry = state.registry();
+        let registry = state.store().registry();
         let tree = ScopeKey::parse("tree:b_00000001").unwrap();
         let link = registry.type_id("link").unwrap();
         let tag = registry.type_id("tag").unwrap();
@@ -779,7 +785,7 @@ mod tests {
         let rewritten = r#"{"f":{"title":["Big plan","2000:0:r_aaaaaaaaaaaa"]},"id":"meta","rc":1000,"ru":2000,"seq":2,"t":"meta"}"#;
 
         let rewritten_row = Row::decode(
-            state.registry(),
+            state.store().registry(),
             &Json::parse(rewritten.as_bytes()).unwrap(),
         );
         let mut batch = Batch::new();
@@ -810,7 +816,7 @@ mod tests {
             }"#,
         );
         let tree = ScopeKey::parse("tree:b_00000001").unwrap();
-        let tag = state.registry().type_id("tag").unwrap();
+        let tag = state.store().registry().type_id("tag").unwrap();
 
         let mut read = finished(state.store().read()).unwrap();
         let rows = finished(read.find_rows(&tree, tag)).unwrap();

@@ -47,6 +47,10 @@ impl Store for PgStore {
     type Write = PgWrite;
     type Read = PgRead;
 
+    fn registry(&self) -> &Arc<Registry> {
+        &self.registry
+    }
+
     // A write locks under read committed, waiting at most LOCK_TIMEOUT, set in its BEGIN's query.
     async fn write(&self) -> Result<PgWrite, StoreFault> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();

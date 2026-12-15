@@ -1,120 +1,105 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::slice;
 
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
+use sync_core::declarations::identity::IdSpace;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId, TypeId};
 use sync_core::row::Row;
 
 use crate::access::Reader;
+use crate::admission::effects::Targets;
+use crate::admission::identity;
 use crate::admission::working::Working;
-use crate::errors::{FaultCause, StoreFault};
-use crate::ports::product::{IdState, Locked};
+use crate::errors::{FaultCause, RuleError, StoreFault};
+use crate::ports::product::{Elsewhere, IdState, Locked, ReadScope};
 use crate::ports::store::{
     RowAddress, RowRepository, ScopeHead, ScopeRepository, Stored, StoredRow, WriteTransaction,
 };
+use crate::refusal::{Refusal, RefusalCode};
 
-// The admission's locks as a rule or command reads them: transaction, staged rows, declared scopes.
-pub struct LockedView<'a, W> {
+// The admission's locks as a builder, rule or command reads them: its transaction and working set, and
+// the targets step 8 cleared, none before it.
+pub struct LockedView<'a, W, E> {
     transaction: &'a mut W,
+    elsewhere: &'a E,
     working: &'a Working,
     caller: &'a AccountId,
-    declared: &'a BTreeSet<ScopeKey>,
+    targets: &'a Targets,
 }
 
-impl<'a, W: WriteTransaction> LockedView<'a, W> {
+impl<'a, W: WriteTransaction, E: Elsewhere<W>> LockedView<'a, W, E> {
     pub fn new(
         transaction: &'a mut W,
+        elsewhere: &'a E,
         working: &'a Working,
         caller: &'a AccountId,
-        declared: &'a BTreeSet<ScopeKey>,
+        targets: &'a Targets,
     ) -> Self {
         Self {
             transaction,
+            elsewhere,
             working,
             caller,
-            declared,
+            targets,
         }
     }
+}
 
-    // INV-7(e): a product reads the origin, the declared and locked scopes and readable trees alone.
-    pub async fn confine(&mut self, scope: &ScopeKey) -> Result<(), StoreFault> {
-        let held = self.declared(scope) || self.working.head(scope).is_some();
-        let tree = match scope.place() {
-            ScopePlace::Tree(_) => true,
-            ScopePlace::Product { .. } | ScopePlace::Overlay { .. } => false,
-        };
-        if held || (tree && self.is_readable(scope).await?) {
-            return Ok(());
+impl<W: WriteTransaction, E: Elsewhere<W>> Locked<W> for LockedView<'_, W, E> {
+    fn storage(&mut self) -> &mut W {
+        self.transaction
+    }
+
+    fn own_scope(&self) -> ReadScope<Self> {
+        ReadScope::new(self.working.intent().scope().clone())
+    }
+
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault> {
+        if scope == self.working.intent().scope() || self.targets.scopes().contains(scope) {
+            return Ok(ReadScope::new(scope.clone()));
         }
 
         let scope = Box::new(scope.clone());
         Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
     }
 
-    // Rows an engine rule reads in the locked scopes, such as step 10's parents, in one call.
-    pub async fn lock_rows(
-        &mut self,
-        addresses: &[RowAddress],
-    ) -> Result<Vec<StoredRow>, StoreFault> {
-        let scopes: BTreeSet<&ScopeKey> = addresses.iter().map(RowAddress::scope).collect();
-        for scope in scopes {
-            self.confine(scope).await?;
+    // Every tree the intent names was looked for under a lock, so its held head, or none, is the answer.
+    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError> {
+        let intent = self.working.intent();
+        let named = intent.tree() == Some(tree)
+            || intent.argument_trees().contains(tree)
+            || self.targets.names(tree);
+        let key = ScopeKey::tree(tree);
+        if !named {
+            let scope = Box::new(key);
+            return Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }).into());
         }
 
-        self.transaction.rows().lock(addresses).await
-    }
-}
-
-impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
-    fn storage(&mut self) -> &mut W {
-        self.transaction
-    }
-
-    fn declared(&self, scope: &ScopeKey) -> bool {
-        scope == self.working.intent().scope() || self.declared.contains(scope)
-    }
-
-    // D-4's read: an owner reads its scope; a reader reads an open alive tree and its own overlay of it.
-    async fn is_readable(&mut self, scope: &ScopeKey) -> Result<bool, StoreFault> {
-        let tree = match scope.place() {
-            ScopePlace::Product { account, .. } => return Ok(account == *self.caller),
-            ScopePlace::Overlay { account, tree } if account == *self.caller => tree,
-            ScopePlace::Overlay { .. } => return Ok(false),
-            ScopePlace::Tree(tree) => tree,
-        };
-
-        let key = ScopeKey::tree(&tree);
-        let heads = self.transaction.scopes().find(slice::from_ref(&key)).await?;
         let reader = Reader::new(Some(self.caller));
-        Ok(heads.iter().any(|head| reader.reads(head)))
+        let readable = self.working.head(&key).is_some_and(|head| reader.reads(head));
+        if !readable {
+            return Err(Refusal::new(RefusalCode::NotFound).into());
+        }
+        Ok(ReadScope::new(key))
     }
 
-    async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
-        for key in keys {
-            self.confine(key).await?;
-        }
-
-        let unlocked: Vec<ScopeKey> =
-            keys.iter().filter(|key| self.working.head(key).is_none()).cloned().collect();
-        let mut heads = self.transaction.scopes().find(&unlocked).await?;
-        heads.extend(keys.iter().filter_map(|key| self.working.head(key).cloned()));
-        heads.sort_by(|a, b| a.key().cmp(b.key()));
-        Ok(heads)
+    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead> {
+        self.working.head(scope.key())
     }
 
     async fn find_children(
         &mut self,
-        parents: &[RowAddress],
+        parents: &[(ReadScope<Self>, RecordKey)],
         child_type: TypeId,
     ) -> Result<BTreeMap<RowAddress, Row>, StoreFault> {
         if parents.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let scopes: BTreeSet<&ScopeKey> = parents.iter().map(RowAddress::scope).collect();
-        for scope in scopes {
-            self.confine(scope).await?;
-        }
 
-        let stored = self.transaction.rows().find_children(parents, child_type).await?;
+        let parents: Vec<RowAddress> = parents
+            .iter()
+            .map(|(scope, parent)| RowAddress::new(scope.key().clone(), parent.clone()))
+            .collect();
+        let stored = self.transaction.rows().find_children(&parents, child_type).await?;
         let mut children = BTreeMap::new();
         for row in &stored {
             if let Some(child) = row.row()? {
@@ -126,14 +111,13 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
 
     async fn find_stored(
         &mut self,
-        scope: &ScopeKey,
+        scope: &ReadScope<Self>,
         type_id: TypeId,
         ids: &[RecordId],
     ) -> Result<Vec<Stored>, StoreFault> {
-        self.confine(scope).await?;
         let addresses: Vec<RowAddress> = ids
             .iter()
-            .map(|id| RowAddress::new(scope.clone(), RecordKey::new(type_id, id.clone())))
+            .map(|id| RowAddress::new(scope.key().clone(), RecordKey::new(type_id, id.clone())))
             .collect();
         let unstaged: Vec<RowAddress> = addresses
             .iter()
@@ -141,6 +125,8 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
             .cloned()
             .collect();
         let locked = self.transaction.rows().lock(&unstaged).await?;
+        let locked: BTreeMap<&RowAddress, &StoredRow> =
+            locked.iter().map(|row| (row.address(), row)).collect();
 
         let mut stored = Vec::new();
         for address in &addresses {
@@ -148,8 +134,7 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
                 stored.push(Stored::Row(self.working.staged_row(record)));
                 continue;
             }
-            let row = locked.iter().find(|row| row.address() == address);
-            if let Some(row) = row {
+            if let Some(row) = locked.get(address) {
                 stored.push(row.stored()?);
             }
         }
@@ -158,33 +143,62 @@ impl<W: WriteTransaction> Locked<W> for LockedView<'_, W> {
 
     async fn find_id_states(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        scope: &ReadScope<Self>,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> Result<BTreeMap<RecordId, IdState>, StoreFault> {
-        self.confine(scope).await?;
-        let keys: Vec<RecordKey> =
-            ids.iter().map(|id| RecordKey::new(type_id, id.clone())).collect();
-        self.transaction.rows().lock_ids(&keys).await?;
-        let holders = self.transaction.rows().find_holders(&keys).await?;
-        let stored = self.find_stored(scope, type_id, ids).await?;
-
         let mut states = BTreeMap::new();
-        for id in ids {
-            let held = stored.iter().find(|stored| match stored {
-                Stored::Row(row) => row.id() == id,
-                Stored::Spent(spent) => spent.id() == id,
-            });
-            let elsewhere =
-                holders.iter().any(|holder| holder.key().id() == id && holder.scope() != scope);
-            let state = match (held, elsewhere) {
-                (Some(stored), _) => IdState::new(stored),
-                (None, true) => IdState::Foreign,
-                (None, false) => IdState::None,
-            };
-            states.insert(id.clone(), state);
+        for stored in self.find_stored(scope, type_decl.id(), ids).await? {
+            states.insert(stored.id().clone(), IdState::new(&stored));
+        }
+
+        let fresh: BTreeSet<&RecordId> = ids.iter().filter(|id| !states.contains_key(id)).collect();
+        let fresh: Vec<RecordKey> =
+            fresh.into_iter().map(|id| RecordKey::new(type_decl.id(), id.clone())).collect();
+        if fresh.is_empty() {
+            return Ok(states);
+        }
+
+        let (holders, held_elsewhere) = match type_decl.identity().space() {
+            IdSpace::Global => {
+                self.transaction.rows().lock_ids(&fresh).await?;
+                let holders = self.transaction.rows().find_holders(&fresh).await?;
+                let elsewhere = self.elsewhere;
+                (holders, elsewhere.held(&fresh, self).await?)
+            }
+            IdSpace::Scope => (Vec::new(), Vec::new()),
+        };
+        let governed: Vec<ScopeKey> = if type_decl.governs() {
+            fresh.iter().filter_map(identity::governed_tree).collect()
+        } else {
+            Vec::new()
+        };
+        let trees = if governed.is_empty() {
+            Vec::new()
+        } else {
+            self.transaction.scopes().find(&governed).await?
+        };
+
+        for key in fresh {
+            let in_another_scope =
+                holders.iter().any(|holder| *holder.key() == key && holder.scope() != scope.key());
+            let tree = identity::governed_tree(&key);
+            let governed = trees.iter().find(|head| Some(head.key()) == tree.as_ref());
+            let held_elsewhere = in_another_scope || held_elsewhere.contains(&key);
+            let address = RowAddress::new(scope.key().clone(), key);
+            let state = IdState::fresh(&address, held_elsewhere, governed);
+            states.insert(address.key().id().clone(), state);
         }
         Ok(states)
+    }
+
+    async fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> Result<Vec<Row>, StoreFault> {
+        let stored = self.transaction.rows().find_alive(scope.key()).await?;
+        let mut alive = Vec::with_capacity(stored.len());
+        for row in &stored {
+            alive.extend(row.row()?);
+        }
+        Ok(alive)
     }
 
     async fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> Result<(), StoreFault> {

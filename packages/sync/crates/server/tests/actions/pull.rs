@@ -38,13 +38,7 @@ fn a_pull_runs_before_pull_between_the_access_snapshot_and_a_fresh_page_snapshot
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
     let received = Received::new(Some("6"), &headers, request);
-    let pull = Pull::new(
-        &store,
-        &registry,
-        &credentials,
-        &before_pull,
-        PullLimits::new(),
-    );
+    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
     let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     assert_eq!(
@@ -134,13 +128,7 @@ fn a_before_pull_runs_as_the_owner_for_each_scope_its_principal_reads_and_for_no
     let credentials = johns_phone().unwrap();
     let internal = Err(Refusal::new(RefusalCode::Internal));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
-    let pull = Pull::new(
-        &store,
-        &registry,
-        &credentials,
-        &before_pull,
-        PullLimits::new(),
-    );
+    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"tree/b_00000001"},{"cursor":null,"scope":"tree/b_00000002"},
@@ -203,13 +191,7 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
         Arc::clone(&small_log),
         Err(Refusal::new(RefusalCode::Internal)),
     );
-    let small_pull = Pull::new(
-        &small,
-        &registry,
-        &credentials,
-        &small_runs,
-        PullLimits::new(),
-    );
+    let small_pull = Pull::new(&small, &credentials, &small_runs, PullLimits::new());
     let small_answer =
         small_log.record_run(small_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
@@ -220,13 +202,7 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
         Arc::clone(&large_log),
         Err(Refusal::new(RefusalCode::Internal)),
     );
-    let large_pull = Pull::new(
-        &large,
-        &registry,
-        &credentials,
-        &large_runs,
-        PullLimits::new(),
-    );
+    let large_pull = Pull::new(&large, &credentials, &large_runs, PullLimits::new());
     let large_answer =
         large_log.record_run(large_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
@@ -286,7 +262,7 @@ fn a_boot_cuts_at_the_byte_budget_resumes_inside_a_seq_and_counts_every_row_on_e
     let limits = PullLimits::new().with_page_bytes(budget);
     let internal = Err(Refusal::new(RefusalCode::Internal));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
-    let pull = Pull::new(&store, &registry, &credentials, &before_pull, limits);
+    let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 
     let first_request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
@@ -338,7 +314,7 @@ fn a_pull_checks_its_envelope_in_order_and_answers_each_refusal_with_its_closed_
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(60));
     let internal = Err(Refusal::new(RefusalCode::Internal));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
-    let pull = Pull::new(&store, &registry, &credentials, &before_pull, limits);
+    let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let john = [("Authorization", b"Bearer john-phone".as_slice())];
     let stranger = [("Authorization", b"Bearer jane-phone".as_slice())];
     let fits = br#"{"scopes":[]}"#;
@@ -393,7 +369,7 @@ fn no_body_reference_or_cursor_a_client_sends_panics_a_pull() {
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(1_000_000));
     let internal = Err(Refusal::new(RefusalCode::Internal));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log), internal);
-    let pull = Pull::new(&store, &registry, &credentials, &before_pull, limits);
+    let pull = Pull::new(&store, &credentials, &before_pull, limits);
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 
     let deep_id = format!(r#"{}"x"{}"#, "[".repeat(990), "]".repeat(990));

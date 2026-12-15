@@ -418,6 +418,11 @@ impl Bounds {
         self.max
     }
 
+    // Whether a text outgrows the max, in the bounds' own unit.
+    pub fn is_exceeded_by(&self, text: &str) -> bool {
+        self.max.is_some_and(|max| self.unit.measure(text) > max)
+    }
+
     pub fn check(&self, value: &Json) -> Result<(), ValueError> {
         if self.min.is_none() && self.max.is_none() {
             return Ok(());

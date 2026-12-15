@@ -1,7 +1,6 @@
 use std::slice;
 
 use sync_core::clock::EpochMs;
-use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::ScopeKind;
 use sync_core::jcs::ObjectWriter;
 use sync_core::limits::{ByteCount, PULL_MAX_BYTES, PULL_MAX_SCOPES, PULL_PAGE_BYTES};
@@ -62,23 +61,15 @@ impl Default for PullLimits {
 // `POST /v1/sync/pull`: each scope's page from stored wire, read in a snapshot of its own.
 pub struct Pull<'a, S, C, B> {
     store: &'a S,
-    registry: &'a Registry,
     credentials: &'a C,
     before_pull: &'a B,
     limits: PullLimits,
 }
 
 impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
-    pub fn new(
-        store: &'a S,
-        registry: &'a Registry,
-        credentials: &'a C,
-        before_pull: &'a B,
-        limits: PullLimits,
-    ) -> Self {
+    pub fn new(store: &'a S, credentials: &'a C, before_pull: &'a B, limits: PullLimits) -> Self {
         Self {
             store,
-            registry,
             credentials,
             before_pull,
             limits,
@@ -92,7 +83,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         received: &Received<'_>,
         server_now: EpochMs,
     ) -> Result<Answer, ActionFault> {
-        let envelope = received.envelope(self.registry, self.credentials).await?;
+        let envelope = received.envelope(self.store.registry(), self.credentials).await?;
         let epoch = self.store.read().await?.find_epoch().await?;
 
         let principal = match envelope {
@@ -145,11 +136,11 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         epoch: &Epoch,
         server_now: EpochMs,
     ) -> Result<ScopePage, StoreFault> {
-        let Some(target) = Target::new(self.registry, wanted.scope(), reader) else {
+        let Some(target) = Target::new(self.store.registry(), wanted.scope(), reader) else {
             return Ok(ScopePage::NotFound);
         };
 
-        let commands = self.registry.before_pull(target.kind());
+        let commands = self.store.registry().before_pull(target.kind());
         if !commands.is_empty() {
             let heads = self.store.read().await?.find_scopes(&target.head_keys()).await?;
             if let Access::Readable(Some(head)) = target.access(reader, &heads) {
@@ -163,7 +154,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
                     // Whatever a run answers, the page is read after it, from a fresh snapshot.
                     tracing::warn!(
                         scope = %target.reference(),
-                        command = self.registry.command(command).name(),
+                        command = self.store.registry().command(command).name(),
                         code = refusal.code().name(),
                         "a beforePull run refused"
                     );
@@ -180,7 +171,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         };
 
         let head_seq = head.map_or(Seq::ZERO, |head| head.seq());
-        let resume = match Resume::new(self.registry, wanted.cursor(), epoch, head_seq) {
+        let resume = match Resume::new(self.store.registry(), wanted.cursor(), epoch, head_seq) {
             Ok(resume) => resume,
             Err(cause) => {
                 tracing::info!(scope = %target.reference(), %cause, "a pull cursor is reset");
@@ -208,7 +199,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         };
 
         let page = RowsPage::new(
-            self.registry,
+            self.store.registry(),
             epoch,
             head,
             &resume,

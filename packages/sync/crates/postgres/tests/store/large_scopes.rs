@@ -1,8 +1,7 @@
-use std::collections::BTreeMap;
 use std::slice;
 use std::sync::Arc;
 
-use sqlx::{PgConnection, PgPool, Row as _};
+use sqlx::PgPool;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, TreeId};
@@ -19,6 +18,7 @@ use sync_server::ports::store::{
 };
 
 use crate::database::{probe_registry, probe_scope, with_store};
+use crate::measured::IndexReads;
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -72,7 +72,7 @@ async fn a_dying_tree_locks_only_its_overlays_beside_few_large_trees_or_many_sma
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn hello_and_boot_reads_walk_only_the_rows_they_answer_beside_few_large_scopes_or_thousands_of_small_ones()
+async fn hello_boot_and_alive_reads_walk_only_the_rows_they_answer_beside_few_large_scopes_or_thousands_of_small_ones()
  {
     let mut beside_few_large = Vec::new();
     with_store("answered_few_large_scopes", async |store, pool| {
@@ -92,13 +92,14 @@ async fn hello_and_boot_reads_walk_only_the_rows_they_answer_beside_few_large_sc
         "tally_visible of the cards, 20 last 1020: rows 21",
         "count_boot_rows, 21: rows 21",
         "read_boot_page, 21 rows: rows 21",
+        "find_alive, 21 rows: rows 21",
     ];
     assert_eq!(beside_few_large, only_their_answers);
     assert_eq!(beside_thousands_small, only_their_answers);
 }
 
 // John's 20 cards and a board among 2000 dead boards and 2000 spent cards, beside other scopes of
-// `each` cards and dead boards, analyzed, then his hello and boot reads.
+// `each` cards and dead boards, analyzed, then his hello, boot and alive reads.
 async fn answered_reads_beside(
     store: &PgStore,
     pool: &PgPool,
@@ -182,42 +183,50 @@ async fn answered_reads_beside(
     let mut read = store.read().await.unwrap();
     let mut reads = Vec::new();
 
-    let before = index_reads(read.connection(), &keyed_tables).await;
+    let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let holds = read.holds_visible(john.key(), &[board, card.id()]).await.unwrap();
-    let after = index_reads(read.connection(), &keyed_tables).await;
-    let walked = read_between(&before, &after);
+    let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
     reads.push(format!(
         "holds_visible of a board or a card, {holds}: {walked}"
     ));
 
-    let before = index_reads(read.connection(), &keyed_tables).await;
+    let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let holds = read.holds_visible(john.key(), &[run]).await.unwrap();
-    let after = index_reads(read.connection(), &keyed_tables).await;
-    let walked = read_between(&before, &after);
+    let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
     reads.push(format!("holds_visible of a run, {holds}: {walked}"));
 
-    let before = index_reads(read.connection(), &keyed_tables).await;
+    let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let tally = read.tally_visible(john.key(), card.id()).await.unwrap();
-    let after = index_reads(read.connection(), &keyed_tables).await;
-    let walked = read_between(&before, &after);
+    let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
     let last = tally.last_written_at().map_or(0, EpochMs::get);
     reads.push(format!(
         "tally_visible of the cards, {} last {last}: {walked}",
         tally.count()
     ));
 
-    let before = index_reads(read.connection(), &keyed_tables).await;
+    let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let boot_rows = read.count_boot_rows(john.key(), Seq::new(4001).unwrap()).await.unwrap();
-    let after = index_reads(read.connection(), &keyed_tables).await;
-    let walked = read_between(&before, &after);
+    let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
     reads.push(format!("count_boot_rows, {boot_rows}: {walked}"));
 
-    let before = index_reads(read.connection(), &keyed_tables).await;
+    let before = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
     let page = read.read_boot_page(john.key(), &whole, ByteCount::new(1_000_000)).await.unwrap();
-    let after = index_reads(read.connection(), &keyed_tables).await;
-    let walked = read_between(&before, &after);
+    let after = IndexReads::new(read.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
     let paged = page.wire().matches(r#""seq":"#).count();
     reads.push(format!("read_boot_page, {paged} rows: {walked}"));
+    drop(read);
+
+    let mut write = store.write().await.unwrap();
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let alive = write.rows().find_alive(john.key()).await.unwrap();
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let walked = after.since(&before);
+    reads.push(format!("find_alive, {} rows: {walked}", alive.len()));
 
     reads
 }
@@ -249,10 +258,10 @@ async fn governed_locks_beside(store: &PgStore, pool: &PgPool, others: u64, each
 
     let tree = ScopeKey::tree(&johns_tree);
     let mut write = store.write().await.unwrap();
-    let before = index_reads(write.connection(), &["scopes"]).await;
+    let before = IndexReads::new(write.connection(), "sync", &["scopes"]).await;
     let locked = write.scopes().lock_governed(slice::from_ref(&tree)).await.unwrap();
-    let after = index_reads(write.connection(), &["scopes"]).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &["scopes"]).await;
+    let read = after.since(&before);
     format!(
         "lock_governed of a tree with two overlays, {} locked: {read}",
         locked.len()
@@ -357,117 +366,69 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let mut write = store.write().await.unwrap();
     let mut reads = Vec::new();
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     write.rows().lock(&[lap_address("lap01000"), lap_address("lap01999")]).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("rows.lock of two laps: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let ids = [id("lap01000"), id("lap01999")];
     write.rows().find_rows(john, lap_type.id(), Some(&ids)).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("find_rows of two laps: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let run = RowAddress::new(john.clone(), RecordKey::new(run_type, id("run90001")));
     write.rows().find_children(slice::from_ref(&run), lap_type.id()).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("find_children of a run's two laps: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let card_key = RecordKey::new(card.id(), id("card90001"));
     write.rows().find_holders(&[lap_key("lap01999"), card_key]).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("find_holders of a lap and a card: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let groups = [group("run00001"), group("run00002"), group("run00001")];
     write.rows().find_max_serials(&groups).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!(
         "find_max_serials of two groups, one asked twice: {read}"
     ));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let revisions = [
         RevisionKey::new(title("card01000"), Seq::new(2).unwrap()),
         RevisionKey::new(title("card01999"), Seq::new(3).unwrap()),
     ];
     write.revisions().find(&revisions).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("revisions.find of two titles: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let mut batch = Batch::new();
     batch.put_row(RowWrite::new(john.clone(), &lap(1000, 4000)));
     write.rows().write(&batch).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("rows write of one renumbered lap: {read}"));
 
-    let before = index_reads(write.connection(), &keyed_tables).await;
+    let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let mut batch = Batch::new();
     let put = RevisionKey::new(title("card01999"), Seq::new(4).unwrap());
     batch.keep_revision(Revision::new(put, "Bigger task", Object::default()));
     batch.prune_revisions(title("card01999"), 3);
     write.revisions().write(&batch).await.unwrap();
-    let after = index_reads(write.connection(), &keyed_tables).await;
-    let read = read_between(&before, &after);
+    let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
+    let read = after.since(&before);
     reads.push(format!("revisions write of one put and its prune: {read}"));
 
     reads
-}
-
-// Each of the tables: the entries its indexes returned and its sequential scans, so far.
-async fn index_reads(
-    connection: &mut PgConnection,
-    tables: &[&str],
-) -> BTreeMap<String, (i64, i64)> {
-    let counted = sqlx::query(
-        "select t.relname::text as relation,
-                (select coalesce(sum(pg_stat_get_xact_tuples_returned(x.indexrelid)), 0)::bigint
-                 from pg_index x where x.indrelid = t.oid) as entries,
-                pg_stat_get_xact_numscans(t.oid) as scans
-         from pg_class t
-         join pg_namespace n on n.oid = t.relnamespace
-         where n.nspname = 'sync' and t.relname = any($1)",
-    )
-    .bind(tables)
-    .fetch_all(connection)
-    .await
-    .unwrap();
-
-    counted
-        .iter()
-        .map(|row| (row.get("relation"), (row.get("entries"), row.get("scans"))))
-        .collect()
-}
-
-// What a call read between two counts: each table's index entries, and its scans if any.
-fn read_between(
-    before: &BTreeMap<String, (i64, i64)>,
-    after: &BTreeMap<String, (i64, i64)>,
-) -> String {
-    let mut read = Vec::new();
-    for (table, (entries, scans)) in after {
-        let (entries_before, scans_before) = before[table];
-
-        if entries > &entries_before {
-            read.push(format!("{table} {}", entries - entries_before));
-        }
-        if scans > &scans_before {
-            read.push(format!("{table} scanned {}", scans - scans_before));
-        }
-    }
-
-    if read.is_empty() {
-        return "nothing".to_string();
-    }
-    read.join(", ")
 }

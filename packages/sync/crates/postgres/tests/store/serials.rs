@@ -107,9 +107,10 @@ async fn row_serials_hold_the_set_serials_of_alive_rows_as_rows_are_renumbered_k
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_memory_store_built_from_a_dump_finds_the_serials_and_the_children_postgres_finds() {
+async fn a_memory_store_built_from_a_dump_finds_the_serials_the_children_and_the_alive_rows_postgres_finds()
+ {
     let registry = serial_registry();
-    with_registry_store("dumped_serials", Arc::clone(&registry), async |store, _pool| {
+    with_registry_store("dumped_serials", Arc::clone(&registry), async |store, pool| {
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
         let lap = |id: &str, run: &str, no: u64| {
             let row = format!(
@@ -122,16 +123,17 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_and_the_children_pos
 
         let first = lap("lap00001", "run00001", 4);
         let second = lap("lap00002", "run00002", 2);
-        let mut batch = Batch::new();
-        batch.put_scope(john.clone());
-        batch.put_row(RowWrite::new(john.key().clone(), &first));
-        batch.put_row(RowWrite::new(john.key().clone(), &second));
-        store.write().await.unwrap().commit(batch).await.unwrap();
+        for lap in [&second, &first] {
+            let mut batch = Batch::new();
+            batch.put_scope(john.clone());
+            batch.put_row(RowWrite::new(john.key().clone(), lap));
+            store.write().await.unwrap().commit(batch).await.unwrap();
+        }
 
         let dump = store.read().await.unwrap().find_all().await.unwrap();
         let mut tables = Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
         tables.apply(&dump);
-        let memory = MemoryStore::new(tables);
+        let memory = MemoryStore::new(Arc::clone(&registry), tables);
 
         let no = first.type_decl().field("no").unwrap();
         let groups = [
@@ -146,13 +148,18 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_and_the_children_pos
         let runs = [run("run00001"), run("run00002")];
         let lap_type = first.type_decl().id();
 
+        // Analyzed, so few rows stored out of order are read through no index: each statement orders them.
+        sqlx::raw_sql("analyze sync.rows").execute(&pool).await.unwrap();
+
         let mut write = store.write().await.unwrap();
         let serials_in_postgres = write.rows().find_max_serials(&groups).await.unwrap();
         let children_in_postgres = write.rows().find_children(&runs, lap_type).await.unwrap();
+        let alive_in_postgres = write.rows().find_alive(john.key()).await.unwrap();
 
         let mut write = memory.write().await.unwrap();
         let serials_in_memory = write.rows().find_max_serials(&groups);
         let children_in_memory = write.rows().find_children(&runs, lap_type);
+        let alive_in_memory = write.rows().find_alive(john.key());
 
         let greatest: Vec<u64> = serials_in_memory.values().map(|serial| serial.get()).collect();
         let children: Vec<&str> = children_in_memory
@@ -161,6 +168,8 @@ async fn a_memory_store_built_from_a_dump_finds_the_serials_and_the_children_pos
             .collect();
         assert_eq!(serials_in_memory, serials_in_postgres);
         assert_eq!(children_in_memory, children_in_postgres);
+        assert_eq!(alive_in_memory, alive_in_postgres);
+        assert_eq!(alive_in_memory, children_in_memory);
         assert_eq!(greatest, [4, 2]);
         assert_eq!(children, [r#""lap00001""#, r#""lap00002""#]);
     })

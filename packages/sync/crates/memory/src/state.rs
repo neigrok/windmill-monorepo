@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use sync_core::clock::{EpochMs, ServerClock};
@@ -13,9 +13,10 @@ use sync_core::number::Number;
 use sync_core::record::{Part, Record};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq};
+use sync_server::ports::product::Change;
 use sync_server::ports::store::{
     Account, Batch, Epoch, Replica, Request, RequestKey, RequestPart, RequestState, ResultKey,
-    Revision, RevisionKey, RowAddress, RowState, RowWrite, ScopeHead, ScopeState, Stored,
+    Revision, RevisionKey, RowAddress, RowState, RowWrite, ScopeHead, ScopeState, Store, Stored,
     StoredResult, StoredRow, TextField,
 };
 
@@ -25,7 +26,13 @@ use crate::tables::{AccountTable, Tables};
 
 // A product's tables as a server state's `product` section: seeded from it, written back.
 pub trait ProductSection: Clone + Send + Sync + 'static {
-    fn seeded(section: StateObject<'_>) -> Result<Self, StateError>;
+    // The section's own tables, and what the product projects from the state's rows, each a change
+    // from nothing.
+    fn seeded(
+        section: StateObject<'_>,
+        registry: &Registry,
+        rows: &[Change],
+    ) -> Result<Self, StateError>;
 
     fn section(&self) -> Object;
 }
@@ -37,7 +44,11 @@ pub struct KeptSection {
 }
 
 impl ProductSection for KeptSection {
-    fn seeded(section: StateObject<'_>) -> Result<Self, StateError> {
+    fn seeded(
+        section: StateObject<'_>,
+        _registry: &Registry,
+        _rows: &[Change],
+    ) -> Result<Self, StateError> {
         Ok(Self {
             section: section.members(),
         })
@@ -50,7 +61,6 @@ impl ProductSection for KeptSection {
 
 // A server state as the corpus writes it: the store's tables and the engine's clock.
 pub struct ServerState<P> {
-    registry: Arc<Registry>,
     store: MemoryStore<P>,
     clock: ServerClock,
 }
@@ -91,20 +101,16 @@ impl<P: ProductSection> ServerState<P> {
         "result",
     ];
 
-    pub fn new(registry: Arc<Registry>, store: MemoryStore<P>, clock: ServerClock) -> Self {
-        Self {
-            registry,
-            store,
-            clock,
-        }
-    }
-
-    pub fn registry(&self) -> &Arc<Registry> {
-        &self.registry
+    pub fn new(store: MemoryStore<P>, clock: ServerClock) -> Self {
+        Self { store, clock }
     }
 
     pub fn store(&self) -> &MemoryStore<P> {
         &self.store
+    }
+
+    pub fn into_store(self) -> MemoryStore<P> {
+        self.store
     }
 
     pub fn clock(&self) -> &ServerClock {
@@ -118,8 +124,6 @@ impl<P: ProductSection> ServerState<P> {
         let clock = Self::decode_clock(state.object("clock")?)?;
         let accounts = Self::decode_accounts(&state.section("accounts")?)?;
 
-        let product = P::seeded(state.section("product")?)?;
-
         let mut batch = Batch::new();
         Self::decode_rows(&state.section("rows")?, &registry, &mut batch)?;
         Self::decode_spent(&state.section("spent")?, &registry, &mut batch)?;
@@ -129,6 +133,7 @@ impl<P: ProductSection> ServerState<P> {
         Self::decode_requests(&state.section("requests")?, &mut batch)?;
 
         let mut heads = Self::decode_scopes(&state.section("scopes")?, &registry)?;
+        let mut rows = Vec::new();
         for write in batch.rows().values() {
             let stored = write.stored_row();
             let scope = stored.address().scope();
@@ -146,20 +151,25 @@ impl<P: ProductSection> ServerState<P> {
 
             let head = Self::head_after(head, stored, &registry, &place)?;
             heads.insert(head.key().clone(), head);
+
+            let row = stored.row();
+            let row = row.map_err(|fault| StateError::new(&place, StateFault::Store(fault)))?;
+            rows.extend(row.map(|row| Change::new(scope.clone(), None, row, BTreeSet::new())));
         }
         for head in heads.into_values() {
             batch.put_scope(head);
         }
 
+        let product = P::seeded(state.section("product")?, &registry, &rows)?;
         let mut tables = Tables::new(Epoch::new(epoch), accounts, product);
         tables.apply(&batch);
 
-        Ok(Self::new(registry, MemoryStore::new(tables), clock))
+        Ok(Self::new(MemoryStore::new(registry, tables), clock))
     }
 
     pub fn dump(&self) -> Result<Canonical, StateError> {
         let tables = self.store.snapshot()?;
-        let registry = &self.registry;
+        let registry = self.store.registry();
 
         let mut sections = BTreeMap::new();
         sections.insert("epoch", Json::String(tables.meta().epoch().as_str().into()));

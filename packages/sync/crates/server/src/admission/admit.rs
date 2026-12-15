@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use sync_core::clock::EpochMs;
-use sync_core::declarations::commands::EngineCommand;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
@@ -13,8 +12,10 @@ use crate::admission::access;
 use crate::admission::apply::Applied;
 use crate::admission::caps::Counts;
 use crate::admission::check::Parents;
+use crate::admission::command::IntentCommands;
 use crate::admission::effects::Targets;
 use crate::admission::gates::{Contention, Held};
+use crate::admission::generated::EffectShape;
 use crate::admission::guards;
 use crate::admission::identity;
 use crate::admission::join::{JoinPass, Observed};
@@ -22,6 +23,7 @@ use crate::admission::lifecycle::Deaths;
 use crate::admission::locked::LockedView;
 use crate::admission::requests::Claim;
 use crate::admission::result::{Admitted, Counted, IntentResult, Outcome, Receipt, ReplicaReceipt};
+use crate::admission::scoped_receipt::ScopedReceipt;
 use crate::admission::sender::{Admission, Sender};
 use crate::admission::serial;
 use crate::admission::shape::{self, Intent};
@@ -29,7 +31,7 @@ use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
 use crate::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault, TransientCause};
 use crate::ports::call::{Built, FixedIntent, IntentBuilder};
-use crate::ports::product::{CommandCall, Commands, Elsewhere, Projection, Rules};
+use crate::ports::product::{Commands, Declared, Elsewhere, Projection, Rules};
 use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
@@ -218,31 +220,42 @@ where
         let working = working.with_locked(held_scopes);
         access::refuse(registry, &working, caller, origin)?;
 
-        let no_targets = BTreeSet::new();
+        let no_targets = Targets::default();
+        let elsewhere = self.binding().elsewhere();
+        let commands = IntentCommands::new(registry, self.binding().commands());
+
         let built = {
-            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &no_targets);
             builder.build(working.server_now(), &mut locked).await?
         };
-        let (working, built_detail) = match built {
+        let (built_intent, built_detail) = match built {
             Built::Initial if working.intent().is_empty() => {
                 return Err(Stop::Refused(Refusal::new(RefusalCode::Invalid)));
             }
-            Built::Initial => (working, None),
-            Built::Intent { intent, detail } => {
+            Built::Initial => (None, None),
+            Built::Intent(intent) => (Some(intent), None),
+            Built::Deltas(deltas) => {
+                let scope = working.intent().scope().place().reference();
+                (Some(deltas.to_intent(&scope)), deltas.detail().cloned())
+            }
+            Built::Nothing { detail } => {
+                let working = working.with_built_detail(detail);
+                let applied = Applied::nothing();
+                return self.settle(transaction, admission, receipt, &working, applied, None).await;
+            }
+        };
+        let working = match built_intent {
+            Some(intent) => {
                 let built = shape::check(registry, caller, origin, &intent, working.server_now())?;
                 access::refuse_built(working.intent(), &scope_locks, &built)?;
 
                 let working = working.with_intent(admission.signed(built));
                 access::refuse(registry, &working, caller, origin)?;
-                (working, detail)
+                working
             }
-            Built::Nothing { detail } => {
-                let applied = Applied::nothing();
-                return self
-                    .settle(transaction, admission, receipt, &working, applied, detail)
-                    .await;
-            }
+            None => working,
         };
+        let working = working.with_built_detail(built_detail);
 
         let addresses: Vec<RowAddress> = working
             .intent()
@@ -275,37 +288,27 @@ where
         let working = working.with_identified(identified);
 
         let epoch = transaction.meta().find_epoch().await?;
-        let view = working.view(caller, origin, &epoch);
+        let (replay, declared) = {
+            let view = working.view(caller, origin, &epoch);
+            let call = working.call(view);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &no_targets);
 
-        let command = working.intent().command();
-        let engine_command = command.and_then(|command| registry.command(command.id()).engine());
-        let product_command = match (command, engine_command) {
-            (Some(command), None) => Some(command),
-            (Some(_), Some(_)) | (None, _) => None,
-        };
-
-        let replays = match product_command {
-            Some(command) => {
-                let call = CommandCall::new(view, command.id(), command.args());
-                let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
-                self.binding().commands().replays(&call, &mut locked).await?
+            let replay = match &call {
+                Some(call) => commands.find_replay(call, &mut locked).await?,
+                None => None,
+            };
+            if replay.is_none() {
+                guards::hold(registry, &working)?;
             }
-            None => false,
-        };
-        if !replays {
-            guards::hold(registry, &working)?;
-        }
 
-        let mut declared = Vec::new();
-        {
-            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
-            declared.push(self.binding().rules().declare(&view, &mut locked).await?);
-        }
-        if let Some(command) = product_command {
-            let call = CommandCall::new(view, command.id(), command.args());
-            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
-            declared.push(self.binding().commands().declare(&call, &mut locked).await?);
-        }
+            let by_rules = self.binding().rules().declare(&view, &mut locked).await?;
+            let by_command = match (&replay, &call) {
+                (Some(replay), _) => replay.declared().clone(),
+                (None, Some(call)) => commands.declare(call, &mut locked).await?,
+                (None, None) => Declared::default(),
+            };
+            (replay, [by_rules, by_command])
+        };
         let targets = Targets::new(working.intent().scope(), &declared);
 
         let governing = targets.governing_ids(registry);
@@ -326,25 +329,22 @@ where
         };
         let working = working.with_locked(held_trees).with_locked(held_targets);
         targets.refuse(&working, caller)?;
-        let declared = targets.scopes();
 
-        let outcome = match (working.intent().command(), engine_command) {
-            (Some(command), None) => {
-                let view = working.view(caller, origin, &epoch);
-                let call = CommandCall::new(view, command.id(), command.args());
-                let mut locked = LockedView::new(transaction, &working, caller, declared);
-                Some(self.binding().commands().run(&call, &mut locked).await?)
+        let call = working.call(working.view(caller, origin, &epoch));
+        let outcome = match (replay, call) {
+            (Some(replay), _) => Some(replay.into_outcome()),
+            (None, Some(call)) => {
+                let mut locked =
+                    LockedView::new(transaction, elsewhere, &working, caller, &targets);
+                Some(commands.run(&call, &mut locked).await?)
             }
-            (Some(_), Some(EngineCommand::Capture | EngineCommand::Restore)) => {
-                return Err(Stop::Refused(Refusal::new(RefusalCode::Internal)));
-            }
-            (None, _) => None,
+            (None, None) => None,
         };
         let working = match outcome {
             Some(outcome) => {
                 let effects = ScopedEffects::commanded(working.intent().scope(), outcome.effects());
                 let working = working.with_command(outcome);
-                self.append(transaction, working, caller, declared, effects).await?
+                self.append(transaction, working, caller, &targets, effects).await?
             }
             None => working,
         };
@@ -354,14 +354,14 @@ where
         let changes = working.staged_changes();
         let checked = {
             let view = working.view(caller, origin, &epoch);
-            let mut locked = LockedView::new(transaction, &working, caller, declared);
+            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &targets);
             self.binding().rules().check(&view, &changes, &mut locked).await?
         };
         let working = if checked.is_empty() {
             working
         } else {
             let effects = ScopedEffects::checked(working.intent().scope(), &checked);
-            let working = self.append(transaction, working, caller, declared, effects).await?;
+            let working = self.append(transaction, working, caller, &targets, effects).await?;
             self.join(transaction, working).await?
         };
 
@@ -370,8 +370,7 @@ where
         let working = if unloaded.is_empty() {
             working
         } else {
-            let mut locked = LockedView::new(transaction, &working, caller, declared);
-            let rows = locked.lock_rows(&unloaded).await?;
+            let rows = transaction.rows().lock(&unloaded).await?;
             working.with_rows(rows)?
         };
         parents.refuse_dead(&working)?;
@@ -413,18 +412,14 @@ where
             applied.with_deaths(killed)
         };
 
-        self.settle(
-            transaction,
-            admission,
-            receipt,
-            &working,
-            applied,
-            built_detail,
-        )
-        .await
+        let scoped = working
+            .intent()
+            .scoped_effects()
+            .then(|| ScopedReceipt::new(&working, &applied, targets.scopes(), caller, &epoch));
+        self.settle(transaction, admission, receipt, &working, applied, scoped).await
     }
 
-    // Step 16, for an intent applied and for a builder that found nothing to write: the answer, kept
+    // Step 16, for an intent applied and for a builder that found nothing to write: the one `ok`, kept
     // where its sender finds it again, and the product's tables.
     async fn settle(
         &self,
@@ -433,13 +428,21 @@ where
         receipt: Option<Receipt>,
         working: &Working,
         applied: Applied,
-        built_detail: Option<Json>,
+        scoped: Option<ScopedReceipt>,
     ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
+        let detail = match &scoped {
+            Some(scoped) => Some(scoped.detail(working.detail(), self.bounds())?),
+            None => working.detail().cloned(),
+        };
         let result = IntentResult::Ok {
             seq: applied.seq(working),
             write: working.write_map(),
-            detail: built_detail.or_else(|| working.detail().cloned()),
+            detail,
         };
+        if let Some(scoped) = &scoped {
+            scoped.refuse_wide(&result, self.bounds())?;
+        }
+
         let (mut batch, committed, frames) = applied.into_parts(admission.origin(), working);
         if let Some(receipt) = &receipt {
             receipt.store(&result, &mut batch);
@@ -526,45 +529,32 @@ where
         transaction.rows().lock_ids(keys).await?;
         let holders = transaction.rows().find_holders(keys).await?;
         let held_elsewhere = {
-            let no_targets = BTreeSet::new();
-            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
-            self.binding().elsewhere().held(keys, &mut locked).await?
+            let no_targets = Targets::default();
+            let elsewhere = self.binding().elsewhere();
+            let mut locked = LockedView::new(transaction, elsewhere, &working, caller, &no_targets);
+            elsewhere.held(keys, &mut locked).await?
         };
         Ok(working.with_holders(holders).with_elsewhere(held_elsewhere))
     }
 
-    // Generated deltas through steps 5 and 6: their global ids held, their rows and governed trees
-    // locked, each identified.
+    // Generated deltas shaped as an intent's own, then through steps 5 and 6: their global ids held,
+    // their rows and governed trees locked, each identified. A scope's refusal is the first in order.
     async fn append(
         &self,
         transaction: &mut S::Write,
         working: Working,
         caller: &AccountId,
-        declared: &BTreeSet<ScopeKey>,
+        targets: &Targets,
         effects: ScopedEffects,
     ) -> Result<Working, Stop> {
+        let registry = self.binding().registry();
         let origin = working.intent().scope();
-        let undeclared =
-            effects.in_order().find(|(scope, _)| *scope != origin && !declared.contains(*scope));
-        if let Some((undeclared, _)) = undeclared {
-            let scope = Box::new(undeclared.clone());
-            return Err(Stop::Store(StoreFault::Fault(
-                FaultCause::UndeclaredEffect { scope },
-            )));
-        }
+        let shape = EffectShape::new(registry, origin, targets, self.bounds().effects());
+        let shaped = shape.shape(effects, working.generated_bytes());
 
-        let addresses: Vec<RowAddress> = effects
-            .in_order()
-            .flat_map(|(scope, effects)| {
-                effects.iter().map(|effect| {
-                    let delta = effect.delta();
-                    let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
-                    RowAddress::new(scope.clone(), key)
-                })
-            })
-            .filter(|address| working.row(address).is_none())
-            .collect();
-        let global_keys = identity::global_keys(self.binding().registry(), &addresses);
+        let addresses: Vec<RowAddress> =
+            shaped.effects().addresses().filter(|address| working.row(address).is_none()).collect();
+        let global_keys = identity::global_keys(registry, &addresses);
         let working = self.hold_global_ids(transaction, working, caller, &global_keys).await?;
 
         let rows = if addresses.is_empty() {
@@ -574,10 +564,7 @@ where
         };
         let governed: Vec<ScopeKey> = addresses
             .iter()
-            .filter(|address| {
-                let type_id = address.key().type_id();
-                self.binding().registry().governor() == Some(type_id)
-            })
+            .filter(|address| registry.governor() == Some(address.key().type_id()))
             .filter_map(|address| identity::governed_tree(address.key()))
             .collect();
         let governed_trees = if governed.is_empty() {
@@ -587,8 +574,12 @@ where
         };
         let working = working.with_rows(rows)?.with_trees(governed_trees);
 
-        let appended = identity::apply_effects(&working, &effects)?;
-        Ok(working.with_appended(appended))
+        let appended = identity::apply_effects(&working, shaped.effects())?;
+        let working = working.with_appended(appended).with_generated_bytes(shaped.bytes());
+        match shaped.into_stop() {
+            Some(stop) => Err(Stop::from(stop)),
+            None => Ok(working),
+        }
     }
 
     // One step 9 pass: its `{rev}` bases by key, its minted stamp, then the joins, off the loop when
@@ -611,7 +602,7 @@ where
             None => None,
         };
 
-        let pass = JoinPass::new(working, stamp, self.record_bound());
+        let pass = JoinPass::new(working, stamp, self.bounds().record());
         let joined = if pass.merges_text() {
             self.runtime().compute(pass).await?
         } else {

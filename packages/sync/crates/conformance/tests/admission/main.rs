@@ -2,13 +2,18 @@
 
 mod builders;
 mod calls;
+mod commands;
 mod concurrency;
 mod cycles;
 #[path = "../support/database.rs"]
 mod database;
 mod faults;
+mod findings;
+#[path = "../../../postgres/tests/support/measured.rs"]
+mod measured;
 mod product;
 mod publication;
+mod reads;
 mod results;
 mod round_trips;
 mod watched;
@@ -25,6 +30,7 @@ use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::id::{AccountId, RequestId};
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
+use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::{MemoryStore, MemoryWrite};
@@ -32,9 +38,11 @@ use sync_postgres::migrate::migrate;
 use sync_postgres::store::{PgStore, PgWrite};
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::postgres::MIGRATOR;
+use sync_server::admission::bounds::Bounds;
+use sync_server::admission::gates::Gates;
 use sync_server::admission::result::Admitted;
-use sync_server::engine::Engine;
-use sync_server::errors::{AdmitError, CallError};
+use sync_server::engine::{Engine, EngineClock};
+use sync_server::errors::{AdmitError, BindingError, CallError};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::clock::Clock;
 use sync_server::ports::product::{Binding, Commands, Elsewhere, Origin, Projection, Rules};
@@ -74,23 +82,24 @@ where
         now: EpochMs,
         binding: Binding<R, C, E, P>,
         runtime: Rt,
-    ) -> Self {
+    ) -> Result<Self, BindingError> {
         let wall = Arc::new(MemoryClock::new(now));
         let publisher = Arc::new(MemoryPublisher::new());
         let engine = Engine::new(
             store,
             binding,
-            clock,
-            Arc::clone(&wall) as Arc<dyn Clock>,
+            EngineClock::new(clock, Arc::clone(&wall) as Arc<dyn Clock>),
+            Gates::new(Arc::new(MemoryKeyHash::new())),
             Arc::new(MemoryEntropy::new()),
             Arc::clone(&publisher) as Arc<dyn Publisher>,
             runtime,
-        );
-        Self {
+        )?;
+
+        Ok(Self {
             engine,
             wall,
             publisher,
-        }
+        })
     }
 
     // One intent from its origin: a replica's at the serverNow read for it, the server's as a call of one.
@@ -112,6 +121,14 @@ where
                 let called = self.engine.call(caller, request, "admit", intent, &admits).await;
                 called.map_err(Unanswered::Server)
             }
+        }
+    }
+
+    pub(crate) fn with_bounds(self, bounds: Bounds) -> Self {
+        Self {
+            engine: self.engine.with_bounds(bounds),
+            wall: self.wall,
+            publisher: self.publisher,
         }
     }
 
@@ -147,10 +164,10 @@ where
         let state = Json::parse(state.as_bytes())?;
         let seeded =
             ServerState::<MemoryProbeTables>::seeded(&state, Arc::clone(binding.registry()))?;
-        let store = MemoryStore::new(seeded.store().snapshot()?);
-        let store = WatchedStore::new(store, Arc::clone(watch));
+        let clock = *seeded.clock();
+        let store = WatchedStore::new(seeded.into_store(), Arc::clone(watch));
 
-        Ok(Self::over(store, *seeded.clock(), now, binding, runtime))
+        Ok(Self::over(store, clock, now, binding, runtime)?)
     }
 
     // The engine's state as the corpus writes one: its store's tables and its clock.
@@ -158,7 +175,7 @@ where
         let registry = Arc::clone(self.engine.binding().registry());
         let tables = self.engine.store().store().snapshot()?;
         let clock = self.engine.clock().current();
-        let state = ServerState::new(registry, MemoryStore::new(tables), clock);
+        let state = ServerState::new(MemoryStore::new(registry, tables), clock);
         Ok(state.dump()?.as_str().to_string())
     }
 }
@@ -181,16 +198,16 @@ where
         runtime: Rt,
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());
-        let store = PgStore::new(options, PgPoolOptions::new(), Arc::clone(&registry));
+        let store = PgStore::new(options, PgPoolOptions::new(), registry);
         migrate(store.pool()).await?;
         MIGRATOR.run(store.pool()).await?;
 
         let state = Json::parse(state.as_bytes())?;
-        let seeded = PgServerState::<MemoryProbeTables>::seeded(&state, registry, &store).await?;
+        let seeded = PgServerState::<MemoryProbeTables>::seeded(&state, &store).await?;
         let clock = *seeded.clock();
         let store = WatchedStore::new(store, Arc::clone(watch));
 
-        Ok(Self::over(store, clock, now, binding, runtime))
+        Ok(Self::over(store, clock, now, binding, runtime)?)
     }
 
     // Over the database `options` names, seeded before: another process, or the first one restarted.
@@ -206,15 +223,14 @@ where
         let clock = store.read().await?.find_clock_floor().await?.clock()?;
         let store = WatchedStore::new(store, Arc::clone(watch));
 
-        Ok(Self::over(store, clock, now, binding, runtime))
+        Ok(Self::over(store, clock, now, binding, runtime)?)
     }
 
-    // The database's state as the corpus writes one.
-    pub(crate) async fn dumped_postgres(&self) -> Result<String, Box<dyn Error>> {
-        let registry = Arc::clone(self.engine.binding().registry());
+    // As the memory engine's: the state its database and its clock hold.
+    pub(crate) async fn dumped(&self) -> Result<String, Box<dyn Error>> {
         let store = self.engine.store().store();
         let clock = self.engine.clock().current();
-        let state = PgServerState::new(registry, store, clock, MemoryProbeTables::default());
+        let state = PgServerState::new(store, clock, MemoryProbeTables::default());
         Ok(state.dump().await?.as_str().to_string())
     }
 }

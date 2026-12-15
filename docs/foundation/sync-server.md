@@ -106,19 +106,21 @@ packages/sync/
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs refusal.rs errors.rs
                      ports/       store.rs clock.rs product.rs call.rs publisher.rs principal.rs
-                     admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs
-                                  check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs working.rs
-                                  sender.rs requests.rs
+                     admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
+                                  identity.rs guards.rs effects.rs command.rs generated.rs locked.rs join.rs
+                                  check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs
+                                  scoped_receipt.rs working.rs gates.rs
                      actions/     push.rs pull.rs hello.rs call.rs sweep.rs
-                     commands/    capture.rs restore.rs
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
-                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql)
+                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
-    memory/src/      store.rs tables.rs state.rs errors.rs
-    probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs commands.rs elsewhere.rs
-                     projection.rs errors.rs  (+ migrations/0001_probe.sql)
+    memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs errors.rs
+    probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs elsewhere.rs projection.rs fields.rs
+                     errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
+                     commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
+                                  unbranch.rs sprout.rs adopt.rs
     conformance/     src/ (runner, families, budgets)  tests/ (one binary)
   check-dependencies.sh
 ```
@@ -232,6 +234,7 @@ create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_boot on sync.rows (scope_id, seq, type, id) where boot;
 create index rows_visible on sync.rows (scope_id, type, ru) where visible;
 create index rows_children on sync.rows (scope_id, type, parent, id) where parent is not null;
+create index rows_alive on sync.rows (scope_id, type, id) where state = 'present';
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
@@ -324,6 +327,9 @@ create table sync.requests (             -- (account, request_id) and its parts
   `find_children` reads `rows_children` per parent in one statement, so a parent's children cost
   one probe whatever its scope and its siblings hold. SQL cannot read it out of a record either, so
   migration `0003` adds it, and a store that already holds rows refuses it.
+- **`rows_alive`** holds a scope's alive rows alone, for the one read that answers a whole scope: a
+  command that copies a tree (`find_alive`, §6.1). Its predicate is the row's own `state`, so migration
+  `0004` is the index and needs no fresh store.
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
@@ -353,7 +359,9 @@ twenty-five or more.
 
 A product keeps its own read models, which engine.md §6.9 calls projections: its activity feed, its
 listings and its media. They live in the product's own tables, and the product's `Projection` writes
-them in the admitting transaction (§6.4). Nothing in `sync` references a product table and nothing
+them in the admitting transaction (§6.4). A command that finds a record by a field's value, such as an
+open run or the tag a label names, reads such a model by key: the engine indexes no field, and no port
+answers a type's rows. Nothing in `sync` references a product table and nothing
 cascades between them. Deleting a scope is an explicit store operation with a product hook (§9.3).
 
 ### §5.4 Migrations
@@ -374,11 +382,16 @@ pub trait Store: Send + Sync + 'static {
     type Write: WriteTransaction;
     type Read: ReadTransaction;
 
+    fn registry(&self) -> &Arc<Registry>;                                            // what it reads rows under
     fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;   // REPEATABLE READ
 }
 ```
 
+- **One load of one registry.** A record carries the declaration it was read under, and one of another
+  load joins nothing (§4.3). So `Engine::new` takes a store and a binding over one `Arc<Registry>`, and
+  answers `BindingError::ForeignRegistry` for two loads, even of one document. The endpoints read the
+  store's own registry and take no other.
 - **Owned transactions.** A transaction borrows nothing of the store. A PostgreSQL write is an
   `sqlx::Transaction<'static, Postgres>` begun on the pool, and a memory write holds an `Arc` of the
   store's committed tables. So the engine bounds a binding by `S::Write` with no higher-ranked
@@ -408,6 +421,9 @@ pub trait Store: Send + Sync + 'static {
     included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
     `sync.rows.parent` through `rows_children` (§5.1); the memory store keeps each scope's child ids
     by type and parent, as the writes named them.
+  - **A tree's rows.** `rows.find_alive(scope: &ScopeKey) -> Vec<StoredRow>` answers every alive row of
+    one scope, by type and then id, in one statement over `rows_alive`, so its dead and spent rows cost
+    nothing. Only a product's `find_alive_rows` (§6.4) reaches it, over a scope it was let into.
   - **Governed overlays.** `scopes.lock_governed(trees: &[ScopeKey]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
@@ -448,7 +464,7 @@ pub trait Store: Send + Sync + 'static {
     Deleting scopes and their rows (G3–G5) comes with retention (§9.3).
 - **Product storage.** A product's tables are not the store's. Each product defines its own async
   storage trait, and each store's write transaction implements it in the product's crate: the
-  probe's `ProbeTables` (receipts, copies, branches) for `sync_memory`'s `MemoryWrite` and
+  probe's `ProbeTables` (receipts, copies, branches and findings) for `sync_memory`'s `MemoryWrite` and
   `sync_postgres`'s `PgWrite`. The library's ports never name a product table (§6.4).
 - **Read transaction.** It exposes the scope heads, the accounts a page header names, the clock
   floor (§6.2), and the three reads engine.md §6.7 needs, each streaming stored `wire` bytes in feed
@@ -512,25 +528,29 @@ pub struct Binding<R, C, E, P> {
     projection: P,                                  // product read models in the admitting transaction
 }
 
-pub trait Locked<T>: Send {
+pub struct ReadScope<L> { key: ScopeKey, .. }       // a scope a product may read: only admission's view `L` makes one
+
+pub trait Locked<T>: Send + Sized {
     fn storage(&mut self) -> &mut T;                // the transaction, as the product's storage
-    fn declared(&self, scope: &ScopeKey) -> bool;
-    fn is_readable(&mut self, scope: &ScopeKey) -> impl Future<Output = Result<bool, StoreFault>> + Send;
-    fn find_scopes(&mut self, keys: &[ScopeKey]) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
-    fn find_children(&mut self, parents: &[RowAddress], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
-    fn find_stored(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
-    fn find_id_states(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
+    fn own_scope(&self) -> ReadScope<Self>;         // the intent's own, which step 3.7 cleared
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;   // the own one, or a target step 8 cleared
+    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;       // a tree the intent names, or `not-found`
+    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+    fn find_children(&mut self, parents: &[(ReadScope<Self>, RecordKey)], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
+    fn find_stored(&mut self, scope: &ReadScope<Self>, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
+    fn find_id_states(&mut self, scope: &ReadScope<Self>, type_decl: &TypeDecl, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
+    fn find_alive_rows(&mut self, scope: &ReadScope<Self>) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
     fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<(), StoreFault>> + Send;
 }
 
 pub trait Rules<T>: Send + Sync {
     fn declare<L: Locked<T>>(&self, intent: &IntentView<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
-    fn check<L: Locked<T>>(&self, intent: &IntentView<'_>, joined: &[Change], locked: &mut L) -> impl Future<Output = Result<Effects, RuleError>> + Send;
+    fn check<L: Locked<T>>(&self, intent: &IntentView<'_>, joined: &[Change], locked: &mut L) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
 pub trait Commands<T>: Send + Sync {
+    fn find_replay<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
     fn declare<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<Declared, RuleError>> + Send;
-    fn replays<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<bool, RuleError>> + Send;
     fn run<L: Locked<T>>(&self, call: &CommandCall<'_>, locked: &mut L) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
@@ -552,19 +572,30 @@ pub trait Projection<T>: Send + Sync {
   seeded and dumped through its `ProductSection`.
 - **Locked state only.** `Locked` gives a product the heads, rows, stored records (a spent id as the
   thin record it died in) and id states of the scopes the admission has locked, staged changes
-  included, decoded, whether a scope was declared, and whether the caller may read a tree, by the
-  engine's access rule, so no product repeats it. It is async because a rule or a command reads rows
-  on demand, as engine.md §6.4 lets it. A read is confined to scopes already locked, and to trees the
-  caller can read (INV-7(e)):
-  - a product never adds a scope after the lock pass (§6.1 step 8, §6.3);
-  - a read outside the locked set is a technical contract failure (§6.6), never a new lock;
-  - a fresh global id that a command's arguments or `check` reveal is locked on demand, by
+  included, decoded. It is async because a rule or a command reads rows on demand, as engine.md §6.4
+  lets it. A read is confined to scopes already locked, and to trees the caller can read (INV-7(e)):
+  - **A read takes a proof.** Every read of `Locked` asks for a `ReadScope`, which only admission makes and
+    which belongs to the view that made it, so a product can neither read a scope through `Locked` that it
+    was not let into nor keep a proof for a later admission. `own_scope` is the intent's, which step 3.7
+    cleared; `declared` is a target step 8 cleared; `readable` is a tree the intent names.
+  - **`storage()` is outside the proof.** It is the whole transaction as the product's own storage trait
+    sees it, for the product's own tables. A product bounds it by that trait alone, never by the
+    library's `WriteTransaction`, which reads any scope.
+  - **A refusal tells nothing apart.** `readable` applies the engine's one access rule and answers
+    `not-found` alike for a tree private to another, dead or absent, so a product neither repeats the rule
+    nor learns which of the three it met.
+  - A product never adds a scope after the lock pass (§6.1 step 8, §6.3). A scope never declared, or a
+    tree the intent names nowhere, is a technical contract failure (§6.6), never a new lock.
+  - `find_alive_rows` answers a whole scope, as `probe.copy` needs: the alive rows stored before the
+    intent, not its staged changes.
+  - A fresh global id that a command's arguments or `check` reveal is locked on demand, by
     `find_id_states` or `lock_ids` (§6.1 step 3.6). `Elsewhere::held` reads under that lock, inside
     the admitting transaction.
 - **What a product reads and returns.** An `IntentView` carries the intent's scope, caller, `Origin`
   (D-23: a replica's numbered intent, or the server with its request), the server's time, the epoch,
-  and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed `ServerDelta`s by
-  scope. A `CommandOutcome` carries its effects, its D-20 write map as a list of `WriteEntry`s, and
+  and its deltas and guards parsed once at step 2 (S-6, D-19). `Effects` are typed deltas by scope: a
+  check's `ServerDelta`s, a command's `CommandDelta`s, which may carry replacements. A
+  `CommandOutcome` carries its effects, its D-20 write map as a list of `WriteEntry`s, and
   its detail.
 - **Server stamps.** Each stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`: `Minted`
   where step 9 mints it (engine.md §10.3), which the JS reference writes as a null stamp, and
@@ -576,6 +607,13 @@ pub trait Projection<T>: Send + Sync {
   resolves the registry's command ids into the product's own `ProductCommand` enum, refusing a
   registry command the product leaves unbound and a product command the registry does not declare
   (`BindingError`), so a dispatch is an exhaustive match.
+  - **A replay is answered whole, once.** Step 7 asks `find_replay`. A `Replay` holds the scopes its answer
+    writes and its full `CommandOutcome`, since a replay may write: `roadmap.createSubtree` revives a dead
+    step (Appendix A). It skips the intent's guards and nothing else, so its scopes are locked and its
+    effects shaped and joined as a first call's are. `declare` and `run` serve first calls alone.
+  - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
+    clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
+    whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
 - **Projections.** `project` is pure and turns `Committed`, the admission's origin, gesture, server
   time, changes and created scopes, into the product's writes. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. Its hooks for
@@ -584,9 +622,14 @@ pub trait Projection<T>: Send + Sync {
   registry declares when it is made.
 - **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
   library prunes by it in the admitting transaction.
-- **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library
-  (`commands/`). A registry that marks a command `engine: capture` or `engine: restore` gets them, so a
-  product writes none of that code.
+- **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
+  registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
+  none of that code. `admission::command` is the one place that chooses: `Runner::new(registry,
+  command)` names who answers a call (the product, a capture, a restore, or a product's inverse behind
+  its evidence), and `IntentCommands` asks that runner for the call's replay, what it declares and what it
+  does. A capture adds nothing to the intent's own deltas and answers write `[]`. An inverse's replay and
+  declared scopes are its product's answers already; its run refuses `internal` until `restore` brings the
+  evidence.
 
 ## §7 Admission (`sync_server::admission`)
 
@@ -597,26 +640,47 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 
 | engine.md §6.1 | Stage | I/O before it |
 |---|---|---|
-| 1–2 | `shape::open`: the intent through `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps), or a builder's scope and trees (§9.1) | none |
+| 1–2 | `shape::open`: the intent through `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps), each delta through `DeltaShape`, or a builder's scope and trees (§9.1) | none |
 | 3.1 | owner gates, the caller's and those an earlier attempt learned, then origin scope mutex (§7.2) | in-process |
 | 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
 | 3.4–3.5, 3.7 | `access::refuse`, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `access::refuse` (§9.1) | the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
 | 3.6 | — | advisory locks on fresh global ids, ascending |
 | 5–6 | `identity::apply` | lock the touched rows; find global ids through `rows_global` |
-| 7 | `guards::hold` (replay first) | none |
-| 8 | `effects::declare`, then the command | lock the declared targets' governing ids; lock the declared target scopes ascending, each overlay's tree `FOR KEY SHARE` first; load target rows |
+| 7 | the command's `find_replay`, else `guards::hold` | what the command's replay rule reads |
+| 8 | `Targets` of what the rules and the replay or the command declare, then the replay's outcome or the command's run, its deltas through `EffectShape` | lock the declared targets' governing ids; lock the declared target scopes ascending, each overlay's tree `FOR KEY SHARE` first; load target rows |
 | 9 | `join::run` (server stamps, text merge, `MAX_RECORD_BYTES`) | none |
 | 10 | `check::run` (product rules, then `parent-dead`) | rows the rules read, on demand, inside locked scopes |
 | 11 | `serial::assign` | none |
 | 12 | `caps::check` | none |
 | 13–14 | `apply::scopes` (seq, counters, rows, spent, `rc`/`ru`, digest) | none |
 | 15 | `lifecycle::deaths` | try the dying overlays' owners' gates, else rerun from 3.1; lock the dying scopes: tree, then overlays, ascending |
-| 16 | `result::store` | none (joins the batch) |
+| 16 | `ScopedReceipt` for a `scopedEffects` command, then `result::store` | none (joins the batch) |
 | 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
 
 - **The working set.** One admission owns a `Working` value: the locked scope heads and the loaded
   rows. Stages read it and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
+- **One delta shape.** `DeltaShape::new(registry, kind, writer).check(&ServerDelta)` is engine.md §4.1 and
+  §4.4 for one delta: its type in the scope's kind, its id, stamps, life, writers, values, whole put and
+  op. Step 2 checks an intent's deltas with it and step 8 every generated one, so both refuse in one
+  order. `EffectShape` adds what only generated deltas have: a declared scope, no NUL, and one
+  `EFFECT_MAX_BYTES` budget that `Working` carries from the command's pass into the check's.
+  A delta built under another load of the registry is a fault, never a refusal of the caller's.
+- **One pass over a delta's texts.** `Pending::texts` orders a delta's merges and replacements by field, and
+  step 9 writes each head in that one order, so two texts of one delta refuse as the reference does.
+- **One `ok`.** `Engine::settle` alone builds an admission's `ok`, stores it and hands the projection its
+  changes. A command's detail is its own; a builder's is beside deltas or nothing, never beside a command
+  (`Built`), so no rule chooses between two.
+- **Scoped receipts.** `ScopedReceipt::new(working, applied, declared, caller, epoch)` is pure and reads the
+  rows as locked against the rows as applied, once step 15 has settled every seq. It names the caller's
+  scopes alone, so another reader's overlay that dies with a tree is left out. `detail` puts it beside the
+  command's own and holds it to `RECEIPT_MAX_BYTES`; `refuse_wide` holds the push response that would carry
+  the result to `SCOPED_RESPONSE_MAX_BYTES`. Past either the admission is `too-large` and rolls back whole.
+  A receipt is the caller's private data: it reaches the stored result and the answer, and no log, span or
+  error.
+- **Bounds.** An admission's four byte bounds (a record, its effects, a receipt, a response) are one
+  `Bounds` value of the engine, which starts at engine.md §9.7's and has only `shrink_*` methods, so a
+  test may lower one and nothing raises one.
 - **Step R.** Engine.md's step R is one function, `Engine::refuse`. Once the attempt has rolled back, it
   locks and checks the sender's row again in a new transaction, and writes the refusal there.
 
@@ -659,6 +723,10 @@ It walks the keys in byte order. A key whose columns are null is only locked; on
 set is a head to create, inserted `on conflict do nothing` first. It returns each head as it locks it,
 with `inserted` read from that insert's own `found`: the store says which scopes this pass created.
 Step 8's target pass is the same function.
+
+A key's stripe comes from the `KeyHash` the `Gates` are built with. A service gives `RandomKeyHash`, seeded
+per process, since an attacker may choose the keys. A test gives each key its own number, so that no
+collision decides its outcome.
 
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
@@ -712,7 +780,9 @@ its keys' index entries however the store's scopes are sized. Each keyed call ta
 every type, at once: `lock_ids` and `find_holders` for
 every global id the admission names, `find_max_serials` for every serial group, `revisions.find` for
 every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
-statement, so a commit stays one statement per table. A statement is one round trip once its
+statement, so a commit stays one statement per table. A command's reads are its own fixed count: each
+finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
+once its
 connection has prepared it and two the first time; a connection's return to the pool costs one more,
 off the request's path. `sync_conformance` counts statements through the store for every corpus
 scenario and compares them with `budgets.json`, so a change that adds a round trip changes that file
@@ -834,11 +904,13 @@ pub trait IntentBuilder<T>: Send + Sync {
   thing that stores one. Step 16, step R and a fault each write through it, in the transaction that
   locked the row.
 - **A builder** opens a scope and the trees its command will name, which step 3.5 locks, then builds from
-  what `Locked` shows it, as a rule does, so an MCP tool's reads and writes come from one snapshot. It
-  answers `Built::Initial` (the intent it opened with), `Built::Intent`, or `Built::Nothing`, which
-  advances and publishes nothing. Either of the last two may carry a `detail`, the output a later admit
-  or the caller needs. `FixedIntent` is the builder of an intent known whole, and `InOrder` the admits of
-  a call that needs nothing from its results.
+  what `Locked` shows it, as a rule does and by the same proofs (`own_scope`, `readable`), so an MCP tool's
+  reads and writes come from one snapshot. It answers `Built::Initial` (the intent it opened with),
+  `Built::Intent` (another whole intent), `Built::Deltas` (deltas and guards of its own), or
+  `Built::Nothing`, which advances and publishes nothing. The last two alone may carry a `detail`, the
+  output a later admit or the caller needs: an intent that calls a command answers with the command's.
+  `FixedIntent` is the builder of an intent known whole, and `InOrder` the admits of a call that needs
+  nothing from its results.
 - **Its time.** Each admit reads its own `serverNow`, which renews the lease. A push reads one for all
   its intents.
 - **Its gesture.** Every intent of a call carries the request's id, or one id minted from `Entropy` when
@@ -972,7 +1044,9 @@ Each claimed file runs against both stores:
 The state's parts are split across the engine:
 - `clock` seeds the engine's `Hlc` and is read back from it;
 - `product` is the probe's own tables, through its storage trait and the memory store's
-  `ProductSection`; a product's own files keep their section as written, under the registry the
+  `ProductSection`, which is handed the state's rows and projects the probe's findings from them, so
+  the state's JSON carries no read model; a product's own files keep their section as written, under
+  the registry the
   contract holds for the file's directory;
 - revisions carry their metadata;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
@@ -1007,6 +1081,12 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
   few large scopes and again beside thousands of small ones, after a plain `ANALYZE`;
 - a hello's reads and a boot's page and count, beside the same two layouts, reading only the rows
   they answer with however many dead and spent rows lie between them;
+- `find_alive` reading only a scope's alive rows, and each of the probe's finds only what it answers,
+  beside the same two layouts;
+- every probe command taking as many round trips beside sixty rows and twenty-five deltas as beside
+  one, and leaving in PostgreSQL the answers, the state and the findings it leaves in memory;
+- two servers at once, over one database: two replicas of one account that start a run share the one
+  run, and two accounts that copy onto one fresh board make it once, the second refused `id-taken`;
 - `holds_visible`, `tally_visible` and `count_boot_rows` answering as the memory store does through
   rows written, killed, spent and revived, and every corpus state seeded into PostgreSQL answering
   every scope's hello reads as the memory store does.

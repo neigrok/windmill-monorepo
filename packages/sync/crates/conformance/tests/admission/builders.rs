@@ -2,7 +2,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, GestureId, RecordId, ScopeKey, ScopeRef, TreeId, TypeId};
+use sync_core::declarations::registry::Registry;
+use sync_core::declarations::types::TypeDecl;
+use sync_core::id::{AccountId, GestureId, RecordId, ScopeKey, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
@@ -10,10 +12,12 @@ use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::{CallError, RuleError, StoreFault};
-use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
+use sync_server::ports::call::{
+    Built, BuiltDeltas, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder,
+};
 use sync_server::ports::product::{
     Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Effects, IdState, Locked,
-    Projection,
+    Projection, Replay,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -48,10 +52,7 @@ impl Scripted {
 }
 
 fn built(intent: &str) -> Built {
-    Built::Intent {
-        intent: Json::parse(intent.as_bytes()).unwrap(),
-        detail: None,
-    }
+    Built::Intent(Json::parse(intent.as_bytes()).unwrap())
 }
 
 impl<T> IntentBuilder<T> for Scripted {
@@ -76,13 +77,15 @@ impl<T> IntentBuilder<T> for Scripted {
 #[derive(Clone)]
 struct NextCard {
     scope: ScopeRef,
+    card: Arc<TypeDecl>,
     title: String,
 }
 
 impl NextCard {
-    fn new(title: &str) -> Self {
+    fn new(registry: &Registry, title: &str) -> Self {
         Self {
             scope: ScopeRef::new("self/probe").unwrap(),
+            card: Arc::clone(registry.type_decl("card").unwrap()),
             title: title.to_string(),
         }
     }
@@ -101,41 +104,38 @@ impl<T> IntentBuilder<T> for NextCard {
         server_now: EpochMs,
         locked: &mut L,
     ) -> Result<Built, RuleError> {
-        let john = AccountId::new("John Doe").unwrap();
-        let johns = ScopeKey::new(&self.scope, Some(&john)).unwrap();
-        let binding = ProbeBinding::new().unwrap();
-        let card: TypeId = binding.registry().type_decl("card").unwrap().id();
         let ids =
             ["card0001", "card0002"].map(|id| RecordId::new(&Json::String(id.into())).unwrap());
 
-        let states = locked.find_id_states(&johns, card, &ids).await?;
+        let johns = locked.own_scope();
+        let states = locked.find_id_states(&johns, &self.card, &ids).await?;
         let Some(id) = ids.iter().find(|id| states.get(*id) == Some(&IdState::None)) else {
             let held = Json::String("both ids are held".into());
             return Ok(Built::Nothing { detail: Some(held) });
         };
         let id = id.canonical().as_str();
 
-        let intent = format!(
-            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": {id}, "born": null,
-                "life": ["alive", null], "f": {{"title": ["{}", null]}}}}]}}"#,
+        let card = format!(
+            r#"{{"t": "card", "id": {id}, "born": null, "life": ["alive", null], "f": {{"title": ["{}", null]}}}}"#,
             self.title
         );
         let detail = format!(r#"{{"id": {id}, "at": {}}}"#, server_now.get());
-        Ok(Built::Intent {
-            intent: Json::parse(intent.as_bytes()).unwrap(),
-            detail: Some(Json::parse(detail.as_bytes()).unwrap()),
-        })
+        let deltas = BuiltDeltas::new(vec![Json::parse(card.as_bytes()).unwrap()]);
+        let deltas = deltas.with_detail(Json::parse(detail.as_bytes()).unwrap());
+        Ok(Built::Deltas(deltas))
     }
 }
 
 // One card, then another titled with the time the first one's result keeps.
-struct TwoCards;
+struct TwoCards<'r> {
+    registry: &'r Registry,
+}
 
-impl<T> CallAdmits<T> for TwoCards {
+impl<T> CallAdmits<T> for TwoCards<'_> {
     type Builder = NextCard;
 
     fn first(&self) -> NextCard {
-        NextCard::new("Big task")
+        NextCard::new(self.registry, "Big task")
     }
 
     fn next(&self, results: &[Json]) -> Option<NextCard> {
@@ -143,10 +143,8 @@ impl<T> CallAdmits<T> for TwoCards {
             return None;
         };
         let at = first.get("detail").and_then(|detail| detail.get("at")).unwrap();
-        Some(NextCard::new(&format!(
-            "at {}",
-            Canonical::new(at).as_str()
-        )))
+        let title = format!("at {}", Canonical::new(at).as_str());
+        Some(NextCard::new(self.registry, &title))
     }
 }
 
@@ -154,20 +152,20 @@ impl<T> CallAdmits<T> for TwoCards {
 struct SilentCommands;
 
 impl<T: Send> Commands<T> for SilentCommands {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        Ok(None)
+    }
+
     async fn declare<L: Locked<T>>(
         &self,
         _call: &CommandCall<'_>,
         _locked: &mut L,
     ) -> Result<Declared, RuleError> {
         Ok(Declared::default())
-    }
-
-    async fn replays<L: Locked<T>>(
-        &self,
-        _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<bool, RuleError> {
-        Ok(false)
     }
 
     async fn run<L: Locked<T>>(
@@ -250,6 +248,12 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
     let engine = ProbeEngine::new(state, now, &watch, binding, InlineRuntime::new()).unwrap();
     let john = AccountId::new("John Doe").unwrap();
 
+    let day =
+        r#"{"t": "day", "id": "2000-01-01", "life": ["alive", null], "f": {"score": [5, null]}}"#;
+    let guard = r#"{"t": "day", "id": "2000-01-01", "field": "score", "stamp": "1000:0:srv"}"#;
+    let guarded = BuiltDeltas::new(vec![Json::parse(day.as_bytes()).unwrap()]);
+    let guarded = guarded.with_guards(vec![Json::parse(guard.as_bytes()).unwrap()]);
+
     let copy = r#"{"scope": "self/probe", "cmd": {"name": "probe.copy", "args": {"src": "b_00000001", "dst": "b_00000002"}}}"#;
     let admits = [
         (
@@ -307,6 +311,10 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             ),
         ),
         (
+            "a guard no stored day meets",
+            Scripted::new("self/probe", &[], Ok(Built::Deltas(guarded))),
+        ),
+        (
             "nothing of a bare scope",
             Scripted::new("self/probe", &[], Ok(Built::Initial)),
         ),
@@ -331,6 +339,7 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
             r#"an unknown member, asked 1: {"code":"invalid","s":"refused"}"#,
             r#"a replica's type, asked 1: {"code":"forbidden","s":"refused"}"#,
             r#"a lap of no run, asked 1: {"code":"parent-dead","s":"refused"}"#,
+            r#"a guard no stored day meets, asked 1: {"code":"stale","detail":{"current":null,"field":"score","id":"2000-01-01","t":"day"},"s":"refused"}"#,
             r#"nothing of a bare scope, asked 1: {"code":"invalid","s":"refused"}"#,
         ]
     );
@@ -465,12 +474,15 @@ fn a_builders_refusal_is_its_part_its_fault_ends_the_call_and_its_transient_fail
     let refused = engine.engine().call(&john, Some("refused"), "build", &args, &admits);
     let refused = answer(finished(refused));
 
+    let two_cards = TwoCards {
+        registry: engine.engine().binding().registry(),
+    };
     watch.inject(Some(Injected::Fault("rows.lock_ids")));
-    let faulted = engine.engine().call(&john, Some("faulted"), "build", &args, &TwoCards);
+    let faulted = engine.engine().call(&john, Some("faulted"), "build", &args, &two_cards);
     let faulted = answer(finished(faulted));
 
     watch.inject(Some(Injected::Transient("rows.lock_ids")));
-    let transient = engine.engine().call(&john, Some("transient"), "build", &args, &TwoCards);
+    let transient = engine.engine().call(&john, Some("transient"), "build", &args, &two_cards);
     let transient = answer(finished(transient));
 
     assert_eq!(
@@ -512,11 +524,14 @@ async fn a_resumed_call_builds_its_later_admits_from_the_details_its_first_run_s
     let john = AccountId::new("John Doe").unwrap();
     let args = Json::parse(b"{}").unwrap();
 
+    let two_cards = TwoCards {
+        registry: first.engine().binding().registry(),
+    };
     let valve = Arc::new(tokio::sync::Mutex::new(()));
     let _never_dropped = Arc::clone(&valve).lock_owned().await;
     watch.pause_after(1, "commit", valve);
     tokio::select! {
-        _ = first.engine().call(&john, Some("Original request"), "build", &args, &TwoCards) => {
+        _ = first.engine().call(&john, Some("Original request"), "build", &args, &two_cards) => {
             unreachable!("the call waits before its second commit")
         }
         () = watch.reach_pause() => {}
@@ -530,7 +545,10 @@ async fn a_resumed_call_builds_its_later_admits_from_the_details_its_first_run_s
         InlineRuntime::new(),
     )
     .unwrap();
-    let resumed = later.engine().call(&john, Some("Original request"), "build", &args, &TwoCards);
+    let two_cards = TwoCards {
+        registry: later.engine().binding().registry(),
+    };
+    let resumed = later.engine().call(&john, Some("Original request"), "build", &args, &two_cards);
     let resumed = answer(resumed.await);
 
     assert_eq!(
@@ -596,14 +614,10 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
     .unwrap();
     let card_and_day = InOrder::new(FixedIntent::new(&card)).then(FixedIntent::new(&day));
     let same_day_twice = InOrder::new(FixedIntent::new(&day)).then(FixedIntent::new(&day));
-    let outranks = Built::Intent {
-        intent: copy,
-        detail: Some(Json::String("the builder's".into())),
-    };
     let copied = InOrder::new(Scripted::new(
         "self/probe",
         &["b_00000001", "b_00000002"],
-        Ok(outranks),
+        Ok(Built::Intent(copy)),
     ));
     let engine = engine.engine();
     let answers = [
@@ -623,7 +637,7 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
         [
             r#"{"s":"ok","seq":2}"#,
             r#"{"s":"ok","seq":4}"#,
-            r#"{"detail":"the builder's","s":"ok","seq":4,"write":[]}"#,
+            r#"{"detail":"the command's","s":"ok","seq":4,"write":[]}"#,
         ]
     );
     assert_eq!(
@@ -667,8 +681,10 @@ async fn two_processes_build_one_after_the_other_under_the_scope_lock() {
         let valve = Arc::new(tokio::sync::Mutex::new(()));
         let held = Arc::clone(&valve).lock_owned().await;
         watch.pause("commit", valve);
-        let firsts = InOrder::new(NextCard::new("First"));
-        let seconds = InOrder::new(NextCard::new("Second"));
+        let firsts = NextCard::new(first.engine().binding().registry(), "First");
+        let firsts = InOrder::new(firsts);
+        let seconds = NextCard::new(second.engine().binding().registry(), "Second");
+        let seconds = InOrder::new(seconds);
         let release = async {
             lock_waiters(&pool, 1).await;
             drop(held);

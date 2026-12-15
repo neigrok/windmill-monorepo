@@ -18,7 +18,8 @@ use sync_server::ports::store::{
     WriteTransaction,
 };
 
-use crate::database::{RoundTrips, probe_registry, probe_scope, row_write, with_store};
+use crate::database::{probe_registry, probe_scope, row_write, with_store};
+use crate::measured::RoundTrips;
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -143,6 +144,9 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             write.rows().find_children(slice::from_ref(&first_run), lap_type).await.unwrap();
             counted.push(format!("find a run's laps: {}", round_trips.take()));
 
+            write.rows().find_alive(&scope).await.unwrap();
+            counted.push(format!("find a scope's alive rows: {}", round_trips.take()));
+
             write.revisions().find(&[first_title.clone(), first_body.clone()]).await.unwrap();
             counted.push(format!("find two fields' revisions: {}", round_trips.take()));
 
@@ -248,6 +252,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find two groups' greatest serials: 2",
                     "lock rows: 2",
                     "find a run's laps: 2",
+                    "find a scope's alive rows: 2",
                     "find two fields' revisions: 2",
                     "bind a replica: 2",
                     "lock a replica: 2",
@@ -284,6 +289,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find two groups' greatest serials: 1",
                     "lock rows: 1",
                     "find a run's laps: 1",
+                    "find a scope's alive rows: 1",
                     "find two fields' revisions: 1",
                     "bind a replica: 1",
                     "lock a replica: 1",

@@ -89,19 +89,11 @@ impl StateProduct {
     }
 
     // The state seeded into an empty PostgreSQL store and dumped back, or the refusal instead.
-    pub async fn round_trip_postgres(
-        &self,
-        registry: &Arc<Registry>,
-        store: &PgStore,
-        state: &Json,
-    ) -> String {
-        let registry = Arc::clone(registry);
+    pub async fn round_trip_postgres(&self, store: &PgStore, state: &Json) -> String {
         let dumped = match self {
-            Self::Probe => {
-                PgServerState::<MemoryProbeTables>::round_trip(state, registry, store).await
-            }
+            Self::Probe => PgServerState::<MemoryProbeTables>::round_trip(state, store).await,
             Self::Kept(_) | Self::Composed => {
-                PgServerState::<KeptSection>::round_trip(state, registry, store).await
+                PgServerState::<KeptSection>::round_trip(state, store).await
             }
         };
 

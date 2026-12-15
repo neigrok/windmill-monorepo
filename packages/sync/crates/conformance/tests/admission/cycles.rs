@@ -355,7 +355,7 @@ fn a_death_reaching_an_owner_whose_admission_waits_for_its_scope_mutex_lets_go_o
     let johns_product = ScopeKey::new(&ScopeRef::new("self/probe").unwrap(), Some(&john)).unwrap();
     let sharing_johns_stripe = (0..1_000_000_u32).map(|n| format!("b_{n:08x}")).find(|tree| {
         let key = ScopeKey::new(&ScopeRef::new(&format!("tree/{tree}")).unwrap(), None).unwrap();
-        gates.stripe(&key) == gates.stripe(&johns_product)
+        gates.stripe(key.as_str()) == gates.stripe(johns_product.as_str())
     });
     let sharing_johns_stripe = sharing_johns_stripe.unwrap();
     let started = runtime.block_on(async { Instant::now() });

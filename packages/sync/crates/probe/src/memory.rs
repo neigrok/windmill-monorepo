@@ -1,21 +1,95 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::{Future, ready};
 
-use sync_core::id::ScopeKey;
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{RecordId, ScopeKey};
+use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{ProductSection, StateObject};
 use sync_memory::store::MemoryWrite;
 use sync_server::errors::StoreFault;
+use sync_server::ports::product::Change;
 
-use crate::tables::{Branch, ProbeTables, ProbeWrite};
+use crate::projection::ProbeProjection;
+use crate::tables::{Branch, Finding, ProbeTables, ProbeWrite};
 
-// The probe's tables as the memory store holds them: one copy-on-write table of three books.
+// The probe's tables as the memory store holds them: one copy-on-write table of three books, and the
+// findings projected from the rows.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MemoryProbeTables {
     receipts: BTreeMap<ScopeKey, BTreeMap<Box<str>, Box<str>>>,
     copies: BTreeMap<ScopeKey, BTreeMap<Box<str>, Box<str>>>,
     branches: BTreeMap<ScopeKey, BTreeMap<Box<str>, Branch>>,
+    findings: BTreeMap<ScopeKey, ScopeFindings>,
+}
+
+// One scope's findings by type and record, and the indexes its commands walk: the open runs, those
+// that say when they started by that time, and the records a type holds at each value.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ScopeFindings {
+    by_record: BTreeMap<(Box<str>, RecordId), Finding>,
+    open_runs: BTreeSet<RecordId>,
+    started: BTreeSet<(EpochMs, RecordId)>,
+    by_value: BTreeMap<(Box<str>, Canonical), BTreeSet<RecordId>>,
+}
+
+impl ScopeFindings {
+    // The record leaves the places its earlier finding held, and takes those of its new one.
+    pub fn put(&mut self, type_name: &str, id: &RecordId, finding: Option<&Finding>) {
+        let record = (Box::from(type_name), id.clone());
+        match self.by_record.remove(&record) {
+            Some(Finding::OpenRun { started_at }) => {
+                self.open_runs.remove(id);
+                if let Some(at) = started_at {
+                    self.started.remove(&(at, id.clone()));
+                }
+            }
+            Some(Finding::Value(value)) => {
+                let at_value = (Box::from(type_name), value);
+                let holders = self.by_value.entry(at_value.clone()).or_default();
+                holders.remove(id);
+                if holders.is_empty() {
+                    self.by_value.remove(&at_value);
+                }
+            }
+            None => {}
+        }
+
+        let Some(finding) = finding else {
+            return;
+        };
+        match finding {
+            Finding::OpenRun { started_at } => {
+                self.open_runs.insert(id.clone());
+                if let Some(at) = started_at {
+                    self.started.insert((*at, id.clone()));
+                }
+            }
+            Finding::Value(value) => {
+                let at_value = (Box::from(type_name), value.clone());
+                self.by_value.entry(at_value).or_default().insert(id.clone());
+            }
+        }
+        self.by_record.insert(record, finding.clone());
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.by_record.is_empty()
+    }
+
+    pub fn open_run(&self) -> Option<&RecordId> {
+        self.open_runs.first()
+    }
+
+    pub fn runs_started_by(&self, at: EpochMs) -> BTreeSet<&RecordId> {
+        self.started.iter().take_while(|(started, _)| *started <= at).map(|(_, id)| id).collect()
+    }
+
+    pub fn holder(&self, type_name: &str, value: &Canonical) -> Option<&RecordId> {
+        self.by_value.get(&(Box::from(type_name), value.clone()))?.first()
+    }
 }
 
 impl MemoryProbeTables {
@@ -31,6 +105,10 @@ impl MemoryProbeTables {
 
     pub fn branch(&self, scope: &ScopeKey, child: &str) -> Option<&Branch> {
         self.branches.get(scope)?.get(child)
+    }
+
+    pub fn findings(&self, scope: &ScopeKey) -> Option<&ScopeFindings> {
+        self.findings.get(scope)
     }
 
     // Every row as the write that puts it, book by book.
@@ -59,7 +137,16 @@ impl MemoryProbeTables {
             })
         });
 
-        receipts.chain(copies).chain(branches).collect()
+        let findings = self.findings.iter().flat_map(|(scope, findings)| {
+            findings.by_record.iter().map(|((type_name, id), finding)| ProbeWrite::Finding {
+                scope: scope.clone(),
+                type_name: type_name.clone(),
+                id: id.clone(),
+                finding: Some(finding.clone()),
+            })
+        });
+
+        receipts.chain(copies).chain(branches).chain(findings).collect()
     }
 
     pub fn apply(&mut self, writes: &[ProbeWrite]) {
@@ -84,6 +171,18 @@ impl MemoryProbeTables {
                 } => {
                     let branches = self.branches.entry(scope.clone()).or_default();
                     branches.insert(child.clone(), branch.clone());
+                }
+                ProbeWrite::Finding {
+                    scope,
+                    type_name,
+                    id,
+                    finding,
+                } => {
+                    let findings = self.findings.entry(scope.clone()).or_default();
+                    findings.put(type_name, id, finding.as_ref());
+                    if findings.is_empty() {
+                        self.findings.remove(scope);
+                    }
                 }
             }
         }
@@ -111,9 +210,16 @@ impl ProbeBook {
 }
 
 impl ProductSection for MemoryProbeTables {
-    // Each book by scope: a receipt names the run, a copy its source, a branch `{parent, title}`.
-    fn seeded(section: StateObject<'_>) -> Result<Self, StateError> {
+    // Each book by scope: a receipt names the run, a copy its source, a branch `{parent, title}`. The
+    // findings are no part of the section: they are projected from the rows, as an admission's are.
+    fn seeded(
+        section: StateObject<'_>,
+        registry: &Registry,
+        rows: &[Change],
+    ) -> Result<Self, StateError> {
         let section = section.only(&ProbeBook::ALL.map(ProbeBook::name))?;
+        let projection = ProbeProjection::new(registry)
+            .map_err(|error| section.fault(StateFault::Product(error.to_string().into())))?;
 
         let mut writes = Vec::new();
         for book in ProbeBook::ALL {
@@ -168,6 +274,7 @@ impl ProductSection for MemoryProbeTables {
 
         let mut tables = Self::default();
         tables.apply(&writes);
+        tables.apply(&projection.findings(rows));
         Ok(tables)
     }
 
@@ -244,6 +351,34 @@ impl ProbeTables for MemoryWrite<MemoryProbeTables> {
         ready(Ok(branch))
     }
 
+    fn find_open_run(
+        &mut self,
+        scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Option<RecordId>, StoreFault>> + Send {
+        let open = self.product().findings(scope).and_then(ScopeFindings::open_run).cloned();
+        ready(Ok(open))
+    }
+
+    fn find_runs_started_by(
+        &mut self,
+        scope: &ScopeKey,
+        at: EpochMs,
+    ) -> impl Future<Output = Result<Vec<RecordId>, StoreFault>> + Send {
+        let started = self.product().findings(scope).map(|findings| findings.runs_started_by(at));
+        ready(Ok(started.into_iter().flatten().cloned().collect()))
+    }
+
+    fn find_by_value(
+        &mut self,
+        scope: &ScopeKey,
+        type_name: &str,
+        value: &Canonical,
+    ) -> impl Future<Output = Result<Option<RecordId>, StoreFault>> + Send {
+        let findings = self.product().findings(scope);
+        let holder = findings.and_then(|findings| findings.holder(type_name, value)).cloned();
+        ready(Ok(holder))
+    }
+
     // No write leaves the table shared, so a transaction that writes nothing still commits as is.
     fn write(
         &mut self,
@@ -262,6 +397,7 @@ impl ProbeTables for MemoryWrite<MemoryProbeTables> {
 mod tests {
     use std::pin::pin;
     use std::slice;
+    use std::sync::Arc;
     use std::task::{Context, Poll, Waker};
 
     use sync_core::errors::IdError;
@@ -275,7 +411,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::projection::ProbeProjection;
+    use crate::binding::ProbeBinding;
 
     fn finished<F: Future>(future: F) -> F::Output {
         let mut context = Context::from_waker(Waker::noop());
@@ -292,7 +428,9 @@ mod tests {
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
-        let store = MemoryStore::new(tables);
+        let binding = ProbeBinding::new().unwrap();
+        let store = MemoryStore::new(Arc::clone(binding.registry()), tables);
+        let projection = ProbeProjection::new(binding.registry()).unwrap();
 
         let account = AccountId::new("John Doe").unwrap();
         let created = ScopeHead::product(account, ProductName::new("probe").unwrap());
@@ -313,8 +451,8 @@ mod tests {
         let mut second = finished(store.write()).unwrap();
         let mut idle = finished(store.write()).unwrap();
 
-        finished(ProbeProjection::new().write(vec![receipt.clone()], &mut first)).unwrap();
-        finished(ProbeProjection::new().write(Vec::new(), &mut idle)).unwrap();
+        finished(projection.write(vec![receipt.clone()], &mut first)).unwrap();
+        finished(projection.write(Vec::new(), &mut idle)).unwrap();
         finished(second.write(&[copy])).unwrap();
 
         let first_reads = finished(first.find_receipt(&scope, "run00001")).unwrap();
@@ -353,11 +491,12 @@ mod tests {
             r#"{"branches": {"acct:John Doe/probe": {"b_00000002": {"parent": "b_00000001"}}}}"#,
         ];
 
+        let binding = ProbeBinding::new().unwrap();
         let refusals: Vec<StateError> = sections
             .map(|section| {
                 let section = Json::parse(section.as_bytes()).unwrap();
                 let section = StateObject::new("state.product", &section).unwrap();
-                MemoryProbeTables::seeded(section).err().unwrap()
+                MemoryProbeTables::seeded(section, binding.registry(), &[]).err().unwrap()
             })
             .into_iter()
             .collect();

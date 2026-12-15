@@ -2,7 +2,10 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey, TypeId};
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, TypeId};
+use sync_core::jcs::Canonical;
 use sync_core::seq::Serial;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
@@ -132,6 +135,10 @@ impl<S> WatchedStore<S> {
 impl<S: Store> Store for WatchedStore<S> {
     type Write = WatchedWrite<S::Write>;
     type Read = S::Read;
+
+    fn registry(&self) -> &Arc<Registry> {
+        self.store.registry()
+    }
 
     async fn write(&self) -> Result<Self::Write, StoreFault> {
         self.watch.enter("write").await?;
@@ -308,6 +315,11 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         self.watch.enter("rows.find_children").await?;
         self.repository.find_children(parents, child_type).await
     }
+
+    async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
+        self.watch.enter("rows.find_alive").await?;
+        self.repository.find_alive(scope).await
+    }
 }
 
 impl<R: RevisionRepository> RevisionRepository for Watched<'_, R> {
@@ -373,6 +385,30 @@ impl<W: ProbeTables> ProbeTables for WatchedWrite<W> {
     ) -> Result<Option<Branch>, StoreFault> {
         self.watch.enter("product.find_branch").await?;
         self.transaction.find_branch(scope, child).await
+    }
+
+    async fn find_open_run(&mut self, scope: &ScopeKey) -> Result<Option<RecordId>, StoreFault> {
+        self.watch.enter("product.find_open_run").await?;
+        self.transaction.find_open_run(scope).await
+    }
+
+    async fn find_runs_started_by(
+        &mut self,
+        scope: &ScopeKey,
+        at: EpochMs,
+    ) -> Result<Vec<RecordId>, StoreFault> {
+        self.watch.enter("product.find_runs_started_by").await?;
+        self.transaction.find_runs_started_by(scope, at).await
+    }
+
+    async fn find_by_value(
+        &mut self,
+        scope: &ScopeKey,
+        type_name: &str,
+        value: &Canonical,
+    ) -> Result<Option<RecordId>, StoreFault> {
+        self.watch.enter("product.find_by_value").await?;
+        self.transaction.find_by_value(scope, type_name, value).await
     }
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {

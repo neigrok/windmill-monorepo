@@ -65,7 +65,7 @@ fn a_hello_reads_one_snapshot_tallies_visible_records_of_each_product_and_names_
         let store = recorded_store(state, &registry, &log).unwrap();
         let received = Received::new(Some(version), &headers, &[]);
 
-        let hello = Hello::new(&store, &registry, &credentials);
+        let hello = Hello::new(&store, &credentials);
         let answer =
             log.record_run(hello.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
         answered.push((answer.status().get(), body(&answer).unwrap(), log.events()));

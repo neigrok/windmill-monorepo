@@ -5,15 +5,17 @@ use sync_core::id::{AccountId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
+use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::store::{MemoryStore, MemoryWrite};
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::ProbeCommands;
+use sync_probe::commands::dispatch::ProbeCommands;
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
-use sync_server::engine::Engine;
+use sync_server::admission::gates::Gates;
+use sync_server::engine::{Engine, EngineClock};
 use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
 use sync_server::ports::clock::Clock;
@@ -52,13 +54,20 @@ impl Johns {
         let engine = Engine::new(
             store,
             binding,
-            ServerClock::new(0, 0).unwrap(),
-            Arc::clone(&wall) as Arc<dyn Clock>,
+            EngineClock::new(
+                ServerClock::new(0, 0).unwrap(),
+                Arc::clone(&wall) as Arc<dyn Clock>,
+            ),
+            Gates::new(Arc::new(MemoryKeyHash::new())),
             Arc::new(MemoryEntropy::new()),
             Arc::new(MemoryPublisher::new()),
             InlineRuntime::new(),
         );
-        Self { engine, wall, log }
+        Self {
+            engine: engine.unwrap(),
+            wall,
+            log,
+        }
     }
 
     // John calls the tool at `now`, its arguments the card it adds.

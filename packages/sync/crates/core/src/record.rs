@@ -698,12 +698,27 @@ impl Record {
         self.texts.get(self.type_decl(), field)
     }
 
+    pub fn texts(&self) -> impl Iterator<Item = (&FieldDecl, &Text)> {
+        self.texts.iter(self.type_decl())
+    }
+
     pub fn serial(&self, field: &FieldDecl) -> Option<Serial> {
         self.serials.get(self.type_decl(), field).copied()
     }
 
     pub fn is_alive(&self) -> bool {
         LifeState::new(self.lattices.life()) == LifeState::Alive
+    }
+
+    // Whether both hold the same values. A text head's rev is no value: one rewritten alone is no change.
+    pub fn same_values(&self, other: &Self) -> bool {
+        let texts = self.texts().map(|(field, text)| (field.id(), text.text(), text.merged()));
+        let others = other.texts().map(|(field, text)| (field.id(), text.text(), text.merged()));
+
+        self.lattices == other.lattices
+            && self.serials == other.serials
+            && self.undeclared == other.undeclared
+            && texts.eq(others)
     }
 
     // An alive record's set serials, each with its group's next values; a dead record holds none.

@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::hash::{BuildHasher, Hash, RandomState};
+use std::hash::{BuildHasher, RandomState};
+use std::sync::Arc;
 
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::limits::LOCK_TIMEOUT;
@@ -9,11 +10,34 @@ use tokio::time;
 use crate::errors::{AdapterReport, StoreFault, TransientCause};
 use crate::ports::store::ScopeHead;
 
+// What spreads owners and scopes over the stripes.
+pub trait KeyHash: Send + Sync {
+    fn hash(&self, key: &str) -> u64;
+}
+
+// A hash under this process's own random keys, so no chosen id lands on a victim's stripe.
+#[derive(Default)]
+pub struct RandomKeyHash {
+    keys: RandomState,
+}
+
+impl RandomKeyHash {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+impl KeyHash for RandomKeyHash {
+    fn hash(&self, key: &str) -> u64 {
+        self.keys.hash_one(key)
+    }
+}
+
 // Step 3.1: the owner gates, then the scope mutex, each a fixed set of stripes keyed by a hash.
 pub struct Gates {
     owners: Box<[Mutex<()>]>,
     scopes: Box<[Mutex<()>]>,
-    keys: RandomState,
+    keys: Arc<dyn KeyHash>,
 }
 
 // The gates an admission holds through commit and publication: owner gates, then its scope's mutex.
@@ -34,11 +58,11 @@ impl Gates {
     pub const STRIPES: usize = 4_096;
     pub const ADAPTER: &str = "gates";
 
-    pub fn new() -> Self {
+    pub fn new(keys: Arc<dyn KeyHash>) -> Self {
         Self {
             owners: (0..Self::STRIPES).map(|_| Mutex::new(())).collect(),
             scopes: (0..Self::STRIPES).map(|_| Mutex::new(())).collect(),
-            keys: RandomState::new(),
+            keys,
         }
     }
 
@@ -49,14 +73,14 @@ impl Gates {
         scope: &ScopeKey,
     ) -> Result<Held<'_>, StoreFault> {
         let stripes: BTreeMap<usize, &AccountId> =
-            owners.iter().map(|owner| (self.stripe(owner), owner)).collect();
+            owners.iter().map(|owner| (self.stripe(owner.as_str()), owner)).collect();
         let mut owners_held = BTreeMap::new();
         for (stripe, owner) in stripes {
             let held = Self::wait(&self.owners[stripe], "the owner gate", owner.as_str()).await?;
             owners_held.insert(stripe, held);
         }
 
-        let scope_mutex = &self.scopes[self.stripe(scope)];
+        let scope_mutex = &self.scopes[self.stripe(scope.as_str())];
         let scope_held = Self::wait(scope_mutex, "the scope mutex", scope.as_str()).await?;
 
         Ok(Held {
@@ -68,17 +92,15 @@ impl Gates {
 
     // A contended owner's gate waited for holding nothing, then let go, before the next attempt.
     pub async fn wait_out(&self, owner: &AccountId) -> Result<(), StoreFault> {
-        let gate = &self.owners[self.stripe(owner)];
+        let gate = &self.owners[self.stripe(owner.as_str())];
         let held = Self::wait(gate, "the owner gate", owner.as_str()).await?;
         drop(held);
 
         Ok(())
     }
 
-    // A key's stripe under this process's random hash keys, so no chosen id lands on a victim's.
-    pub fn stripe<K: Hash + ?Sized>(&self, key: &K) -> usize {
-        let hash = self.keys.hash_one(key);
-        let Ok(stripe) = usize::try_from(hash % Self::STRIPES as u64) else {
+    pub fn stripe(&self, key: &str) -> usize {
+        let Ok(stripe) = usize::try_from(self.keys.hash(key) % Self::STRIPES as u64) else {
             unreachable!("a remainder below STRIPES fits a usize");
         };
         stripe
@@ -111,7 +133,7 @@ impl<'g> Held<'g> {
 
         let gates: &'g Gates = self.gates;
         for owner in &owners {
-            let stripe = gates.stripe(*owner);
+            let stripe = gates.stripe(owner.as_str());
             if self.owners.contains_key(&stripe) {
                 continue;
             }
@@ -138,12 +160,6 @@ impl Contention {
     }
 }
 
-impl Default for Gates {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
@@ -153,26 +169,29 @@ mod tests {
 
     use super::*;
 
+    // Each owner's product scope stands on its owner's stripe.
+    struct ListedOwners(Vec<AccountId>);
+
+    impl KeyHash for ListedOwners {
+        fn hash(&self, key: &str) -> u64 {
+            let listed = self.0.iter().position(|owner| key.contains(owner.as_str()));
+            listed.unwrap() as u64
+        }
+    }
+
     #[tokio::test(start_paused = true)]
     async fn step_fifteen_passes_its_own_gates_and_stops_at_once_at_another_admissions_learning_every_owner()
      {
-        let gates = Gates::new();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let gates = Gates::new(Arc::new(ListedOwners(vec![john.clone(), jane.clone()])));
+
         let product = ScopeRef::new("self/probe").unwrap();
         let product_of = |account: &AccountId| ScopeKey::new(&product, Some(account)).unwrap();
-        let john = AccountId::new("John Doe").unwrap();
-        let others: Vec<AccountId> = ["Jane Doe", "Kate Roe", "Mary Major", "Richard Roe"]
-            .map(|name| AccountId::new(name).unwrap())
-            .into_iter()
-            .filter(|other| {
-                gates.stripe(other) != gates.stripe(&john)
-                    && gates.stripe(&product_of(other)) != gates.stripe(&product_of(&john))
-            })
-            .collect();
-        let jane = others.first().unwrap();
         let johns_product = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         let janes_overlay = ScopeHead::overlay(jane.clone(), TreeId::new("b_00000001").unwrap());
 
-        let janes_admission = gates.hold(&BTreeSet::from([jane.clone()]), &product_of(jane)).await;
+        let janes_admission = gates.hold(&BTreeSet::from([jane.clone()]), &product_of(&jane)).await;
         let janes_admission = janes_admission.unwrap();
         let johns_admission = gates.hold(&BTreeSet::from([john.clone()]), &product_of(&john)).await;
         let mut johns_admission = johns_admission.unwrap();
@@ -199,28 +218,21 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_owner_gates_are_taken_in_one_ascending_pass_so_a_wait_on_a_higher_stripe_holds_the_lower()
      {
-        let gates = Gates::new();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let gates = Gates::new(Arc::new(ListedOwners(vec![john.clone(), jane.clone()])));
+
         let product = ScopeRef::new("self/probe").unwrap();
         let product_of = |account: &AccountId| ScopeKey::new(&product, Some(account)).unwrap();
-        let john = AccountId::new("John Doe").unwrap();
-        let other = ["Jane Doe", "Kate Roe", "Mary Major", "Richard Roe"]
-            .map(|name| AccountId::new(name).unwrap())
-            .into_iter()
-            .find(|other| gates.stripe(other) != gates.stripe(&john))
-            .unwrap();
-        let mut by_stripe = [john.clone(), other.clone()];
-        by_stripe.sort_by_key(|owner| gates.stripe(owner));
-        let [lower, higher] = by_stripe;
-
-        let higher_held = gates.hold(&BTreeSet::from([higher.clone()]), &product_of(&higher)).await;
-        let higher_held = higher_held.unwrap();
-        let both = BTreeSet::from([john.clone(), other]);
+        let janes_held = gates.hold(&BTreeSet::from([jane.clone()]), &product_of(&jane)).await;
+        let janes_held = janes_held.unwrap();
+        let both = BTreeSet::from([john.clone(), jane]);
         let johns_product = product_of(&john);
         let mut johns = Box::pin(gates.hold(&both, &johns_product));
 
         let waiting = time::timeout(Duration::from_millis(100), &mut johns).await;
-        let lower_taken = gates.owners[gates.stripe(&lower)].try_lock().is_err();
-        drop(higher_held);
+        let lower_taken = gates.owners[gates.stripe(john.as_str())].try_lock().is_err();
+        drop(janes_held);
         let johns = johns.await;
 
         assert!(waiting.is_err());

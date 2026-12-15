@@ -1,31 +1,38 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sync_core::clock::EpochMs;
+use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, ScopeKey, ScopeRef, TreeId};
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, Seq};
+use sync_memory::store::MemoryStore;
+use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::ProbeCommands;
+use sync_probe::commands::dispatch::ProbeCommands;
 use sync_probe::elsewhere::ProbeElsewhere;
+use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
-use sync_server::admission::locked::LockedView;
+use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::admission::shape;
-use sync_server::admission::working::Working;
-use sync_server::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault};
+use sync_server::errors::{
+    AdmitError, BindingError, FaultCause, FaultCount, RuleError, StoreFault,
+};
 use sync_server::ports::product::{
-    Binding, Change, Committed, Declared, Effects, Elsewhere, IntentView, Locked, Origin,
-    Projection, RevisionsKept, Rules, ServerDelta, WriteStamp,
+    Binding, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed, Declared,
+    Effects, Elsewhere, IntentView, Locked, Origin, Projection, Replay, RevisionsKept, Rules,
+    ServerDelta, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
-use sync_server::ports::store::{RowAddress, Store};
+use sync_server::ports::store::Epoch;
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
 
-use crate::watched::Watch;
+use crate::reads::four_trees;
+use crate::watched::{Watch, WatchedStore};
 use crate::{ProbeEngine, Unanswered, finished};
 
 // A product that holds some ids outside every scope.
@@ -73,7 +80,7 @@ impl<T: Send> Projection<T> for CreatedScopes {
     }
 }
 
-// Rules that declare some scopes, read others, and title the meta of one scope.
+// Rules that declare some scopes, ask to read others, and title the meta of one scope.
 struct ScriptedRules {
     registry: Arc<Registry>,
     declared: BTreeSet<ScopeKey>,
@@ -103,8 +110,8 @@ impl<T: Send> Rules<T> for ScriptedRules {
         _intent: &IntentView<'_>,
         locked: &mut L,
     ) -> Result<Declared, RuleError> {
-        if !self.read.is_empty() {
-            locked.find_scopes(&self.read).await.map_err(RuleError::Store)?;
+        for scope in &self.read {
+            locked.declared(scope)?;
         }
         Ok(Declared::new(self.declared.clone()))
     }
@@ -193,6 +200,56 @@ fn the_product_sees_the_scopes_an_admission_created_and_its_ids_held_elsewhere_s
 }
 
 #[test]
+fn an_accounts_first_capture_names_its_scope_from_seq_zero_and_its_next_is_refused_at_a_stale_guard()
+ {
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let replica = |n: u64| Origin::Replica {
+        replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
+        n: IntentNumber::new(n).unwrap(),
+    };
+    let create = Json::parse(
+        br#"{"scope": "self/probe", "cmd": {"name": "probe.capture", "args": {}},
+            "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa", "life": ["alive", "5000:0:r_aaaaaaaaaaaa"],
+                   "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#,
+    )
+    .unwrap();
+    let rename = Json::parse(
+        br#"{"scope": "self/probe", "cmd": {"name": "probe.capture", "args": {}},
+            "guard": [{"t": "card", "id": "card0001", "field": "title", "stamp": "4000:0:r_aaaaaaaaaaaa"}],
+            "d": [{"t": "card", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
+                   "f": {"title": ["Small task", "6000:0:r_aaaaaaaaaaaa"]}}]}"#,
+    )
+    .unwrap();
+
+    let created = finished(engine.admit(&john, &replica(1), &create)).unwrap();
+    let renamed = finished(engine.admit(&john, &replica(2), &rename)).unwrap();
+
+    let receipt = Json::parse(
+        br#"{"s": "ok", "seq": 1, "write": [], "detail": {"windmillKit": {"v": 1, "effects": [
+            {"scope": "self/probe", "beforeSeq": 0, "seq": 1, "rows": [
+                {"t": "card", "id": "card0001", "beforeRowSeq": null, "rowSeq": 1, "slots": [
+                    {"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "5000:0:r_aaaaaaaaaaaa"}},
+                    {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "5000:0:r_aaaaaaaaaaaa"}},
+                    {"slot": {"kind": "field", "name": "title"}, "version": {"kind": "stamp", "stamp": "5000:0:r_aaaaaaaaaaaa"}}]}]}]}}}"#,
+    )
+    .unwrap();
+    let stale = Json::parse(
+        br#"{"s": "refused", "code": "stale",
+            "detail": {"t": "card", "id": "card0001", "field": "title", "current": "5000:0:r_aaaaaaaaaaaa"}}"#,
+    )
+    .unwrap();
+    assert_eq!([created.to_json(), renamed.to_json()], [receipt, stale]);
+}
+
+#[test]
 fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_absent_one() {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     let created_tree = ScopeKey::new(&ScopeRef::new("tree/b_0000000a").unwrap(), None).unwrap();
@@ -206,7 +263,7 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         ),
         ProbeCommands::new(&registry).unwrap(),
         ProbeElsewhere::new(),
-        ProbeProjection::new(),
+        ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     );
     let watch = Arc::new(Watch::default());
@@ -256,7 +313,7 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
 }
 
 #[test]
-fn a_product_reaching_past_what_the_admission_declared_and_locked_is_a_fault_naming_the_scope() {
+fn a_product_reaching_past_what_its_intent_declared_is_a_fault_naming_the_scope() {
     let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
     let jane = AccountId::new("Jane Doe").unwrap();
     let janes_product = ScopeKey::new(&ScopeRef::new("self/probe").unwrap(), Some(&jane)).unwrap();
@@ -266,7 +323,7 @@ fn a_product_reaching_past_what_the_admission_declared_and_locked_is_a_fault_nam
             rules,
             ProbeCommands::new(&registry).unwrap(),
             ProbeElsewhere::new(),
-            ProbeProjection::new(),
+            ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         );
         ProbeEngine::new(
@@ -325,47 +382,346 @@ fn a_product_reaching_past_what_the_admission_declared_and_locked_is_a_fault_nam
 }
 
 #[test]
-fn a_parent_read_or_a_child_read_outside_the_locked_scopes_is_a_fault_naming_the_scope() {
-    let binding = ProbeBinding::new().unwrap();
-    let registry = Arc::clone(binding.registry());
+fn a_rule_building_a_delta_under_another_load_of_the_registry_is_a_fault_naming_its_type() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let johns_tree = ScopeKey::new(&ScopeRef::new("tree/b_0000000a").unwrap(), None).unwrap();
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ScriptedRules::new(
+            &other_load,
+            std::slice::from_ref(&johns_tree),
+            &[],
+            Some(johns_tree.clone()),
+        ),
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
     let engine = ProbeEngine::new(
-        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-        "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}}}"#,
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
         EpochMs::new(1_000_000).unwrap(),
         &Arc::new(Watch::default()),
-        binding.into_binding(),
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+
+    let john = AccountId::new("John Doe").unwrap();
+    let origin = Origin::Replica {
+        replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
+        n: IntentNumber::new(1).unwrap(),
+    };
+    let board = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "board", "id": "b_0000000a", "born": "5000:0:r_aaaaaaaaaaaa",
+            "life": ["alive", "5000:0:r_aaaaaaaaaaaa"]}]}"#,
+    )
+    .unwrap();
+    let created = finished(engine.admit(&john, &origin, &board));
+
+    let foreign = FaultCause::ForeignEffect {
+        type_name: "meta".into(),
+    };
+    assert_eq!(
+        created,
+        Err(Unanswered::Replica(AdmitError::Faulted {
+            fault: StoreFault::Fault(foreign),
+            count: FaultCount::Counted(1),
+        }))
+    );
+}
+
+#[test]
+fn an_engine_whose_store_reads_under_another_load_of_the_registry_does_not_start() {
+    let other_load = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let tables = Tables::new(
+        Epoch::new("ep-1"),
+        AccountTable::default(),
+        MemoryProbeTables::default(),
+    );
+    let store = MemoryStore::new(other_load, tables);
+
+    let engine = ProbeEngine::over(
+        WatchedStore::new(store, Arc::new(Watch::default())),
+        ServerClock::new(0, 0).unwrap(),
+        EpochMs::new(1_000_000).unwrap(),
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    );
+
+    let foreign = BindingError::ForeignRegistry {
+        store: "probe".into(),
+        binding: "probe".into(),
+    };
+    assert_eq!(engine.err(), Some(foreign));
+}
+
+#[test]
+fn a_command_finds_an_id_the_product_holds_elsewhere_taken_before_its_writes_are_counted() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let board = registry.type_decl("board").unwrap().id();
+    let held_elsewhere = ["b_0000000a", "b_0000000b"]
+        .map(|id| RecordKey::new(board, RecordId::new(&Json::String(id.into())).unwrap()));
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ProbeRules::new(&registry).unwrap(),
+        ProbeCommands::new(&registry).unwrap(),
+        HeldElsewhere::new(held_elsewhere.to_vec()),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding,
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let engine = engine.with_bounds(Bounds::new().shrink_effects(ByteCount::new(1)));
+
+    let john = AccountId::new("John Doe").unwrap();
+    let sprouted = ["b_0000000a", "b_0000000b", "b_0000000c"].map(|child| {
+        let sprout = format!(
+            r#"{{"scope": "self/probe", "cmd": {{"name": "probe.sprout",
+                "args": {{"board": "b_00000001", "tag": "oak", "child": "{child}"}}}}}}"#
+        );
+        let sprout = Json::parse(sprout.as_bytes()).unwrap();
+        let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &sprout));
+        Canonical::new(&admitted.unwrap().to_json()).as_str().to_string()
+    });
+
+    assert_eq!(
+        sprouted,
+        [
+            r#"{"code":"id-taken","s":"refused"}"#,
+            r#"{"code":"id-taken","s":"refused"}"#,
+            r#"{"code":"too-large","s":"refused"}"#,
+        ]
+    );
+}
+
+#[test]
+fn the_deltas_a_command_and_a_check_generate_share_one_bound() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let parent = ScopeKey::new(&ScopeRef::new("tree/b_0000000a").unwrap(), None).unwrap();
+    let branched = |effects: usize| {
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            ScriptedRules::new(&registry, &[], &[], Some(parent.clone())),
+            ProbeCommands::new(&registry).unwrap(),
+            ProbeElsewhere::new(),
+            ProbeProjection::new(&registry).unwrap(),
+            RevisionsKept::Latest(1),
+        );
+        let engine = ProbeEngine::new(
+            r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+            EpochMs::new(1_000_000).unwrap(),
+            &Arc::new(Watch::default()),
+            binding,
+            InlineRuntime::new(),
+        );
+        let bounds = Bounds::new().shrink_effects(ByteCount::new(effects));
+        let engine = engine.unwrap().with_bounds(bounds);
+
+        let john = AccountId::new("John Doe").unwrap();
+        let branch = Json::parse(
+            br#"{"scope": "self/probe", "d": [{"t": "board", "id": "b_0000000a", "born": null, "life": ["alive", null]}],
+                "cmd": {"name": "probe.branch", "args": {"parent": "b_0000000a", "child": "b_0000000b", "title": "Plan"}}}"#,
+        )
+        .unwrap();
+        let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &branch));
+        let admitted = admitted.unwrap().to_json();
+        admitted.get("code").or(admitted.get("s")).and_then(Json::as_str).unwrap().to_string()
+    };
+
+    let child_board = r#"{"delta":{"born":null,"id":"b_0000000b","life":["alive",null],"t":"board"},"scope":"acct:John Doe/probe"}"#;
+    let parents_title = r#"{"delta":{"f":{"title":["Plan",null]},"id":"meta","t":"meta"},"scope":"tree:b_0000000a"}"#;
+    let childs_title = r#"{"delta":{"f":{"title":["Plan",null]},"id":"meta","t":"meta"},"scope":"tree:b_0000000b"}"#;
+    let by_command = child_board.len() + parents_title.len() + childs_title.len();
+    let by_check = parents_title.len();
+    assert_eq!(
+        [by_command + by_check, by_command + by_check - 1].map(branched),
+        ["ok", "too-large"]
+    );
+}
+
+// Commands that run a call once and answer it sent again, arguments for arguments, as a replay.
+struct RunOnce {
+    ran: Mutex<Option<Json>>,
+}
+
+impl<T: Send> Commands<T> for RunOnce {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        let ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
+        let replays = ran.as_ref() == Some(call.sent_args());
+
+        let replayed = Json::String("replayed".into());
+        let outcome = CommandOutcome::new(Effects::new(), Vec::new(), Some(replayed));
+        Ok(replays.then(|| Replay::new(Declared::default(), outcome)))
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::default())
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let mut ran = self.ran.lock().unwrap_or_else(PoisonError::into_inner);
+        *ran = Some(call.sent_args().clone());
+
+        let started_at = call.args().get("startedAt").cloned();
+        Ok(CommandOutcome::new(Effects::new(), Vec::new(), started_at))
+    }
+}
+
+#[test]
+fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_the_clamped_ones() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ProbeRules::new(&registry).unwrap(),
+        RunOnce {
+            ran: Mutex::new(None),
+        },
+        ProbeElsewhere::new(),
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding,
         InlineRuntime::new(),
     )
     .unwrap();
     let john = AccountId::new("John Doe").unwrap();
-    let jane = AccountId::new("Jane Doe").unwrap();
-    let product = ScopeRef::new("self/probe").unwrap();
-    let janes_product = ScopeKey::new(&product, Some(&jane)).unwrap();
-    let run = registry.type_decl("run").unwrap().id();
-    let lap = registry.type_decl("lap").unwrap().id();
-    let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
-    let janes_run = RowAddress::new(janes_product.clone(), RecordKey::new(run, run_id));
-
-    let big_task = Json::parse(
-        br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
-            "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
-    )
-    .unwrap();
-    let server_now = EpochMs::new(1_000_000).unwrap();
-    let server = Origin::Server { request: None };
-    let intent = shape::check(&registry, &john, &server, &big_task, server_now).unwrap();
-    let working = Working::new(intent, server_now);
-    let mut transaction = finished(engine.engine().store().write()).unwrap();
-    let declared = BTreeSet::new();
-    let mut locked = LockedView::new(&mut transaction, &working, &john, &declared);
-
-    let parents = finished(locked.lock_rows(std::slice::from_ref(&janes_run)));
-    let children = finished(locked.find_children(std::slice::from_ref(&janes_run), lap));
-
-    let unconfined = || {
-        let scope = Box::new(janes_product.clone());
-        Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
+    let started = |server_now: u64, started_at: u64| {
+        engine.wall().set(EpochMs::new(server_now).unwrap());
+        let start = format!(
+            r#"{{"scope": "self/probe", "cmd": {{"name": "probe.start", "args": {{"id": "run00001", "startedAt": {started_at}, "join": false}}}}}}"#
+        );
+        let start = Json::parse(start.as_bytes()).unwrap();
+        let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &start));
+        let admitted = admitted.unwrap().to_json();
+        Canonical::new(admitted.get("detail").unwrap()).as_str().to_string()
     };
-    assert_eq!(parents.map(|parents| parents.len()), unconfined());
-    assert_eq!(children.map(|children| children.len()), unconfined());
+
+    let first = started(1_000_000, 900_000_000);
+    let sent_again = started(2_000_000, 900_000_000);
+    let another_late_one = started(2_000_000, 900_000_001);
+    let in_time = started(2_000_000, 1_500_000);
+
+    assert_eq!(
+        [first, sent_again, another_late_one, in_time],
+        ["1000000", r#""replayed""#, "2000000", "1500000"]
+    );
+}
+
+// Commands that answer every call as a replay, one that titles a tree it declares.
+struct Retitling {
+    registry: Arc<Registry>,
+    tree: ScopeKey,
+}
+
+impl<T: Send> Commands<T> for Retitling {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        let meta = self.registry.type_decl("meta").unwrap();
+        let title = Json::String("Big plan".into());
+        let titled = ServerDelta::new(Arc::clone(meta), RecordId::named("meta"));
+        let titled =
+            titled.with_register(meta.field("title").unwrap(), title, WriteStamp::Minted)?;
+
+        let mut effects = Effects::new();
+        effects.push(self.tree.clone(), CommandDelta::new(titled));
+        let declared = Declared::new(BTreeSet::from([self.tree.clone()]));
+        let outcome = CommandOutcome::new(effects, Vec::new(), None);
+        Ok(Some(Replay::new(declared, outcome)))
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        unreachable!("a replay declares its own scopes")
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        unreachable!("a replay holds its outcome")
+    }
+}
+
+#[test]
+fn a_replay_of_a_command_or_an_inverse_writes_the_deltas_it_answers() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let john = AccountId::new("John Doe").unwrap();
+    let tree = ScopeKey::tree(&TreeId::new("b_00000004").unwrap());
+    let title_after = |cmd: &str| {
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            ProbeRules::new(&registry).unwrap(),
+            Retitling {
+                registry: Arc::clone(&registry),
+                tree: tree.clone(),
+            },
+            ProbeElsewhere::new(),
+            ProbeProjection::new(&registry).unwrap(),
+            RevisionsKept::Latest(1),
+        );
+        let engine = ProbeEngine::new(
+            &four_trees(),
+            EpochMs::new(1_000_000).unwrap(),
+            &Arc::new(Watch::default()),
+            binding,
+            InlineRuntime::new(),
+        )
+        .unwrap();
+
+        let intent = format!(r#"{{"scope": "self/probe", "cmd": {cmd}}}"#);
+        let intent = Json::parse(intent.as_bytes()).unwrap();
+        let admitted = finished(engine.admit(&john, &Origin::Server { request: None }, &intent));
+        assert!(!admitted.unwrap().is_refused());
+
+        let dumped = Json::parse(engine.dumped().unwrap().as_bytes()).unwrap();
+        let rows = dumped.get("rows").and_then(|rows| rows.get("tree:b_00000004")).unwrap();
+        let meta = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row.get("t").and_then(Json::as_str) == Some("meta"));
+        let title = meta.and_then(|row| row.get("f")).and_then(|fields| fields.get("title"));
+        Canonical::new(title.unwrap()).as_str().to_string()
+    };
+
+    let command = title_after(
+        r#"{"name": "probe.sprout", "args": {"board": "b_00000004", "tag": "oak", "child": "b_0000000d"}}"#,
+    );
+    let inverse = title_after(
+        r#"{"name": "probe.unbranch", "args": {"input": {"parent": "b_00000004", "child": "b_00000004", "title": "Plan"}}}"#,
+    );
+
+    let titled = r#"["Big plan","1000000:0:srv"]"#;
+    assert_eq!([command.as_str(), inverse.as_str()], [titled, titled]);
 }

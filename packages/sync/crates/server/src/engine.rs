@@ -2,14 +2,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::errors::StampError;
-use sync_core::limits::{ByteCount, MAX_RECORD_BYTES};
 use sync_core::stamp::ServerStamp;
 
+use crate::admission::bounds::Bounds;
 use crate::admission::gates::Gates;
 use crate::admission::join::Observed;
+use crate::errors::BindingError;
 use crate::ports::clock::{Clock, Entropy};
 use crate::ports::product::Binding;
 use crate::ports::publisher::Publisher;
+use crate::ports::store::Store;
 
 // The engine of one process: its store, bound product, one clock, entropy, gates and blocking runtime.
 pub struct Engine<S, R, C, E, P, Rt> {
@@ -20,37 +22,42 @@ pub struct Engine<S, R, C, E, P, Rt> {
     clock: EngineClock,
     entropy: Arc<dyn Entropy>,
     gates: Gates,
-    record_bound: ByteCount,
+    bounds: Bounds,
 }
 
-impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
-    // `clock` is the one the store's `ClockFloor` seeds, or the one a corpus state names.
+impl<S: Store, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
+    // The store and the binding hold one load of the registry, which names the types of both.
     pub fn new(
         store: S,
         binding: Binding<R, C, E, P>,
-        clock: ServerClock,
-        wall: Arc<dyn Clock>,
+        clock: EngineClock,
+        gates: Gates,
         entropy: Arc<dyn Entropy>,
         publisher: Arc<dyn Publisher>,
         runtime: Rt,
-    ) -> Self {
-        Self {
+    ) -> Result<Self, BindingError> {
+        if !Arc::ptr_eq(store.registry(), binding.registry()) {
+            return Err(BindingError::ForeignRegistry {
+                store: store.registry().name().into(),
+                binding: binding.registry().name().into(),
+            });
+        }
+
+        Ok(Self {
             store,
             binding,
             publisher,
             runtime,
-            clock: EngineClock::new(clock, wall),
+            clock,
             entropy,
-            gates: Gates::new(),
-            record_bound: MAX_RECORD_BYTES,
-        }
+            gates,
+            bounds: Bounds::new(),
+        })
     }
 
-    pub fn with_record_bound(self, record_bound: ByteCount) -> Self {
-        Self {
-            record_bound,
-            ..self
-        }
+    // The bounds a test shrinks; every other engine holds the law's.
+    pub fn with_bounds(self, bounds: Bounds) -> Self {
+        Self { bounds, ..self }
     }
 
     pub fn store(&self) -> &S {
@@ -81,8 +88,8 @@ impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
         &self.gates
     }
 
-    pub fn record_bound(&self) -> ByteCount {
-        self.record_bound
+    pub fn bounds(&self) -> Bounds {
+        self.bounds
     }
 }
 
@@ -114,6 +121,7 @@ impl ClockState {
 }
 
 impl EngineClock {
+    // `clock` is the one the store's `ClockFloor` seeds, or the one a corpus state names.
     pub fn new(clock: ServerClock, wall: Arc<dyn Clock>) -> Self {
         Self {
             wall,
