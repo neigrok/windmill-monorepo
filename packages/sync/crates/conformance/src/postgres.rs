@@ -57,6 +57,21 @@ pub struct PgServerState<'s, P> {
 }
 
 impl<'s, P: PgSection> PgServerState<'s, P> {
+    // A store that holds its state already, beside the clock of the engine over it.
+    pub fn new(
+        registry: Arc<Registry>,
+        store: &'s PgStore,
+        clock: ServerClock,
+        product: P,
+    ) -> Self {
+        Self {
+            registry,
+            store,
+            clock,
+            product,
+        }
+    }
+
     // The state's tables written into an empty store in one transaction, as one batch.
     pub async fn seeded(
         state: &Json,
@@ -96,12 +111,8 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
         tables.product().seed(&mut write).await?;
         write.commit(batch).await?;
 
-        Ok(Self {
-            registry,
-            store,
-            clock: *seeded.clock(),
-            product: tables.product().clone(),
-        })
+        let product = tables.product().clone();
+        Ok(Self::new(registry, store, *seeded.clock(), product))
     }
 
     // The state's clock, which an engine over the store starts from.

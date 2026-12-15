@@ -7,6 +7,7 @@ use sync_core::number::Number;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_core::stamp::ServerStamp;
 
+use crate::admission::requests::PartReceipt;
 use crate::ports::product::{WriteEntry, WriteStamp};
 use crate::ports::store::{Batch, Replica, ResultKey, StoredResult};
 use crate::refusal::{Refusal, RefusalCode};
@@ -52,7 +53,7 @@ impl IntentResult {
     }
 }
 
-// What an admission answers: its result, or the result its replica's earlier attempt stored.
+// What an admission answers: its result, or the result an earlier attempt stored.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Admitted {
     Answered(IntentResult),
@@ -66,6 +67,42 @@ impl Admitted {
             Self::Stored(result) => result.clone(),
         }
     }
+
+    pub fn is_refused(&self) -> bool {
+        match self {
+            Self::Answered(IntentResult::Refused(_)) => true,
+            Self::Answered(IntentResult::Ok { .. }) => false,
+            Self::Stored(result) => result.get("s").and_then(Json::as_str) == Some("refused"),
+        }
+    }
+
+    pub fn is_stored(&self) -> bool {
+        match self {
+            Self::Answered(_) => false,
+            Self::Stored(_) => true,
+        }
+    }
+
+    // The answer as a log names it, with none of its content: `ok`, or the refusal's code.
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Answered(IntentResult::Ok { .. }) => "ok",
+            Self::Answered(IntentResult::Refused(refusal)) => refusal.code().name(),
+            Self::Stored(result) => {
+                let code = result.get("code").or(result.get("s"));
+                code.and_then(Json::as_str).unwrap_or_default()
+            }
+        }
+    }
+}
+
+// What an admission came to: its intent's answer, the answer its call's request gives in its place, or
+// the one its fault ends its call with.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    Intent(Admitted),
+    Request(Admitted),
+    Fault(IntentResult),
 }
 
 // D-20: one entry `{t, id, from?, born?, f?}` per record a command wrote, minted stamps filled in.
@@ -102,15 +139,39 @@ pub fn write_map(entries: &[WriteEntry], minted: Option<&ServerStamp>) -> Json {
     Json::Array(written.collect())
 }
 
+// Where step 3.3 keeps the place of an intent's answer: a replica's result row, or a call's part.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Receipt {
+    Replica(ReplicaReceipt),
+    Part(PartReceipt),
+}
+
+impl Receipt {
+    pub fn store(&self, result: &IntentResult, batch: &mut Batch) {
+        match self {
+            Self::Replica(receipt) => receipt.store(result, 0, batch),
+            Self::Part(receipt) => receipt.store(result, batch),
+        }
+    }
+
+    // §6.6: a replica's fault counted toward `K_POISON`; a call's ends the call at its first.
+    pub fn count_fault(&self, prior_faults: u64, batch: &mut Batch) -> Counted {
+        match self {
+            Self::Replica(receipt) => receipt.count_fault(prior_faults, batch),
+            Self::Part(receipt) => Counted::Ended(receipt.store_fault(batch)),
+        }
+    }
+}
+
 // Where a replica intent's answer is kept: its replica as locked, its n, and its digest.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Receipt {
+pub struct ReplicaReceipt {
     replica: Replica,
     n: IntentNumber,
     digest: PayloadDigest,
 }
 
-impl Receipt {
+impl ReplicaReceipt {
     pub fn new(replica: Replica, n: IntentNumber, digest: PayloadDigest) -> Self {
         Self { replica, n, digest }
     }
@@ -150,11 +211,12 @@ impl Receipt {
     }
 }
 
-// What a counted fault left: a count below `K_POISON`, or the poisoned intent's final answer.
+// What a kept fault left: a count below `K_POISON`, the poisoned intent's final answer, or its call's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Counted {
     Faulted(u64),
     Poisoned(IntentResult),
+    Ended(IntentResult),
 }
 
 #[cfg(test)]
@@ -173,7 +235,7 @@ mod tests {
         );
         let n = IntentNumber::new(5).unwrap();
         let digest = PayloadDigest::new(&Canonical::new(&Json::parse(br#"{"d": []}"#).unwrap()));
-        let receipt = Receipt::new(replica.clone(), n, digest);
+        let receipt = ReplicaReceipt::new(replica.clone(), n, digest);
 
         let mut second_batch = Batch::new();
         let second = receipt.count_fault(1, &mut second_batch);

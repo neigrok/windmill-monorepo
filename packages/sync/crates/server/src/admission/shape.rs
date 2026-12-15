@@ -8,7 +8,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
 use sync_core::delta::{Delta, TextWrite};
 use sync_core::id::{
-    AccountId, CommandId, FieldId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId,
+    AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::limits::MAX_SKEW;
@@ -17,6 +17,7 @@ use sync_core::record::{Born, Lattices, Life, LifeState, ObjectMembers, Register
 use sync_core::stamp::Stamp;
 
 use crate::admission::identity::Op;
+use crate::ports::call::Initial;
 use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, Stamped, WriteStamp};
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -29,6 +30,8 @@ pub struct Intent {
     deltas: Vec<IntentDelta>,
     guards: Vec<Guard>,
     command: Option<IntentCommand>,
+    argument_trees: BTreeSet<TreeId>,
+    gesture: Option<GestureId>,
 }
 
 impl Intent {
@@ -47,7 +50,21 @@ impl Intent {
             deltas,
             guards,
             command,
+            argument_trees: BTreeSet::new(),
+            gesture: None,
         }
+    }
+
+    // The trees its command's arguments name, or those a builder holds for the command it may build.
+    pub fn with_argument_trees(self, argument_trees: BTreeSet<TreeId>) -> Self {
+        Self {
+            argument_trees,
+            ..self
+        }
+    }
+
+    pub fn with_gesture(self, gesture: Option<GestureId>) -> Self {
+        Self { gesture, ..self }
     }
 
     pub fn scope(&self) -> &ScopeKey {
@@ -73,6 +90,19 @@ impl Intent {
 
     pub fn command(&self) -> Option<&IntentCommand> {
         self.command.as_ref()
+    }
+
+    pub fn argument_trees(&self) -> &BTreeSet<TreeId> {
+        &self.argument_trees
+    }
+
+    pub fn gesture(&self) -> Option<&GestureId> {
+        self.gesture.as_ref()
+    }
+
+    // Whether it asks for nothing, as step 2 never lets an intent do: a builder's, before it builds.
+    pub fn is_empty(&self) -> bool {
+        self.deltas.is_empty() && self.command.is_none()
     }
 
     // Every record the deltas and guards touch in the intent's scope, each once, in key order.
@@ -105,6 +135,45 @@ impl IntentCommand {
     pub fn args(&self) -> &Json {
         &self.args
     }
+
+    // Every tree an argument of the governing type names, which step 3.5 locks.
+    pub fn argument_trees(&self, registry: &Registry) -> BTreeSet<TreeId> {
+        let arguments = registry.command(self.id).arguments().iter();
+        let governing = arguments.filter(|argument| match argument.kind() {
+            ArgumentKind::Ref(target) => {
+                registry.types().get(target.index()).is_some_and(|target| target.governs())
+            }
+            ArgumentKind::Json | ArgumentKind::Time | ArgumentKind::Instant => false,
+        });
+
+        let named = governing.filter_map(|argument| self.args.get(argument.name())?.as_str());
+        named.filter_map(|tree| TreeId::new(tree).ok()).collect()
+    }
+}
+
+// §6.3's initial intent: one whole through steps 1 and 2, or the scope a builder opens and its trees.
+pub fn open(
+    registry: &Registry,
+    caller: &AccountId,
+    origin: &Origin,
+    initial: &Initial<'_>,
+    server_now: EpochMs,
+) -> Result<Intent, Refusal> {
+    let (scope, trees) = match initial {
+        Initial::Intent(intent) => return check(registry, caller, origin, intent, server_now),
+        Initial::Scope { scope, trees } => (scope, trees),
+    };
+
+    let shape = Shape::new(registry, &scope.to_string(), caller, origin, server_now)?;
+    let opened = Intent::new(
+        shape.scope().clone(),
+        shape.kind(),
+        shape.tree().cloned(),
+        Vec::new(),
+        Vec::new(),
+        None,
+    );
+    Ok(opened.with_argument_trees(trees.iter().cloned().collect()))
 }
 
 // Steps 1 and 2: the scope reference, then every shape and value, then the skew bound and clamps.
@@ -151,26 +220,20 @@ pub fn check(
 
     let command = members.get("cmd").map(|command| shape.command(command)).transpose()?;
 
-    let gesture = members.get("gestureId");
-    if gesture.is_some_and(|gesture| gesture.as_str().is_none()) {
-        return Err(Shape::invalid());
-    }
+    let gesture =
+        members.get("gestureId").map(|gesture| gesture.as_str().ok_or_else(Shape::invalid));
+    let gesture = gesture.transpose()?.map(GestureId::new);
 
     let skewed = deltas.iter().any(|delta| shape.is_skewed(delta));
     if skewed {
         return Err(Refusal::new(RefusalCode::ClockSkew));
     }
 
+    let argument_trees = command.as_ref().map(|command| command.argument_trees(registry));
     let scope = shape.scope().clone();
     let tree = shape.tree().cloned();
-    Ok(Intent::new(
-        scope,
-        shape.kind(),
-        tree,
-        deltas,
-        guards,
-        command,
-    ))
+    let intent = Intent::new(scope, shape.kind(), tree, deltas, guards, command);
+    Ok(intent.with_argument_trees(argument_trees.unwrap_or_default()).with_gesture(gesture))
 }
 
 // What steps 1 and 2 read every part of an intent against: its scope, its origin and the bound.

@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ReplicaId, RequestId};
+use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::{
-    AdapterReport, AdmitError, FaultCause, FaultCount, StoreFault, TransientCause,
+    AdapterReport, AdmitError, CallError, FaultCause, FaultCount, StoreFault, TransientCause,
 };
 use sync_server::ports::product::Origin;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -15,7 +15,7 @@ use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
 use crate::cycles::{board_death, ok, state};
 use crate::watched::{Injected, Watch};
-use crate::{ProbeEngine, finished};
+use crate::{ProbeEngine, Unanswered, finished};
 
 #[test]
 fn a_transient_failure_before_the_intent_is_taken_rolls_back_and_records_nothing() {
@@ -45,7 +45,10 @@ fn a_transient_failure_before_the_intent_is_taken_rolls_back_and_records_nothing
 
     let report = AdapterReport::new("watched", "a deadlock injected at replicas.bind");
     let transient = StoreFault::Transient(TransientCause::Deadlock(report));
-    assert_eq!(admitted, Err(AdmitError::Transient(transient)));
+    assert_eq!(
+        admitted,
+        Err(Unanswered::Replica(AdmitError::Transient(transient)))
+    );
     assert_eq!(engine.dumped().unwrap(), before);
     assert_eq!(watch.calls(), ["write", "replicas.bind", "rollback"]);
 }
@@ -73,7 +76,7 @@ fn a_replica_fault_is_counted_until_the_kth_answers_refused_internal_for_good() 
             "life": ["alive", "5000:0:r_aaaaaaaaaaaa"], "f": {"title": ["Big task", "5000:0:r_aaaaaaaaaaaa"]}}]}"#,
     )
     .unwrap();
-    let attempts: Vec<Result<Admitted, AdmitError>> =
+    let attempts: Vec<Result<Admitted, Unanswered>> =
         (0..4).map(|_| finished(engine.admit(&john, &origin, &intent))).collect();
 
     let fault = || {
@@ -85,14 +88,14 @@ fn a_replica_fault_is_counted_until_the_kth_answers_refused_internal_for_good() 
     assert_eq!(
         attempts,
         [
-            Err(AdmitError::Faulted {
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault(),
                 count: FaultCount::Counted(1),
-            }),
-            Err(AdmitError::Faulted {
+            })),
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault(),
                 count: FaultCount::Counted(2),
-            }),
+            })),
             Ok(Admitted::Answered(refused)),
             Ok(Admitted::Stored(stored)),
         ]
@@ -198,7 +201,7 @@ async fn a_transient_rollback_at_contention_answers_transient_while_the_owner_co
     assert_eq!(
         [johns, kates],
         [
-            Err(AdmitError::Transient(transient)),
+            Err(Unanswered::Server(CallError::Transient(transient))),
             ok(Seq::new(2).unwrap())
         ]
     );
@@ -378,10 +381,10 @@ async fn step_r_and_its_fault_count_each_roll_back_a_failed_bind() {
     };
     assert_eq!(
         kates,
-        Err(AdmitError::Faulted {
+        Err(Unanswered::Replica(AdmitError::Faulted {
             fault: fault(),
             count: FaultCount::Uncounted(Box::new(fault())),
-        })
+        }))
     );
     assert_eq!(engine.dumped().unwrap(), before);
     assert_eq!(
@@ -440,14 +443,14 @@ fn a_fault_at_step_rs_commit_is_counted_up_to_poison_like_any_other() {
     assert_eq!(
         attempts,
         [
-            Err(AdmitError::Faulted {
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault(),
                 count: FaultCount::Counted(1),
-            }),
-            Err(AdmitError::Faulted {
+            })),
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault(),
                 count: FaultCount::Counted(2),
-            }),
+            })),
             Ok(Admitted::Answered(refused)),
             Ok(Admitted::Stored(stored)),
         ]
@@ -483,7 +486,7 @@ fn an_exhausted_server_clock_is_a_fault_so_a_server_origin_answers_internal_with
 }
 
 #[test]
-fn a_capture_and_a_server_request_refuse_internal_until_their_nodes_land() {
+fn a_capture_refuses_internal_until_its_node_lands() {
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
         r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
@@ -506,15 +509,7 @@ fn a_capture_and_a_server_request_refuse_internal_until_their_nodes_land() {
     .unwrap();
     let captured = finished(engine.admit(&john, &Origin::Server { request: None }, &capture));
 
-    let origin = Origin::Server {
-        request: Some(RequestId::new("Original request").unwrap()),
-    };
-    let plain =
-        Json::parse(format!(r#"{{"scope": "self/probe", "d": [{card}]}}"#).as_bytes()).unwrap();
-    let requested = finished(engine.admit(&john, &origin, &plain));
-
     let refused = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
-    assert_eq!(captured, Ok(Admitted::Answered(refused.clone())));
-    assert_eq!(requested, Ok(Admitted::Answered(refused)));
+    assert_eq!(captured, Ok(Admitted::Answered(refused)));
     assert_eq!(engine.dumped().unwrap(), before);
 }

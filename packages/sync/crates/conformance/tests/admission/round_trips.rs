@@ -1,15 +1,19 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::{AccountId, ReplicaId};
+use sync_core::digest::PayloadDigest;
+use sync_core::id::{AccountId, ReplicaId, RequestId};
+use sync_core::jcs::ObjectWriter;
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::product::Origin;
+use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
 
-use crate::watched::Watch;
+use crate::watched::{Injected, Watch};
 use crate::{ProbeEngine, finished};
 
 #[test]
@@ -322,6 +326,164 @@ fn three_dying_runs_read_their_laps_in_one_call_and_a_run_dead_as_stored_reads_n
             "rows.lock",
             "meta.find_epoch",
             "product.write",
+            "commit",
+        ]
+    );
+}
+
+#[test]
+fn a_call_adds_one_lock_to_its_admit_then_one_write_and_a_replay_costs_one_lock() {
+    let state = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#;
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let named = Origin::Server {
+        request: Some(RequestId::new("Original request").unwrap()),
+    };
+    let unnamed = Origin::Server { request: None };
+    let card = |id: &str| {
+        let intent = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "{id}", "born": null,
+                "life": ["alive", null], "f": {{"title": ["Big task", null]}}}}]}}"#
+        );
+        Json::parse(intent.as_bytes()).unwrap()
+    };
+
+    finished(engine.admit(&john, &named, &card("card0001"))).unwrap();
+    let fresh = watch.calls();
+    watch.clear();
+
+    finished(engine.admit(&john, &named, &card("card0001"))).unwrap();
+    let answered = watch.calls();
+    watch.clear();
+
+    finished(engine.admit(&john, &unnamed, &card("card0002"))).unwrap();
+    let without_request = watch.calls();
+    watch.clear();
+
+    let admit = [
+        "scopes.lock",
+        "rows.lock_ids",
+        "rows.find_holders",
+        "rows.lock",
+        "meta.find_epoch",
+        "product.write",
+        "commit",
+    ];
+    let finish = ["write", "requests.lock", "commit"];
+    assert_eq!(
+        fresh,
+        [&["write", "requests.lock"], &admit[..], &finish].concat()
+    );
+    assert_eq!(answered, ["write", "requests.lock", "rollback"]);
+    assert_eq!(without_request, [&["write"], &admit[..]].concat());
+}
+
+#[test]
+fn a_fault_ends_its_call_in_the_one_transaction_that_stores_its_part() {
+    let state = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#;
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        state,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let named = Origin::Server {
+        request: Some(RequestId::new("Original request").unwrap()),
+    };
+    let card = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
+            "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
+    )
+    .unwrap();
+
+    watch.inject(Some(Injected::FaultOnce("scopes.lock")));
+    let faulted = finished(engine.admit(&john, &named, &card));
+
+    let internal = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
+    assert_eq!(faulted, Ok(Admitted::Answered(internal)));
+    assert_eq!(
+        watch.calls(),
+        [
+            "write",
+            "requests.lock",
+            "scopes.lock",
+            "rollback",
+            "write",
+            "requests.lock",
+            "commit",
+        ]
+    );
+}
+
+#[test]
+fn a_takeover_costs_one_lock_for_each_stored_part_then_what_a_fresh_call_would() {
+    let stored = r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}},
+        "requests": {"John Doe": [{"requestId": "Original request", "digest": "DIGEST", "state": "running", "startedAt": 1000000,
+            "parts": [{"k": 1, "result": {"s": "ok", "seq": 1}}, {"k": 2, "result": {"s": "ok", "seq": 2}}]}]}}"#;
+    let mut called = ObjectWriter::new();
+    called.json("args", &Json::parse(b"{}").unwrap());
+    called.str("tool", "add_cards");
+    let digest = PayloadDigest::new(&called.finish()).to_string();
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        &stored.replace("DIGEST", &digest),
+        EpochMs::new(1_060_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(b"{}").unwrap();
+    let card = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
+            "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
+    )
+    .unwrap();
+
+    let admits = InOrder::new(FixedIntent::new(&card));
+    let admits = admits.then(FixedIntent::new(&card)).then(FixedIntent::new(&card));
+    let request = Some("Original request");
+    let called = finished(engine.engine().call(&john, request, "add_cards", &args, &admits));
+
+    let ok = IntentResult::Ok {
+        seq: Seq::new(1).unwrap(),
+        write: None,
+        detail: None,
+    };
+    assert_eq!(called, Ok(Admitted::Answered(ok)));
+    assert_eq!(
+        watch.calls(),
+        [
+            "write",
+            "requests.lock",
+            "rollback",
+            "write",
+            "requests.lock",
+            "rollback",
+            "write",
+            "requests.lock",
+            "scopes.lock",
+            "rows.lock_ids",
+            "rows.find_holders",
+            "rows.lock",
+            "meta.find_epoch",
+            "product.write",
+            "commit",
+            "write",
+            "requests.lock",
             "commit",
         ]
     );

@@ -4,7 +4,6 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::json::{Json, Object};
-use sync_memory::store::finished;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::hello::Hello;
 use sync_server::envelope::Received;
@@ -67,7 +66,8 @@ fn a_hello_reads_one_snapshot_tallies_visible_records_of_each_product_and_names_
         let received = Received::new(Some(version), &headers, &[]);
 
         let hello = Hello::new(&store, &registry, &credentials);
-        let answer = finished(hello.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+        let answer =
+            log.record_run(hello.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
         answered.push((answer.status().get(), body(&answer).unwrap(), log.events()));
     }
 

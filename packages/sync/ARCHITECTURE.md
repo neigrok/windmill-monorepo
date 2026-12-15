@@ -36,8 +36,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     names the physical time or the clock that would pass 2^53 ms.
   - `id`: `RecordId`, a string or tuple id held as its JCS and ordered by those bytes; `RecordKey`,
     ordered by type and then id, which is a scope's row order; the principals and request ids of §9.1
-    (`AccountId`, `ReplicaId`, `RequestId`); `ScopeRef` and the `ScopeKey` it resolves to for the
-    served account. A `ScopeKey` holds its text and the `ScopePlace` it names, orders by the text's
+    (`AccountId`, `ReplicaId`, `RequestId`) and the `GestureId` one gesture's intents share; `ScopeRef`
+    and the `ScopeKey` it resolves to for the served account. A `ScopeKey` holds its text and the `ScopePlace` it names, orders by the text's
     bytes, and `ScopeKey::parse` reads a stored key back; D-26's `DeriveRule`, D-8's `SeededId` and
     `MintRecipe`; and the `TypeId`, `FieldId`, `CommandId` and `ProductId` a registry interns, each
     bounded by its `MAX_COUNT`.
@@ -115,8 +115,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     data: the module imports no declaration or stamp, and a bound a refusal names travels in the
     refusal. A value an error found prints through `FoundText`: whole up to 40 bytes of JCS, past that
     by its kind.
-- **`sync_server`** holds the ports and the product binding (sync-server.md §6); admission, the
-  doors' actions and the live hub come with their nodes.
+- **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, and the
+  actions built so far; the other doors' actions and the live hub come with their nodes.
   - `ports::store`: `Store` opens a `WriteTransaction` or a `ReadTransaction`, each over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
@@ -162,6 +162,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     D-20 `WriteEntry` list, `Change`, `Committed` (a projection's input) and `IdState`. Every stamp a
     `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
     stored, and a command replaces a text head with a `TextReplacement`.
+  - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
+    its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
+    gives a call's first builder and each later one from the results so far. `FixedIntent` is the
+    builder of an intent known whole, and `InOrder` the admits known before the call runs.
   - `ports::clock` (`Clock`, `Entropy`, and `ClockFloor`, which seeds a restarted engine's clock
     above every stored server stamp), `ports::publisher` (`Publisher` and the committed `Frame`),
     `ports::principal` (`Principal`, `Session` with its expiry, the secret `SessionToken` and the
@@ -184,15 +188,22 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (the scope a reference names, the heads it loads and what its reader reads), `Resume` (a cursor
     read against the head, or the `ResetCause` that resets it) and `ScopePage` with its `RowsPage`
     (the next cursor and `more`, written once from stored wire).
-  - `actions`: one file per endpoint. `pull` reads the epoch in a snapshot of its own, checks the
+  - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
+    replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
+    `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked
+    row by the call's `Standing` with it (new, resumed or started), `CallPart::claim` over one part of
+    it, and the `PartReceipt` that stores that part, or the part and the whole request at a fault.
+  - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
     envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
     refused run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
     ports and hands what it read to `pages` or the store's tallies.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `PositionError`, `BindingError`, `ProductCodeError`,
-    `CredentialsFault`, `RuleError`, and the pull's `PullRequestError`, `ResetCause` and
-    `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`).
+    `CredentialsFault`, `RuleError`, the pull's `PullRequestError`, `ResetCause` and
+    `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
+    an admission or a call gave no answer, `AdmitError` for a replica's intent and `CallError` for a
+    call.
 - **`sync_memory`** is the store in memory. `tables` holds one type per table, each behind its own
   `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each kept as
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
@@ -285,7 +296,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `pull/hello.json` (the `pull` and `envelope` families run the actions over the memory store, a
   served account sent as a live session's bearer token and an unresolved credential as a token no
   session holds; a hello that names `composition: 'windmill'` is served under the contract's
-  composition, and a pull's `beforePull` runs are recorded by a test seam that answers `internal`). Its tests also load every `composition.json` under `packages/api-contract`
+  composition, and a pull's `beforePull` runs are recorded by a test seam that answers `internal`),
+  and `admit/requests.json` (the `requests` family runs each vector's calls over one store, a
+  `CutStore` whose commits end a call where the vector crashes, fails or faults it). Its tests also load every `composition.json` under `packages/api-contract`
   through the registries each lists.
   The `state` family seeds every server state the corpus writes (a vector's `input.state` and
   `expect.state`, a script's `server` and `state`) into the memory store and dumps it back, to equal
@@ -305,12 +318,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `before_pull`), `envelope`, `access`, `pages`, `actions` (`pull`, `hello`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `before_pull`, `call`), `envelope`, `access`, `pages`, `admission`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
 | `sync_http` | to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `rules`, `commands`, `elsewhere`, `projection`, `errors`; rules and commands pending admission |
-| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `pull` and `envelope` runners, and the `state` round trip |
+| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `pull`, `envelope`, `admit` and `requests` runners, and the `state` round trip |
 
 ## Dependency rule
 
@@ -339,8 +352,8 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus round trip and
-admission cycle over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
+The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus round trip,
+admission cycle, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
 build time; each creates a `sync_pg_test_*` database beside it and drops it after. Locally, for a
 server on the `/tmp` socket:
 

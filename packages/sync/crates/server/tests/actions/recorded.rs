@@ -1,4 +1,5 @@
 use std::fmt::{self, Write};
+use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use sync_core::clock::EpochMs;
@@ -7,7 +8,8 @@ use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_server::errors::StoreFault;
+use sync_memory::store::finished;
+use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
 use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
@@ -16,18 +18,31 @@ use sync_server::ports::store::{
 use sync_server::refusal::Refusal;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
-use tracing::{Event, Metadata, Subscriber};
+use tracing::{Event, Metadata, Subscriber, dispatcher, subscriber};
 
-// What a test sees of the store, the beforePull seam and the log, in order: each snapshot opened and
-// closed, each read between, each command run and each line logged.
+// What a test sees of the store, the beforePull seam and the log, in order: each transaction opened, each
+// read of a snapshot and its closing, each command run and each line logged.
 #[derive(Default)]
 pub struct Log {
     events: Mutex<Vec<String>>,
 }
 
 impl Log {
+    // Runs an action to its end, its every line recorded. All actions run here: `tracing` keeps a callsite
+    // off for the whole process once a thread without a subscriber is the first to reach it.
+    pub fn record_run<F: Future>(self: &Arc<Self>, action: F) -> F::Output {
+        let lines = RecordedLines::new(Arc::clone(self));
+        subscriber::with_default(lines, || finished(action))
+    }
+
     pub fn events(&self) -> Vec<String> {
         self.events.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn record_opening(&self, transaction: &str) {
+        let recording = dispatcher::get_default(|lines| lines.is::<RecordedLines>());
+        assert!(recording, "an action runs outside `Log::record_run`");
+        self.record(transaction);
     }
 
     fn record(&self, event: &str) {
@@ -38,11 +53,24 @@ impl Log {
 pub struct RecordedStore<S> {
     store: S,
     log: Arc<Log>,
+    lost_write: Option<usize>,
 }
 
 impl<S> RecordedStore<S> {
     pub fn new(store: S, log: Arc<Log>) -> Self {
-        Self { store, log }
+        Self {
+            store,
+            log,
+            lost_write: None,
+        }
+    }
+
+    // Its k-th write transaction finds the connection gone.
+    pub fn with_lost_write(self, k: usize) -> Self {
+        Self {
+            lost_write: Some(k),
+            ..self
+        }
     }
 }
 
@@ -51,12 +79,18 @@ impl<S: Store> Store for RecordedStore<S> {
     type Read = RecordedRead<S::Read>;
 
     async fn write(&self) -> Result<Self::Write, StoreFault> {
+        self.log.record_opening("write");
+        let writes = self.log.events().iter().filter(|event| *event == "write").count();
+        if self.lost_write == Some(writes) {
+            let report = AdapterReport::new("recorded", "the connection is gone");
+            return Err(StoreFault::Transient(TransientCause::Connection(report)));
+        }
         self.store.write().await
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
         let read = self.store.read().await?;
-        self.log.record("open");
+        self.log.record_opening("open");
         Ok(RecordedRead::new(read, Arc::clone(&self.log)))
     }
 }
@@ -195,12 +229,12 @@ impl BeforePull for RecordedBeforePull {
 }
 
 // The lines an action logs, each recorded in the log as `<level> <message> <field>=<value>…`.
-pub struct RecordedLines {
+struct RecordedLines {
     log: Arc<Log>,
 }
 
 impl RecordedLines {
-    pub fn new(log: Arc<Log>) -> Self {
+    fn new(log: Arc<Log>) -> Self {
         Self { log }
     }
 }

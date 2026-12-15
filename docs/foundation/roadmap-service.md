@@ -342,7 +342,8 @@ whose holder C++ reads in a separate snapshot today.
   and NUL checks.
 - **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's.
 - **`busy`.** It is answered when the engine answers `503 unavailable` or `request-running`: "send the
-  same call again".
+  same call again". A call without a `requestId` that runs several admits may have written some of them,
+  so its `busy` says to read the tree before repeating (sync-server.md §9.1).
 
 ### §7.4 The transcript
 

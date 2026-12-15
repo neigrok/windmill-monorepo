@@ -88,7 +88,7 @@ pub const LEDGER: Ledger = {
         ("admit/lifecycle.json", Claimed(Runner::Admit)),
         ("admit/record-bound.json", Claimed(Runner::Admit)),
         ("admit/references.json", Claimed(Runner::Admit)),
-        ("admit/requests.json", Pending(CommandsCalls)),
+        ("admit/requests.json", Claimed(Runner::Requests)),
         ("admit/restore.json", Pending(CommandsCalls)),
         ("admit/scoped-receipts.json", Pending(CommandsCalls)),
         ("admit/serial.json", Claimed(Runner::Admit)),

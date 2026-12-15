@@ -105,9 +105,10 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs refusal.rs errors.rs
-                     ports/       store.rs clock.rs product.rs publisher.rs principal.rs
+                     ports/       store.rs clock.rs product.rs call.rs publisher.rs principal.rs
                      admission/   admit.rs shape.rs access.rs identity.rs guards.rs effects.rs join.rs
                                   check.rs serial.rs caps.rs apply.rs lifecycle.rs result.rs working.rs
+                                  sender.rs requests.rs
                      actions/     push.rs pull.rs hello.rs call.rs sweep.rs
                      commands/    capture.rs restore.rs
                      live/        hub.rs socket.rs access.rs frame.rs
@@ -482,7 +483,8 @@ pub trait Store: Send + Sync + 'static {
   stamp of the server's own actor builds, so no replica's stamp raises the floor. At startup the engine reads the `ClockFloor`, `max(clock_ms)` over
   `sync.scopes`, and seeds its `Hlc` at `(max + 1, 0)`, so a restart never stamps at or below a
   stored stamp, whatever the wall clock says.
-- `Entropy` gives random bytes for an epoch and for any id the server mints at random.
+- `Entropy` gives random bytes for an epoch and for any id the server mints at random, such as the
+  gesture of a call without a request (§9.1). The engine holds it beside its clock.
 - `Publisher` takes committed frames (§8.3). The in-process live hub implements it. It is the boundary
   engine.md §6.1 step 3.1 names `ChangeFeed`, and a later multi-process relay plugs in there.
 
@@ -574,8 +576,8 @@ pub trait Projection<T>: Send + Sync {
   resolves the registry's command ids into the product's own `ProductCommand` enum, refusing a
   registry command the product leaves unbound and a product command the registry does not declare
   (`BindingError`), so a dispatch is an exhaustive match.
-- **Projections.** `project` is pure and turns `Committed`, the admission's origin, server time,
-  changes and created scopes, into the product's writes. `write` puts them through the
+- **Projections.** `project` is pure and turns `Committed`, the admission's origin, gesture, server
+  time, changes and created scopes, into the product's writes. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. Its hooks for
   a purged scope and an erased account come with §9.3 and §9.4.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
@@ -595,11 +597,11 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 
 | engine.md §6.1 | Stage | I/O before it |
 |---|---|---|
-| 1–2 | `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps) | none |
+| 1–2 | `shape::open`: the intent through `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps), or a builder's scope and trees (§9.1) | none |
 | 3.1 | owner gates, the caller's and those an earlier attempt learned, then origin scope mutex (§7.2) | in-process |
-| 3.2–3.5 | `access::refuse` | `BEGIN`; the replica row or the request lock; the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2) |
+| 3.2–3.3, 4 | the sender's row: a replica's next `n`, or `CallPart::claim` (§9.1) | `BEGIN`; the replica row, or the request lock and its row |
+| 3.4–3.5, 3.7 | `access::refuse`, then a call's builder, whose intent passes `shape::check`, `access::refuse_built` and `access::refuse` (§9.1) | the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2); what the builder reads under them |
 | 3.6 | — | advisory locks on fresh global ids, ascending |
-| 4 | server-origin lookup (§9.1) | the request row |
 | 5–6 | `identity::apply` | lock the touched rows; find global ids through `rows_global` |
 | 7 | `guards::hold` (replay first) | none |
 | 8 | `effects::declare`, then the command | lock the declared targets' governing ids; lock the declared target scopes ascending, each overlay's tree `FOR KEY SHARE` first; load target rows |
@@ -615,8 +617,8 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 - **The working set.** One admission owns a `Working` value: the locked scope heads and the loaded
   rows. Stages read it and add `Changes` to it, and no stage writes storage. `apply` turns `Changes`
   into a `Batch`: a row's new `wire`, `body`, `hash`, seq, `rc`/`ru`, and each scope's new head.
-- **Step R.** Engine.md's step R is one function, `refuse::store`. It rolls back, then writes the
-  refusal's result in a new transaction.
+- **Step R.** Engine.md's step R is one function, `Engine::refuse`. Once the attempt has rolled back, it
+  locks and checks the sender's row again in a new transaction, and writes the refusal there.
 
 The rejected alternative is a sans-IO state machine that yields lock and load requests. It is equally
 pure, but it reads as a protocol interpreter rather than as engine.md's steps. An async pipeline over a
@@ -689,10 +691,14 @@ library implements §6.6 as written, with no retry of its own:
   - At `K_POISON` it stores `refused internal` and moves `last_n`.
   - Otherwise it stops the request with `retry {n, retryAfterMs: 0}`.
 - **A server-origin admit** that faults answers `refused internal`, final at its first fault, since its
-  caller holds no queue.
+  caller holds no queue. With a request, its part and the whole request store that answer, `done`, in
+  one transaction under the request lock, which first looks the part up again.
+- **A call's final write** changes no answer (engine.md §6.3 step 3). Where it fails, transient or
+  fault, the call logs the failure and leaves the request `running`, as a crash would. An error here
+  would have the caller repeat, under another request, what is already written.
 - **A rollback that fails.** A stop that decided its answer keeps it, since nothing committed: a
-  refusal is still answered and, for a replica, stored, and the failed rollback is logged. A
-  contended attempt decided nothing, so its rollback's failure is its answer, classed as above.
+  refusal is still answered and stored, for a replica or as a call's part, and the failed rollback is
+  logged. A contended attempt decided nothing, so its rollback's failure is its answer, classed as above.
 
 A fault after `COMMIT` but before publication loses only frames. Clients recover them by pulling
 (engine.md §7.5), so publication is never retried.
@@ -799,10 +805,53 @@ The service runs two tokio runtimes:
 ### §9.1 Calls
 
 `Engine::call` is engine.md §6.3: requests deduplicated by `(account, requestId)`, a lease, parts
-`requestId#k`, and a builder that reads under the scope lock.
-- A builder implements `IntentBuilder::build(&self, view: &Locked<'_>) -> Result<Built, Refusal>`.
-- It reads only locked state, so an MCP tool's reads and writes come from one snapshot.
-- A call's admits run in order and stop at the first refusal.
+`requestId#k`, and builders that read under the scope lock. It is the only way the server writes:
+`Engine::admit` takes a replica's intent alone, so no server intent skips its request.
+
+```rust
+pub async fn call<A: CallAdmits<S::Write>>(
+    &self, caller: &AccountId, request: Option<&str>, tool: &str, args: &Json, admits: &A,
+) -> Result<Admitted, CallError>;
+
+pub trait CallAdmits<T>: Send + Sync {
+    type Builder: IntentBuilder<T>;
+    fn first(&self) -> Self::Builder;
+    fn next(&self, results: &[Json]) -> Option<Self::Builder>;    // from the results so far, stored ones alike
+}
+
+pub trait IntentBuilder<T>: Send + Sync {
+    fn initial(&self) -> Initial<'_>;                             // a whole intent, or a scope and its trees
+    fn build<L: Locked<T>>(&self, server_now: EpochMs, locked: &mut L) -> impl Future<Output = Result<Built, RuleError>> + Send;
+}
+```
+
+- **One lookup.** `CallRequest::look_up` is the one decision over a request's row as its lock read it:
+  the request to go on with, or the call's answer. Every admit (`CallPart::claim`) and the final write
+  go through it. It reads the row by the call's `Standing`: `New`, `Resumed` once it has replayed a part,
+  `Started` once it has stored one. Only a new call opens a row, and only a started one goes on whoever
+  holds the lease. The row under the lock says which parts exist, so there is no fencing token.
+- **A part.** `claim` answers the part's stored result, the call's answer, or a `PartReceipt`, the only
+  thing that stores one. Step 16, step R and a fault each write through it, in the transaction that
+  locked the row.
+- **A builder** opens a scope and the trees its command will name, which step 3.5 locks, then builds from
+  what `Locked` shows it, as a rule does, so an MCP tool's reads and writes come from one snapshot. It
+  answers `Built::Initial` (the intent it opened with), `Built::Intent`, or `Built::Nothing`, which
+  advances and publishes nothing. Either of the last two may carry a `detail`, the output a later admit
+  or the caller needs. `FixedIntent` is the builder of an intent known whole, and `InOrder` the admits of
+  a call that needs nothing from its results.
+- **Its time.** Each admit reads its own `serverNow`, which renews the lease. A push reads one for all
+  its intents.
+- **Its gesture.** Every intent of a call carries the request's id, or one id minted from `Entropy` when
+  it has none, whatever the intent itself names.
+- **Its failures.** `CallError` is a call with no answer, whose earlier parts stand: `Transient`, where
+  an admit failed transient, or `Unrecorded`, where one faulted and storing its `refused internal` failed
+  too. The door answers both as §6.6's transient failure, `503 unavailable` with `retryAfterMs: 1000`:
+  past the lease the same request goes on from its parts. It reports both faults of an `Unrecorded`.
+  A call without a request has no parts to go on from, so sending it again repeats the admits that
+  stand: where a tool runs several, its door asks the caller to read before repeating, never to repeat.
+- **Its request id.** engine.md §6.3 sets no length, so each door bounds the id it takes and answers a
+  longer one `invalid`. The engine can't: `sync.requests` keys on the id and PostgreSQL holds no key past
+  2,704 bytes, so such a call writes nothing and fails as one worth repeating, every time.
 
 ### §9.2 Epoch
 
@@ -868,9 +917,17 @@ bulk write, and a service runs it once, before it serves.
   - live sockets, subscriptions, queue depth and slow-consumer closes;
   - sweep counts.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
-  made it: a refused or faulted `beforePull` run (`warn`, its scope, command and answer), a pull body
-  that is not a pull request (`info`, the `PullRequestError`) and a cursor reset (`info`, its scope and
-  `ResetCause`).
+  made it:
+  - a refused or faulted `beforePull` run: `warn`, its scope, command and answer;
+  - a pull body that is not a pull request: `info`, the `PullRequestError`;
+  - a cursor reset: `info`, its scope and `ResetCause`;
+  - a call its request answers: `info`, the tool, the part it stopped at, the answer's code and whether
+    the request had stored it;
+  - a call's result its request takes no more: `info`, the tool, and the same two of the request's answer;
+  - an admit of a call that faulted: `error`, the `StoreFault`;
+  - a call's last transaction that failed: `error`, the `StoreFault`, the tool and the code of the result
+    that stands;
+  - a stopped admission whose rollback failed: `warn`, the `StoreFault`.
 - **Reports.** The service reports `503 unavailable` once per window, as engine.md §9.6 says the C++
   server does. Client-visible refusals are never reported as failures.
 

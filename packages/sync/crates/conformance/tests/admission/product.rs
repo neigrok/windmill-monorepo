@@ -26,7 +26,7 @@ use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
 
 use crate::watched::Watch;
-use crate::{ProbeEngine, finished};
+use crate::{ProbeEngine, Unanswered, finished};
 
 // A product that holds some ids outside every scope.
 struct HeldElsewhere {
@@ -306,10 +306,10 @@ fn a_product_reaching_past_what_the_admission_declared_and_locked_is_a_fault_nam
     let written = finished(writing.admit(&john, &origin, &big_task));
 
     let faulted = |cause: FaultCause| {
-        Err(AdmitError::Faulted {
+        Err(Unanswered::Replica(AdmitError::Faulted {
             fault: StoreFault::Fault(cause),
             count: FaultCount::Counted(1),
-        })
+        }))
     };
     assert_eq!(
         [read, written],

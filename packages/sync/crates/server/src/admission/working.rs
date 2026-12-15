@@ -67,6 +67,11 @@ impl Working {
         }
     }
 
+    // §6.3: the intent a builder built from what the locks of the one it opened hold.
+    pub fn with_intent(self, intent: Intent) -> Self {
+        Self { intent, ..self }
+    }
+
     // The scopes a lock pass held; those it inserted are created by this admission.
     pub fn with_locked(mut self, held: Vec<HeldScope>) -> Self {
         for scope in held {
@@ -165,6 +170,16 @@ impl Working {
 
     pub fn head(&self, scope: &ScopeKey) -> Option<&ScopeHead> {
         self.heads.get(scope)
+    }
+
+    // The origin scope as step 3.5 locked it.
+    pub fn origin_head(&self) -> &ScopeHead {
+        let Some(head) = self.head(self.intent.scope()) else {
+            unreachable!(
+                "step 3.5 locks the origin scope, and step 3.7 refuses one it found absent"
+            );
+        };
+        head
     }
 
     pub fn created(&self) -> &BTreeSet<ScopeKey> {

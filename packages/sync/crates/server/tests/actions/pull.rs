@@ -8,13 +8,12 @@ use sync_core::id::RecordId;
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::Seq;
-use sync_memory::store::finished;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::Received;
 use sync_server::refusal::{Refusal, RefusalCode};
 
-use crate::recorded::{Log, RecordedBeforePull, RecordedLines};
+use crate::recorded::{Log, RecordedBeforePull};
 use crate::{body, johns_phone, recorded_store};
 
 #[test]
@@ -46,11 +45,7 @@ fn a_pull_runs_before_pull_between_the_access_snapshot_and_a_fresh_page_snapshot
         &before_pull,
         PullLimits::new(),
     );
-    let lines = RecordedLines::new(Arc::clone(&log));
-    let answer = tracing::subscriber::with_default(lines, || {
-        finished(pull.run(&received, EpochMs::new(1_000_000).unwrap()))
-    })
-    .unwrap();
+    let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     assert_eq!(
         log.events(),
@@ -151,7 +146,7 @@ fn a_before_pull_runs_as_the_owner_for_each_scope_its_principal_reads_and_for_no
     let request = br#"{"scopes":[{"cursor":null,"scope":"tree/b_00000001"},{"cursor":null,"scope":"tree/b_00000002"},
         {"cursor":null,"scope":"tree/b_00000003"},{"cursor":null,"scope":"tree/b_00000009"}]}"#;
     let received = Received::new(Some("6"), &headers, request);
-    let answer = finished(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+    let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let runs: Vec<String> =
         log.events().into_iter().filter(|event| event.starts_with("probe.")).collect();
@@ -216,7 +211,7 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
         PullLimits::new(),
     );
     let small_answer =
-        finished(small_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+        small_log.record_run(small_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let large_log = Arc::new(Log::default());
     let large = recorded_store(&tree_of(12), &registry, &large_log).unwrap();
@@ -233,7 +228,7 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
         PullLimits::new(),
     );
     let large_answer =
-        finished(large_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+        large_log.record_run(large_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let calls = [
         "open",
@@ -296,11 +291,11 @@ fn a_boot_cuts_at_the_byte_budget_resumes_inside_a_seq_and_counts_every_row_on_e
 
     let first_request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
     let first = Received::new(Some("6"), &headers, first_request);
-    let first_page = finished(pull.run(&first, EpochMs::new(1_000_000).unwrap())).unwrap();
+    let first_page = log.record_run(pull.run(&first, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let resumed_request = br#"{"scopes":[{"cursor":"eyJhIjoyLCJlIjoiRXBvY2ggb25lIiwiayI6WyJjYXJkIiwiY2FyZDAwMDIiXSwibSI6ImJvb3QiLCJzIjoyfQ","scope":"self/probe"}]}"#;
     let resumed = Received::new(Some("6"), &headers, resumed_request);
-    let second_page = finished(pull.run(&resumed, EpochMs::new(1_000_000).unwrap())).unwrap();
+    let second_page = log.record_run(pull.run(&resumed, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let page = |cursor: &str, more: bool, rows: &[&str]| {
         let text = format!(
@@ -361,7 +356,7 @@ fn a_pull_checks_its_envelope_in_order_and_answers_each_refusal_with_its_closed_
         Received::new(Some("6"), &[], fits),
     ];
     let answers = requests.map(|received| {
-        let answer = finished(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+        let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
         (answer.status().get(), answer.body().as_str().to_string())
     });
 
@@ -442,7 +437,7 @@ fn no_body_reference_or_cursor_a_client_sends_panics_a_pull() {
     let bodies = [request.as_bytes(), deep_body.as_bytes(), &[0xff, 0xfe]];
     let answers = bodies.map(|bytes| {
         let received = Received::new(Some("6"), &headers, bytes);
-        let answer = finished(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+        let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
         (answer.status().get(), body(&answer).unwrap())
     });
 

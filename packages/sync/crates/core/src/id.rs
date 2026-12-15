@@ -183,6 +183,25 @@ impl RequestId {
     }
 }
 
+// What the intents of one gesture, or of one server-origin call, share: any text its sender names.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GestureId(Box<str>);
+
+impl GestureId {
+    pub fn new(text: &str) -> Self {
+        Self(text.into())
+    }
+
+    // The id the server mints for a call that names none, from 16 random bytes.
+    pub fn minted(bytes: [u8; 16]) -> Self {
+        Self(format!("srv_{:032x}", u128::from_be_bytes(bytes)).into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ProductName(Box<str>);
 
