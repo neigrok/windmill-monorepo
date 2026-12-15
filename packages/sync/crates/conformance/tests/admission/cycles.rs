@@ -8,7 +8,7 @@ use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::errors::{AdmitError, StoreFault, TransientCause};
+use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Frame;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -17,9 +17,9 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task;
 use tokio::time::Instant;
 
-use crate::ProbeEngine;
 use crate::database::with_database;
 use crate::watched::Watch;
+use crate::{ProbeEngine, Unanswered};
 
 pub(crate) fn state() -> &'static str {
     r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
@@ -79,7 +79,7 @@ fn settle(runtime: &Runtime) {
     });
 }
 
-pub(crate) fn ok(seq: Seq) -> Result<Admitted, AdmitError> {
+pub(crate) fn ok(seq: Seq) -> Result<Admitted, Unanswered> {
     Ok(Admitted::Answered(IntentResult::Ok {
         seq,
         write: None,
@@ -599,6 +599,9 @@ fn a_death_meeting_a_new_overlay_owner_at_each_attempt_answers_transient_past_th
         past_the_bound.to_string(),
         "transient contention (4 attempts each met a held owner gate: Jane Doe, Kate Roe, Lee Roe, Mia Roe)"
     );
-    assert_eq!(died, Err(AdmitError::Transient(past_the_bound)));
+    assert_eq!(
+        died,
+        Err(Unanswered::Server(CallError::Transient(past_the_bound)))
+    );
     assert_eq!(elapsed, Duration::ZERO);
 }

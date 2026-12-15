@@ -12,7 +12,7 @@ use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
 
 use crate::watched::{Injected, Watch};
-use crate::{ProbeEngine, finished};
+use crate::{ProbeEngine, Unanswered, finished};
 
 #[test]
 fn a_replicas_results_answer_by_its_n_and_the_payload_digest() {
@@ -62,14 +62,14 @@ fn a_replicas_results_answer_by_its_n_and_the_payload_digest() {
     assert_eq!(
         [refusal_faulted, other_payload_faulted],
         [
-            Err(AdmitError::Faulted {
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault("commit"),
                 count: FaultCount::Counted(1),
-            }),
-            Err(AdmitError::Faulted {
+            })),
+            Err(Unanswered::Replica(AdmitError::Faulted {
                 fault: fault("rows.lock"),
                 count: FaultCount::Counted(1),
-            }),
+            })),
         ]
     );
     assert_eq!(
@@ -77,15 +77,15 @@ fn a_replicas_results_answer_by_its_n_and_the_payload_digest() {
         [
             Ok(Admitted::Answered(invalid)),
             Ok(Admitted::Stored(stored)),
-            Err(AdmitError::Forked {
+            Err(Unanswered::Replica(AdmitError::Forked {
                 replica,
                 n: IntentNumber::new(1).unwrap(),
-            }),
-            Err(AdmitError::Gap {
+            })),
+            Err(Unanswered::Replica(AdmitError::Gap {
                 replica,
                 n: IntentNumber::new(3).unwrap(),
                 last_n: IntentNumber::new(1).unwrap(),
-            }),
+            })),
         ]
     );
 }

@@ -1,3 +1,6 @@
+#![cfg(test)]
+
+mod call;
 mod hello;
 mod pull;
 mod recorded;

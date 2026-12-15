@@ -5,12 +5,12 @@ use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
 use sync_core::clock::{EpochMs, ServerClock};
-use sync_core::id::{AccountId, ReplicaId};
+use sync_core::id::{AccountId, ReplicaId, RequestId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::number::Number;
 use sync_core::seq::IntentNumber;
-use sync_memory::clock::MemoryClock;
+use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::MemoryStore;
@@ -22,6 +22,7 @@ use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::engine::Engine;
+use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::product::{Binding, Origin};
 use sync_server::runtimes::InlineRuntime;
 
@@ -139,18 +140,33 @@ impl<'v> AdmitVector<'v> {
         };
 
         let wall = Arc::new(MemoryClock::new(self.server_now));
+        let entropy = Arc::new(MemoryEntropy::new());
         let publisher = Arc::new(MemoryPublisher::new());
         let store = MemoryStore::new(tables);
         let clock = *seeded.clock();
-        let engine = Engine::new(store, binding, clock, wall, publisher, InlineRuntime::new());
+        let runtime = InlineRuntime::new();
+        let engine = Engine::new(store, binding, clock, wall, entropy, publisher, runtime);
         let engine = match self.record_bound {
             Some(record_bound) => engine.with_record_bound(record_bound),
             None => engine,
         };
 
-        let server_now = engine.clock().server_now();
         let mut context = Context::from_waker(Waker::noop());
-        let admission = pin!(engine.admit(&self.caller, &self.origin, self.intent, server_now));
+        let admission = pin!(async {
+            match &self.origin {
+                Origin::Replica { replica, n } => {
+                    let server_now = engine.clock().server_now();
+                    let admitted = engine.admit(&self.caller, replica, *n, self.intent, server_now);
+                    admitted.await.map_err(|error| error.to_string())
+                }
+                Origin::Server { request } => {
+                    let request = request.as_ref().map(RequestId::as_str);
+                    let admits = InOrder::new(FixedIntent::new(self.intent));
+                    let called = engine.call(&self.caller, request, "admit", self.intent, &admits);
+                    called.await.map_err(|error| error.to_string())
+                }
+            }
+        });
         let Poll::Ready(admitted) = admission.poll(&mut context) else {
             unreachable!("an admission over the memory store is ready when first polled");
         };

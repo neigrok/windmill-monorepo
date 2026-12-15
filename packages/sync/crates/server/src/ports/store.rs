@@ -14,7 +14,7 @@ use sync_core::id::{
 };
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
-use sync_core::limits::ByteCount;
+use sync_core::limits::{ByteCount, REQUEST_LEASE};
 use sync_core::record::{PeerSerial, Record};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq, Serial};
@@ -1012,8 +1012,12 @@ impl Request {
         self
     }
 
-    pub fn with_started_at(self, started_at: EpochMs) -> Self {
-        Self { started_at, ..self }
+    // The lease held from `now`, never from before a later holder took it.
+    pub fn renewed(self, now: EpochMs) -> Self {
+        Self {
+            started_at: self.started_at.max(now),
+            ..self
+        }
     }
 
     pub fn done(self, result: Json) -> Self {
@@ -1041,6 +1045,16 @@ impl Request {
 
     pub fn parts(&self) -> &[RequestPart] {
         &self.parts
+    }
+
+    pub fn part(&self, k: u64) -> Option<&RequestPart> {
+        self.parts.iter().find(|part| part.k() == k)
+    }
+
+    // Whether a call started within `REQUEST_LEASE_MS` may still be running it.
+    pub fn is_leased(&self, now: EpochMs) -> bool {
+        let lease = u64::try_from(REQUEST_LEASE.as_millis()).unwrap_or(u64::MAX);
+        now.get() < self.started_at.get().saturating_add(lease)
     }
 }
 

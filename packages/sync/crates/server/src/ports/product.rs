@@ -10,7 +10,8 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextWrite};
 use sync_core::errors::RecordError;
 use sync_core::id::{
-    AccountId, CommandId, FieldId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TypeId,
+    AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
+    TypeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::record::{Born, Lattices, Life, LifeState, Part, Register};
@@ -876,6 +877,7 @@ impl Change {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
     origin: Origin,
+    gesture: Option<GestureId>,
     server_now: EpochMs,
     changes: Vec<Change>,
     created: BTreeSet<ScopeKey>,
@@ -884,12 +886,14 @@ pub struct Committed {
 impl Committed {
     pub fn new(
         origin: Origin,
+        gesture: Option<GestureId>,
         server_now: EpochMs,
         changes: Vec<Change>,
         created: BTreeSet<ScopeKey>,
     ) -> Self {
         Self {
             origin,
+            gesture,
             server_now,
             changes,
             created,
@@ -898,6 +902,11 @@ impl Committed {
 
     pub fn origin(&self) -> &Origin {
         &self.origin
+    }
+
+    // What the admissions of one gesture share, or those of one server-origin call.
+    pub fn gesture(&self) -> Option<&GestureId> {
+        self.gesture.as_ref()
     }
 
     pub fn server_now(&self) -> EpochMs {

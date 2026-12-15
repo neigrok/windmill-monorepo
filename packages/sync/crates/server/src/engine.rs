@@ -7,17 +7,18 @@ use sync_core::stamp::ServerStamp;
 
 use crate::admission::gates::Gates;
 use crate::admission::join::Observed;
-use crate::ports::clock::Clock;
+use crate::ports::clock::{Clock, Entropy};
 use crate::ports::product::Binding;
 use crate::ports::publisher::Publisher;
 
-// The engine of one process: its store, bound product, one clock, gates and blocking runtime.
+// The engine of one process: its store, bound product, one clock, entropy, gates and blocking runtime.
 pub struct Engine<S, R, C, E, P, Rt> {
     store: S,
     binding: Binding<R, C, E, P>,
     publisher: Arc<dyn Publisher>,
     runtime: Rt,
     clock: EngineClock,
+    entropy: Arc<dyn Entropy>,
     gates: Gates,
     record_bound: ByteCount,
 }
@@ -29,6 +30,7 @@ impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
         binding: Binding<R, C, E, P>,
         clock: ServerClock,
         wall: Arc<dyn Clock>,
+        entropy: Arc<dyn Entropy>,
         publisher: Arc<dyn Publisher>,
         runtime: Rt,
     ) -> Self {
@@ -38,6 +40,7 @@ impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
             publisher,
             runtime,
             clock: EngineClock::new(clock, wall),
+            entropy,
             gates: Gates::new(),
             record_bound: MAX_RECORD_BYTES,
         }
@@ -68,6 +71,10 @@ impl<S, R, C, E, P, Rt> Engine<S, R, C, E, P, Rt> {
 
     pub fn clock(&self) -> &EngineClock {
         &self.clock
+    }
+
+    pub fn entropy(&self) -> &dyn Entropy {
+        &*self.entropy
     }
 
     pub fn gates(&self) -> &Gates {

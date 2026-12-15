@@ -1295,8 +1295,9 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
 
 **Step R.**
 1. `ROLLBACK`.
-2. In a new transaction, write the result as step 16 does. Only a replica origin first locks its
-   replica row (a server origin has none) and re-checks it as step 3.3 does.
+2. In a new transaction, write the result as step 16 does. A replica origin first locks its replica
+   row and re-checks it as step 3.3 does; a server origin with a `requestId` first takes its request
+   lock and reads the row again as §6.3 does.
 
 The scope mutex is held until step R's transaction, or a fault path's (§6.6), ends.
 
@@ -1362,15 +1363,24 @@ MCP tools, REST writes and server-internal commands call
      including every output a later admit needs (such as a minted id). A part already stored is
      replayed: the call runs no admit for it and writes nothing, and rebuilds later admits from its
      outputs.
+     Every later admit reads the row again under its lock, so a caller that sleeps past its lease and
+     wakes after another took it over runs no part twice: it replays the parts the other stored and
+     goes on from the first part nobody has. A call that has stored a part goes on under any lease;
+     one that has only replayed parts minds it as step 1 does. A row it then finds `done` answers its
+     result. A row that is no longer the call's own, gone (retention, an erased account) or holding
+     another digest, answers `internal`; `request-conflict` is only for a call that has had no part of
+     its row. In each the call runs and writes nothing more. `started_at` only moves forward.
   3. After its last part the call writes its result into the row, `done`, in a transaction of its
-     own. A crash before that write leaves the row `running`, and a retry after the lease replays
-     every stored part, then writes the result. An admit that faults (§6.6) ends the call `refused
-     internal`: its part and the row store that result, `done`, in one transaction.
+     own. Its parts are stored by then, so it answers that result even when the write fails, or finds
+     the row `done`, gone, of another digest or under another call's lease and writes nothing. A crash before that write leaves
+     the row `running`, and a retry after the lease replays every stored part, then writes the result.
+     An admit that faults (§6.6) ends the call `refused internal`: its part and the row store that
+     result, `done`, in one transaction, which reads the row again as every admit does.
   4. Every intent of one call carries the same `gestureId`: the `requestId`, or a server-minted id.
 - **Without a `requestId`:** no deduplication.
 - A call's admits run in order and stop at the first refusal, which is the call's result; otherwise
   its result is its last admit's. A resumed call stops alike at a replayed part that is a refusal
-  (step 2).
+  (step 2). A refusal that ends a call denies none of its earlier parts: what they wrote stands.
 - A transient failure (§6.6) of the call's first admit leaves no row: the transaction that would
   store it rolls back. A transient failure of a later admit leaves the row `running`, so a retry
   within `REQUEST_LEASE_MS` answers `request-running`.
@@ -1522,8 +1532,9 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
   3. At `faults ≥ K_POISON`, store `refused internal` and set `last_n := n`.
   4. Otherwise stop the request with `retry {n, retryAfterMs: 0}`.
 - A server-origin admit that faults answers its caller `refused internal` (§6.3), final at its first
-  fault: its caller holds no queue to retry it. Only a replica's intent is attempted up to `K_POISON`
-  times.
+  fault: its caller holds no queue to retry it. Where storing that answer fails too, nothing recorded
+  the fault, so the call answers as after a transient failure. Only a replica's intent is attempted up
+  to `K_POISON` times.
 
 ### §6.7 Pull
 
@@ -3576,7 +3587,7 @@ engine's telemetry budget of 30 a minute.
 | `base-unknown` | §6.11 (recovered, §7.7) |
 | `request-conflict` | §6.3 |
 | `request-running` | §6.3 (server origin; retry later) |
-| `internal` | §6.6 |
+| `internal` | §6.3; §6.6 |
 | `target-merged` | §7.7 write map (local) |
 
 The closed list of refusal codes is this table and the `codes` each product's registry declares

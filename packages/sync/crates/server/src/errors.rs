@@ -500,12 +500,79 @@ impl fmt::Display for AdmitError {
 
 impl Error for AdmitError {}
 
+// Why a server-origin call gave no answer, by §6.6: an admit of it failed transient, or faulted and the
+// fault could not be recorded. The parts stored before that admit stand.
+#[derive(Debug, PartialEq)]
+pub enum CallError {
+    Transient(StoreFault),
+    Unrecorded {
+        fault: StoreFault,
+        recording: Box<StoreFault>,
+    },
+}
+
+impl CallError {
+    pub(crate) fn new(error: AdmitError) -> Self {
+        match error {
+            AdmitError::Transient(fault) => Self::Transient(fault),
+            AdmitError::Faulted {
+                fault,
+                count: FaultCount::Uncounted(recording),
+            } => Self::Unrecorded { fault, recording },
+            AdmitError::Faulted {
+                count: FaultCount::Counted(_),
+                ..
+            } => unreachable!("a call's first fault is its answer"),
+            AdmitError::ReplicaForeign { .. }
+            | AdmitError::Forked { .. }
+            | AdmitError::Gap { .. } => unreachable!("no replica sends a call"),
+        }
+    }
+}
+
+impl fmt::Display for CallError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Transient(fault) => {
+                write!(
+                    formatter,
+                    "an admit of the call failed, and those before it stand: {fault}"
+                )
+            }
+            Self::Unrecorded { fault, recording } => write!(
+                formatter,
+                "an admit of the call faulted, and those before it stand: {fault}; recording the fault failed too: {recording}"
+            ),
+        }
+    }
+}
+
+impl Error for CallError {}
+
 #[cfg(test)]
 mod tests {
     use sync_core::json::Json;
 
     use super::*;
     use crate::refusal::RefusalCode;
+
+    #[test]
+    fn a_call_names_the_fault_that_stopped_it_apart_from_the_one_that_kept_it_unrecorded() {
+        let first = AdapterReport::new("synthetic store", "storing a row failed");
+        let second = AdapterReport::new("synthetic store", "storing a part failed");
+        let fault = StoreFault::Fault(FaultCause::Adapter(first));
+        let recording = StoreFault::Transient(TransientCause::Connection(second));
+
+        let unrecorded = CallError::new(AdmitError::Faulted {
+            fault,
+            count: FaultCount::Uncounted(Box::new(recording)),
+        });
+
+        assert_eq!(
+            unrecorded.to_string(),
+            "an admit of the call faulted, and those before it stand: fault: synthetic store: storing a row failed; recording the fault failed too: transient connection failure (synthetic store: storing a part failed)"
+        );
+    }
 
     #[test]
     fn a_rule_error_names_its_refusal_with_any_detail_and_the_fault_of_its_read() {

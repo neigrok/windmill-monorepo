@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
 use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey, TypeId};
 use sync_core::seq::Serial;
@@ -29,6 +30,7 @@ pub enum Injected {
 
 struct Pause {
     at: &'static str,
+    passes: usize,
     valve: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -47,7 +49,23 @@ impl Watch {
 
     // The next call by this name waits on the valve, which the test holds until it lets it go.
     pub fn pause(&self, at: &'static str, valve: Arc<tokio::sync::Mutex<()>>) {
-        *self.pause.lock().unwrap_or_else(PoisonError::into_inner) = Some(Pause { at, valve });
+        self.pause_after(0, at, valve);
+    }
+
+    // The call by this name that comes after `passes` others waits on the valve.
+    pub fn pause_after(&self, passes: usize, at: &'static str, valve: Arc<tokio::sync::Mutex<()>>) {
+        let pause = Pause { at, passes, valve };
+        *self.pause.lock().unwrap_or_else(PoisonError::into_inner) = Some(pause);
+    }
+
+    // Returns once the paused call waits on its valve; a call that never gets there fails its test.
+    pub async fn reach_pause(&self) {
+        let paused = async {
+            while self.pause.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(20), paused).await.unwrap();
     }
 
     async fn enter(&self, call: &'static str) -> Result<(), StoreFault> {
@@ -80,7 +98,14 @@ impl Watch {
     async fn pass(&self, point: &'static str) {
         let paused = {
             let mut pause = self.pause.lock().unwrap_or_else(PoisonError::into_inner);
-            pause.take_if(|pause| pause.at == point)
+            match &mut *pause {
+                Some(next) if next.at == point && next.passes > 0 => {
+                    next.passes -= 1;
+                    None
+                }
+                Some(next) if next.at == point => pause.take(),
+                Some(_) | None => None,
+            }
         };
         if let Some(pause) = paused {
             let _passed = pause.valve.lock().await;

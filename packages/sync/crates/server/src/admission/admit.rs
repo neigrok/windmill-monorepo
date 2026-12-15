@@ -3,10 +3,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::commands::EngineCommand;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordKey, ScopeKey};
+use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::limits::ADMISSION_ATTEMPTS;
+use sync_core::seq::IntentNumber;
 
 use crate::admission::access;
 use crate::admission::apply::Applied;
@@ -19,25 +20,29 @@ use crate::admission::identity;
 use crate::admission::join::{JoinPass, Observed};
 use crate::admission::lifecycle::Deaths;
 use crate::admission::locked::LockedView;
-use crate::admission::result::{Admitted, Counted, IntentResult, Receipt};
+use crate::admission::requests::Claim;
+use crate::admission::result::{Admitted, Counted, IntentResult, Outcome, Receipt, ReplicaReceipt};
+use crate::admission::sender::{Admission, Sender};
 use crate::admission::serial;
 use crate::admission::shape::{self, Intent};
 use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
 use crate::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault, TransientCause};
-use crate::ports::product::{CommandCall, Commands, Elsewhere, Origin, Projection, Rules};
+use crate::ports::call::{Built, FixedIntent, IntentBuilder};
+use crate::ports::product::{CommandCall, Commands, Elsewhere, Projection, Rules};
 use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
-    Batch, MetaRepository, ReplicaRepository, ResultRepository, RevisionRepository, RowAddress,
-    RowRepository, ScopeHead, ScopeRepository, Store, WriteTransaction,
+    Batch, MetaRepository, ReplicaRepository, RequestRepository, ResultRepository,
+    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeRepository, Store,
+    WriteTransaction,
 };
 use crate::refusal::{Refusal, RefusalCode};
 
 // Why an admission's transaction stopped before its commit.
 enum Stop {
     Refused(Refusal),
-    Answered(Admitted),
+    Answered(Outcome),
     Rejected(AdmitError),
     Store(StoreFault),
     Contended(Contention),
@@ -90,49 +95,61 @@ where
     P: Projection<S::Write>,
     Rt: Runtime,
 {
-    // engine.md §6.1: an intent from its origin at the one `serverNow` its caller read, admitted whole,
-    // refused, or stopped by a fault.
+    // engine.md §6.1: a replica's numbered intent at the one `serverNow` its push read, admitted whole,
+    // refused, or stopped by a fault. `Engine::call` admits the server's own.
     pub async fn admit(
         &self,
         caller: &AccountId,
-        origin: &Origin,
+        replica: &ReplicaId,
+        n: IntentNumber,
         intent: &Json,
         server_now: EpochMs,
     ) -> Result<Admitted, AdmitError> {
-        let registry = self.binding().registry();
-        let digest = PayloadDigest::new(&Canonical::new(intent));
+        let sender = Sender::Replica {
+            replica: *replica,
+            n,
+            digest: PayloadDigest::new(&Canonical::new(intent)),
+        };
+        let admission = Admission::new(caller, sender, server_now);
 
-        let shaped = shape::check(registry, caller, origin, intent, server_now);
-        let intent = match shaped {
-            Ok(intent) => intent,
-            Err(refusal) => return self.refuse(caller, origin, digest, refusal).await,
+        match self.admit_built(&admission, &FixedIntent::new(intent)).await? {
+            Outcome::Intent(admitted) => Ok(admitted),
+            Outcome::Request(_) | Outcome::Fault(_) => {
+                unreachable!("a replica's intent is part of no call")
+            }
+        }
+    }
+
+    // One admission from either sender: what its builder opens through steps 1 and 2, then its attempts.
+    pub async fn admit_built<B: IntentBuilder<S::Write>>(
+        &self,
+        admission: &Admission<'_>,
+        builder: &B,
+    ) -> Result<Outcome, AdmitError> {
+        let opened = shape::open(
+            self.binding().registry(),
+            admission.caller(),
+            admission.origin(),
+            &builder.initial(),
+            admission.server_now(),
+        );
+        let intent = match opened {
+            Ok(intent) => admission.signed(intent),
+            Err(refusal) => return self.refuse(admission, refusal).await,
         };
 
-        let mut owners = BTreeSet::from([caller.clone()]);
+        let mut owners = BTreeSet::from([admission.caller().clone()]);
         let mut contended = Vec::new();
         loop {
             let held = self.gates().hold(&owners, intent.scope()).await;
             let mut held = held.map_err(AdmitError::Transient)?;
 
-            let attempted = self
-                .attempt(
-                    caller,
-                    origin,
-                    digest,
-                    intent.clone(),
-                    server_now,
-                    &mut held,
-                )
-                .await;
+            let attempted = self.attempt(admission, builder, intent.clone(), &mut held).await;
             let contention = match attempted {
-                Ok(answer) => return Ok(answer),
-                Err(Stop::Refused(refusal)) => {
-                    return self.refuse(caller, origin, digest, refusal).await;
-                }
-                Err(Stop::Store(fault)) => {
-                    return self.count_fault(caller, origin, digest, fault).await;
-                }
-                Err(Stop::Answered(answer)) => return Ok(answer),
+                Ok(result) => return Ok(Outcome::Intent(Admitted::Answered(result))),
+                Err(Stop::Refused(refusal)) => return self.refuse(admission, refusal).await,
+                Err(Stop::Store(fault)) => return self.count_fault(admission, fault).await,
+                Err(Stop::Answered(outcome)) => return Ok(outcome),
                 Err(Stop::Rejected(error)) => return Err(error),
                 Err(Stop::Contended(contention)) => contention,
             };
@@ -150,18 +167,16 @@ where
     }
 
     // One attempt under its gates: one transaction, committed at step 17 or rolled back at a stop.
-    async fn attempt(
+    async fn attempt<B: IntentBuilder<S::Write>>(
         &self,
-        caller: &AccountId,
-        origin: &Origin,
-        digest: PayloadDigest,
+        admission: &Admission<'_>,
+        builder: &B,
         intent: Intent,
-        server_now: EpochMs,
         held: &mut Held<'_>,
-    ) -> Result<Admitted, Stop> {
-        let working = Working::new(intent, server_now);
+    ) -> Result<IntentResult, Stop> {
+        let working = Working::new(intent, admission.server_now());
         let mut transaction = self.store().write().await?;
-        let decided = self.decide(&mut transaction, caller, origin, digest, working, held).await;
+        let decided = self.decide(&mut transaction, admission, builder, working, held).await;
         let (batch, frames, result) = match decided {
             Ok(decided) => decided,
             Err(stop) => {
@@ -172,22 +187,23 @@ where
 
         transaction.commit(batch).await?;
         self.publisher().publish(&frames);
-        Ok(Admitted::Answered(result))
+        Ok(result)
     }
 
     // Steps 3.3 to 16 in the attempt's transaction: the batch step 17 commits, frames and answer.
-    async fn decide(
+    async fn decide<B: IntentBuilder<S::Write>>(
         &self,
         transaction: &mut S::Write,
-        caller: &AccountId,
-        origin: &Origin,
-        digest: PayloadDigest,
+        admission: &Admission<'_>,
+        builder: &B,
         working: Working,
         held: &mut Held<'_>,
     ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
         let registry = self.binding().registry();
+        let caller = admission.caller();
+        let origin = admission.origin();
 
-        let receipt = self.bind(transaction, caller, origin, digest).await?;
+        let receipt = self.bind(transaction, admission).await?;
 
         let held_tree = match access::tree_locks(working.intent()) {
             Some(locks) => transaction.scopes().lock(&locks).await?,
@@ -197,10 +213,36 @@ where
 
         let tree = working.intent().tree().map(ScopeKey::tree);
         let tree = tree.as_ref().and_then(|tree| working.head(tree));
-        let scope_locks = access::scope_locks(registry, working.intent(), caller, tree);
+        let scope_locks = access::scope_locks(working.intent(), caller, tree);
         let held_scopes = transaction.scopes().lock(&scope_locks).await?;
         let working = working.with_locked(held_scopes);
         access::refuse(registry, &working, caller, origin)?;
+
+        let no_targets = BTreeSet::new();
+        let built = {
+            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
+            builder.build(working.server_now(), &mut locked).await?
+        };
+        let (working, built_detail) = match built {
+            Built::Initial if working.intent().is_empty() => {
+                return Err(Stop::Refused(Refusal::new(RefusalCode::Invalid)));
+            }
+            Built::Initial => (working, None),
+            Built::Intent { intent, detail } => {
+                let built = shape::check(registry, caller, origin, &intent, working.server_now())?;
+                access::refuse_built(working.intent(), &scope_locks, &built)?;
+
+                let working = working.with_intent(admission.signed(built));
+                access::refuse(registry, &working, caller, origin)?;
+                (working, detail)
+            }
+            Built::Nothing { detail } => {
+                let applied = Applied::nothing();
+                return self
+                    .settle(transaction, admission, receipt, &working, applied, detail)
+                    .await;
+            }
+        };
 
         let addresses: Vec<RowAddress> = working
             .intent()
@@ -234,7 +276,6 @@ where
 
         let epoch = transaction.meta().find_epoch().await?;
         let view = working.view(caller, origin, &epoch);
-        let no_targets = BTreeSet::new();
 
         let command = working.intent().command();
         let engine_command = command.and_then(|command| registry.command(command.id()).engine());
@@ -372,16 +413,36 @@ where
             applied.with_deaths(killed)
         };
 
-        let seq = applied.seq(&working);
-        let (mut batch, committed, frames) = applied.into_parts(origin, &working);
+        self.settle(
+            transaction,
+            admission,
+            receipt,
+            &working,
+            applied,
+            built_detail,
+        )
+        .await
+    }
 
+    // Step 16, for an intent applied and for a builder that found nothing to write: the answer, kept
+    // where its sender finds it again, and the product's tables.
+    async fn settle(
+        &self,
+        transaction: &mut S::Write,
+        admission: &Admission<'_>,
+        receipt: Option<Receipt>,
+        working: &Working,
+        applied: Applied,
+        built_detail: Option<Json>,
+    ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
         let result = IntentResult::Ok {
-            seq,
+            seq: applied.seq(working),
             write: working.write_map(),
-            detail: working.detail().cloned(),
+            detail: built_detail.or_else(|| working.detail().cloned()),
         };
+        let (mut batch, committed, frames) = applied.into_parts(admission.origin(), working);
         if let Some(receipt) = &receipt {
-            receipt.store(&result, 0, &mut batch);
+            receipt.store(&result, &mut batch);
         }
 
         let writes = self.binding().projection().project(&committed);
@@ -389,19 +450,26 @@ where
         Ok((batch, frames, result))
     }
 
-    // Step 3.3: the caller's replica locked with its next `n`; a stale `n` answers its stored result.
+    // Steps 3.3 and 4: the caller's replica locked with its next `n`, where a stale `n` answers its stored
+    // result; or a call's request locked, where a part stored before or the call's answer stands.
     async fn bind(
         &self,
         transaction: &mut S::Write,
-        caller: &AccountId,
-        origin: &Origin,
-        digest: PayloadDigest,
+        admission: &Admission<'_>,
     ) -> Result<Option<Receipt>, Stop> {
-        let (replica, n) = match origin {
-            Origin::Replica { replica, n } => (replica, n),
-            Origin::Server { request: None } => return Ok(None),
-            Origin::Server { request: Some(_) } => {
-                return Err(Stop::Refused(Refusal::new(RefusalCode::Internal)));
+        let caller = admission.caller();
+        let (replica, n, digest) = match admission.sender() {
+            Sender::Replica { replica, n, digest } => (replica, n, *digest),
+            Sender::Call { part: None, .. } => return Ok(None),
+            Sender::Call {
+                part: Some(part), ..
+            } => {
+                let stored = transaction.requests().lock(part.key()).await?;
+                return match part.claim(stored, admission.server_now()) {
+                    Claim::Run(receipt) => Ok(Some(Receipt::Part(receipt))),
+                    Claim::Replayed(part) => Err(Stop::Answered(Outcome::Intent(part))),
+                    Claim::Answered(answer) => Err(Stop::Answered(Outcome::Request(answer))),
+                };
             }
         };
 
@@ -423,15 +491,18 @@ where
             }));
         }
 
-        let receipt = Receipt::new(bound.clone(), *n, digest);
+        let receipt = ReplicaReceipt::new(bound.clone(), *n, digest);
         if n.get() == last_n.get() + 1 {
-            return Ok(Some(receipt));
+            return Ok(Some(Receipt::Replica(receipt)));
         }
 
         let stored = transaction.results().find(&[receipt.key()]).await?;
         let answered = stored.iter().find(|stored| stored.digest() == digest);
         match answered.and_then(|stored| stored.result()) {
-            Some(result) => Err(Stop::Answered(Admitted::Stored(result.clone()))),
+            Some(result) => {
+                let stored = Admitted::Stored(result.clone());
+                Err(Stop::Answered(Outcome::Intent(stored)))
+            }
             None => Err(Stop::Rejected(AdmitError::Forked {
                 replica: *replica,
                 n: *n,
@@ -549,25 +620,26 @@ where
         Ok(joined?)
     }
 
-    // Step R: the refusal answered and, for a replica, stored in a transaction of its own.
+    // Step R: the refusal answered and, for a replica or a call's part, stored in a transaction of its own.
     async fn refuse(
         &self,
-        caller: &AccountId,
-        origin: &Origin,
-        digest: PayloadDigest,
+        admission: &Admission<'_>,
         refusal: Refusal,
-    ) -> Result<Admitted, AdmitError> {
+    ) -> Result<Outcome, AdmitError> {
         let result = IntentResult::Refused(refusal);
-        let Origin::Replica { .. } = origin else {
-            return Ok(Admitted::Answered(result));
-        };
+        match admission.sender() {
+            Sender::Replica { .. } | Sender::Call { part: Some(_), .. } => {}
+            Sender::Call { part: None, .. } => {
+                return Ok(Outcome::Intent(Admitted::Answered(result)));
+            }
+        }
 
         let stored = async {
             let mut transaction = self.store().write().await?;
-            let bound = self.bind(&mut transaction, caller, origin, digest).await;
+            let bound = self.bind(&mut transaction, admission).await;
             let receipt = match bound {
                 Ok(Some(receipt)) => receipt,
-                Ok(None) => unreachable!("a replica origin binds its replica"),
+                Ok(None) => unreachable!("a sender whose answer is kept binds where"),
                 Err(stop) => {
                     let rolled_back = transaction.rollback().await;
                     return Err(stop.rolled_back(rolled_back));
@@ -575,47 +647,58 @@ where
             };
 
             let mut batch = Batch::new();
-            receipt.store(&result, 0, &mut batch);
+            receipt.store(&result, &mut batch);
             transaction.commit(batch).await?;
             Ok::<(), Stop>(())
         };
 
         match stored.await {
-            Ok(()) => Ok(Admitted::Answered(result)),
-            Err(Stop::Answered(answer)) => Ok(answer),
+            Ok(()) => Ok(Outcome::Intent(Admitted::Answered(result))),
+            Err(Stop::Answered(outcome)) => Ok(outcome),
             Err(Stop::Rejected(error)) => Err(error),
-            Err(Stop::Store(fault)) => self.count_fault(caller, origin, digest, fault).await,
+            Err(Stop::Store(fault)) => self.count_fault(admission, fault).await,
             Err(Stop::Refused(_)) => unreachable!("step R refuses nothing of its own"),
             Err(Stop::Contended(_)) => unreachable!("step R takes no other owner's gate"),
         }
     }
 
-    // §6.6: transient records nothing; a fault counts toward `K_POISON`; a server fault is `internal`.
+    // §6.6: transient records nothing; a replica's fault counts toward `K_POISON`; a call's is final at
+    // once, `refused internal`, its part and its request stored together.
     async fn count_fault(
         &self,
-        caller: &AccountId,
-        origin: &Origin,
-        digest: PayloadDigest,
+        admission: &Admission<'_>,
         fault: StoreFault,
-    ) -> Result<Admitted, AdmitError> {
+    ) -> Result<Outcome, AdmitError> {
         if let StoreFault::Transient(_) = fault {
             return Err(AdmitError::Transient(fault));
         }
-        let Origin::Replica { .. } = origin else {
-            let result = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
-            return Ok(Admitted::Answered(result));
-        };
+        match admission.sender() {
+            Sender::Replica { .. } => {}
+            Sender::Call { part, .. } => {
+                tracing::error!(%fault, "an admit of a server-origin call faulted");
+                if part.is_none() {
+                    let result = IntentResult::Refused(Refusal::new(RefusalCode::Internal));
+                    return Ok(Outcome::Fault(result));
+                }
+            }
+        }
 
         let counted = async {
             let mut transaction = self.store().write().await?;
             let prior = async {
-                let Some(receipt) = self.bind(&mut transaction, caller, origin, digest).await?
-                else {
-                    unreachable!("a replica origin binds its replica");
+                let Some(receipt) = self.bind(&mut transaction, admission).await? else {
+                    unreachable!("a sender whose answer is kept binds where");
                 };
-                let stored = transaction.results().find(&[receipt.key()]).await?;
-                let prior = stored.iter().find(|stored| stored.digest() == digest);
-                Ok::<_, Stop>((receipt, prior.map_or(0, |stored| stored.faults())))
+                let prior_faults = match &receipt {
+                    Receipt::Replica(receipt) => {
+                        let stored = transaction.results().find(&[receipt.key()]).await?;
+                        let prior =
+                            stored.iter().find(|stored| stored.digest() == receipt.digest());
+                        prior.map_or(0, |stored| stored.faults())
+                    }
+                    Receipt::Part(_) => 0,
+                };
+                Ok::<_, Stop>((receipt, prior_faults))
             };
             let (receipt, prior_faults) = match prior.await {
                 Ok(prior) => prior,
@@ -632,12 +715,13 @@ where
         };
 
         match counted.await {
-            Ok(Counted::Poisoned(result)) => Ok(Admitted::Answered(result)),
+            Ok(Counted::Poisoned(result)) => Ok(Outcome::Intent(Admitted::Answered(result))),
+            Ok(Counted::Ended(result)) => Ok(Outcome::Fault(result)),
             Ok(Counted::Faulted(faults)) => Err(AdmitError::Faulted {
                 fault,
                 count: FaultCount::Counted(faults),
             }),
-            Err(Stop::Answered(answer)) => Ok(answer),
+            Err(Stop::Answered(outcome)) => Ok(outcome),
             Err(Stop::Rejected(error)) => Err(error),
             Err(Stop::Store(counting)) => Err(AdmitError::Faulted {
                 fault,

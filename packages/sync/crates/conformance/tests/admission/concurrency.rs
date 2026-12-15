@@ -8,7 +8,7 @@ use sync_core::limits::LOCK_TIMEOUT;
 use sync_core::seq::{IntentNumber, Seq};
 use sync_probe::binding::ProbeBinding;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::errors::{AdapterReport, AdmitError, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Frame;
 use sync_server::refusal::{Refusal, RefusalCode};
@@ -17,8 +17,8 @@ use tokio::runtime::Builder;
 use tokio::task;
 use tokio::time::{self, Instant};
 
-use crate::ProbeEngine;
 use crate::watched::Watch;
+use crate::{ProbeEngine, Unanswered};
 
 #[test]
 fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_others_pass() {
@@ -221,7 +221,10 @@ async fn a_gate_held_past_the_lock_timeout_answers_transient_at_the_timeout() {
         write: None,
         detail: None,
     };
-    assert_eq!(timed_out, Err(AdmitError::Transient(timeout)));
+    assert_eq!(
+        timed_out,
+        Err(Unanswered::Server(CallError::Transient(timeout)))
+    );
     assert_eq!(waited, LOCK_TIMEOUT);
     assert_eq!(paused, Ok(Admitted::Answered(ok)));
 }

@@ -122,6 +122,15 @@ impl Applied {
         }
     }
 
+    // Nothing written: no head advances and no frame goes out.
+    pub fn nothing() -> Self {
+        Self {
+            batch: Batch::new(),
+            changes: Vec::new(),
+            frames: Vec::new(),
+        }
+    }
+
     // Step 15: each killed scope over its applied head, its death after every change frame.
     pub fn with_deaths(mut self, killed: Vec<ScopeHead>) -> Self {
         let tree_owners: BTreeMap<ScopeKey, AccountId> = killed
@@ -189,18 +198,14 @@ impl Applied {
             return applied.seq();
         }
 
-        let Some(locked) = working.head(origin) else {
-            unreachable!(
-                "step 3.5 locks the origin scope, and step 3.7 refuses one it found absent"
-            );
-        };
-        locked.seq()
+        working.origin_head().seq()
     }
 
     // What the commit takes: the batch, what the projection reads, and the frames to publish after.
     pub fn into_parts(self, origin: &Origin, working: &Working) -> (Batch, Committed, Vec<Frame>) {
         let committed = Committed::new(
             origin.clone(),
+            working.intent().gesture().cloned(),
             working.server_now(),
             self.changes,
             working.created().clone(),

@@ -1,5 +1,6 @@
 pub mod admit;
 pub mod constants;
+pub mod cut_store;
 pub mod derive;
 pub mod digest;
 pub mod effect_plan;
@@ -11,6 +12,7 @@ pub mod join;
 pub mod machine;
 pub mod pull;
 pub mod registry;
+pub mod requests;
 pub mod stamp;
 pub mod state;
 pub mod text;

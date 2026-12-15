@@ -70,13 +70,13 @@ mod tests {
     use sync_core::clock::{EpochMs, ServerClock};
     use sync_core::id::{AccountId, ProductName};
     use sync_core::seq::Seq;
-    use sync_memory::clock::MemoryClock;
+    use sync_memory::clock::{MemoryClock, MemoryEntropy};
     use sync_memory::publisher::MemoryPublisher;
     use sync_memory::store::MemoryStore;
     use sync_memory::tables::{AccountTable, Tables};
     use sync_server::admission::result::{Admitted, IntentResult};
     use sync_server::engine::Engine;
-    use sync_server::ports::product::Origin;
+    use sync_server::ports::call::{FixedIntent, InOrder};
     use sync_server::ports::store::{Epoch, ReadTransaction, ScopeHead, Store};
     use sync_server::runtimes::InlineRuntime;
 
@@ -107,19 +107,20 @@ mod tests {
         let binding = ProbeBinding::new().unwrap().into_binding();
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
         let publisher = Arc::new(MemoryPublisher::new());
+        let entropy = Arc::new(MemoryEntropy::new());
         let clock = ServerClock::new(1, 0).unwrap();
-        let engine = Engine::new(store, binding, clock, wall, publisher, InlineRuntime::new());
+        let runtime = InlineRuntime::new();
+        let engine = Engine::new(store, binding, clock, wall, entropy, publisher, runtime);
 
         let john = AccountId::new("John Doe").unwrap();
-        let origin = Origin::Server { request: None };
         let intent = Json::parse(
             br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
                 "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
         )
         .unwrap();
-        let server_now = engine.clock().server_now();
-        let admission = require_send(engine.admit(&john, &origin, &intent, server_now));
-        let admitted = finished(admission);
+        let admits = InOrder::new(FixedIntent::new(&intent));
+        let call = engine.call(&john, None, "add_card", &intent, &admits);
+        let admitted = finished(require_send(call));
 
         let scope = ScopeHead::product(john.clone(), ProductName::new("probe").unwrap());
         let mut read = finished(engine.store().read()).unwrap();
