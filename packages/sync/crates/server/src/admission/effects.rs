@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace, TreeId};
 use sync_core::json::Json;
 
 use crate::access::Reader;
@@ -11,6 +11,7 @@ use crate::ports::store::{LockMode, ScopeLocks};
 use crate::refusal::{Refusal, RefusalCode};
 
 // Step 8: the scopes beyond its own an intent's rules and command declare, its effects' only reach.
+#[derive(Default)]
 pub struct Targets {
     scopes: BTreeSet<ScopeKey>,
 }
@@ -29,6 +30,14 @@ impl Targets {
 
     pub fn scopes(&self) -> &BTreeSet<ScopeKey> {
         &self.scopes
+    }
+
+    // Whether a target is the tree or an overlay of it, whose tree is held with it.
+    pub fn names(&self, tree: &TreeId) -> bool {
+        self.scopes.iter().any(|target| match target.place() {
+            ScopePlace::Tree(named) | ScopePlace::Overlay { tree: named, .. } => named == *tree,
+            ScopePlace::Product { .. } => false,
+        })
     }
 
     // Each target tree's governing id, locked first so an absent tree races no owner's create.
@@ -103,10 +112,14 @@ impl Targets {
         Ok(())
     }
 
-    // After step 14: a target no scope holds and no governing create here made is `not-found`.
+    // After step 14: a target no scope holds and no governing create here made is `not-found`, but
+    // for one a scoped command's admission wrote nothing into (§6.4).
     pub fn refuse_absent(&self, working: &Working) -> Result<(), Refusal> {
-        let absent = self.scopes.iter().any(|target| working.head(target).is_none());
-        if absent {
+        let written: BTreeSet<&ScopeKey> =
+            working.records().in_order().map(|record| record.address().scope()).collect();
+        let mut absent = self.scopes.iter().filter(|target| working.head(target).is_none());
+        let scoped = working.intent().scoped_effects();
+        if absent.any(|target| !scoped || written.contains(target)) {
             return Err(Refusal::new(RefusalCode::NotFound));
         }
 
@@ -117,7 +130,7 @@ impl Targets {
 #[cfg(test)]
 mod tests {
     use sync_core::clock::EpochMs;
-    use sync_core::id::{ProductName, TreeId};
+    use sync_core::id::ProductName;
 
     use super::*;
     use crate::admission::shape;
@@ -196,6 +209,13 @@ mod tests {
         let working = working.with_created_tree(absent_tree.clone());
         let after_created = absent.refuse_absent(&working);
 
+        let captured = Json::parse(
+            br#"{"scope": "self/probe", "cmd": {"name": "probe.capture", "args": {}}}"#,
+        )
+        .unwrap();
+        let captured = shape::check(&registry, &john, &server, &captured, server_now).unwrap();
+        let captured = absent.refuse_absent(&Working::new(captured, server_now));
+
         let not_found = Err(Refusal::new(RefusalCode::NotFound));
         let forbidden = Err(Refusal::new(RefusalCode::Forbidden));
         assert_eq!(
@@ -213,7 +233,10 @@ mod tests {
                 Ok(()),
             ]
         );
-        assert_eq!([before_created, after_created], [not_found, Ok(())]);
+        assert_eq!(
+            [before_created, after_created, captured],
+            [not_found, Ok(()), Ok(())]
+        );
     }
 
     #[test]

@@ -1,120 +1,206 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::delta::TextWrite;
-use sync_core::id::{RecordId, ScopeKey};
+use sync_core::errors::{RecordError, RecordFault};
+use sync_core::id::{RecordId, ScopeKey, TypeId};
 use sync_core::json::{Json, Object};
-use sync_core::record::LifeState;
 use sync_core::stamp::Stamp;
+use sync_probe::commands::dispatch::ProbeCommands;
 use sync_probe::rules::ProbeRules;
 use sync_probe::tables::ProbeTables;
-use sync_server::errors::RuleError;
+use sync_server::errors::{FaultCause, RuleError, StoreFault};
 use sync_server::ports::product::{
-    Change, Declared, Effects, IntentView, Locked, Rules, ServerDelta, WriteStamp,
+    Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IntentView,
+    Locked, Replay, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
 
-// An admit vector's `effectPlan` (reference/vectors/effect-plan.js): declared scopes, check deltas.
+// An admit vector's `effectPlan` (reference/vectors/effect-plan.js): what a fixture's product adds to
+// the probe. A wire no server delta can hold stands as a delta step 8 refuses as it would the wire.
+#[derive(Default)]
 pub struct EffectPlan {
     declared: BTreeSet<ScopeKey>,
-    check: Result<Effects<ServerDelta>, Refusal>,
+    command: Vec<(ScopeKey, CommandDelta)>,
+    detail: Option<Json>,
+    check: Vec<(ScopeKey, ServerDelta)>,
+    local_types: BTreeSet<TypeId>,
 }
 
 impl EffectPlan {
-    // Check deltas reach the engine unshaped; one no server delta can hold is the check's refusal.
     pub fn new(plan: Option<&Json>, registry: &Registry) -> Result<Self, &'static str> {
         let Some(plan) = plan else {
-            return Ok(Self {
-                declared: BTreeSet::new(),
-                check: Ok(Effects::new()),
-            });
+            return Ok(Self::default());
         };
 
         let mut declared = BTreeSet::new();
         for key in plan.get("declared").and_then(Json::as_array).unwrap_or(&[]) {
             let key = key.as_str().and_then(|key| ScopeKey::parse(key).ok());
-            let Some(key) = key else {
-                return Err("effectPlan.declared holds no scope key");
-            };
-            declared.insert(key);
+            declared.insert(key.ok_or("effectPlan.declared holds no scope key")?);
         }
 
-        let unheld = || Refusal::new(RefusalCode::Invalid);
-        let stamp = |stamp: &Json| match stamp {
-            Json::Null => Some(WriteStamp::Minted),
-            Json::String(text) => Stamp::parse(text).ok().map(WriteStamp::Carried),
-            Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => None,
-        };
-        let held = |wire: &Json| -> Result<ServerDelta, Refusal> {
-            let type_name = wire.get("t").and_then(Json::as_str);
-            let type_decl =
-                type_name.and_then(|name| registry.type_decl(name)).ok_or_else(unheld)?;
-            let id = wire.get("id").and_then(|id| RecordId::new(id).ok()).ok_or_else(unheld)?;
-            let mut delta = ServerDelta::new(Arc::clone(type_decl), id);
-
-            if let Some(born) = wire.get("born") {
-                delta = delta.with_born(stamp(born).ok_or_else(unheld)?);
-            }
-            if let Some(life) = wire.get("life") {
-                let (state, at) = match life.as_array() {
-                    Some([Json::String(state), at]) if &**state == "alive" => {
-                        (LifeState::Alive, at)
-                    }
-                    Some([Json::String(state), at]) if &**state == "dead" => (LifeState::Dead, at),
-                    Some(_) | None => return Err(unheld()),
-                };
-                delta = delta.with_life(state, stamp(at).ok_or_else(unheld)?);
-            }
-
-            let registers = wire.get("f").and_then(Json::as_object);
-            for (name, register) in registers.map_or(&[][..], Object::members) {
-                let field = type_decl.field(name).ok_or_else(unheld)?;
-                let Some([value, at]) = register.as_array() else {
-                    return Err(unheld());
-                };
-                let at = stamp(at).ok_or_else(unheld)?;
-                delta = delta.with_register(field, value.clone(), at).map_err(|_| unheld())?;
-            }
-
-            let texts = wire.get("x").and_then(Json::as_object);
-            for (name, write) in texts.map_or(&[][..], Object::members) {
-                let field = type_decl.field(name).ok_or_else(unheld)?;
-                let write = TextWrite::decode(write).map_err(|_| unheld())?;
-                delta = delta.with_text(field, write).map_err(|_| unheld())?;
-            }
-            Ok(delta)
-        };
-
-        let mut check = Ok(Effects::new());
-        let scopes = plan.get("check").and_then(Json::as_object);
-        for (key, deltas) in scopes.map_or(&[][..], Object::members) {
-            let Ok(key) = ScopeKey::parse(key) else {
-                return Err("effectPlan.check names no scope key");
-            };
-            for wire in deltas.as_array().unwrap_or(&[]) {
-                check = match (check, held(wire)) {
-                    (Ok(mut effects), Ok(delta)) => {
-                        effects.push(key.clone(), delta);
-                        Ok(effects)
-                    }
-                    (Ok(_), Err(refusal)) | (Err(refusal), _) => Err(refusal),
-                };
-            }
+        let mut local_types = BTreeSet::new();
+        for name in plan.get("legacyTypes").and_then(Json::as_array).unwrap_or(&[]) {
+            let type_id = name.as_str().and_then(|name| registry.type_id(name));
+            local_types.insert(type_id.ok_or("effectPlan.legacyTypes names no type")?);
         }
 
-        Ok(Self { declared, check })
+        let refused = Self::refused_delta(registry)?;
+        let command = Self::wires(plan.get("command"))?.into_iter().map(|(scope, wire)| {
+            let delta = Self::command_delta(wire, registry);
+            (
+                scope,
+                delta.unwrap_or_else(|_| CommandDelta::new(refused.clone())),
+            )
+        });
+        let check = Self::wires(plan.get("check"))?.into_iter().map(|(scope, wire)| {
+            let delta = ServerDelta::decode(registry, wire);
+            (scope, delta.unwrap_or_else(|_| refused.clone()))
+        });
+        Ok(Self {
+            declared,
+            command: command.collect(),
+            detail: plan.get("detail").cloned(),
+            check: check.collect(),
+            local_types,
+        })
+    }
+
+    // `invalid` in every scope: no delta carries the unset stamp.
+    pub fn refused_delta(registry: &Registry) -> Result<ServerDelta, &'static str> {
+        let card = registry.type_decl("card").ok_or("the probe declares no card")?;
+        let unset = WriteStamp::Carried(Stamp::UNSET);
+        let delta = ServerDelta::new(Arc::clone(card), RecordId::named("refused"));
+        Ok(delta.with_born(unset))
+    }
+
+    // `{<scope key>: [delta]}`, each delta beside its scope.
+    pub fn wires(effects: Option<&Json>) -> Result<Vec<(ScopeKey, &Json)>, &'static str> {
+        let scopes = effects.and_then(Json::as_object).map_or(&[][..], Object::members);
+
+        let mut wires = Vec::new();
+        for (key, deltas) in scopes {
+            let key = ScopeKey::parse(key).map_err(|_| "effectPlan writes into no scope key")?;
+            let deltas = deltas.as_array().ok_or("effectPlan writes no list of deltas")?;
+            wires.extend(deltas.iter().map(|delta| (key.clone(), delta)));
+        }
+        Ok(wires)
+    }
+
+    // A command's wire: `x` holds text writes, and replacements `{text, replace, archiveNonempty?,
+    // archive?}` beside them.
+    pub fn command_delta(wire: &Json, registry: &Registry) -> Result<CommandDelta, RecordError> {
+        let members = wire.as_object().map_or(&[][..], Object::members);
+        let texts = wire.get("x").and_then(Json::as_object).map_or(&[][..], Object::members);
+        let (replaced, merged): (Vec<_>, Vec<_>) =
+            texts.iter().partition(|(_, write)| write.get("replace") == Some(&Json::Bool(true)));
+
+        let mut written: BTreeMap<Box<str>, Json> = members.iter().cloned().collect();
+        if !replaced.is_empty() {
+            let merged = merged.into_iter().cloned().collect();
+            written.insert(Box::from("x"), Json::Object(Object::new(merged)));
+        }
+        let delta = ServerDelta::decode(registry, &Json::Object(Object::new(written)))?;
+
+        let type_decl = Arc::clone(delta.type_decl());
+        let mut command = CommandDelta::new(delta);
+        for (name, write) in replaced {
+            let Some(field) = type_decl.field(name) else {
+                let fault = RecordFault::UndeclaredField {
+                    type_name: type_decl.name().into(),
+                    field: name.clone(),
+                };
+                return Err(RecordError::new("x", fault));
+            };
+            let text = write.get("text").unwrap_or(&Json::Null);
+            let Some(text) = text.as_str() else {
+                let fault = RecordFault::NotAString(text.clone());
+                return Err(RecordError::new("text", fault));
+            };
+            let nonempty = write.get("archiveNonempty") == Some(&Json::Bool(true));
+            let archive = write.get("archive").and_then(Json::as_object).cloned();
+
+            let replacement = TextReplacement::new(text, nonempty, archive.unwrap_or_default());
+            command = command.with_replacement(field, replacement)?;
+        }
+        Ok(command)
+    }
+
+    // The scopes a rule local to `local_types` would run in, of which it may name one alone.
+    pub fn local_scopes<'c>(
+        &self,
+        intent: &IntentView<'c>,
+        joined: &'c [Change],
+    ) -> BTreeSet<&'c ScopeKey> {
+        let changed = joined
+            .iter()
+            .filter(|change| self.local_types.contains(&change.after().type_decl().id()))
+            .map(Change::scope);
+        let written = intent.deltas().iter().any(|delta| {
+            let type_id = delta.type_decl().id();
+            self.local_types.contains(&type_id)
+        });
+        changed.chain(written.then_some(intent.scope())).collect()
+    }
+}
+
+// The probe's commands with a vector's plan added: its deltas after the command's own, its detail.
+pub struct PlannedCommands {
+    commands: ProbeCommands,
+    plan: Arc<EffectPlan>,
+}
+
+impl PlannedCommands {
+    pub fn new(commands: ProbeCommands, plan: Arc<EffectPlan>) -> Self {
+        Self { commands, plan }
+    }
+
+    pub fn planned(&self, outcome: &CommandOutcome) -> CommandOutcome {
+        let mut effects = outcome.effects().clone();
+        for (scope, delta) in &self.plan.command {
+            effects.push(scope.clone(), delta.clone());
+        }
+        let detail = self.plan.detail.as_ref().or(outcome.detail()).cloned();
+        CommandOutcome::new(effects, outcome.write().to_vec(), detail)
+    }
+}
+
+impl<T: ProbeTables> Commands<T> for PlannedCommands {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        let replay = self.commands.find_replay(call, locked).await?;
+        Ok(replay
+            .map(|replay| Replay::new(replay.declared().clone(), self.planned(replay.outcome()))))
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        self.commands.declare(call, locked).await
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let outcome = self.commands.run(call, locked).await?;
+        Ok(self.planned(&outcome))
     }
 }
 
 // The probe's rules with a vector's plan added: its scopes declared, its deltas after the probe's.
 pub struct PlannedRules {
     rules: ProbeRules,
-    plan: EffectPlan,
+    plan: Arc<EffectPlan>,
 }
 
 impl PlannedRules {
-    pub fn new(rules: ProbeRules, plan: EffectPlan) -> Self {
+    pub fn new(rules: ProbeRules, plan: Arc<EffectPlan>) -> Self {
         Self { rules, plan }
     }
 }
@@ -137,14 +223,15 @@ impl<T: ProbeTables> Rules<T> for PlannedRules {
         joined: &[Change],
         locked: &mut L,
     ) -> Result<Effects<ServerDelta>, RuleError> {
-        let mut effects = Rules::<T>::check(&self.rules, intent, joined, locked).await?;
+        if let Some(spanned) = self.plan.local_scopes(intent, joined).into_iter().nth(1) {
+            let scope = Box::new(spanned.clone());
+            let fault = StoreFault::Fault(FaultCause::UnconfinedRead { scope });
+            return Err(RuleError::Store(fault));
+        }
 
-        let planned =
-            self.plan.check.as_ref().map_err(|refusal| RuleError::Refused(refusal.clone()))?;
-        for (scope, deltas) in planned.deltas() {
-            for delta in deltas {
-                effects.push(scope.clone(), delta.clone());
-            }
+        let mut effects = Rules::<T>::check(&self.rules, intent, joined, locked).await?;
+        for (scope, delta) in &self.plan.check {
+            effects.push(scope.clone(), delta.clone());
         }
         Ok(effects)
     }

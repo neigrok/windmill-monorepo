@@ -117,12 +117,14 @@ links it yet: the C++ server in `backend/platform` serves every product.
     by its kind.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, and the
   actions built so far; the other doors' actions and the live hub come with their nodes.
-  - `ports::store`: `Store` opens a `WriteTransaction` or a `ReadTransaction`, each over one snapshot
+  - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction` or
+    a `ReadTransaction`, each over one snapshot
     and each owned, borrowing nothing of the store, so an admission's future is `Send` and the
     engine's bounds name `S::Write` with no higher-ranked lifetime. A write transaction hands out one repository per table (meta, scopes, rows, revisions, replicas,
     results, requests), each reading and locking only its own table and taking every key at once;
-    its queries are verbs (`find`, `find_children`, `find_holders`, `find_max_serials`, `lock`,
-    `lock_ids`, `lock_governed`). Two writes happen ahead of the commit, insert-then-lock: `ScopeRepository::lock`
+    its queries are verbs (`find`, `find_children`, `find_alive`, `find_holders`, `find_max_serials`,
+    `lock`, `lock_ids`, `lock_governed`). Two writes happen ahead of the commit, insert-then-lock:
+    `ScopeRepository::lock`
     inserts a `ScopeLocks` entry's head when its scope is absent and answers each `HeldScope` with
     whether it did, as `ReplicaRepository::bind` answers `Bound`. Every other write goes into the
     `Batch` `commit` applies: one uniform write per table, a replica's results and their prune as one
@@ -152,16 +154,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
   - `ports::product`: `Binding` composes a product's `Rules`, `Commands`, `Elsewhere` and `Projection`
     with its registry. Each is generic over the store's write transaction `T`, which the product
     bounds by its own storage trait, so the library never names a product table and a product's
-    writes land in admission's commit. `Locked<T>` is what admission gives a rule or a command: the
-    locked scopes' heads, rows, stored records and id states, whether a scope is declared or
-    readable, `lock_ids`, and `storage()`, the
-    transaction as the product's storage. `CommandTable` resolves the registry's command ids into a
-    product's `ProductCommand` enum once, so a dispatch is an exhaustive match. The data they
-    exchange: `IntentView` (scope, caller, `Origin`, server time, epoch, the parsed `IntentDelta`s and
-    `Guard`s), `CommandCall`, `Declared`, `Effects` of `ServerDelta`s, `CommandOutcome` with its
-    D-20 `WriteEntry` list, `Change`, `Committed` (a projection's input) and `IdState`. Every stamp a
-    `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
-    stored, and a command replaces a text head with a `TextReplacement`.
+    writes land in admission's commit. `Locked<T>` is what admission gives a rule, a command or a builder:
+    the locked scopes' heads, rows, stored records, id states and alive rows, `lock_ids`, and `storage()`,
+    the transaction as the product's storage. Each other read takes a `ReadScope`, the proof only this
+    crate can make, for one view alone, that its caller was let into the scope: `own_scope`, a target step 8
+    cleared (`declared`), or a tree the intent names (`readable`, which answers a private, a dead and an
+    absent one `not-found` alike).
+    `Commands` answers a replay whole (`find_replay`, a `Replay` of its declared scopes and its
+    `CommandOutcome`), so `declare` and `run` serve first calls alone. `CommandTable` resolves the
+    registry's command ids into a product's `ProductCommand` enum once, so a dispatch is an exhaustive
+    match. The data they exchange: `IntentView` (scope, caller, `Origin`, server time, epoch, the parsed
+    `IntentDelta`s and `Guard`s), `CommandCall` (its arguments clamped and as sent), `Declared`, `Effects`
+    of a check's `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry`
+    list, `Change`, `Committed` (a projection's input) and `IdState`. Every stamp a `ServerDelta` or a
+    `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as stored, and a command replaces
+    a text head with a `TextReplacement`.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
@@ -174,6 +181,17 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `UnboundBeforePull::new(&Registry)` binds only to a registry that declares no `beforePull`
     command, refusing any other with `BindingError::UnboundBeforePull` naming its commands, until
     commands run).
+  - `admission`: engine.md §6.1 in `admit`, its stages in the order it runs them, one module each, over
+    the `Working` set one admission owns. `delta_shape` is the one rule of what a delta holds, which
+    `shape` asks of an intent's deltas at step 2 and `generated` of a command's and a check's at step 8,
+    with their declared scopes and the one `EFFECT_MAX_BYTES` budget both passes share. `command` is
+    the one place that chooses who answers a call: its `Runner` is the product, a capture, a restore
+    or a product's inverse, and `IntentCommands` puts each question of a call to it. A restore and an
+    inverse's run refuse `internal` until `restore` brings them; an inverse's replay and scopes are its
+    product's already. `gates` holds the owner gates and the scope mutexes in stripes, each key's by the
+    `KeyHash` it is given, `RandomKeyHash` in a service. `scoped_receipt` builds the receipt of a
+    `scopedEffects` command from the rows as locked and as applied and holds it to its two bounds.
+    `bounds` is the admission's four byte bounds, which a test can only shrink (`Engine::with_bounds`).
   - `envelope`: engine.md §9.1 before an endpoint's own work. `Received` is a request as its door read
     it (the `Sync-Schema` value, every header line with its value as bytes, the body);
     `Received::envelope` checks the version (`check_version`: a safe JSON integer, at or above
@@ -188,6 +206,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (the scope a reference names, the heads it loads and what its reader reads), `Resume` (a cursor
     read against the head, or the `ResetCause` that resets it) and `ScopePage` with its `RowsPage`
     (the next cursor and `more`, written once from stored wire).
+  - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
+    over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
     replica under its `n` or a call's part, and both go through one path, `Engine::admit_built`.
     `requests` holds engine.md §6.3's decisions, pure: `CallRequest::look_up` over a request's locked
@@ -208,7 +228,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `Arc`, with the ordered maps and indexes its reads need: rows by scope, type and id, each kept as
   its `RowWrite` with the peer serials `find_max_serials` reads, each scope's live feed by seq, type
   and id, its boot feed of the rows a boot keeps, its visible rows per type with their `ru`, its
-  child ids per type and the parent their writes named, where each id is held, each tree's overlays,
+  child ids per type and the parent their writes named, its alive rows, where each id is held, each tree's overlays,
   and the clock floor. A read walks only the rows it answers
   with, so dead and spent rows cost a boot and a hello nothing. The
   product's table is one more `Arc` of the product's own type, opaque to the store. `store` holds
@@ -217,9 +237,12 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and its lock passes' inserts stay its own, overlays indexed by tree as the store's are; a commit copies a table only while an open snapshot
   still shares it, and the first of two overlapping writers wins, the other failing transient
   (`Serialization`); a transaction that wrote nothing commits without moving the store on. The
-  store holds no registry. `state` is the codec with the corpus's server state: `ServerState` holds
-  the registry that reads it, seeds a store and the engine's clock from it and dumps them back,
-  delegating the product section to the product's `ProductSection`; `KeptSection` keeps a section
+  store names its registry and reads no row by it. `gates` holds `MemoryKeyHash`, which gives each key its
+  own number, so no two owners of a test share a stripe. `state` is the codec with the corpus's server
+  state: `ServerState` seeds a store and the engine's clock from it and dumps them back,
+  delegating the product section to the product's `ProductSection`, which reads the section, the
+  registry and the state's rows as `Change`s, so a product projects its read models from them;
+  `KeptSection` keeps a section
   as written. It refuses rows or spent ids of a scope with no head. `credentials` is the
   `Credentials` port in memory: a token's session while the clock stands before its expiry. Every
   future over the memory store and its credentials is ready when first polled, so `store::finished`
@@ -239,6 +262,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `serialNext` JCS, in a data-modifying CTE, so `find_max_serials` is one probe of
   `row_serials_groups` per group, and writes each row's `parent` (the `RowWrite`'s), which
   `rows_children` holds per scope, type and parent so `find_children` is one probe per parent, and
+  `rows_alive` holds a scope's present rows, which `find_alive` walks; it also writes
   its `boot` (`Feed::Boot.keeps`) and `visible` (the `RowWrite`'s) flags, which the partial indexes
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
@@ -262,13 +286,19 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `migrations/0001_sync.sql`, `0002_boot_and_visible.sql`, which adds the two flags without a
   default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and
   `0003_children.sql`, which adds `parent` and `rows_children` and refuses a store holding rows for
-  the same reason. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  the same reason, and `0004_alive_rows.sql`, the index `rows_alive`. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
-  storage trait `ProbeTables` (`receipts`, `copies`, `branches`) in `tables`, which `memory`
+  storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
   codec, its books named by `ProbeBook`, and `postgres` for `PgWrite` over `PgProbeTables`, in the
-  `probe` schema its own `MIGRATOR` creates. `rules`, `commands`, `elsewhere` and `projection` each hold
-  one port's implementation; rules and commands refuse `internal` until admission brings them.
+  `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
+  implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
+  `unbranch` declares the trees it would write into, and admission runs it only once `restore` brings the
+  evidence it runs behind. `projection`
+  keeps the probe's one read model, the `Finding` a command finds an alive record by: an open run by
+  when it started, a board by the step that owns it, a tag by its label. An admission's changes and a
+  seeded state's rows project it alike, so the corpus's state JSON does not carry it, and its migration
+  `0002_findings.sql` refuses a store that already holds rows.
   `binding`'s test runs an admission's port calls over the memory store in a future that must be
   `Send`.
 - **`sync_conformance`** (test-only) holds the corpus ledger and its runners. The ledger gives every
@@ -292,14 +322,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
   for a file that is gone, a file the role table gives no single role, a standing outside its file's
   role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
   `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
-  `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`, `pull/serve.json` and
-  `pull/hello.json` (the `pull` and `envelope` families run the actions over the memory store, a
+  `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`,
+  `admit/` without `requests.json` (pending `ServerCalls`) and `restore.json` (pending `Restore`),
+  `pull/serve.json` and `pull/hello.json` (the `pull` and `envelope` families run the actions over the
+  memory store, a
   served account sent as a live session's bearer token and an unresolved credential as a token no
   session holds; a hello that names `composition: 'windmill'` is served under the contract's
   composition, and a pull's `beforePull` runs are recorded by a test seam that answers `internal`),
   and `admit/requests.json` (the `requests` family runs each vector's calls over one store, a
-  `CutStore` whose commits end a call where the vector crashes, fails or faults it). Its tests also load every `composition.json` under `packages/api-contract`
-  through the registries each lists.
+  `CutStore` whose commits end a call where the vector crashes, fails or faults it). The `admit`
+  family runs a vector's admissions over the memory store, shrinks `Bounds` where the vector does, and
+  adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). Its tests also
+  load every `composition.json` under `packages/api-contract` through the registries each lists.
   The `state` family seeds every server state the corpus writes (a vector's `input.state` and
   `expect.state`, a script's `server` and `state`) into the memory store and dumps it back, to equal
   it by JCS. A product's own vectors (`gym/`, `journal/`, `roadmap/`) read under its registry with its
@@ -310,19 +344,21 @@ links it yet: the C++ server in `backend/platform` serves every product.
   with one commit, then reads every table back into memory tables to dump, and a product's
   `PgSection` moves its own section.
   Its `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
-  memory or in a migrated PostgreSQL database `PgServerState` seeds, and `tests/support/database.rs`
-  gives both test binaries their `sync_pg_test_*` database.
+  memory or in a migrated PostgreSQL database `PgServerState` seeds. `reads` asks for every kind of tree at
+  every step a product may ask, with rules, commands and a builder of its own. `tests/support/database.rs`
+  gives both test binaries their `sync_pg_test_*` database. `sync_postgres`'s `tests/support/measured.rs`
+  counts a transaction's index entries and a connection's round trips for its own tests and these.
 
 ## Crates
 
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `before_pull`, `call`), `envelope`, `access`, `pages`, `admission`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`), `admission` (restores and the runs of inverses to come), `engine`, `runtimes`, `envelope`, `access`, `pages`, `actions` (`pull`, `hello`, `call`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate` |
 | `sync_http` | to come |
-| `sync_memory` | built: `store`, `tables`, `state`, `credentials`, `errors` |
-| `sync_probe` | built: `binding`, `tables`, `memory`, `rules`, `commands`, `elsewhere`, `projection`, `errors`; rules and commands pending admission |
+| `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors`; the run of `probe.unbranch` to come |
 | `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `pull`, `envelope`, `admit` and `requests` runners, and the `state` round trip |
 
 ## Dependency rule

@@ -52,6 +52,7 @@ pub enum StateFault {
     HeadlessRows(ScopeKey),
     Store(StoreFault),
     NotJson(JsonError),
+    Product(Box<str>),
 }
 
 impl StateError {
@@ -152,6 +153,9 @@ impl fmt::Display for StateError {
             StateFault::Store(fault) => write!(formatter, "{place}: {fault}"),
             StateFault::NotJson(error) => {
                 write!(formatter, "{place} is stored as no JSON: {error}")
+            }
+            StateFault::Product(reason) => {
+                write!(formatter, "{place} is not read by its product: {reason}")
             }
         }
     }

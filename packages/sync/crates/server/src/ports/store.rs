@@ -5,6 +5,7 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::identity::IdentityKind;
+use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::{Digest, PayloadDigest, RowHash};
 use sync_core::errors::IdError;
@@ -27,6 +28,9 @@ use crate::ports::clock::ClockFloor;
 pub trait Store: Send + Sync + 'static {
     type Write: WriteTransaction;
     type Read: ReadTransaction;
+
+    // The one load of the registry its rows are read under: a type of another load is a foreign one.
+    fn registry(&self) -> &Arc<Registry>;
 
     fn write(&self) -> impl Future<Output = Result<Self::Write, StoreFault>> + Send;
     fn read(&self) -> impl Future<Output = Result<Self::Read, StoreFault>> + Send;
@@ -124,6 +128,12 @@ pub trait RowRepository: Send {
         &mut self,
         parents: &[RowAddress],
         child_type: TypeId,
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
+
+    // Every alive row of one scope, by type and id, in one statement that reads no dead or spent row.
+    fn find_alive(
+        &mut self,
+        scope: &ScopeKey,
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send;
 }
 
@@ -667,6 +677,37 @@ impl StoredRow {
 pub enum Stored {
     Row(Row),
     Spent(Spent),
+}
+
+impl Stored {
+    pub fn id(&self) -> &RecordId {
+        match self {
+            Self::Row(row) => row.id(),
+            Self::Spent(spent) => spent.id(),
+        }
+    }
+
+    pub fn record(&self) -> &Record {
+        match self {
+            Self::Row(row) => row.record(),
+            Self::Spent(spent) => spent.record(),
+        }
+    }
+
+    pub fn seq(&self) -> Seq {
+        match self {
+            Self::Row(row) => row.seq(),
+            Self::Spent(spent) => spent.seq(),
+        }
+    }
+
+    // The row while its record is alive, which is all a command resolves to.
+    pub fn alive_row(&self) -> Option<&Row> {
+        match self {
+            Self::Row(row) => Some(row).filter(|row| row.record().is_alive()),
+            Self::Spent(_) => None,
+        }
+    }
 }
 
 // An id spent where its type keeps no dead rows: the thin record it died in, and that death's seq.

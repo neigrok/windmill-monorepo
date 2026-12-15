@@ -1,7 +1,10 @@
 use std::future;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use sync_core::id::ScopeKey;
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{RecordId, ScopeKey};
+use sync_core::jcs::Canonical;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::store::{Batch, RequestPart, RequestState, Store, WriteTransaction};
@@ -50,6 +53,10 @@ impl<S> CutStore<S> {
 impl<S: Store> Store for CutStore<S> {
     type Write = CutWrite<S::Write>;
     type Read = S::Read;
+
+    fn registry(&self) -> &Arc<Registry> {
+        self.store.registry()
+    }
 
     async fn write(&self) -> Result<Self::Write, StoreFault> {
         let transaction = self.store.write().await?;
@@ -178,6 +185,27 @@ impl<W: ProbeTables> ProbeTables for CutWrite<W> {
         child: &str,
     ) -> Result<Option<Branch>, StoreFault> {
         self.transaction.find_branch(scope, child).await
+    }
+
+    async fn find_open_run(&mut self, scope: &ScopeKey) -> Result<Option<RecordId>, StoreFault> {
+        self.transaction.find_open_run(scope).await
+    }
+
+    async fn find_runs_started_by(
+        &mut self,
+        scope: &ScopeKey,
+        at: EpochMs,
+    ) -> Result<Vec<RecordId>, StoreFault> {
+        self.transaction.find_runs_started_by(scope, at).await
+    }
+
+    async fn find_by_value(
+        &mut self,
+        scope: &ScopeKey,
+        type_name: &str,
+        value: &Canonical,
+    ) -> Result<Option<RecordId>, StoreFault> {
+        self.transaction.find_by_value(scope, type_name, value).await
     }
 
     async fn write(&mut self, writes: &[ProbeWrite]) -> Result<(), StoreFault> {

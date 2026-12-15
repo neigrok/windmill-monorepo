@@ -1,24 +1,23 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::declarations::commands::ArgumentKind;
-use sync_core::declarations::fields::{FieldDecl, FieldKind, Writer};
+use sync_core::declarations::commands::{ArgumentKind, CommandDecl};
+use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
-use sync_core::declarations::types::{ScopeKind, TypeDecl};
-use sync_core::delta::{Delta, TextWrite};
+use sync_core::declarations::types::ScopeKind;
 use sync_core::id::{
-    AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ScopeKey, ScopeRef, TreeId,
+    AccountId, CommandId, GestureId, RecordId, RecordKey, ScopeKey, ScopePlace, ScopeRef, TreeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::limits::MAX_SKEW;
 use sync_core::number::Number;
-use sync_core::record::{Born, Lattices, Life, LifeState, ObjectMembers, Register};
+use sync_core::record::ObjectMembers;
 use sync_core::stamp::Stamp;
 
-use crate::admission::identity::Op;
+use crate::admission::delta_shape::DeltaShape;
 use crate::ports::call::Initial;
-use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, Stamped, WriteStamp};
+use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, WriteStamp};
 use crate::refusal::{Refusal, RefusalCode};
 
 // An intent past §6.1 steps 1 and 2: its scope, its deltas and guards, and its command, as typed.
@@ -105,6 +104,11 @@ impl Intent {
         self.deltas.is_empty() && self.command.is_none()
     }
 
+    // §6.4: whether the intent's command answers with a receipt of each scope it reached.
+    pub fn scoped_effects(&self) -> bool {
+        self.command.as_ref().is_some_and(|command| command.scoped_effects)
+    }
+
     // Every record the deltas and guards touch in the intent's scope, each once, in key order.
     pub fn record_keys(&self) -> BTreeSet<RecordKey> {
         let written = self.deltas.iter().map(|delta| {
@@ -116,16 +120,24 @@ impl Intent {
     }
 }
 
-// A command as the intent calls it: the command, and its arguments with time arguments clamped.
+// A command as the intent calls it: its arguments as sent, and with their late times clamped.
 #[derive(Clone, Debug, PartialEq)]
 pub struct IntentCommand {
     id: CommandId,
-    args: Json,
+    sent_args: Json,
+    clamped_args: Option<Json>,
+    scoped_effects: bool,
 }
 
 impl IntentCommand {
-    pub fn new(id: CommandId, args: Json) -> Self {
-        Self { id, args }
+    // `clamped_args` is none where no time argument is past the bound.
+    pub fn new(declared: &CommandDecl, sent_args: Json, clamped_args: Option<Json>) -> Self {
+        Self {
+            id: declared.id(),
+            sent_args,
+            clamped_args,
+            scoped_effects: declared.scoped_effects(),
+        }
     }
 
     pub fn id(&self) -> CommandId {
@@ -133,7 +145,11 @@ impl IntentCommand {
     }
 
     pub fn args(&self) -> &Json {
-        &self.args
+        self.clamped_args.as_ref().unwrap_or(&self.sent_args)
+    }
+
+    pub fn sent_args(&self) -> &Json {
+        &self.sent_args
     }
 
     // Every tree an argument of the governing type names, which step 3.5 locks.
@@ -146,7 +162,7 @@ impl IntentCommand {
             ArgumentKind::Json | ArgumentKind::Time | ArgumentKind::Instant => false,
         });
 
-        let named = governing.filter_map(|argument| self.args.get(argument.name())?.as_str());
+        let named = governing.filter_map(|argument| self.args().get(argument.name())?.as_str());
         named.filter_map(|tree| TreeId::new(tree).ok()).collect()
     }
 }
@@ -242,6 +258,7 @@ pub struct Shape<'r> {
     scope: ScopeKey,
     kind: ScopeKind,
     tree: Option<TreeId>,
+    delta_shape: DeltaShape<'r>,
     from_server: bool,
     server_now: EpochMs,
     bound: u64,
@@ -249,7 +266,6 @@ pub struct Shape<'r> {
 
 impl<'r> Shape<'r> {
     const INTENT_MEMBERS: [&str; 6] = ["cmd", "d", "gestureId", "guard", "n", "scope"];
-    const DELTA_MEMBERS: [&str; 7] = ["born", "f", "id", "life", "t", "v", "x"];
 
     pub fn scope(&self) -> &ScopeKey {
         &self.scope
@@ -275,34 +291,17 @@ impl<'r> Shape<'r> {
         origin: &Origin,
         server_now: EpochMs,
     ) -> Result<Self, Refusal> {
-        let scope_ref = ScopeRef::new(scope).map_err(|_| Self::invalid())?;
-        let kind = match &scope_ref {
-            ScopeRef::Product(product) => {
-                let product = registry.product_id(product.as_str()).ok_or_else(Self::invalid)?;
-                ScopeKind::Product(product)
-            }
-            ScopeRef::Tree(_) => ScopeKind::Tree,
-            ScopeRef::Overlay(_) => ScopeKind::Overlay,
-            ScopeRef::Device(_) => return Err(Self::invalid()),
-        };
-        let tree = match &scope_ref {
-            ScopeRef::Tree(tree) | ScopeRef::Overlay(tree) => Some(tree.clone()),
-            ScopeRef::Product(_) | ScopeRef::Device(_) => None,
+        let reference = ScopeRef::new(scope).map_err(|_| Self::invalid())?;
+        let kind = registry.scope_kind(&reference).ok_or_else(Self::invalid)?;
+        let scope = ScopeKey::new(&reference, Some(caller)).map_err(|_| Self::invalid())?;
+        let tree = match scope.place() {
+            ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. } => Some(tree),
+            ScopePlace::Product { .. } => None,
         };
 
-        if let Some(tree) = &tree {
-            let governor = registry.governor().and_then(|id| registry.types().get(id.index()));
-            let Some(governor) = governor else {
-                return Err(Self::invalid());
-            };
-            let tree_id = Json::String(tree.as_str().into());
-            registry.check_id(governor, &tree_id).map_err(|_| Self::invalid())?;
-        }
-
-        let scope = ScopeKey::new(&scope_ref, Some(caller)).map_err(|_| Self::invalid())?;
-        let from_server = match origin {
-            Origin::Replica { .. } => false,
-            Origin::Server { .. } => true,
+        let (from_server, writer) = match origin {
+            Origin::Replica { .. } => (false, Writer::Client),
+            Origin::Server { .. } => (true, Writer::Server),
         };
         let skew = u64::try_from(MAX_SKEW.as_millis()).unwrap_or(u64::MAX);
 
@@ -311,68 +310,51 @@ impl<'r> Shape<'r> {
             scope,
             kind,
             tree,
+            delta_shape: DeltaShape::new(registry, kind, writer),
             from_server,
             server_now,
             bound: server_now.get().saturating_add(skew),
         })
     }
 
-    // §4.1 and §4.4: a delta's members, type, id, life, born, registers, texts, whole put and op.
+    // §4.1 and §4.4: a delta as its origin may write it, no serial among it, its late times clamped.
     pub fn delta(&self, delta: &Json) -> Result<IntentDelta, Refusal> {
-        let members =
-            ObjectMembers::new(delta, &Self::DELTA_MEMBERS).map_err(|_| Self::invalid())?;
-        if members.get("v").is_some() {
+        if delta.get("v").is_some() {
             return Err(Self::invalid());
         }
 
-        let type_name = members.get("t").and_then(Json::as_str).ok_or_else(Self::invalid)?;
-        let type_decl = self.registry.type_decl(type_name).ok_or_else(Self::invalid)?;
-        if type_decl.scope() != self.kind {
-            return Err(Self::invalid());
-        }
-
-        let id = members.get("id").ok_or_else(Self::invalid)?;
-        self.registry.check_id(type_decl, id).map_err(|_| Self::invalid())?;
-        let id = RecordId::new(id).map_err(|_| Self::invalid())?;
-
-        let life = members.get("life").map(|life| self.life(type_decl, life)).transpose()?;
-        let born = members.get("born").map(|born| self.stamp(born)).transpose()?;
-
-        let mut registers = BTreeMap::new();
-        if let Some(written) = members.get("f") {
-            let written = written.as_object().ok_or_else(Self::invalid)?;
-            for (name, register) in written.members() {
-                let field = type_decl.field(name).ok_or_else(Self::invalid)?;
-                let register = self.register(field, register)?;
-                registers.insert(field.id(), register);
-            }
-        }
-
-        let mut texts = BTreeMap::new();
-        if let Some(written) = members.get("x") {
-            let written = written.as_object().ok_or_else(Self::invalid)?;
-            for (name, write) in written.members() {
-                let field = type_decl.field(name).ok_or_else(Self::invalid)?;
-                let is_text = matches!(field.kind(), FieldKind::Text);
-                if !is_text || !self.may_write(field) {
-                    return Err(Self::invalid());
-                }
-                let write = TextWrite::decode(write).map_err(|_| Self::invalid())?;
-                texts.insert(field.id(), write);
-            }
-        }
-
-        if type_decl.whole_put() && !Self::is_whole(type_decl, life.as_ref(), &registers) {
-            return Err(Self::invalid());
-        }
-        if Op::new(type_decl, born, life.as_ref()).is_none() {
-            return Err(Self::invalid());
-        }
+        let delta = ServerDelta::decode(self.registry, delta).map_err(|_| Self::invalid())?;
+        self.delta_shape.check(&delta)?;
+        let delta = self.clamp_times(delta)?;
 
         if self.from_server {
-            return Self::server_delta(type_decl, id, born, life, registers, &texts);
+            return Ok(IntentDelta::Server(delta));
         }
-        Self::replica_delta(type_decl, id, born, life, registers, &texts)
+        let id = delta.id().clone();
+        let delta = delta.stamped(None).map_err(|_| Self::invalid())?;
+        Ok(IntentDelta::Replica { id, delta })
+    }
+
+    // Step 2: a time past the bound reads `serverNow`.
+    pub fn clamp_times(&self, mut delta: ServerDelta) -> Result<ServerDelta, Refusal> {
+        let type_decl = Arc::clone(delta.type_decl());
+        for field in type_decl.fields() {
+            if !matches!(field.kind(), FieldKind::Time) {
+                continue;
+            }
+            let Some(register) = delta.registers().get(&field.id()) else {
+                continue;
+            };
+            let beyond = EpochMs::parse(register.value()).is_some_and(|at| at.get() > self.bound);
+            if !beyond {
+                continue;
+            }
+
+            let stamp = register.stamp();
+            let server_now = Json::Number(Number::count(self.server_now.get()));
+            delta = delta.with_register(field, server_now, stamp).map_err(|_| Self::invalid())?;
+        }
+        Ok(delta)
     }
 
     // D-19: a guard names a register of a type of this scope, at a stamp or unset.
@@ -416,23 +398,27 @@ impl<'r> Shape<'r> {
         let given = args.as_object().ok_or_else(Self::invalid)?;
         self.registry.check_arguments(id, args).map_err(|_| Self::invalid())?;
 
-        let mut clamped = BTreeMap::new();
+        let mut late_times = Vec::new();
         for (name, value) in given.members() {
             let beyond = EpochMs::parse(value).is_some_and(|at| at.get() > self.bound);
             let kind = declared.argument(name).map(|argument| argument.kind());
-            let value = match kind {
+            match kind {
                 Some(ArgumentKind::Instant) if beyond => return Err(Self::invalid()),
                 Some(ArgumentKind::Time) if beyond => {
-                    Json::Number(Number::count(self.server_now.get()))
+                    let server_now = Json::Number(Number::count(self.server_now.get()));
+                    late_times.push((name.clone(), server_now));
                 }
                 Some(ArgumentKind::Instant | ArgumentKind::Time | ArgumentKind::Json)
                 | Some(ArgumentKind::Ref(_))
-                | None => value.clone(),
-            };
-            clamped.insert(name.clone(), value);
+                | None => {}
+            }
         }
 
-        Ok(IntentCommand::new(id, Json::Object(Object::new(clamped))))
+        let clamped_args = (!late_times.is_empty()).then(|| {
+            let clamped = given.members().iter().cloned().chain(late_times);
+            Json::Object(Object::new(clamped.collect()))
+        });
+        Ok(IntentCommand::new(declared, args.clone(), clamped_args))
     }
 
     // Step 2's skew bound: a stamp a replica sent past `serverNow + MAX_SKEW_MS`.
@@ -449,158 +435,6 @@ impl<'r> Shape<'r> {
             stamp.is_some_and(beyond)
         });
         life || born || registers
-    }
-
-    // `[alive|dead, stamp]` on a type with life.
-    pub fn life(&self, type_decl: &TypeDecl, life: &Json) -> Result<Stamped<LifeState>, Refusal> {
-        let Some([state, stamp]) = life.as_array() else {
-            return Err(Self::invalid());
-        };
-        let state = match state.as_str() {
-            Some("alive") => LifeState::Alive,
-            Some("dead") => LifeState::Dead,
-            Some(_) | None => return Err(Self::invalid()),
-        };
-        if !type_decl.life() {
-            return Err(Self::invalid());
-        }
-
-        Ok(Stamped::new(state, self.stamp(stamp)?))
-    }
-
-    // A stamp a delta may carry here: a valid stamp other than unset, or a null the server mints.
-    pub fn stamp(&self, stamp: &Json) -> Result<WriteStamp, Refusal> {
-        match stamp {
-            Json::Null if self.from_server => Ok(WriteStamp::Minted),
-            Json::String(text) => {
-                let stamp = Stamp::parse(text).map_err(|_| Self::invalid())?;
-                if stamp.is_unset() {
-                    return Err(Self::invalid());
-                }
-                Ok(WriteStamp::Carried(stamp))
-            }
-            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => {
-                Err(Self::invalid())
-            }
-        }
-    }
-
-    // `[value, stamp]` of a lattice field this origin may write, its value checked, then clamped.
-    pub fn register(&self, field: &FieldDecl, register: &Json) -> Result<Stamped<Json>, Refusal> {
-        let Some([value, stamp]) = register.as_array() else {
-            return Err(Self::invalid());
-        };
-        if !field.kind().is_lattice() || !self.may_write(field) {
-            return Err(Self::invalid());
-        }
-
-        let stamp = self.stamp(stamp)?;
-        self.registry.check_field_value(field, value).map_err(|_| Self::invalid())?;
-
-        let is_time = matches!(field.kind(), FieldKind::Time);
-        let beyond = EpochMs::parse(value).is_some_and(|at| at.get() > self.bound);
-        if is_time && beyond {
-            return Ok(Stamped::new(
-                Json::Number(Number::count(self.server_now.get())),
-                stamp,
-            ));
-        }
-        Ok(Stamped::new(value.clone(), stamp))
-    }
-
-    // §4.4: a replica never writes a server-writer field.
-    pub fn may_write(&self, field: &FieldDecl) -> bool {
-        self.from_server || field.writer() == Writer::Client
-    }
-
-    // A whole put: a life, and when alive every client lattice field at the life's own stamp.
-    pub fn is_whole(
-        type_decl: &TypeDecl,
-        life: Option<&Stamped<LifeState>>,
-        registers: &BTreeMap<FieldId, Stamped<Json>>,
-    ) -> bool {
-        let Some(life) = life else {
-            return false;
-        };
-
-        match life.value() {
-            LifeState::Dead => registers.is_empty(),
-            LifeState::Alive => type_decl.fields().iter().all(|field| {
-                let client_lattice = field.writer() == Writer::Client && field.kind().is_lattice();
-                let written = registers.get(&field.id());
-                !client_lattice || written.is_some_and(|written| written.stamp() == life.stamp())
-            }),
-        }
-    }
-
-    pub fn replica_delta(
-        type_decl: &Arc<TypeDecl>,
-        id: RecordId,
-        born: Option<WriteStamp>,
-        life: Option<Stamped<LifeState>>,
-        registers: BTreeMap<FieldId, Stamped<Json>>,
-        texts: &BTreeMap<FieldId, TextWrite>,
-    ) -> Result<IntentDelta, Refusal> {
-        let carried = |stamp: WriteStamp| match stamp {
-            WriteStamp::Carried(stamp) => Ok(stamp),
-            WriteStamp::Minted => Err(Self::invalid()),
-        };
-
-        let mut lattices = Lattices::new(type_decl);
-        if let Some(born) = born {
-            let born = Born::new(carried(born)?);
-            lattices = lattices.with_born(born).map_err(|_| Self::invalid())?;
-        }
-        if let Some(life) = life {
-            let life = Life::new(*life.value(), carried(life.stamp())?);
-            lattices = lattices.with_life(life).map_err(|_| Self::invalid())?;
-        }
-        for (field_id, register) in registers {
-            let field = Self::own_field(type_decl, field_id)?;
-            let register = Register::new(register.value().clone(), carried(register.stamp())?);
-            lattices = lattices.with_register(field, register).map_err(|_| Self::invalid())?;
-        }
-
-        let mut delta = Delta::new(lattices);
-        for (field_id, write) in texts {
-            let field = Self::own_field(type_decl, *field_id)?;
-            delta = delta.with_text(field, write.clone()).map_err(|_| Self::invalid())?;
-        }
-
-        Ok(IntentDelta::Replica { id, delta })
-    }
-
-    pub fn server_delta(
-        type_decl: &Arc<TypeDecl>,
-        id: RecordId,
-        born: Option<WriteStamp>,
-        life: Option<Stamped<LifeState>>,
-        registers: BTreeMap<FieldId, Stamped<Json>>,
-        texts: &BTreeMap<FieldId, TextWrite>,
-    ) -> Result<IntentDelta, Refusal> {
-        let mut delta = ServerDelta::new(Arc::clone(type_decl), id);
-        if let Some(born) = born {
-            delta = delta.with_born(born);
-        }
-        if let Some(life) = life {
-            delta = delta.with_life(*life.value(), life.stamp());
-        }
-        for (field_id, register) in registers {
-            let field = Self::own_field(type_decl, field_id)?;
-            let value = register.value().clone();
-            delta =
-                delta.with_register(field, value, register.stamp()).map_err(|_| Self::invalid())?;
-        }
-        for (field_id, write) in texts {
-            let field = Self::own_field(type_decl, *field_id)?;
-            delta = delta.with_text(field, write.clone()).map_err(|_| Self::invalid())?;
-        }
-
-        Ok(IntentDelta::Server(delta))
-    }
-
-    pub fn own_field(type_decl: &TypeDecl, field_id: FieldId) -> Result<&FieldDecl, Refusal> {
-        type_decl.field_by_id(field_id).ok_or_else(Self::invalid)
     }
 }
 

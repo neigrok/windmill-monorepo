@@ -20,9 +20,9 @@ async fn a_store_already_holding_rows_refuses_the_children_migration_and_stays_b
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         sqlx::raw_sql(
-            "drop index sync.rows_children;
+            "drop index sync.rows_alive, sync.rows_children;
              alter table sync.rows drop column parent;
-             delete from sync.migrations where version = 3",
+             delete from sync.migrations where version >= 3",
         )
         .execute(&pool)
         .await

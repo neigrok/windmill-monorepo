@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::declarations::fields::FieldDecl;
 use crate::declarations::types::TypeDecl;
 use crate::errors::{RecordError, RecordFault};
-use crate::json::Json;
+use crate::json::{Json, Object};
+use crate::number::Number;
 use crate::record::{Fields, Lattices, ObjectMembers, Part};
 use crate::seq::Seq;
 
@@ -41,6 +43,14 @@ impl TextBase {
                 RecordFault::MissingMember("rev or text"),
             )),
         }
+    }
+
+    pub fn to_json(&self) -> Json {
+        let member = match self {
+            Self::Rev(rev) => (Box::from("rev"), Json::Number(Number::count(rev.get()))),
+            Self::Text(text) => (Box::from("text"), Json::String(text.clone())),
+        };
+        Json::Object(Object::new(BTreeMap::from([member])))
     }
 }
 
@@ -84,6 +94,14 @@ impl TextWrite {
 
     pub fn base(&self) -> &TextBase {
         &self.base
+    }
+
+    pub fn to_json(&self) -> Json {
+        let members = BTreeMap::from([
+            (Box::from("text"), Json::String(self.text.clone())),
+            (Box::from("base"), self.base.to_json()),
+        ]);
+        Json::Object(Object::new(members))
     }
 }
 

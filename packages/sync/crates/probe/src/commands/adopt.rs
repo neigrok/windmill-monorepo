@@ -1,0 +1,98 @@
+use std::slice;
+use std::sync::Arc;
+
+use sync_core::declarations::registry::Registry;
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
+use sync_core::record::LifeState;
+use sync_server::errors::RuleError;
+use sync_server::ports::product::{
+    CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Effects, IdState, Locked,
+    Replay, ServerDelta, WriteEntry, WriteStamp,
+};
+use sync_server::ports::store::Stored;
+use sync_server::refusal::{Refusal, RefusalCode};
+
+use crate::commands::arguments::Arguments;
+use crate::errors::ProbeError;
+use crate::fields::ProbeField;
+use crate::tables::ProbeTables;
+
+// `probe.adopt`: answers the tree's alive tag already labelled so, whatever its id, or creates the
+// called tag with the label.
+pub struct AdoptTag {
+    label: ProbeField,
+}
+
+impl AdoptTag {
+    pub fn new(registry: &Registry) -> Result<Self, ProbeError> {
+        Ok(Self {
+            label: ProbeField::new(registry, "tag", "label")?,
+        })
+    }
+}
+
+impl<T: ProbeTables> Commands<T> for AdoptTag {
+    async fn find_replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<Option<Replay>, RuleError> {
+        let args = Arguments::new(call);
+        let label = Canonical::new(&Json::String(args.text("label")?.into()));
+        let scope = locked.own_scope();
+
+        let labelled = locked.storage().find_by_value(scope.key(), "tag", &label).await?;
+        let Some(labelled) = labelled else {
+            return Ok(None);
+        };
+        let tag_type = self.label.type_decl().id();
+        let stored = locked.find_stored(&scope, tag_type, slice::from_ref(&labelled)).await?;
+
+        let called = args.id("tag")?;
+        let tag = stored.iter().find_map(Stored::alive_row);
+        let write = tag.map(|tag| WriteEntry::resolved(tag, &called));
+        Ok(Some(Replay::new(
+            Declared::default(),
+            CommandOutcome::resolved(write),
+        )))
+    }
+
+    async fn declare<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<Declared, RuleError> {
+        Ok(Declared::default())
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        let args = Arguments::new(call);
+        let label = Json::String(args.text("label")?.into());
+        let called = args.id("tag")?;
+        let scope = locked.own_scope();
+        let tag_type = self.label.type_decl();
+
+        let states = locked.find_id_states(&scope, tag_type, slice::from_ref(&called)).await?;
+        if states.get(&called) != Some(&IdState::None) {
+            return Err(Refusal::new(RefusalCode::IdTaken).into());
+        }
+
+        let minted = WriteStamp::Minted;
+        let tag = ServerDelta::new(Arc::clone(tag_type), called.clone())
+            .with_born(minted)
+            .with_life(LifeState::Alive, minted)
+            .with_register(self.label.decl(), label, minted)?;
+        let written = WriteEntry::new(Arc::clone(tag_type), called)
+            .with_born(minted)
+            .with_field(self.label.decl(), minted)?;
+
+        let mut effects = Effects::new();
+        effects.push(scope.key().clone(), CommandDelta::new(tag));
+        Ok(CommandOutcome::new(effects, vec![written], None))
+    }
+}

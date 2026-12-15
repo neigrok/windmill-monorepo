@@ -2,7 +2,6 @@ use std::future::Future;
 use std::sync::Arc;
 
 use sync_core::clock::ServerClock;
-use sync_core::declarations::registry::Registry;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_memory::errors::StateError;
@@ -50,7 +49,6 @@ impl PgSection for MemoryProbeTables {
 
 // A server state in a PostgreSQL store, its JSON read by the memory codec, its clock kept beside.
 pub struct PgServerState<'s, P> {
-    registry: Arc<Registry>,
     store: &'s PgStore,
     clock: ServerClock,
     product: P,
@@ -58,14 +56,8 @@ pub struct PgServerState<'s, P> {
 
 impl<'s, P: PgSection> PgServerState<'s, P> {
     // A store that holds its state already, beside the clock of the engine over it.
-    pub fn new(
-        registry: Arc<Registry>,
-        store: &'s PgStore,
-        clock: ServerClock,
-        product: P,
-    ) -> Self {
+    pub fn new(store: &'s PgStore, clock: ServerClock, product: P) -> Self {
         Self {
-            registry,
             store,
             clock,
             product,
@@ -73,12 +65,8 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
     }
 
     // The state's tables written into an empty store in one transaction, as one batch.
-    pub async fn seeded(
-        state: &Json,
-        registry: Arc<Registry>,
-        store: &'s PgStore,
-    ) -> Result<Self, StateError> {
-        let seeded = ServerState::<P>::seeded(state, Arc::clone(&registry))?;
+    pub async fn seeded(state: &Json, store: &'s PgStore) -> Result<Self, StateError> {
+        let seeded = ServerState::<P>::seeded(state, Arc::clone(store.registry()))?;
         let tables = seeded.store().snapshot()?;
 
         let mut batch = Batch::new();
@@ -112,7 +100,7 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
         write.commit(batch).await?;
 
         let product = tables.product().clone();
-        Ok(Self::new(registry, store, *seeded.clock(), product))
+        Ok(Self::new(store, *seeded.clock(), product))
     }
 
     // The state's clock, which an engine over the store starts from.
@@ -121,12 +109,8 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
     }
 
     // The state seeded into an empty store and dumped back.
-    pub async fn round_trip(
-        state: &Json,
-        registry: Arc<Registry>,
-        store: &'s PgStore,
-    ) -> Result<Canonical, StateError> {
-        let seeded = Self::seeded(state, registry, store).await?;
+    pub async fn round_trip(state: &Json, store: &'s PgStore) -> Result<Canonical, StateError> {
+        let seeded = Self::seeded(state, store).await?;
         seeded.dump().await
     }
 
@@ -145,8 +129,7 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
         let mut tables = Tables::new(epoch, account_table, product);
         tables.apply(&batch);
 
-        let store = MemoryStore::new(tables);
-        let state = ServerState::new(Arc::clone(&self.registry), store, self.clock);
-        state.dump()
+        let store = MemoryStore::new(Arc::clone(self.store.registry()), tables);
+        ServerState::new(store, self.clock).dump()
     }
 }

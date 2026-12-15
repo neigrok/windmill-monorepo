@@ -9,7 +9,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::ProbeCommands;
+use sync_probe::commands::dispatch::ProbeCommands;
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -109,7 +109,7 @@ impl Caller {
 
     // Every card by scope and seq, stamped when, then every request with its lease, result and parts.
     async fn stored(&self) -> Vec<String> {
-        let state = self.engine.dumped_postgres().await.unwrap();
+        let state = self.engine.dumped().await.unwrap();
         let state = Json::parse(state.as_bytes()).unwrap();
         let text = |value: &Json, name: &str| match value.get(name) {
             Some(Json::String(text)) => text.to_string(),
@@ -204,7 +204,7 @@ async fn two_callers_racing_one_fresh_request_run_it_once() {
         );
         assert_eq!(racer.published(), Vec::<String>::new());
         assert_eq!(
-            racer.engine.dumped_postgres().await.unwrap(),
+            racer.engine.dumped().await.unwrap(),
             canonical(
                 r#"{"epoch": "ep-1", "clock": {"ms": 1, "counter": 0},
                     "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
@@ -305,7 +305,7 @@ async fn a_holder_waking_past_its_lease_replays_what_the_next_one_ran_and_no_par
         );
         assert_eq!(next.published(), ["acct:John Doe/probe at 2"]);
         assert_eq!(
-            next.engine.dumped_postgres().await.unwrap(),
+            next.engine.dumped().await.unwrap(),
             canonical(
                 r#"{"epoch": "ep-1", "clock": {"ms": 1060000, "counter": 0},
                     "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
@@ -805,4 +805,66 @@ async fn each_admit_of_a_call_reads_its_own_time_and_renews_the_lease_at_it() {
     assert!(called.is_ok());
     assert_eq!(admitted_at, [Some(&early), Some(&late)]);
     assert_eq!(started_at, Some(&late));
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_calls_scoped_command_answers_its_request_again_with_the_same_receipt_and_writes_nothing()
+{
+    let watch = Arc::new(Watch::default());
+    let engine_at = |state: &str, now: u64| {
+        ProbeEngine::new(
+            state,
+            EpochMs::new(now).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .unwrap()
+    };
+    let engine = engine_at(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        1_000_000,
+    );
+
+    let john = AccountId::new("John Doe").unwrap();
+    let args = Json::parse(br#"{"parent": "b_0000000a", "child": "b_0000000b"}"#).unwrap();
+    let branch = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "board", "id": "b_0000000a", "born": null, "life": ["alive", null]}],
+            "cmd": {"name": "probe.branch", "args": {"parent": "b_0000000a", "child": "b_0000000b", "title": "Plan"}}}"#,
+    )
+    .unwrap();
+    let admits = InOrder::new(FixedIntent::new(&branch));
+    let request = Some("Original request");
+
+    let answered = engine.engine().call(&john, request, "branch", &args, &admits).await;
+    let after_first = engine.dumped().unwrap();
+    let later = engine_at(&after_first, 2_000_000);
+    let replayed = later.engine().call(&john, request, "branch", &args, &admits).await;
+
+    let [answered, replayed] = [answered, replayed]
+        .map(|called| Canonical::new(&called.unwrap().to_json()).as_str().to_string());
+    assert_eq!(
+        answered,
+        canonical(
+            r#"{"s": "ok", "seq": 1,
+                "write": [{"t": "board", "id": "b_0000000b", "born": "1000000:0:srv"}],
+                "detail": {"command": {"created": true}, "windmillKit": {"v": 1, "effects": [
+                    {"scope": "self/probe", "beforeSeq": 0, "seq": 1, "rows": [
+                        {"t": "board", "id": "b_0000000a", "beforeRowSeq": null, "rowSeq": 1, "slots": [
+                        {"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}},
+                        {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}}]},
+                        {"t": "board", "id": "b_0000000b", "beforeRowSeq": null, "rowSeq": 1, "slots": [
+                        {"slot": {"kind": "born"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}},
+                        {"slot": {"kind": "life"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}}]}]},
+                    {"scope": "tree/b_0000000a", "beforeSeq": null, "seq": 1, "rows": [
+                        {"t": "meta", "id": "meta", "beforeRowSeq": null, "rowSeq": 1, "slots": [
+                            {"slot": {"kind": "field", "name": "title"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}}]}]},
+                    {"scope": "tree/b_0000000b", "beforeSeq": null, "seq": 1, "rows": [
+                        {"t": "meta", "id": "meta", "beforeRowSeq": null, "rowSeq": 1, "slots": [
+                            {"slot": {"kind": "field", "name": "title"}, "version": {"kind": "stamp", "stamp": "1000000:0:srv"}}]}]}]}}}"#
+        )
+    );
+    assert_eq!(replayed, answered);
+    assert_eq!(later.dumped().unwrap(), after_first);
+    assert!(later.frames().is_empty());
 }

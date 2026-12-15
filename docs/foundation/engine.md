@@ -1227,9 +1227,12 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    answers as the caller's intent in it would at step 3.7 (`forbidden`, `scope-dead` or, for a tree
    it cannot read, `not-found`, INV-7(e)), and an overlay, stored or not, as its tree. An absent
    target is allowed only when the exact tree has a governing create in this same intent;
-   otherwise the whole intent is `not-found`, after step 14. A refusal before then tells an absent
-   target tree from one the caller cannot read, which INV-7(e) allows: every target tree is named
-   by a global governing id, which may reveal that it is in use. A dead scope is never recreated.
+   otherwise the whole intent is `not-found`, after step 14. A `scopedEffects` command may also declare
+   an absent target it leaves as it is, which its receipt records as `beforeSeq: null, seq: null,
+   rows: []` (§6.4), while any delta there still needs that governing create. A refusal before then
+   tells an absent target tree from one the caller cannot read, which INV-7(e) allows: every target
+   tree is named by a global governing id, which may reveal that it is in use. A dead scope is never
+   recreated.
    Run the command once, normalize its local deltas and `into` into `Effects`, and load target
    records only after these locks. Generated deltas pass target registration, domain, writer,
    identity and life rules, then steps 5, 6 and 9. Generated text and text bases reject NUL.

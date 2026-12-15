@@ -87,6 +87,11 @@ impl RecordId {
         Ok(Self(Canonical::new(value)))
     }
 
+    // The id of a record whose type names its records by a string.
+    pub fn named(text: &str) -> Self {
+        Self(Canonical::new(&Json::String(text.into())))
+    }
+
     pub fn canonical(&self) -> &Canonical {
         &self.0
     }
@@ -323,6 +328,15 @@ impl ScopePlace {
             Self::Product { .. } => "product",
             Self::Tree(_) => "tree",
             Self::Overlay { .. } => "overlay",
+        }
+    }
+
+    // The scope as its own account names it: `self` for what is under the account, or the tree.
+    pub fn reference(&self) -> ScopeRef {
+        match self {
+            Self::Product { product, .. } => ScopeRef::Product(product.clone()),
+            Self::Tree(tree) => ScopeRef::Tree(tree.clone()),
+            Self::Overlay { tree, .. } => ScopeRef::Overlay(tree.clone()),
         }
     }
 

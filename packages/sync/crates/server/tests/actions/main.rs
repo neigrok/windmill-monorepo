@@ -31,8 +31,7 @@ pub(crate) fn recorded_store(
 ) -> Result<RecordedStore<MemoryStore<MemoryProbeTables>>, Box<dyn Error>> {
     let state = Json::parse(state.as_bytes())?;
     let seeded = ServerState::<MemoryProbeTables>::seeded(&state, Arc::clone(registry))?;
-    let store = MemoryStore::new(seeded.store().snapshot()?);
-    Ok(RecordedStore::new(store, Arc::clone(log)))
+    Ok(RecordedStore::new(seeded.into_store(), Arc::clone(log)))
 }
 
 // John Doe's phone session, alive at every time these tests serve at.

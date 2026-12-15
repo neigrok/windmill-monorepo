@@ -8,12 +8,14 @@ use sync_core::id::AccountId;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
+use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::MemoryStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::memory::MemoryProbeTables;
-use sync_server::engine::Engine;
+use sync_server::admission::gates::Gates;
+use sync_server::engine::{Engine, EngineClock};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::clock::Clock;
 use sync_server::runtimes::InlineRuntime;
@@ -110,20 +112,19 @@ impl<'v> CallVector<'v> {
             Ok(seeded) => seeded,
             Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
         };
-        let Ok(tables) = seeded.store().snapshot() else {
-            return Err(file.malformed(vector, "the seeded store gives no snapshot"));
-        };
 
         let wall = Arc::new(MemoryClock::new(EpochMs::ZERO));
+        let clock = EngineClock::new(*seeded.clock(), Arc::clone(&wall) as Arc<dyn Clock>);
         let engine = Engine::new(
-            CutStore::new(MemoryStore::new(tables)),
+            CutStore::new(seeded.into_store()),
             probe.into_binding(),
-            *seeded.clock(),
-            Arc::clone(&wall) as Arc<dyn Clock>,
+            clock,
+            Gates::new(Arc::new(MemoryKeyHash::new())),
             Arc::new(MemoryEntropy::new()),
             Arc::new(MemoryPublisher::new()),
             InlineRuntime::new(),
         );
+        let engine = engine.map_err(|_| file.malformed(vector, "the store is not the probe's"))?;
 
         let mut results = Vec::with_capacity(calls.len());
         for call in calls {
@@ -167,7 +168,7 @@ impl<'v> CallVector<'v> {
         let Ok(tables) = engine.store().store().snapshot() else {
             return Err(file.malformed(vector, "the store gives no snapshot after the calls"));
         };
-        let after = ServerState::new(registry, MemoryStore::new(tables), clock);
+        let after = ServerState::new(MemoryStore::new(registry, tables), clock);
         let dumped = match after.dump() {
             Ok(dumped) => dumped,
             Err(error) => return Ok(Json::String(format!("refused: {error}").into())),

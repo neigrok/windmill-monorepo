@@ -49,6 +49,10 @@ pub enum FaultCause {
     UnconfinedRead {
         scope: Box<ScopeKey>,
     },
+    MisbuiltEffect(RecordError),
+    ForeignEffect {
+        type_name: Box<str>,
+    },
     CounterBelowAlive {
         scope: Box<ScopeKey>,
         type_name: Box<str>,
@@ -158,7 +162,15 @@ impl fmt::Display for StoreFault {
             ),
             Self::Fault(FaultCause::UnconfinedRead { scope }) => write!(
                 formatter,
-                "fault: the product read {scope}, which is neither declared, locked nor a readable tree"
+                "fault: the product asked to read {scope}, which its intent neither names nor declared"
+            ),
+            Self::Fault(FaultCause::MisbuiltEffect(error)) => write!(
+                formatter,
+                "fault: the product built an effect its record's type cannot hold: {error}"
+            ),
+            Self::Fault(FaultCause::ForeignEffect { type_name }) => write!(
+                formatter,
+                "fault: the product built a {type_name} effect under another registry than the engine's"
             ),
             Self::Fault(FaultCause::CounterBelowAlive {
                 scope,
@@ -341,6 +353,7 @@ pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
     UnboundBeforePull(Box<[Box<str>]>),
+    ForeignRegistry { store: Box<str>, binding: Box<str> },
 }
 
 impl fmt::Display for BindingError {
@@ -358,6 +371,11 @@ impl fmt::Display for BindingError {
                 formatter,
                 "the registry declares the beforePull commands {names:?}, which nothing runs: a pull \
                  would serve their scopes' pages without them"
+            ),
+            Self::ForeignRegistry { store, binding } => write!(
+                formatter,
+                "the store reads rows under one load of a registry ({store:?}) and the binding under \
+                 another ({binding:?}): one load is shared by both"
             ),
         }
     }
@@ -402,6 +420,19 @@ impl From<StoreFault> for RuleError {
     }
 }
 
+impl From<Refusal> for RuleError {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+// A delta or a write entry its type cannot hold is the product's failure, never the intent's.
+impl From<RecordError> for RuleError {
+    fn from(error: RecordError) -> Self {
+        Self::Store(StoreFault::Fault(FaultCause::MisbuiltEffect(error)))
+    }
+}
+
 impl fmt::Display for RuleError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -414,7 +445,7 @@ impl fmt::Display for RuleError {
                 write!(formatter, "refused {code} with detail {}", detail.as_str())
             }
             Self::Store(fault) => {
-                write!(formatter, "a product's read of the store failed: {fault}")
+                write!(formatter, "a product's rule or command stopped: {fault}")
             }
         }
     }
@@ -591,7 +622,7 @@ mod tests {
             [
                 "refused not-found",
                 r#"refused internal with detail "the probe's rules arrive with admission""#,
-                "a product's read of the store failed: fault: memory: a commit panicked and left the tables poisoned",
+                "a product's rule or command stopped: fault: memory: a commit panicked and left the tables poisoned",
             ]
         );
     }

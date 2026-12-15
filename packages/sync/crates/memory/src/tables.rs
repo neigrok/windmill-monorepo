@@ -345,8 +345,8 @@ impl ScopeRepository for MemoryScopes<'_> {
 
 // One scope's rows by type and id as last written, and the indexes its reads walk: the live feed
 // holds every row and the boot feed the rows a boot keeps, each seq's rows by type, then by id bytes;
-// the visible index holds each type's visible rows with their ru, and the children index each type's
-// ids by the parent their writes name. A read walks only its answer.
+// the visible index holds each type's visible rows with their ru, the children index each type's ids by
+// the parent their writes name, and the alive index every alive row. A read walks only its answer.
 #[derive(Clone, Default)]
 pub struct ScopeRows {
     by_type: BTreeMap<TypeId, BTreeMap<RecordId, RowWrite>>,
@@ -354,6 +354,7 @@ pub struct ScopeRows {
     boot: BTreeMap<Seq, BTreeSet<RecordKey>>,
     visible: BTreeMap<TypeId, BTreeMap<RecordId, EpochMs>>,
     children: BTreeMap<TypeId, BTreeMap<RecordId, BTreeSet<RecordId>>>,
+    alive: BTreeSet<RecordKey>,
 }
 
 impl ScopeRows {
@@ -410,7 +411,17 @@ impl ScopeRows {
             by_parent.entry(parent.clone()).or_default().insert(key.id().clone());
         }
 
+        match row.state() {
+            RowState::Present { .. } => self.alive.insert(key.clone()),
+            RowState::Dead { .. } | RowState::Spent => self.alive.remove(&key),
+        };
+
         typed.insert(key.id().clone(), write);
+    }
+
+    // Every alive row, by type and then by the bytes of its id.
+    pub fn find_alive(&self) -> Vec<StoredRow> {
+        self.alive.iter().filter_map(|key| self.row(key)).cloned().collect()
     }
 
     // The child type's rows whose parent field, a ref to the parent's type, names it; in id order.
@@ -577,6 +588,10 @@ impl RowTable {
             .collect()
     }
 
+    pub fn find_alive(&self, scope: &ScopeKey) -> Vec<StoredRow> {
+        self.scopes.get(scope).map_or_else(Vec::new, ScopeRows::find_alive)
+    }
+
     // Where a global id is held: every scope with a row of it, present, dead or spent.
     pub fn find_key_holders(&self, key: &RecordKey) -> Vec<RowAddress> {
         let scopes = self.holders.get(key).into_iter().flatten();
@@ -664,6 +679,13 @@ impl RowRepository for &RowTable {
         child_type: TypeId,
     ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
         ready(Ok(RowTable::find_children(self, parents, child_type)))
+    }
+
+    fn find_alive(
+        &mut self,
+        scope: &ScopeKey,
+    ) -> impl Future<Output = Result<Vec<StoredRow>, StoreFault>> + Send {
+        ready(Ok(RowTable::find_alive(self, scope)))
     }
 }
 

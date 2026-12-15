@@ -1,8 +1,9 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeRef, TreeId};
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 
 use crate::errors::RuleError;
 use crate::ports::product::Locked;
@@ -30,13 +31,58 @@ pub enum Initial<'b> {
     },
 }
 
-// What a builder decided: its initial intent, another of the same scope, or no write. A `detail`, what
-// it read or minted for its result and later admits, stands in place of its command's.
+// What a builder decided in the scope it opened: its initial intent, another whole intent, deltas of
+// its own, or no write. A `detail` is what it read or minted for its result and later admits. An
+// intent that calls a command answers with the command's, so only the other two carry one.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Built {
     Initial,
-    Intent { intent: Json, detail: Option<Json> },
+    Intent(Json),
+    Deltas(BuiltDeltas),
     Nothing { detail: Option<Json> },
+}
+
+// Deltas and guards a builder wrote for the scope it opened, as the wire writes them, and its detail.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BuiltDeltas {
+    deltas: Vec<Json>,
+    guards: Vec<Json>,
+    detail: Option<Json>,
+}
+
+impl BuiltDeltas {
+    pub fn new(deltas: Vec<Json>) -> Self {
+        Self {
+            deltas,
+            guards: Vec::new(),
+            detail: None,
+        }
+    }
+
+    pub fn with_guards(self, guards: Vec<Json>) -> Self {
+        Self { guards, ..self }
+    }
+
+    pub fn with_detail(self, detail: Json) -> Self {
+        Self {
+            detail: Some(detail),
+            ..self
+        }
+    }
+
+    pub fn detail(&self) -> Option<&Json> {
+        self.detail.as_ref()
+    }
+
+    // The intent they make in the scope opened, which calls no command.
+    pub fn to_intent(&self, scope: &ScopeRef) -> Json {
+        let members = BTreeMap::from([
+            (Box::from("scope"), Json::String(scope.to_string().into())),
+            (Box::from("d"), Json::Array(self.deltas.clone().into())),
+            (Box::from("guard"), Json::Array(self.guards.clone().into())),
+        ]);
+        Json::Object(Object::new(members))
+    }
 }
 
 // An intent known whole before any lock, as a replica or a call sends one.

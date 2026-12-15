@@ -4,13 +4,21 @@ use std::fmt;
 use sync_core::errors::{JsonError, RegistryError};
 use sync_server::errors::BindingError;
 
-// Why the probe did not bind: its registry is no JSON or refused, or its commands or rules differ.
+// Why the probe did not bind: its registry is no JSON or refused, or lacks what the probe names.
 #[derive(Debug, PartialEq)]
 pub enum ProbeError {
     NotJson(JsonError),
     Refused(RegistryError),
     Binding(BindingError),
-    Undeclared(&'static str),
+    NoType(&'static str),
+    NoField {
+        type_name: &'static str,
+        name: &'static str,
+    },
+    NotItsParent {
+        type_name: &'static str,
+        name: &'static str,
+    },
 }
 
 impl fmt::Display for ProbeError {
@@ -19,12 +27,18 @@ impl fmt::Display for ProbeError {
             Self::NotJson(error) => write!(formatter, "the probe registry is not JSON: {error}"),
             Self::Refused(error) => write!(formatter, "the probe registry is refused: {error}"),
             Self::Binding(error) => write!(formatter, "the probe does not bind: {error}"),
-            Self::Undeclared(part) => {
-                write!(
-                    formatter,
-                    "the probe registry declares no {part}, which its rules read"
-                )
-            }
+            Self::NoType(type_name) => write!(
+                formatter,
+                "the probe registry declares no type {type_name}, which the probe names"
+            ),
+            Self::NoField { type_name, name } => write!(
+                formatter,
+                "the probe registry declares no field {type_name}.{name}, which the probe names"
+            ),
+            Self::NotItsParent { type_name, name } => write!(
+                formatter,
+                "the probe registry names {type_name}.{name} no parent, which the probe's rules follow"
+            ),
         }
     }
 }

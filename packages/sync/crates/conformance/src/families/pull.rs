@@ -11,10 +11,9 @@ use sync_core::limits::ByteCount;
 use sync_core::number::Number;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
-use sync_memory::state::ServerState;
+use sync_memory::state::{KeptSection, ServerState};
 use sync_memory::store::finished;
 use sync_probe::binding::ProbeBinding;
-use sync_probe::memory::MemoryProbeTables;
 use sync_server::actions::hello::Hello;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::{Answer, Received};
@@ -114,7 +113,7 @@ impl<'v> ServedVector<'v> {
         let limits = self.limits(file, vector)?;
         let registry = self.registry(file, vector)?;
 
-        let seeded = ServerState::<MemoryProbeTables>::seeded(self.state, Arc::clone(&registry));
+        let seeded = ServerState::<KeptSection>::seeded(self.state, Arc::clone(&registry));
         let seeded = match seeded {
             Ok(seeded) => seeded,
             Err(error) => {
@@ -127,13 +126,7 @@ impl<'v> ServedVector<'v> {
         let received = Received::new(Some(&version), &headers, body.as_str().as_bytes());
 
         let before_pull = RecordedBeforePull::new(Arc::clone(&registry));
-        let pull = Pull::new(
-            seeded.store(),
-            &registry,
-            &credentials,
-            &before_pull,
-            limits,
-        );
+        let pull = Pull::new(seeded.store(), &credentials, &before_pull, limits);
         let answer = finished(pull.run(&received, self.server_now));
         Ok((Self::response(file, vector, answer)?, before_pull.runs()))
     }
@@ -142,7 +135,7 @@ impl<'v> ServedVector<'v> {
     fn hello(&self, file: &CorpusFile, vector: &Vector) -> Result<Json, CorpusError> {
         let registry = self.registry(file, vector)?;
 
-        let seeded = ServerState::<MemoryProbeTables>::seeded(self.state, Arc::clone(&registry));
+        let seeded = ServerState::<KeptSection>::seeded(self.state, Arc::clone(&registry));
         let seeded = match seeded {
             Ok(seeded) => seeded,
             Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
@@ -152,7 +145,7 @@ impl<'v> ServedVector<'v> {
         let headers = self.headers();
         let received = Received::new(Some(&version), &headers, &[]);
 
-        let hello = Hello::new(seeded.store(), &registry, &credentials);
+        let hello = Hello::new(seeded.store(), &credentials);
         let answer = finished(hello.run(&received, self.server_now));
         Self::response(file, vector, answer)
     }

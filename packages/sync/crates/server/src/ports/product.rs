@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Debug;
 use std::future::Future;
+use std::marker::PhantomData;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
@@ -8,13 +9,14 @@ use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::delta::{Delta, TextWrite};
-use sync_core::errors::RecordError;
+use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{
     AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    TypeId,
+    TreeId, TypeId,
 };
 use sync_core::json::{Json, Object};
-use sync_core::record::{Born, Lattices, Life, LifeState, Part, Register};
+use sync_core::number::Number;
+use sync_core::record::{Born, Lattices, Life, LifeState, ObjectMembers, Part, Register};
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Serial};
 use sync_core::stamp::{ServerStamp, Stamp};
@@ -83,47 +85,72 @@ pub enum RevisionsKept {
     Latest(usize),
 }
 
-// What admission has locked, as a product reads it; a read past it is a contract failure.
-pub trait Locked<T>: Send {
+// INV-7(e): a scope admission cleared for a product to read. Only the engine makes one, and it belongs to
+// the view that made it: a read no access rule has answered, or one kept for later, does not compile.
+pub struct ReadScope<L> {
+    key: ScopeKey,
+    view: PhantomData<fn(L)>,
+}
+
+impl<L> ReadScope<L> {
+    pub(crate) fn new(key: ScopeKey) -> Self {
+        Self {
+            key,
+            view: PhantomData,
+        }
+    }
+
+    pub fn key(&self) -> &ScopeKey {
+        &self.key
+    }
+}
+
+// What admission holds locked, as a product reads it, scope by scope it cleared.
+pub trait Locked<T>: Send + Sized {
     // The product's own storage, in the admitting transaction.
     fn storage(&mut self) -> &mut T;
 
-    // Whether the scope is one the admission declared and locked.
-    fn declared(&self, scope: &ScopeKey) -> bool;
+    // The intent's own scope, which step 3.7 cleared.
+    fn own_scope(&self) -> ReadScope<Self>;
 
-    // Whether the caller may read the scope by the engine's access rule, declared or not.
-    fn is_readable(
-        &mut self,
-        scope: &ScopeKey,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send;
+    // The intent's own scope or one step 8 declared and cleared; a scope never declared is a fault.
+    fn declared(&self, scope: &ScopeKey) -> Result<ReadScope<Self>, StoreFault>;
 
-    fn find_scopes(
-        &mut self,
-        keys: &[ScopeKey],
-    ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
+    // A tree the intent names, if the caller may read it: `not-found` alike for one private to another,
+    // dead or absent. A tree the intent names nowhere is held by no lock, so asking for it is a fault.
+    fn readable(&self, tree: &TreeId) -> Result<ReadScope<Self>, RuleError>;
 
-    // A child type's rows as stored under these parents, each in its parent's locked scope.
+    // The scope's head as locked, none where no scope stands yet.
+    fn head(&self, scope: &ReadScope<Self>) -> Option<&ScopeHead>;
+
+    // A child type's rows as stored under these parents, each in its parent's scope.
     fn find_children(
         &mut self,
-        parents: &[RowAddress],
+        parents: &[(ReadScope<Self>, RecordKey)],
         child_type: TypeId,
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
 
     // Records by id as the scope holds them, staged or stored, spent ids included.
     fn find_stored(
         &mut self,
-        scope: &ScopeKey,
+        scope: &ReadScope<Self>,
         type_id: TypeId,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
 
-    // Each id's state in the scope, its global id locked on demand when fresh.
+    // Each id's §4.2 state in the scope, its global id locked on demand when fresh.
     fn find_id_states(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        scope: &ReadScope<Self>,
+        type_decl: &TypeDecl,
         ids: &[RecordId],
     ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
+
+    // Every alive row the scope stores, by type and id.
+    fn find_alive_rows(
+        &mut self,
+        scope: &ReadScope<Self>,
+    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
 
     // Global ids a rule or a command reveals, locked in ascending order.
     fn lock_ids(
@@ -149,19 +176,21 @@ pub trait Rules<T>: Send + Sync {
     ) -> impl Future<Output = Result<Effects<ServerDelta>, RuleError>> + Send;
 }
 
-// The commands, dispatched on the product's own enum: their scopes, their replays and their runs.
+// The commands, dispatched on the product's own enum. A call answered before is found first and answers
+// whole; only a first call is asked for its scopes and run.
 pub trait Commands<T>: Send + Sync {
+    // Step 7: the answer of a call that replays one already answered, which no guard of it stops.
+    fn find_replay<L: Locked<T>>(
+        &self,
+        call: &CommandCall<'_>,
+        locked: &mut L,
+    ) -> impl Future<Output = Result<Option<Replay>, RuleError>> + Send;
+
     fn declare<L: Locked<T>>(
         &self,
         call: &CommandCall<'_>,
         locked: &mut L,
     ) -> impl Future<Output = Result<Declared, RuleError>> + Send;
-
-    fn replays<L: Locked<T>>(
-        &self,
-        call: &CommandCall<'_>,
-        locked: &mut L,
-    ) -> impl Future<Output = Result<bool, RuleError>> + Send;
 
     fn run<L: Locked<T>>(
         &self,
@@ -384,19 +413,27 @@ impl<'i> IntentView<'i> {
     }
 }
 
+// A command as an intent calls it: its arguments with times clamped, and as they were sent (§6.4).
 #[derive(Clone, Copy, Debug)]
 pub struct CommandCall<'c> {
     intent: IntentView<'c>,
     command: CommandId,
     args: &'c Json,
+    sent_args: &'c Json,
 }
 
 impl<'c> CommandCall<'c> {
-    pub fn new(intent: IntentView<'c>, command: CommandId, args: &'c Json) -> Self {
+    pub fn new(
+        intent: IntentView<'c>,
+        command: CommandId,
+        args: &'c Json,
+        sent_args: &'c Json,
+    ) -> Self {
         Self {
             intent,
             command,
             args,
+            sent_args,
         }
     }
 
@@ -408,8 +445,14 @@ impl<'c> CommandCall<'c> {
         self.command
     }
 
+    // What the command writes from: no time in them is past the skew bound.
     pub fn args(&self) -> &'c Json {
         self.args
+    }
+
+    // What a replay is compared by: the same call sent again holds the same.
+    pub fn sent_args(&self) -> &'c Json {
+        self.sent_args
     }
 }
 
@@ -425,17 +468,22 @@ pub enum IdState {
 impl IdState {
     // §4.2's state of an id its scope stores: alive or dead with its born, dead for good once spent.
     pub fn new(stored: &Stored) -> Self {
-        match stored {
-            Stored::Row(row) if row.record().is_alive() => Self::Alive {
-                born: row.record().lattices().born().copied(),
-            },
-            Stored::Row(row) => Self::Dead {
-                born: row.record().lattices().born().copied(),
-            },
-            Stored::Spent(spent) => Self::Dead {
-                born: spent.record().lattices().born().copied(),
-            },
+        let born = stored.record().lattices().born().copied();
+        match stored.alive_row() {
+            Some(_) => Self::Alive { born },
+            None => Self::Dead { born },
         }
+    }
+
+    // §4.2's state of an id its scope stores nothing under: foreign when it is held elsewhere, or
+    // when the tree it would govern is another record's.
+    pub fn fresh(address: &RowAddress, held_elsewhere: bool, governed: Option<&ScopeHead>) -> Self {
+        let governor = governed.map(ScopeHead::governor);
+        let governed_by_another = governor.is_some_and(|governor| governor != Some(address));
+        if held_elsewhere || governed_by_another {
+            return Self::Foreign;
+        }
+        Self::None
     }
 }
 
@@ -462,6 +510,32 @@ pub enum WriteStamp {
     Carried(Stamp),
 }
 
+impl WriteStamp {
+    // As a server's wire writes it: a stamp, or the null step 9 mints.
+    pub fn decode(stamp: &Json) -> Result<Self, RecordError> {
+        match stamp {
+            Json::Null => Ok(Self::Minted),
+            Json::String(_)
+            | Json::Bool(_)
+            | Json::Number(_)
+            | Json::Array(_)
+            | Json::Object(_) => {
+                let stamp = Stamp::decode(stamp);
+                let stamp =
+                    stamp.map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
+                Ok(Self::Carried(stamp))
+            }
+        }
+    }
+
+    pub fn to_json(self) -> Json {
+        match self {
+            Self::Minted => Json::Null,
+            Self::Carried(stamp) => stamp.to_json(),
+        }
+    }
+}
+
 // A life or a register value a server delta writes, at the stamp it names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stamped<T> {
@@ -480,6 +554,43 @@ impl<T> Stamped<T> {
 
     pub fn stamp(&self) -> WriteStamp {
         self.stamp
+    }
+}
+
+impl Stamped<Json> {
+    // `[value, stamp]`, as a register's wire writes it.
+    pub fn decode(register: &Json) -> Result<Self, RecordError> {
+        let Some([value, stamp]) = register.as_array() else {
+            let fault = RecordFault::NotARegister(register.clone());
+            return Err(RecordError::new("", fault));
+        };
+        Ok(Self::new(value.clone(), WriteStamp::decode(stamp)?))
+    }
+
+    pub fn to_json(&self) -> Json {
+        Json::Array([self.value.clone(), self.stamp.to_json()].into())
+    }
+}
+
+impl Stamped<LifeState> {
+    // `['alive'|'dead', stamp]`, as a life's wire writes it.
+    pub fn decode(life: &Json) -> Result<Self, RecordError> {
+        let Some([state, stamp]) = life.as_array() else {
+            return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
+        };
+        let named = [LifeState::Alive, LifeState::Dead]
+            .into_iter()
+            .find(|named| state.as_str() == Some(named.name()));
+        let Some(named) = named else {
+            let fault = RecordFault::NotALifeState(state.clone());
+            return Err(RecordError::new("", fault));
+        };
+        Ok(Self::new(named, WriteStamp::decode(stamp)?))
+    }
+
+    pub fn to_json(&self) -> Json {
+        let state = Json::String(self.value.name().into());
+        Json::Array([state, self.stamp.to_json()].into())
     }
 }
 
@@ -504,14 +615,24 @@ impl TextReplacement {
         &self.text
     }
 
-    // Whether only a nonempty outgoing head is archived.
-    pub fn archive_nonempty(&self) -> bool {
-        self.archive_nonempty
+    // The binding's metadata for the revision of the head it replaces, none where that head is not kept.
+    pub fn archive_for(&self, head: &str) -> Option<&Object> {
+        let kept = !self.archive_nonempty || !head.is_empty();
+        kept.then_some(&self.archive)
     }
 
-    // The binding's metadata for the archived head's revision.
-    pub fn archive(&self) -> &Object {
-        &self.archive
+    // §6.4's normalized replacement, every member named.
+    pub fn to_json(&self) -> Json {
+        let members = BTreeMap::from([
+            (Box::from("text"), Json::String(self.text.clone())),
+            (Box::from("replace"), Json::Bool(true)),
+            (
+                Box::from("archiveNonempty"),
+                Json::Bool(self.archive_nonempty),
+            ),
+            (Box::from("archive"), Json::Object(self.archive.clone())),
+        ]);
+        Json::Object(Object::new(members))
     }
 }
 
@@ -528,6 +649,8 @@ pub struct ServerDelta {
 }
 
 impl ServerDelta {
+    const MEMBERS: [&str; 7] = ["born", "f", "id", "life", "t", "v", "x"];
+
     pub fn new(type_decl: Arc<TypeDecl>, id: RecordId) -> Self {
         Self {
             type_decl,
@@ -538,6 +661,65 @@ impl ServerDelta {
             texts: BTreeMap::new(),
             serials: BTreeMap::new(),
         }
+    }
+
+    // A delta as the wire writes it, typed and nothing more: `DeltaShape` says what it must hold.
+    pub fn decode(registry: &Registry, delta: &Json) -> Result<Self, RecordError> {
+        let members = ObjectMembers::new(delta, &Self::MEMBERS)?;
+
+        let type_name = members.required("t")?;
+        let Some(type_name) = type_name.as_str() else {
+            let fault = RecordFault::NotATypeName(type_name.clone());
+            return Err(RecordError::new("t", fault));
+        };
+        let Some(type_decl) = registry.type_decl(type_name) else {
+            let fault = RecordFault::UndeclaredType(type_name.into());
+            return Err(RecordError::new("t", fault));
+        };
+
+        let id = members.required("id")?;
+        let id =
+            RecordId::new(id).map_err(|error| RecordError::new("id", RecordFault::Id(error)))?;
+        let mut decoded = Self::new(Arc::clone(type_decl), id);
+
+        if let Some(born) = members.get("born") {
+            let born = WriteStamp::decode(born).map_err(|error| error.within("born"))?;
+            decoded = decoded.with_born(born);
+        }
+        if let Some(life) = members.get("life") {
+            let life = Stamped::<LifeState>::decode(life).map_err(|error| error.within("life"))?;
+            decoded = decoded.with_life(*life.value(), life.stamp());
+        }
+
+        for part in Part::ALL {
+            for (name, written) in part.members(members.object())? {
+                let Some(field) = type_decl.field(name) else {
+                    let fault = RecordFault::UndeclaredField {
+                        type_name: type_name.into(),
+                        field: name.clone(),
+                    };
+                    return Err(RecordError::new(part.name(), fault));
+                };
+
+                let held = match part {
+                    Part::Registers => Stamped::<Json>::decode(written).and_then(|register| {
+                        let stamp = register.stamp();
+                        decoded.with_register(field, register.value, stamp)
+                    }),
+                    Part::Texts => {
+                        TextWrite::decode(written).and_then(|write| decoded.with_text(field, write))
+                    }
+                    Part::Serials => Serial::parse(written)
+                        .ok_or_else(|| {
+                            RecordError::new("", RecordFault::NotASerial(written.clone()))
+                        })
+                        .and_then(|serial| decoded.with_serial(field, serial)),
+                };
+                decoded = held.map_err(|error| error.within(&format!("{}.{name}", part.name())))?;
+            }
+        }
+
+        Ok(decoded)
     }
 
     pub fn with_born(self, born: WriteStamp) -> Self {
@@ -614,12 +796,58 @@ impl ServerDelta {
         &self.serials
     }
 
-    // Whether the delta leaves a stamp to step 9.
-    pub fn mints(&self) -> bool {
+    // Every stamp the delta names: its born's, its life's, then its registers'.
+    pub fn stamps(&self) -> impl Iterator<Item = WriteStamp> {
         let life = self.life.as_ref().map(Stamped::stamp);
         let registers = self.registers.values().map(Stamped::stamp);
-        let mut stamps = self.born.into_iter().chain(life).chain(registers);
-        stamps.any(|stamp| stamp == WriteStamp::Minted)
+        self.born.into_iter().chain(life).chain(registers)
+    }
+
+    // Whether the delta leaves a stamp to step 9.
+    pub fn mints(&self) -> bool {
+        self.stamps().any(|stamp| stamp == WriteStamp::Minted)
+    }
+
+    // The delta as the wire writes it, each part it holds nothing of left out.
+    pub fn to_json(&self) -> Json {
+        self.to_json_with(&BTreeMap::new())
+    }
+
+    // The wire form of a command's delta, the texts it replaces beside those it merges.
+    pub fn to_json_with(&self, replacements: &BTreeMap<FieldId, TextReplacement>) -> Json {
+        let name = |field_id: &FieldId| {
+            let Some(field) = self.type_decl.field_by_id(*field_id) else {
+                unreachable!("a server delta holds its own type's fields alone");
+            };
+            Box::<str>::from(field.name())
+        };
+        let part = |values: BTreeMap<Box<str>, Json>| {
+            (!values.is_empty()).then(|| Json::Object(Object::new(values)))
+        };
+
+        let registers =
+            self.registers.iter().map(|(field, register)| (name(field), register.to_json()));
+        let serials = self
+            .serials
+            .iter()
+            .map(|(field, serial)| (name(field), Json::Number(Number::count(serial.get()))));
+        let texts = self.texts.iter().map(|(field, write)| (name(field), write.to_json()));
+        let replaced = replacements.iter().map(|(field, text)| (name(field), text.to_json()));
+
+        let members = [
+            ("t", Some(Json::String(self.type_decl.name().into()))),
+            ("id", Some(self.id.to_json())),
+            ("born", self.born.map(WriteStamp::to_json)),
+            (
+                "life",
+                self.life.as_ref().map(Stamped::<LifeState>::to_json),
+            ),
+            ("f", part(registers.collect())),
+            ("x", part(texts.chain(replaced).collect())),
+            ("v", part(serials.collect())),
+        ];
+        let held = members.into_iter().filter_map(|(name, member)| Some((name.into(), member?)));
+        Json::Object(Object::new(held.collect()))
     }
 
     // The delta as it joins, each stamp it leaves to step 9 the one the pass minted.
@@ -673,7 +901,7 @@ impl CommandDelta {
         }
     }
 
-    // A replacement of one of the delta's own text fields.
+    // A replacement of one of the delta's own text fields, in place of any write it merged there.
     pub fn with_replacement(
         mut self,
         field: &FieldDecl,
@@ -682,6 +910,7 @@ impl CommandDelta {
         self.delta.type_decl.check_own(field)?;
         Part::Texts.check(field)?;
 
+        self.delta.texts.remove(&field.id());
         self.replacements.insert(field.id(), replacement);
         Ok(self)
     }
@@ -692,6 +921,11 @@ impl CommandDelta {
 
     pub fn replacements(&self) -> &BTreeMap<FieldId, TextReplacement> {
         &self.replacements
+    }
+
+    // The delta as §6.4 counts it: its wire form, each replacement normalized.
+    pub fn to_json(&self) -> Json {
+        self.delta.to_json_with(&self.replacements)
     }
 }
 
@@ -746,6 +980,19 @@ impl WriteEntry {
             born: None,
             fields: BTreeMap::new(),
         }
+    }
+
+    // A record the call resolved to: born as stored, `from` the called id where it is another.
+    pub fn resolved(row: &Row, called: &RecordId) -> Self {
+        let entry = Self::new(Arc::clone(row.type_decl()), row.id().clone());
+        let entry = match row.record().lattices().born() {
+            Some(born) => entry.with_born(WriteStamp::Carried(born.stamp())),
+            None => entry,
+        };
+        if row.id() == called {
+            return entry;
+        }
+        entry.with_from(called.clone())
     }
 
     pub fn with_from(self, from: RecordId) -> Self {
@@ -811,6 +1058,11 @@ impl CommandOutcome {
         }
     }
 
+    // A call that writes no delta: the record it resolved to, or none where that record is gone.
+    pub fn resolved(write: Option<WriteEntry>) -> Self {
+        Self::new(Effects::new(), write.into_iter().collect(), None)
+    }
+
     pub fn effects(&self) -> &Effects<CommandDelta> {
         &self.effects
     }
@@ -821,6 +1073,32 @@ impl CommandOutcome {
 
     pub fn detail(&self) -> Option<&Json> {
         self.detail.as_ref()
+    }
+}
+
+// A call already answered, whole: the scopes its answer writes, if any, and that answer. What it writes
+// goes through the same steps as a first call's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Replay {
+    declared: Declared,
+    outcome: CommandOutcome,
+}
+
+impl Replay {
+    pub fn new(declared: Declared, outcome: CommandOutcome) -> Self {
+        Self { declared, outcome }
+    }
+
+    pub fn declared(&self) -> &Declared {
+        &self.declared
+    }
+
+    pub fn outcome(&self) -> &CommandOutcome {
+        &self.outcome
+    }
+
+    pub fn into_outcome(self) -> CommandOutcome {
+        self.outcome
     }
 }
 
@@ -966,6 +1244,7 @@ mod tests {
             &BTreeMap::from([(done.id(), Stamped::new(Json::Bool(true), carried))])
         );
         assert_eq!(delta.texts(), &BTreeMap::from([(memo.id(), write)]));
+        assert_eq!(command_delta.delta().texts(), &BTreeMap::new());
         assert_eq!(
             command_delta.replacements(),
             &BTreeMap::from([(memo.id(), replacement)])

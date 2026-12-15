@@ -27,7 +27,7 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
     let engine = Arc::new(
         ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}, "Richard Roe": {"name": "Richard Roe"}},
+            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
             "scopes": {
                 "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
                     "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
@@ -43,18 +43,8 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
         )
         .unwrap(),
     );
-    let gates = engine.engine().gates();
     let john = AccountId::new("John Doe").unwrap();
-    let product = ScopeRef::new("self/probe").unwrap();
-    let product_of = |account: &AccountId| ScopeKey::new(&product, Some(account)).unwrap();
-    let other = ["Jane Doe", "Richard Roe"]
-        .map(|name| AccountId::new(name).unwrap())
-        .into_iter()
-        .find(|other| {
-            gates.stripe(other) != gates.stripe(&john)
-                && gates.stripe(&product_of(other)) != gates.stripe(&product_of(&john))
-        });
-    let other = other.unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
 
     let valve = Arc::new(tokio::sync::Mutex::new(()));
     let held = runtime.block_on(Arc::clone(&valve).lock_owned());
@@ -76,17 +66,17 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
     let paused = runtime.spawn(admit(&john, card("card0001")));
     runtime.block_on(task::yield_now());
     let second_scope = runtime.spawn(admit(&john, meta));
-    let other_caller = runtime.spawn(admit(&other, card("card0002")));
+    let janes_caller = runtime.spawn(admit(&jane, card("card0002")));
     runtime.block_on(async {
         for _ in 0..100 {
             task::yield_now().await;
         }
     });
-    let finished_while_held = [second_scope.is_finished(), other_caller.is_finished()];
+    let finished_while_held = [second_scope.is_finished(), janes_caller.is_finished()];
 
     drop(held);
     let results =
-        [paused, second_scope, other_caller].map(|admission| runtime.block_on(admission).unwrap());
+        [paused, second_scope, janes_caller].map(|admission| runtime.block_on(admission).unwrap());
 
     let ok = |seq: u64| {
         Ok(Admitted::Answered(IntentResult::Ok {
@@ -100,13 +90,13 @@ fn one_callers_admissions_take_turns_at_its_owner_gate_across_its_scopes_while_o
 }
 
 #[test]
-fn an_admission_waits_at_the_scope_mutex_another_caller_holds_on_its_scope() {
+fn an_admission_waits_at_the_scope_mutex_anjanes_caller_holds_on_its_scope() {
     let runtime = Builder::new_current_thread().enable_time().build().unwrap();
     let watch = Arc::new(Watch::default());
     let engine = Arc::new(
         ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}, "Richard Roe": {"name": "Richard Roe"}},
+            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
             "scopes": {
                 "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
                     "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
@@ -122,13 +112,8 @@ fn an_admission_waits_at_the_scope_mutex_another_caller_holds_on_its_scope() {
         )
         .unwrap(),
     );
-    let gates = engine.engine().gates();
     let john = AccountId::new("John Doe").unwrap();
-    let other = ["Jane Doe", "Richard Roe"]
-        .map(|name| AccountId::new(name).unwrap())
-        .into_iter()
-        .find(|other| gates.stripe(other) != gates.stripe(&john));
-    let other = other.unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
 
     let valve = Arc::new(tokio::sync::Mutex::new(()));
     let held = runtime.block_on(Arc::clone(&valve).lock_owned());
@@ -143,7 +128,7 @@ fn an_admission_waits_at_the_scope_mutex_another_caller_holds_on_its_scope() {
         .unwrap();
         async move { engine.admit(&account, &Origin::Server { request: None }, &intent).await }
     };
-    let holding = runtime.spawn(admit(&other));
+    let holding = runtime.spawn(admit(&jane));
     runtime.block_on(task::yield_now());
     let waiting = runtime.spawn(admit(&john));
     runtime.block_on(async {
@@ -237,7 +222,7 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
     let engine = Arc::new(
         ProbeEngine::new(
             r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
-            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}, "Richard Roe": {"name": "Richard Roe"}},
+            "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
             "scopes": {
                 "acct:John Doe/probe": {"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {},
                     "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
@@ -257,21 +242,10 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
         )
         .unwrap(),
     );
-    let gates = engine.engine().gates();
     let john = AccountId::new("John Doe").unwrap();
-    let product = ScopeRef::new("self/probe").unwrap();
-    let johns_product = ScopeKey::new(&product, Some(&john)).unwrap();
     let overlay = ScopeRef::new("self/overlay/b_00000001").unwrap();
-    let reader = ["Jane Doe", "Richard Roe"]
-        .map(|name| AccountId::new(name).unwrap())
-        .into_iter()
-        .find(|reader| {
-            let readers_overlay = ScopeKey::new(&overlay, Some(reader)).unwrap();
-            gates.stripe(reader) != gates.stripe(&john)
-                && gates.stripe(&readers_overlay) != gates.stripe(&johns_product)
-        });
-    let reader = reader.unwrap();
-    let readers_overlay = ScopeKey::new(&overlay, Some(&reader)).unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
+    let janes_overlay = ScopeKey::new(&overlay, Some(&jane)).unwrap();
 
     let settle_after = |call: &'static str| {
         runtime.block_on(async {
@@ -295,12 +269,12 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
     .unwrap();
     let marked = {
         let engine = Arc::clone(&engine);
-        let reader = reader.clone();
+        let jane = jane.clone();
         let replica = Origin::Replica {
             replica: ReplicaId::new("rp_0000000000000000000000000000000b").unwrap(),
             n: IntentNumber::new(1).unwrap(),
         };
-        runtime.spawn(async move { engine.admit(&reader, &replica, &mark).await })
+        runtime.spawn(async move { engine.admit(&jane, &replica, &mark).await })
     };
     settle_after("commit");
     watch.clear();
@@ -367,9 +341,9 @@ fn a_death_finding_an_overlay_whose_owner_has_committed_but_not_published_restar
     assert_eq!(
         frames,
         [
-            format!("change {readers_overlay}"),
+            format!("change {janes_overlay}"),
             "change acct:John Doe/probe".to_string(),
-            format!("death {readers_overlay} gone to John Doe"),
+            format!("death {janes_overlay} gone to John Doe"),
             "death tree:b_00000001 gone to John Doe".to_string(),
         ]
     );

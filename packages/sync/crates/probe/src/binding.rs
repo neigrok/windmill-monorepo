@@ -2,11 +2,9 @@ use std::sync::Arc;
 
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
-use sync_server::errors::RuleError;
 use sync_server::ports::product::{Binding, RevisionsKept};
-use sync_server::refusal::{Refusal, RefusalCode};
 
-use crate::commands::ProbeCommands;
+use crate::commands::dispatch::ProbeCommands;
 use crate::elsewhere::ProbeElsewhere;
 use crate::errors::ProbeError;
 use crate::projection::ProbeProjection;
@@ -24,15 +22,16 @@ impl ProbeBinding {
     pub fn new() -> Result<Self, ProbeError> {
         let document = Json::parse(Self::REGISTRY).map_err(ProbeError::NotJson)?;
         let registry = Registry::load(&document).map_err(ProbeError::Refused)?;
-        let commands = ProbeCommands::new(&registry).map_err(ProbeError::Binding)?;
+        let commands = ProbeCommands::new(&registry)?;
         let rules = ProbeRules::new(&registry)?;
+        let projection = ProbeProjection::new(&registry)?;
 
         let binding = Binding::new(
             Arc::new(registry),
             rules,
             commands,
             ProbeElsewhere::new(),
-            ProbeProjection::new(),
+            projection,
             Self::REVISIONS_KEPT,
         );
         Ok(Self { binding })
@@ -51,12 +50,6 @@ impl ProbeBinding {
     ) -> Binding<ProbeRules, ProbeCommands, ProbeElsewhere, ProbeProjection> {
         self.binding
     }
-
-    // What a probe rule or command answers until admission brings it: refused internal, naming it.
-    pub fn pending(part: &str) -> RuleError {
-        let detail = Json::String(format!("the probe's {part} arrive with admission").into());
-        RuleError::Refused(Refusal::new(RefusalCode::Internal).with_detail(detail))
-    }
 }
 
 #[cfg(test)]
@@ -71,11 +64,13 @@ mod tests {
     use sync_core::id::{AccountId, ProductName};
     use sync_core::seq::Seq;
     use sync_memory::clock::{MemoryClock, MemoryEntropy};
+    use sync_memory::gates::MemoryKeyHash;
     use sync_memory::publisher::MemoryPublisher;
     use sync_memory::store::MemoryStore;
     use sync_memory::tables::{AccountTable, Tables};
+    use sync_server::admission::gates::Gates;
     use sync_server::admission::result::{Admitted, IntentResult};
-    use sync_server::engine::Engine;
+    use sync_server::engine::{Engine, EngineClock};
     use sync_server::ports::call::{FixedIntent, InOrder};
     use sync_server::ports::store::{Epoch, ReadTransaction, ScopeHead, Store};
     use sync_server::runtimes::InlineRuntime;
@@ -103,14 +98,18 @@ mod tests {
             AccountTable::default(),
             MemoryProbeTables::default(),
         );
-        let store = MemoryStore::new(tables);
         let binding = ProbeBinding::new().unwrap().into_binding();
         let wall = Arc::new(MemoryClock::new(EpochMs::new(1000).unwrap()));
-        let publisher = Arc::new(MemoryPublisher::new());
-        let entropy = Arc::new(MemoryEntropy::new());
-        let clock = ServerClock::new(1, 0).unwrap();
-        let runtime = InlineRuntime::new();
-        let engine = Engine::new(store, binding, clock, wall, entropy, publisher, runtime);
+        let engine = Engine::new(
+            MemoryStore::new(Arc::clone(binding.registry()), tables),
+            binding,
+            EngineClock::new(ServerClock::new(1, 0).unwrap(), wall),
+            Gates::new(Arc::new(MemoryKeyHash::new())),
+            Arc::new(MemoryEntropy::new()),
+            Arc::new(MemoryPublisher::new()),
+            InlineRuntime::new(),
+        );
+        let engine = engine.unwrap();
 
         let john = AccountId::new("John Doe").unwrap();
         let intent = Json::parse(
