@@ -457,6 +457,51 @@ fn a_fault_at_step_rs_commit_is_counted_up_to_poison_like_any_other() {
     );
 }
 
+// Every commit panics: an attempt's or step R's, then the one that counts that fault.
+#[test]
+fn a_panic_in_any_transaction_of_an_admission_is_the_fault_of_that_transaction() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let origin = Origin::Replica {
+        replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
+        n: IntentNumber::new(1).unwrap(),
+    };
+    let record = |type_name: &str| {
+        let intent = format!(
+            r#"{{"scope": "self/probe", "d": [{{"t": "{type_name}", "id": "card0001", "born": "5000:0:r_aaaaaaaaaaaa",
+                "life": ["alive", "5000:0:r_aaaaaaaaaaaa"]}}]}}"#
+        );
+        Json::parse(intent.as_bytes()).unwrap()
+    };
+
+    watch.inject(Some(Injected::Panic("commit")));
+    let attempted = finished(engine.admit(&john, &origin, &record("card")));
+    let refused = finished(engine.admit(&john, &origin, &record("nothing")));
+    watch.inject(Some(Injected::Panic("rows.lock")));
+    let counted = finished(engine.admit(&john, &origin, &record("card")));
+
+    let told = [attempted, refused, counted].map(|answer| match answer.unwrap_err() {
+        Unanswered::Replica(error) => error.to_string(),
+        Unanswered::Server(error) => error.to_string(),
+    });
+    assert_eq!(
+        told,
+        [
+            "the admission faulted (fault: a panic: a panic injected at commit) and counting the fault failed too: fault: a panic: a panic injected at commit",
+            "the admission faulted (fault: a panic: a panic injected at commit) and counting the fault failed too: fault: a panic: a panic injected at commit",
+            "the admission faulted, 1 time(s) so far: fault: a panic: a panic injected at rows.lock",
+        ]
+    );
+}
+
 #[test]
 fn an_exhausted_server_clock_is_a_fault_so_a_server_origin_answers_internal_with_no_detail() {
     let watch = Arc::new(Watch::default());

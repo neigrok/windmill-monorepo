@@ -175,12 +175,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     builder of an intent known whole, and `InOrder` the admits known before the call runs.
   - `ports::clock` (`Clock`, `Entropy`, and `ClockFloor`, which seeds a restarted engine's clock
     above every stored server stamp), `ports::publisher` (`Publisher` and the committed `Frame`),
-    `ports::principal` (`Principal`, `Session` with its expiry, the secret `SessionToken` and the
-    `Credentials` port with its own `CredentialsFault`), `ports::before_pull` (`BeforePull`, the seam
-    a pull runs a scope's `beforePull` commands through, and `UnboundBeforePull`, which
-    `UnboundBeforePull::new(&Registry)` binds only to a registry that declares no `beforePull`
-    command, refusing any other with `BindingError::UnboundBeforePull` naming its commands, until
-    commands run).
+    `ports::principal` (`Principal`, `Session` with its expiry, the secret `SessionToken`, the
+    `Credentials` port with its own `CredentialsFault`, and `SessionReplicas`, where a service keeps the
+    replica each session last pushed as, with its `SessionReplicaFault`), `ports::before_pull`
+    (`BeforePull`, the seam a pull runs a scope's `beforePull` commands through, which `Engine`
+    implements: a service hands the pull the engine's store and the engine itself).
   - `admission`: engine.md §6.1 in `admit`, its stages in the order it runs them, one module each, over
     the `Working` set one admission owns. `delta_shape` is the one rule of what a delta holds, which
     `shape` asks of an intent's deltas at step 2 and `generated` of a command's and a check's at step 8,
@@ -192,6 +191,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `KeyHash` it is given, `RandomKeyHash` in a service. `scoped_receipt` builds the receipt of a
     `scopedEffects` command from the rows as locked and as applied and holds it to its two bounds.
     `bounds` is the admission's four byte bounds, which a test can only shrink (`Engine::with_bounds`).
+    A panic is caught around an intent's opening and around each transaction of its admission, and is a
+    fault there like any other (`FaultCause::Panicked`), so it is counted under the gates and an intent that
+    panics each time is refused and frees its replica's queue.
   - `envelope`: engine.md §9.1 before an endpoint's own work. `Received` is a request as its door read
     it (the `Sync-Schema` value, every header line with its value as bytes, the body);
     `Received::envelope` checks the version (`check_version`: a safe JSON integer, at or above
@@ -206,6 +208,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     (the scope a reference names, the heads it loads and what its reader reads), `Resume` (a cursor
     read against the head, or the `ResetCause` that resets it) and `ScopePage` with its `RowsPage`
     (the next cursor and `more`, written once from stored wire).
+  - `push`: engine.md §6.2's decisions, pure: `PushRequest` (the body's shape, then its count, its intents
+    in ascending `n`), the `PushBatch` one push takes of it, ordinary intents or a lone scoped one, each `n`
+    a `PushTurn` with its copies, and `PushAnswer`, which each turn's result or stop adds to: the results,
+    the durable `last_n` and the `Retry` the replica goes on from, or the `409` the push ends in.
   - `engine`: `Engine` joins a store, a binding and the runtime parts, and refuses a store and a binding
     over two loads of a registry (`BindingError::ForeignRegistry`), whose records would join nothing.
   - `admission`: sync-server.md §7's stages, one file each. `sender` holds who sends an intent, a
@@ -215,12 +221,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
     it, and the `PartReceipt` that stores that part, or the part and the whole request at a fault.
   - `actions`: one file per endpoint, and `call` for the server's own writes (sync-server.md §9.1). `pull` reads the epoch in a snapshot of its own, checks the
     envelope, then per scope reads access in one snapshot, runs `beforePull` with none open, logging a
-    refused run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
-    ports and hands what it read to `pages` or the store's tallies.
+    refused or failed run, and reads the head and the page in a fresh one; `hello` reads one snapshot. Each loads through the read
+    ports and hands what it read to `pages` or the store's tallies. `push` binds the replica, hands each
+    turn of its batch to `Engine::admit` and the outcome to its `PushAnswer`, reads the row a turn it left
+    is measured against, and once that answers `200` prunes and records the session's replica; its
+    `PushLimits` are the only bounds it reads. `before_pull`
+    is the engine's side of `BeforePull`: the command called as the scope owner's, with no request.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
-    the adapter's `AdapterReport`), `PositionError`, `BindingError`, `ProductCodeError`,
-    `CredentialsFault`, `RuleError`, the pull's `PullRequestError`, `ResetCause` and
+    the adapter's `AdapterReport`), `Panic` (what a caught panic said, and `Panic::catch`, the one place
+    that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
+    `PushRequestError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
     an admission or a call gave no answer, `AdmitError` for a replica's intent and `CallError` for a
     call.
@@ -244,7 +256,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   registry and the state's rows as `Change`s, so a product projects its read models from them;
   `KeptSection` keeps a section
   as written. It refuses rows or spent ids of a scope with no head. `credentials` is the
-  `Credentials` port in memory: a token's session while the clock stands before its expiry. Every
+  `Credentials` port in memory: a token's session while the clock stands before its expiry, and
+  `session_replicas` the `SessionReplicas` port. Every
   future over the memory store and its credentials is ready when first polled, so `store::finished`
   takes its output, for the tests and the conformance runner.
 - **`sync_postgres`** is the store on PostgreSQL, through `sqlx` with queries checked at run time.
@@ -323,14 +336,17 @@ links it yet: the C++ server in `backend/platform` serves every product.
   role, and a claimed entry that is unanswered, answered twice or answered differently. Claimed:
   `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
   `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`,
-  `admit/` without `requests.json` (pending `ServerCalls`) and `restore.json` (pending `Restore`),
-  `pull/serve.json` and `pull/hello.json` (the `pull` and `envelope` families run the actions over the
-  memory store, a
-  served account sent as a live session's bearer token and an unresolved credential as a token no
-  session holds; a hello that names `composition: 'windmill'` is served under the contract's
-  composition, and a pull's `beforePull` runs are recorded by a test seam that answers `internal`),
-  and `admit/requests.json` (the `requests` family runs each vector's calls over one store, a
-  `CutStore` whose commits end a call where the vector crashes, fails or faults it). The `admit`
+  `admit/` without `restore.json` (pending `Restore`), `pull/serve.json` and `pull/hello.json` (the `pull`
+  and `envelope` families run the actions over the memory store, a served account sent as a live
+  session's bearer token and an unresolved credential as a token no session holds; a hello that names
+  `composition: 'windmill'` is served under the contract's composition), `admit/requests.json` (the
+  `requests` family runs each vector's calls over one store), `push/serve.json`, and the server role of
+  `protocol/` without `live.jsonl`, which waits with `live/` for `DoorsLive`. `push`, `pull` and
+  `protocol` send a `SentRequest` to one `ProbeServer`, which starts an engine over the state before each
+  request and keeps the state and the live events after it; a script's lines are answered in order, every
+  response and the state it ends in whole. Where a vector or a line crashes, fails or faults a commit, a
+  `CutStore` ends it there, and a push's work bound, which the corpus counts in admissions, is spent by the
+  `CutStore` moving the clock the engine reads. The `admit`
   family runs a vector's admissions over the memory store, shrinks `Bounds` where the vector does, and
   adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). Its tests also
   load every `composition.json` under `packages/api-contract` through the registries each lists.

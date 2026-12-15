@@ -1,73 +1,26 @@
 use std::sync::Arc;
 
-use sync_core::clock::{EpochMs, ServerClock};
+use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ScopeRef};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_memory::clock::{MemoryClock, MemoryEntropy};
-use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
-use sync_memory::store::{MemoryStore, MemoryWrite};
-use sync_probe::binding::ProbeBinding;
-use sync_probe::commands::dispatch::ProbeCommands;
-use sync_probe::elsewhere::ProbeElsewhere;
+use sync_memory::store::MemoryWrite;
 use sync_probe::memory::MemoryProbeTables;
-use sync_probe::projection::ProbeProjection;
-use sync_probe::rules::ProbeRules;
-use sync_server::admission::gates::Gates;
-use sync_server::engine::{Engine, EngineClock};
 use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
-use sync_server::ports::clock::Clock;
 use sync_server::ports::product::Locked;
-use sync_server::runtimes::InlineRuntime;
+use sync_server::ports::publisher::{Frame, Publisher};
 
-use crate::recorded::{Log, RecordedStore};
-use crate::recorded_store;
+use crate::recorded::{FailedWrite, RecordedProbe};
 
-// John Doe's calls of one tool under one request, over the memory store, their every line recorded.
+// John Doe's calls of one tool under one request, their every line recorded.
 struct Johns {
-    engine: Engine<
-        RecordedStore<MemoryStore<MemoryProbeTables>>,
-        ProbeRules,
-        ProbeCommands,
-        ProbeElsewhere,
-        ProbeProjection,
-        InlineRuntime,
-    >,
-    wall: Arc<MemoryClock>,
-    log: Arc<Log>,
+    probe: RecordedProbe,
 }
 
 impl Johns {
-    fn new(lost_write: Option<usize>) -> Self {
-        let binding = ProbeBinding::new().unwrap().into_binding();
-        let log = Arc::new(Log::default());
-        let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#;
-        let store = recorded_store(state, binding.registry(), &log).unwrap();
-        let store = match lost_write {
-            Some(k) => store.with_lost_write(k),
-            None => store,
-        };
-        let wall = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
-
-        let engine = Engine::new(
-            store,
-            binding,
-            EngineClock::new(
-                ServerClock::new(0, 0).unwrap(),
-                Arc::clone(&wall) as Arc<dyn Clock>,
-            ),
-            Gates::new(Arc::new(MemoryKeyHash::new())),
-            Arc::new(MemoryEntropy::new()),
-            Arc::new(MemoryPublisher::new()),
-            InlineRuntime::new(),
-        );
-        Self {
-            engine: engine.unwrap(),
-            wall,
-            log,
-        }
+    fn new(probe: RecordedProbe) -> Self {
+        Self { probe }
     }
 
     // John calls the tool at `now`, its arguments the card it adds.
@@ -78,10 +31,11 @@ impl Johns {
         admits: &A,
     ) -> String {
         let john = AccountId::new("John Doe").unwrap();
-        self.wall.set(EpochMs::new(now).unwrap());
+        self.probe.wall().set(EpochMs::new(now).unwrap());
 
-        let called = self.engine.call(&john, Some("Original request"), "add_card", card, admits);
-        let answer = self.log.record_run(called).unwrap();
+        let engine = self.probe.engine();
+        let called = engine.call(&john, Some("Original request"), "add_card", card, admits);
+        let answer = self.probe.log().record_run(called).unwrap();
         Canonical::new(&answer.to_json()).as_str().to_string()
     }
 }
@@ -106,6 +60,33 @@ impl<'c> CallAdmits<MemoryWrite<MemoryProbeTables>> for Slow<'c> {
             self.johns.add_card(*now, self.card, &admits);
         }
         None
+    }
+}
+
+// A builder that panics before it says what it opens.
+#[derive(Clone)]
+struct Panicking;
+
+impl<T> IntentBuilder<T> for Panicking {
+    fn initial(&self) -> Initial<'_> {
+        panic!("a board is past the end of the plan")
+    }
+
+    async fn build<L: Locked<T>>(
+        &self,
+        _server_now: EpochMs,
+        _locked: &mut L,
+    ) -> Result<Built, RuleError> {
+        unreachable!("a builder builds in the scope it opened")
+    }
+}
+
+// A publisher whose subscribers are gone.
+struct PanickingPublisher;
+
+impl Publisher for PanickingPublisher {
+    fn publish(&self, frames: &[Frame]) {
+        panic!("{} frames have no subscriber", frames.len())
     }
 }
 
@@ -137,7 +118,7 @@ impl<T> IntentBuilder<T> for Faulty {
 
 #[test]
 fn a_call_its_request_answers_is_logged_with_that_answer_and_whether_it_was_stored() {
-    let johns = Johns::new(None);
+    let johns = Johns::new(RecordedProbe::new(None));
     let card = |title: &str| {
         let intent = format!(
             r#"{{"scope": "self/probe", "d": [{{"t": "card", "id": "card0001", "born": null,
@@ -159,7 +140,7 @@ fn a_call_its_request_answers_is_logged_with_that_answer_and_whether_it_was_stor
     assert_eq!(answer, r#"{"s":"ok","seq":1}"#);
     assert_eq!(reused, r#"{"code":"request-conflict","s":"refused"}"#);
     assert_eq!(
-        johns.log.events(),
+        johns.probe.log().events(),
         [
             "write",
             "write",
@@ -176,7 +157,7 @@ fn a_call_its_request_answers_is_logged_with_that_answer_and_whether_it_was_stor
 
 #[test]
 fn a_call_its_own_fault_ends_is_logged_with_the_fault_and_only_its_repeat_with_the_request() {
-    let johns = Johns::new(None);
+    let johns = Johns::new(RecordedProbe::new(None));
     let faulty = InOrder::new(Faulty {
         scope: ScopeRef::new("self/probe").unwrap(),
     });
@@ -189,7 +170,7 @@ fn a_call_its_own_fault_ends_is_logged_with_the_fault_and_only_its_repeat_with_t
         [r#"{"code":"internal","s":"refused"}"#; 2]
     );
     assert_eq!(
-        johns.log.events(),
+        johns.probe.log().events(),
         [
             "write",
             "ERROR an admit of a server-origin call faulted fault=fault: probe: a column is missing",
@@ -201,8 +182,29 @@ fn a_call_its_own_fault_ends_is_logged_with_the_fault_and_only_its_repeat_with_t
 }
 
 #[test]
-fn a_call_whose_last_transaction_fails_is_logged_with_its_fault_and_the_answer_that_stands() {
-    let johns = Johns::new(Some(2));
+fn a_call_whose_builder_panics_before_it_opens_a_scope_ends_as_one_whose_read_faults() {
+    let johns = Johns::new(RecordedProbe::new(None));
+
+    let answer = johns.add_card(1_000_000, &Json::Null, &InOrder::new(Panicking));
+
+    assert_eq!(answer, r#"{"code":"internal","s":"refused"}"#);
+    assert_eq!(
+        johns.probe.log().events(),
+        [
+            "ERROR an admit of a server-origin call faulted fault=fault: a panic: a board is past the end of the plan",
+            "write",
+        ]
+    );
+}
+
+#[test]
+fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_write_that_stands() {
+    let silent = Johns::new(RecordedProbe::publishing_to(
+        Arc::new(PanickingPublisher),
+        None,
+    ));
+    let lost = Johns::new(RecordedProbe::new(Some(FailedWrite::Lost(2))));
+    let panicked = Johns::new(RecordedProbe::new(Some(FailedWrite::Panicked(2))));
     let big_task = Json::parse(
         br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
             "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
@@ -210,15 +212,32 @@ fn a_call_whose_last_transaction_fails_is_logged_with_its_fault_and_the_answer_t
     .unwrap();
 
     let admits = InOrder::new(FixedIntent::new(&big_task));
-    let answer = johns.add_card(1_000_000, &big_task, &admits);
+    let answers =
+        [&silent, &lost, &panicked].map(|johns| johns.add_card(1_000_000, &big_task, &admits));
 
-    assert_eq!(answer, r#"{"s":"ok","seq":1}"#);
+    assert_eq!(answers, [r#"{"s":"ok","seq":1}"#; 3]);
     assert_eq!(
-        johns.log.events(),
+        silent.probe.log().events(),
+        [
+            "write",
+            "ERROR an admission stands, its frames not all published panic=a panic: 1 frames have no subscriber",
+            "write",
+        ]
+    );
+    assert_eq!(
+        lost.probe.log().events(),
         [
             "write",
             "write",
             "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=transient connection failure (recorded: the connection is gone)",
+        ]
+    );
+    assert_eq!(
+        panicked.probe.log().events(),
+        [
+            "write",
+            "write",
+            "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=fault: a panic: write 2 is past the end of the pool",
         ]
     );
 }

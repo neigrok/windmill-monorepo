@@ -21,7 +21,7 @@ use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
-use crate::errors::{FaultCause, PositionError, StoreFault};
+use crate::errors::{AdmitError, FaultCause, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
 
 // The engine's storage: a write from an admission's locks to its commit, or a read, each owned.
@@ -153,7 +153,7 @@ pub trait ReplicaRepository: Send {
         account: &AccountId,
     ) -> impl Future<Output = Result<Bound, StoreFault>> + Send;
 
-    // A bound replica, locked: the row a fault's own transaction re-checks.
+    // A replica as it is bound, locked, or none: what a push reads without binding it.
     fn lock(
         &mut self,
         replica: &ReplicaId,
@@ -839,6 +839,29 @@ impl Replica {
     pub fn last_n(&self) -> IntentNumber {
         self.last_n
     }
+
+    // A replica sends for the one account it is bound to.
+    pub fn check_account(&self, account: &AccountId) -> Result<(), AdmitError> {
+        if self.account != *account {
+            return Err(AdmitError::ReplicaForeign {
+                replica: self.id,
+                bound_to: self.account.clone(),
+            });
+        }
+        Ok(())
+    }
+
+    // A replica's intents run on from one to the next: one past the next leaves a gap behind it.
+    pub fn check_turn(&self, n: IntentNumber) -> Result<(), AdmitError> {
+        if n.get() > self.last_n.get() + 1 {
+            return Err(AdmitError::Gap {
+                replica: self.id,
+                n,
+                last_n: self.last_n,
+            });
+        }
+        Ok(())
+    }
 }
 
 // A scope as a lock pass holds it: inserted by this pass, or already stored.
@@ -1094,8 +1117,7 @@ impl Request {
 
     // Whether a call started within `REQUEST_LEASE_MS` may still be running it.
     pub fn is_leased(&self, now: EpochMs) -> bool {
-        let lease = u64::try_from(REQUEST_LEASE.as_millis()).unwrap_or(u64::MAX);
-        now.get() < self.started_at.get().saturating_add(lease)
+        now < self.started_at.after(REQUEST_LEASE)
     }
 }
 

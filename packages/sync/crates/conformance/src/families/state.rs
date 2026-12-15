@@ -114,9 +114,9 @@ pub struct WrittenState<'j> {
 }
 
 impl<'j> WrittenState<'j> {
-    pub fn new(entry: &str, state: &'j Json, product: StateProduct) -> Self {
+    pub fn new(entry: EntryName, state: &'j Json, product: StateProduct) -> Self {
         Self {
-            entry: EntryName::new(entry),
+            entry,
             state,
             product,
         }
@@ -204,25 +204,23 @@ pub fn server_states(file: &CorpusFile) -> Result<Vec<WrittenState<'_>>, CorpusE
                 let read_by = product.clone().read_by(vector.input());
                 let read_by = read_by.map_err(|reason| file.malformed(vector, reason))?;
                 if let Some(state) = vector.input().get("state") {
-                    let entry = format!("{name} input.state");
-                    written.push(WrittenState::new(&entry, state, read_by.clone()));
+                    let entry = EntryName::new(&format!("{name} input.state"));
+                    written.push(WrittenState::new(entry, state, read_by.clone()));
                 }
                 if let Some(state) = vector.expect().get("state") {
-                    let entry = format!("{name} expect.state");
-                    written.push(WrittenState::new(&entry, state, read_by));
+                    let entry = EntryName::new(&format!("{name} expect.state"));
+                    written.push(WrittenState::new(entry, state, read_by));
                 }
             }
         }
-        Document::Script(lines) => {
-            for (index, line) in lines.iter().enumerate() {
-                let line_number = index + 1;
-                if let Some(state) = line.get("server") {
-                    let entry = format!("line {line_number} server");
-                    written.push(WrittenState::new(&entry, state, product.clone()));
-                }
-                if let Some(state) = line.get("state") {
-                    let entry = format!("line {line_number} state");
-                    written.push(WrittenState::new(&entry, state, product.clone()));
+        Document::Script(_) => {
+            for (line, entry) in file.lines()? {
+                for member in ["server", "state"] {
+                    let Some(state) = entry.get(member) else {
+                        continue;
+                    };
+                    let entry = EntryName::line(line, member);
+                    written.push(WrittenState::new(entry, state, product.clone()));
                 }
             }
         }

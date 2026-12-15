@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use crate::errors::StampError;
 use crate::json::Json;
 use crate::number::Number;
@@ -24,6 +26,12 @@ impl EpochMs {
 
     pub fn get(self) -> u64 {
         self.0
+    }
+
+    // This time once `elapsed` has passed, no later than the last one an EpochMs holds.
+    pub fn after(self, elapsed: Duration) -> Self {
+        let elapsed = u64::try_from(elapsed.as_millis()).unwrap_or(Number::MAX_SAFE_COUNT);
+        Self(self.0.saturating_add(elapsed).min(Number::MAX_SAFE_COUNT))
     }
 }
 

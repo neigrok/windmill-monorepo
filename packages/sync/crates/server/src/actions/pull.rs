@@ -119,7 +119,7 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         body.str("epoch", epoch.as_str());
         let mut pages = body.array("pages");
         for wanted in request.scopes() {
-            let page = self.serve(reader, wanted, &epoch, server_now).await?;
+            let page = self.serve(reader, wanted, &epoch).await?;
             page.write(wanted.scope(), pages.object());
         }
         body.count("serverTime", server_now.get());
@@ -134,7 +134,6 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
         reader: Reader<'_>,
         wanted: &WantedScope,
         epoch: &Epoch,
-        server_now: EpochMs,
     ) -> Result<ScopePage, StoreFault> {
         let Some(target) = Target::new(self.store.registry(), wanted.scope(), reader) else {
             return Ok(ScopePage::NotFound);
@@ -145,19 +144,20 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
             let heads = self.store.read().await?.find_scopes(&target.head_keys()).await?;
             if let Access::Readable(Some(head)) = target.access(reader, &heads) {
                 for &command in commands {
-                    let ran =
-                        self.before_pull.run(head.owner(), target.reference(), command, server_now);
-                    let Err(refusal) = ran.await else {
-                        continue;
-                    };
+                    let scope = target.reference();
+                    let name = self.store.registry().command(command).name();
 
                     // Whatever a run answers, the page is read after it, from a fresh snapshot.
-                    tracing::warn!(
-                        scope = %target.reference(),
-                        command = self.store.registry().command(command).name(),
-                        code = refusal.code().name(),
-                        "a beforePull run refused"
-                    );
+                    match self.before_pull.run(head.owner(), scope, command).await {
+                        Ok(answer) if answer.is_refused() => {
+                            let code = answer.code();
+                            tracing::warn!(%scope, command = name, code, "a beforePull run refused");
+                        }
+                        Ok(_) => {}
+                        Err(error) => {
+                            tracing::warn!(%scope, command = name, %error, "a beforePull run failed");
+                        }
+                    }
                 }
             }
         }

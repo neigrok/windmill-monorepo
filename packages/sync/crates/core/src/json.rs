@@ -124,6 +124,10 @@ impl Object {
         &self.0
     }
 
+    pub fn into_members(self) -> Box<[(Box<str>, Json)]> {
+        self.0
+    }
+
     pub fn get(&self, key: &str) -> Option<&Json> {
         let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, key)).ok()?;
         self.0.get(found).map(|(_, value)| value)

@@ -1,0 +1,89 @@
+use std::collections::BTreeMap;
+
+use sync_core::json::{Json, Object};
+use sync_core::limits::ByteCount;
+use sync_core::number::Number;
+use sync_server::actions::push::PushLimits;
+
+use crate::corpus::{CorpusFile, Vector};
+use crate::errors::CorpusError;
+use crate::families::cut_store::{Cut, Cuts};
+use crate::families::probe_server::ProbeServer;
+use crate::families::sent::SentRequest;
+use crate::names::EntryName;
+
+// `push/serve.json`: the vector's request pushed over its seeded state, `{response, state, frames}`.
+pub fn serves(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
+    let mut answers = Vec::new();
+
+    for vector in file.vectors()? {
+        let malformed = |reason| file.malformed(vector, reason);
+        let Some(state) = vector.input().get("state") else {
+            return Err(malformed("input has no state"));
+        };
+        let sent = SentRequest::new(vector.input()).map_err(malformed)?;
+        let limits = limits(file, vector)?;
+        let cuts = cuts(file, vector)?;
+
+        let mut server = ProbeServer::new(state);
+        let response = server.push(&sent, limits, cuts).map_err(malformed)?;
+
+        let answer = BTreeMap::from([
+            (Box::from("response"), response),
+            (Box::from("state"), server.state().clone()),
+            (Box::from("frames"), server.live().map_err(malformed)?),
+        ]);
+        answers.push((vector.name().clone(), Json::Object(Object::new(answer))));
+    }
+
+    Ok(answers)
+}
+
+// `PUSH_MAX_INTENTS` and `PUSH_MAX_BYTES` as the vector shrinks them.
+fn limits(file: &CorpusFile, vector: &Vector) -> Result<PushLimits, CorpusError> {
+    let limits = vector.input().get("limits").and_then(Json::as_object);
+
+    let mut push_limits = PushLimits::new();
+    for (name, limit) in limits.map_or(&[][..], Object::members) {
+        let limit = limit.as_number().and_then(Number::safe_count);
+        let Some(limit) = limit.and_then(|limit| usize::try_from(limit).ok()) else {
+            return Err(file.malformed(vector, "a limit is not a safe count"));
+        };
+        push_limits = match &**name {
+            "PUSH_MAX_INTENTS" => push_limits.with_max_intents(limit),
+            "PUSH_MAX_BYTES" => push_limits.with_max_bytes(ByteCount::new(limit)),
+            _ => return Err(file.malformed(vector, "limits names no bound of a push")),
+        };
+    }
+    Ok(push_limits)
+}
+
+// `budget`, and `faults: [{n, kind}]`.
+fn cuts(file: &CorpusFile, vector: &Vector) -> Result<Cuts, CorpusError> {
+    let input = vector.input();
+    let mut cuts = Cuts::new();
+
+    if let Some(budget) = input.get("budget") {
+        let Some(budget) = budget.as_number().and_then(Number::safe_count) else {
+            return Err(file.malformed(vector, "budget is not a safe count"));
+        };
+        cuts = cuts.with_budget(budget);
+    }
+
+    let faults = input.get("faults").and_then(Json::as_array);
+    for fault in faults.unwrap_or_default() {
+        let n = fault.get("n").and_then(Json::as_number).and_then(Number::safe_count);
+        let Some(n) = n else {
+            return Err(file.malformed(vector, "a fault is at no intent number"));
+        };
+        let cut = match fault.get("kind").and_then(Json::as_str) {
+            Some("transient") => Cut::Transient,
+            Some("fault") => Cut::Fault,
+            Some(_) | None => {
+                return Err(file.malformed(vector, "a fault is neither transient nor a fault"));
+            }
+        };
+        cuts = cuts.with_cut(n, cut);
+    }
+    Ok(cuts)
+}

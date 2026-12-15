@@ -1,6 +1,7 @@
 use std::borrow::BorrowMut;
 use std::cmp::Ordering;
 use std::iter;
+use std::time::Duration;
 
 use crate::errors::CanonicalError;
 use crate::json::Json;
@@ -459,6 +460,12 @@ impl<T: BorrowMut<OpenText>> ObjectWriter<T> {
 
     pub fn count(&mut self, name: &str, count: u64) {
         Number::write_count(count, self.member(name));
+    }
+
+    // A duration as its whole milliseconds.
+    pub fn millis(&mut self, name: &str, duration: Duration) {
+        let millis = u64::try_from(duration.as_millis()).unwrap_or(Number::MAX_SAFE_COUNT);
+        self.count(name, millis);
     }
 
     pub fn str(&mut self, name: &str, text: &str) {

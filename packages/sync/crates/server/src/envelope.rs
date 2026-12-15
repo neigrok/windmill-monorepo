@@ -1,12 +1,14 @@
 use std::str;
+use std::time::Duration;
 
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::AccountId;
 use sync_core::jcs::{Canonical, ObjectWriter};
+use sync_core::limits::TRANSIENT_RETRY;
 use sync_core::number::Number;
 
-use crate::errors::CredentialsFault;
+use crate::errors::{CredentialsFault, PushRequestError};
 use crate::ports::principal::{Credentials, Principal, SessionToken};
 use crate::ports::store::Epoch;
 
@@ -207,6 +209,10 @@ impl SentCredentials {
 pub enum ErrorCode {
     Malformed,
     Unauthenticated,
+    AccountMismatch,
+    ReplicaForeign,
+    ReplicaForked,
+    Gap,
     RequestTooLarge,
     UpgradeRequired,
     Unavailable,
@@ -217,6 +223,9 @@ impl ErrorCode {
         match self {
             Self::Malformed => HttpStatus(400),
             Self::Unauthenticated => HttpStatus(401),
+            Self::AccountMismatch | Self::ReplicaForeign | Self::ReplicaForked | Self::Gap => {
+                HttpStatus(409)
+            }
             Self::RequestTooLarge => HttpStatus(413),
             Self::UpgradeRequired => HttpStatus(426),
             Self::Unavailable => HttpStatus(503),
@@ -227,9 +236,43 @@ impl ErrorCode {
         match self {
             Self::Malformed => "malformed",
             Self::Unauthenticated => "unauthenticated",
+            Self::AccountMismatch => "account-mismatch",
+            Self::ReplicaForeign => "replica-foreign",
+            Self::ReplicaForked => "replica-forked",
+            Self::Gap => "gap",
             Self::RequestTooLarge => "request-too-large",
             Self::UpgradeRequired => "upgrade-required",
             Self::Unavailable => "unavailable",
+        }
+    }
+
+    // How long its client waits before it sends the request again; of the rest, none is sent again as is.
+    pub fn retry_after(self) -> Option<Duration> {
+        match self {
+            Self::Unavailable => Some(TRANSIENT_RETRY),
+            Self::Malformed
+            | Self::Unauthenticated
+            | Self::AccountMismatch
+            | Self::ReplicaForeign
+            | Self::ReplicaForked
+            | Self::Gap
+            | Self::RequestTooLarge
+            | Self::UpgradeRequired => None,
+        }
+    }
+}
+
+impl From<PushRequestError> for ErrorCode {
+    fn from(error: PushRequestError) -> Self {
+        match error {
+            PushRequestError::TooManyIntents { .. } => Self::RequestTooLarge,
+            PushRequestError::NotJson(_)
+            | PushRequestError::NotAPush
+            | PushRequestError::NotAReplica
+            | PushRequestError::NotAnAccount
+            | PushRequestError::NotAnAck
+            | PushRequestError::NotIntents
+            | PushRequestError::NotAnIntent { .. } => Self::Malformed,
         }
     }
 }
@@ -268,12 +311,19 @@ impl Answer {
         match code {
             ErrorCode::Unauthenticated => body.null("as"),
             ErrorCode::Malformed
+            | ErrorCode::AccountMismatch
+            | ErrorCode::ReplicaForeign
+            | ErrorCode::ReplicaForked
+            | ErrorCode::Gap
             | ErrorCode::RequestTooLarge
             | ErrorCode::UpgradeRequired
             | ErrorCode::Unavailable => {}
         }
         body.str("epoch", epoch.as_str());
         body.str("error", code.name());
+        if let Some(after) = code.retry_after() {
+            body.millis("retryAfterMs", after);
+        }
         body.count("serverTime", server_time.get());
 
         Self {
@@ -282,7 +332,7 @@ impl Answer {
         }
     }
 
-    // Refused once served as `served`: `{as, epoch, error, serverTime}`.
+    // Refused once served as `served`: `{as, epoch, error, retryAfterMs?, serverTime}`.
     pub fn error(
         code: ErrorCode,
         served: Option<&AccountId>,
@@ -293,6 +343,9 @@ impl Answer {
         body.str_or_null("as", served.map(AccountId::as_str));
         body.str("epoch", epoch.as_str());
         body.str("error", code.name());
+        if let Some(after) = code.retry_after() {
+            body.millis("retryAfterMs", after);
+        }
         body.count("serverTime", server_time.get());
 
         Self {

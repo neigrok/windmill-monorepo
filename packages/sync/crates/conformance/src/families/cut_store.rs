@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::future;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -5,39 +6,84 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
+use sync_core::limits::PUSH_WORK;
+use sync_memory::clock::MemoryClock;
 use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::errors::{AdapterReport, FaultCause, StoreFault, TransientCause};
+use sync_server::ports::clock::Clock;
 use sync_server::ports::store::{Batch, RequestPart, RequestState, Store, WriteTransaction};
 
-// Where a vector cuts a call short: right after part k's commit, or in its place by a failure.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+// What becomes of a commit: a crash right after it, a failure in its place, or the whole work of a push.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cut {
+    Crash,
+    Transient,
+    Fault,
+    Slow,
+}
+
+// Where a run cuts its commits, each told by what it stores: the part k of a running call, or the
+// intent n of a replica. Its budget is how many intents a push admits before its work bound is spent.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cuts {
-    crash_after: Option<u64>,
-    transient_at: Option<u64>,
-    fault_at: Option<u64>,
+    cuts: BTreeMap<u64, Cut>,
+    budget: Option<u64>,
+    admitted: u64,
 }
 
 impl Cuts {
-    pub fn new(crash_after: Option<u64>, transient_at: Option<u64>, fault_at: Option<u64>) -> Self {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_cut(mut self, at: u64, cut: Cut) -> Self {
+        self.cuts.insert(at, cut);
+        self
+    }
+
+    pub fn with_budget(self, budget: u64) -> Self {
         Self {
-            crash_after,
-            transient_at,
-            fault_at,
+            budget: Some(budget),
+            ..self
         }
+    }
+
+    // The commit of this batch, cut or let through. A result its faults were counted for is no admission
+    // of its intent: it is cut no more, and its budget is spent when it answers.
+    pub fn take(&mut self, batch: &Batch) -> Option<Cut> {
+        let part = batch.requests().values().find_map(|request| match request.state() {
+            RequestState::Running => request.parts().last().map(RequestPart::k),
+            RequestState::Done(_) => None,
+        });
+        if let Some(k) = part {
+            return self.cuts.get(&k).copied();
+        }
+
+        let mut results = batch.results().values().flat_map(|write| write.results().values());
+        let stored = results.next()?;
+        let cut = self.cuts.get(&stored.key().n().get()).copied();
+        if stored.faults() == 0 && cut.is_some() {
+            return cut;
+        }
+
+        self.admitted += u64::from(stored.result().is_some());
+        (self.budget == Some(self.admitted)).then_some(Cut::Slow)
     }
 }
 
-// A store whose commits a vector cuts, told apart by the running request's part each one stores.
+// A store whose commits a corpus run cuts and times.
 pub struct CutStore<S> {
     store: S,
-    cuts: Mutex<Cuts>,
+    cuts: Arc<Mutex<Cuts>>,
+    wall: Arc<MemoryClock>,
 }
 
 impl<S> CutStore<S> {
-    pub fn new(store: S) -> Self {
+    pub fn new(store: S, wall: Arc<MemoryClock>) -> Self {
         Self {
             store,
-            cuts: Mutex::new(Cuts::default()),
+            cuts: Arc::new(Mutex::new(Cuts::new())),
+            wall,
         }
     }
 
@@ -59,9 +105,11 @@ impl<S: Store> Store for CutStore<S> {
     }
 
     async fn write(&self) -> Result<Self::Write, StoreFault> {
-        let transaction = self.store.write().await?;
-        let cuts = *self.cuts.lock().unwrap_or_else(PoisonError::into_inner);
-        Ok(CutWrite { transaction, cuts })
+        Ok(CutWrite {
+            transaction: self.store.write().await?,
+            cuts: Arc::clone(&self.cuts),
+            wall: Arc::clone(&self.wall),
+        })
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
@@ -71,7 +119,8 @@ impl<S: Store> Store for CutStore<S> {
 
 pub struct CutWrite<W> {
     transaction: W,
-    cuts: Cuts,
+    cuts: Arc<Mutex<Cuts>>,
+    wall: Arc<MemoryClock>,
 }
 
 impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
@@ -134,27 +183,29 @@ impl<W: WriteTransaction> WriteTransaction for CutWrite<W> {
 
     // A crash is a call that never goes on: whoever polls it drops it there.
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
-        let stored_part = batch.requests().values().find_map(|request| match request.state() {
-            RequestState::Running => request.parts().last().map(RequestPart::k),
-            RequestState::Done(_) => None,
-        });
-
-        if stored_part.is_some() && stored_part == self.cuts.transient_at {
-            self.transaction.rollback().await?;
-            let report = AdapterReport::new("cut", "a deadlock at the commit of a call's part");
-            return Err(StoreFault::Transient(TransientCause::Deadlock(report)));
+        let cut = self.cuts.lock().unwrap_or_else(PoisonError::into_inner).take(&batch);
+        match cut {
+            None => self.transaction.commit(batch).await,
+            Some(Cut::Crash) => {
+                self.transaction.commit(batch).await?;
+                future::pending().await
+            }
+            Some(Cut::Slow) => {
+                self.transaction.commit(batch).await?;
+                self.wall.set(self.wall.now().after(PUSH_WORK));
+                Ok(())
+            }
+            Some(Cut::Transient) => {
+                self.transaction.rollback().await?;
+                let report = AdapterReport::new("cut", "a deadlock at the commit of an admission");
+                Err(StoreFault::Transient(TransientCause::Deadlock(report)))
+            }
+            Some(Cut::Fault) => {
+                self.transaction.rollback().await?;
+                let report = AdapterReport::new("cut", "a timeout at the commit of an admission");
+                Err(StoreFault::Fault(FaultCause::StatementTimeout(report)))
+            }
         }
-        if stored_part.is_some() && stored_part == self.cuts.fault_at {
-            self.transaction.rollback().await?;
-            let report = AdapterReport::new("cut", "a timeout at the commit of a call's part");
-            return Err(StoreFault::Fault(FaultCause::StatementTimeout(report)));
-        }
-
-        self.transaction.commit(batch).await?;
-        if stored_part.is_some() && stored_part == self.cuts.crash_after {
-            future::pending::<()>().await;
-        }
-        Ok(())
     }
 
     async fn rollback(self) -> Result<(), StoreFault> {

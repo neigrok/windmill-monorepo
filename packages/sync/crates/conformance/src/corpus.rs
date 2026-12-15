@@ -112,6 +112,15 @@ impl CorpusFile {
         }
     }
 
+    // A line of this script a runner cannot read, and why.
+    pub fn malformed_line(&self, line: usize, reason: &'static str) -> CorpusError {
+        CorpusError::MalformedLine {
+            path: self.path.clone(),
+            line,
+            reason,
+        }
+    }
+
     pub fn vectors(&self) -> Result<&[Vector], CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => Ok(vectors),
@@ -126,10 +135,27 @@ impl CorpusFile {
         }
     }
 
+    // A script's lines, each with its number from one.
+    pub fn lines(&self) -> Result<impl Iterator<Item = (usize, &Json)>, CorpusError> {
+        match &self.document {
+            Document::Script(lines) => Ok((1..).zip(lines)),
+            Document::Vectors(_) => Err(CorpusError::MalformedFile {
+                path: self.path.clone(),
+                reason: "holds vectors, not a script of lines",
+            }),
+            Document::Constants(_) => Err(CorpusError::MalformedFile {
+                path: self.path.clone(),
+                reason: "holds constants, not a script of lines",
+            }),
+        }
+    }
+
     pub fn document(&self) -> &Document {
         &self.document
     }
 
+    // What each entry expects of a server: of a script, every response, every live frame, and the
+    // server's state at its end.
     pub fn expectations(&self) -> Result<BTreeMap<EntryName, &Json>, CorpusError> {
         match &self.document {
             Document::Vectors(vectors) => {
@@ -140,10 +166,20 @@ impl CorpusFile {
                 .iter()
                 .map(|(name, value)| (EntryName::new(name), value))
                 .collect()),
-            Document::Script(_) => Err(CorpusError::MalformedFile {
-                path: self.path.clone(),
-                reason: "is a script of lines, not vectors",
-            }),
+            Document::Script(_) => Ok(self
+                .lines()?
+                .flat_map(|(line, entry)| {
+                    let at_end = entry.get("end").and(entry.get("server"));
+                    let expected = [
+                        ("response", entry.get("response")),
+                        ("frame", entry.get("frame")),
+                        ("server", at_end),
+                    ];
+                    expected.into_iter().filter_map(move |(member, expected)| {
+                        Some((EntryName::line(line, member), expected?))
+                    })
+                })
+                .collect()),
         }
     }
 }
@@ -274,25 +310,42 @@ mod tests {
     }
 
     #[test]
-    fn a_jsonl_file_is_a_script_and_offers_no_vectors() {
+    fn a_script_expects_each_response_each_frame_and_its_last_server_state_by_line() {
         let path = CorpusPath::new("family/file.jsonl");
         let document = Document::new(
             &path,
-            br#"{"name": "first", "input": {}, "expect": {}}
-{"name": "second", "input": {}, "expect": {}}
+            br#"{"transcript": "one", "server": {"epoch": "Epoch one"}}
+{"step": 1, "http": "push", "request": {}, "response": {"status": 200}}
+{"step": 2, "device": "phone", "do": "commit", "returns": "g1"}
+{"step": 3, "device": "phone", "frame": {"op": "change"}, "returns": "applied"}
+{"step": 4, "server": "load", "state": {"epoch": "Epoch two"}}
+{"end": true, "server": {"epoch": "Epoch two"}, "devices": {}}
 "#,
         )
         .unwrap();
         let file = CorpusFile::new(path.clone(), document);
 
+        let expectations = file.expectations().unwrap();
+        let expectations: Vec<(&str, &str)> = expectations
+            .iter()
+            .map(|(entry, expected)| (entry.as_str(), expected.as_str().unwrap_or("an object")))
+            .collect();
         let vectors = file.vectors().err();
-        let expectations = file.expectations().err();
 
-        let refusal = CorpusError::MalformedFile {
-            path,
-            reason: "is a script of lines, not vectors",
-        };
-        assert_eq!(vectors, Some(refusal.clone()));
-        assert_eq!(expectations, Some(refusal));
+        assert_eq!(
+            expectations,
+            [
+                ("line 2 response", "an object"),
+                ("line 4 frame", "an object"),
+                ("line 6 server", "an object"),
+            ]
+        );
+        assert_eq!(
+            vectors,
+            Some(CorpusError::MalformedFile {
+                path,
+                reason: "is a script of lines, not vectors",
+            })
+        );
     }
 }

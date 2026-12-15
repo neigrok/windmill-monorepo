@@ -1,9 +1,9 @@
 use std::future::Future;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, ReplicaId};
 
-use crate::errors::CredentialsFault;
+use crate::errors::{CredentialsFault, SessionReplicaFault};
 
 // Who a request is served as: an account through one live session, or anonymous.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,4 +84,14 @@ pub trait Credentials: Send + Sync {
         &self,
         token: &SessionToken,
     ) -> impl Future<Output = Result<Option<Session>, CredentialsFault>> + Send;
+}
+
+// The replica each session last pushed as, kept where the service keeps its sessions. A push waits for
+// it before it answers, so an implementation bounds its own time.
+pub trait SessionReplicas: Send + Sync {
+    fn record(
+        &self,
+        session: &SessionId,
+        replica: &ReplicaId,
+    ) -> impl Future<Output = Result<(), SessionReplicaFault>> + Send;
 }

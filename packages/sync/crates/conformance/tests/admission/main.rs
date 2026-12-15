@@ -13,6 +13,10 @@ mod findings;
 mod measured;
 mod product;
 mod publication;
+mod push_faults;
+mod push_races;
+mod push_trips;
+mod pushes;
 mod reads;
 mod results;
 mod round_trips;
@@ -210,16 +214,18 @@ where
         Ok(Self::over(store, clock, now, binding, runtime)?)
     }
 
-    // Over the database `options` names, seeded before: another process, or the first one restarted.
+    // Over the database `options` names, seeded before: another process, or the first one restarted. One
+    // whose trips are counted takes a single connection, on which its every statement is prepared once.
     pub(crate) async fn beside(
         options: PgConnectOptions,
+        pool: PgPoolOptions,
         now: EpochMs,
         watch: &Arc<Watch>,
         binding: Binding<R, C, E, P>,
         runtime: Rt,
     ) -> Result<Self, Box<dyn Error>> {
         let registry = Arc::clone(binding.registry());
-        let store = PgStore::new(options, PgPoolOptions::new(), registry);
+        let store = PgStore::new(options, pool, registry);
         let clock = store.read().await?.find_clock_floor().await?.clock()?;
         let store = WatchedStore::new(store, Arc::clone(watch));
 

@@ -2,23 +2,39 @@ use std::fmt::{self, Write};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use sync_core::clock::EpochMs;
+use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef, TypeId};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
-use sync_memory::store::finished;
-use sync_server::errors::{AdapterReport, StoreFault, TransientCause};
+use sync_memory::clock::{MemoryClock, MemoryEntropy};
+use sync_memory::gates::MemoryKeyHash;
+use sync_memory::publisher::MemoryPublisher;
+use sync_memory::store::{MemoryStore, finished};
+use sync_probe::binding::ProbeBinding;
+use sync_probe::commands::dispatch::ProbeCommands;
+use sync_probe::elsewhere::ProbeElsewhere;
+use sync_probe::memory::MemoryProbeTables;
+use sync_probe::projection::ProbeProjection;
+use sync_probe::rules::ProbeRules;
+use sync_server::admission::gates::Gates;
+use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::engine::{Engine, EngineClock};
+use sync_server::errors::{AdapterReport, CallError, FaultCause, StoreFault, TransientCause};
 use sync_server::ports::before_pull::BeforePull;
-use sync_server::ports::clock::ClockFloor;
+use sync_server::ports::clock::{Clock, ClockFloor};
+use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
     Account, BootPosition, Epoch, FeedMark, FeedPage, ReadTransaction, ScopeHead, Store, Tally,
 };
-use sync_server::refusal::Refusal;
+use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::runtimes::InlineRuntime;
 use tracing::field::{Field, Visit};
 use tracing::span::{Attributes, Id, Record};
 use tracing::{Event, Metadata, Subscriber, dispatcher, subscriber};
+
+use crate::recorded_store;
 
 // What a test sees of the store, the beforePull seam and the log, in order: each transaction opened, each
 // read of a snapshot and its closing, each command run and each line logged.
@@ -50,10 +66,17 @@ impl Log {
     }
 }
 
+// The write transaction a recorded store fails to open, counted from its first.
+pub enum FailedWrite {
+    Lost(usize),
+    Faulted(usize),
+    Panicked(usize),
+}
+
 pub struct RecordedStore<S> {
     store: S,
     log: Arc<Log>,
-    lost_write: Option<usize>,
+    failed_write: Option<FailedWrite>,
 }
 
 impl<S> RecordedStore<S> {
@@ -61,14 +84,13 @@ impl<S> RecordedStore<S> {
         Self {
             store,
             log,
-            lost_write: None,
+            failed_write: None,
         }
     }
 
-    // Its k-th write transaction finds the connection gone.
-    pub fn with_lost_write(self, k: usize) -> Self {
+    pub fn with_failed_write(self, failed_write: FailedWrite) -> Self {
         Self {
-            lost_write: Some(k),
+            failed_write: Some(failed_write),
             ..self
         }
     }
@@ -85,17 +107,98 @@ impl<S: Store> Store for RecordedStore<S> {
     async fn write(&self) -> Result<Self::Write, StoreFault> {
         self.log.record_opening("write");
         let writes = self.log.events().iter().filter(|event| *event == "write").count();
-        if self.lost_write == Some(writes) {
-            let report = AdapterReport::new("recorded", "the connection is gone");
-            return Err(StoreFault::Transient(TransientCause::Connection(report)));
+        match self.failed_write {
+            Some(FailedWrite::Lost(k)) if k == writes => {
+                let report = AdapterReport::new("recorded", "the connection is gone");
+                Err(StoreFault::Transient(TransientCause::Connection(report)))
+            }
+            Some(FailedWrite::Faulted(k)) if k == writes => {
+                let report = AdapterReport::new("recorded", "the disk is full");
+                Err(StoreFault::Fault(FaultCause::Adapter(report)))
+            }
+            Some(FailedWrite::Panicked(k)) if k == writes => {
+                panic!("write {k} is past the end of the pool")
+            }
+            Some(FailedWrite::Lost(_) | FailedWrite::Faulted(_) | FailedWrite::Panicked(_))
+            | None => self.store.write().await,
         }
-        self.store.write().await
     }
 
     async fn read(&self) -> Result<Self::Read, StoreFault> {
         let read = self.store.read().await?;
         self.log.record_opening("open");
         Ok(RecordedRead::new(read, Arc::clone(&self.log)))
+    }
+}
+
+// The probe's engine over a recorded memory store that knows John Doe, and the wall clock it reads.
+pub struct RecordedProbe {
+    engine: Engine<
+        RecordedStore<MemoryStore<MemoryProbeTables>>,
+        ProbeRules,
+        ProbeCommands,
+        ProbeElsewhere,
+        ProbeProjection,
+        InlineRuntime,
+    >,
+    wall: Arc<MemoryClock>,
+    log: Arc<Log>,
+}
+
+impl RecordedProbe {
+    pub fn new(failed_write: Option<FailedWrite>) -> Self {
+        Self::publishing_to(Arc::new(MemoryPublisher::new()), failed_write)
+    }
+
+    pub fn publishing_to(publisher: Arc<dyn Publisher>, failed_write: Option<FailedWrite>) -> Self {
+        let binding = ProbeBinding::new().unwrap().into_binding();
+        let log = Arc::new(Log::default());
+        let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0}, "accounts": {"John Doe": {"name": "John Doe"}}}"#;
+        let store = recorded_store(state, binding.registry(), &log).unwrap();
+        let store = match failed_write {
+            Some(failed_write) => store.with_failed_write(failed_write),
+            None => store,
+        };
+        let wall = Arc::new(MemoryClock::new(EpochMs::new(1_000_000).unwrap()));
+
+        let engine = Engine::new(
+            store,
+            binding,
+            EngineClock::new(
+                ServerClock::new(0, 0).unwrap(),
+                Arc::clone(&wall) as Arc<dyn Clock>,
+            ),
+            Gates::new(Arc::new(MemoryKeyHash::new())),
+            Arc::new(MemoryEntropy::new()),
+            publisher,
+            InlineRuntime::new(),
+        );
+        Self {
+            engine: engine.unwrap(),
+            wall,
+            log,
+        }
+    }
+
+    pub fn engine(
+        &self,
+    ) -> &Engine<
+        RecordedStore<MemoryStore<MemoryProbeTables>>,
+        ProbeRules,
+        ProbeCommands,
+        ProbeElsewhere,
+        ProbeProjection,
+        InlineRuntime,
+    > {
+        &self.engine
+    }
+
+    pub fn wall(&self) -> &MemoryClock {
+        &self.wall
+    }
+
+    pub fn log(&self) -> &Arc<Log> {
+        &self.log
     }
 }
 
@@ -201,20 +304,25 @@ impl<R: ReadTransaction> ReadTransaction for RecordedRead<R> {
     }
 }
 
-// The beforePull seam as a test sees it: each command logged by name, answered as the placeholder does.
+// The beforePull seam as a test sees it: each command logged by name, then refused, or lost with the
+// connection it ran on.
 pub struct RecordedBeforePull {
     registry: Arc<Registry>,
     log: Arc<Log>,
-    answer: Result<(), Refusal>,
+    lost: bool,
 }
 
 impl RecordedBeforePull {
-    pub fn new(registry: Arc<Registry>, log: Arc<Log>, answer: Result<(), Refusal>) -> Self {
+    pub fn new(registry: Arc<Registry>, log: Arc<Log>) -> Self {
         Self {
             registry,
             log,
-            answer,
+            lost: false,
         }
+    }
+
+    pub fn with_lost_runs(self) -> Self {
+        Self { lost: true, ..self }
     }
 }
 
@@ -224,11 +332,17 @@ impl BeforePull for RecordedBeforePull {
         owner: &AccountId,
         scope: &ScopeRef,
         command: CommandId,
-        _server_now: EpochMs,
-    ) -> Result<(), Refusal> {
+    ) -> Result<Admitted, CallError> {
         let name = self.registry.command(command).name();
         self.log.record(&format!("{name} for {} in {scope}", owner.as_str()));
-        self.answer.clone()
+        if self.lost {
+            let report = AdapterReport::new("recorded", "the connection is gone");
+            let cause = TransientCause::Connection(report);
+            return Err(CallError::Transient(StoreFault::Transient(cause)));
+        }
+
+        let internal = Refusal::new(RefusalCode::Internal);
+        Ok(Admitted::Answered(IntentResult::Refused(internal)))
     }
 }
 
