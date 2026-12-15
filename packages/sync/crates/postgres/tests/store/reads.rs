@@ -117,15 +117,18 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
 
         let id = RecordId::new(&Json::String("lap00001".into())).unwrap();
         let address = RowAddress::new(scope.clone(), RecordKey::new(lap.id(), id));
+        let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
+        let run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
+        let run = RowAddress::new(scope.clone(), run);
         let mut write = store.write().await.unwrap();
         let locked = write.rows().lock(slice::from_ref(&address)).await.unwrap();
-        let by_type = write.rows().find_by_type(&scope, lap.id()).await.unwrap();
+        let children = write.rows().find_children(slice::from_ref(&run), lap.id()).await.unwrap();
 
         let mut read = store.read().await.unwrap();
         let decoded = read.find_rows(&scope, lap.id()).await.unwrap_err();
 
         let answered: Vec<&str> =
-            locked.iter().chain(&by_type).map(|row| row.wire().as_str()).collect();
+            locked.iter().chain(&children).map(|row| row.wire().as_str()).collect();
         assert_eq!(answered, [stampless, stampless]);
         assert_eq!(
             decoded.to_string(),

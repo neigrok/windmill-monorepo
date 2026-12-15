@@ -313,9 +313,11 @@ class Admission {
       const target = scopeKeyOf(this.registry, ref, this.origin.account);
       if (!target || target.key !== key) throw new Refusal('invalid');
       const row = this.work.scope(key);
-      if (row && row.owner !== this.origin.account) throw new Refusal('forbidden');
-      if (row?.state === 'dead') throw new Refusal('scope-dead');
-      if (target.kind === 'overlay') {
+      if (target.kind === 'product') {
+        if (row && row.owner !== this.origin.account) throw new Refusal('forbidden');
+        if (row?.state === 'dead') throw new Refusal('scope-dead');
+      } else if (row !== undefined || target.kind === 'overlay') {
+        // A target answers as the caller's intent in it would, so a tree it cannot read is not-found.
         const access = accessOf(this.registry, this.work, target, this.origin.account);
         if (!access.write) throw new Refusal(access.refusal);
       }

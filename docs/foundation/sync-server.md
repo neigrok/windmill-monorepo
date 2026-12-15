@@ -113,7 +113,7 @@ packages/sync/
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
-                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql)
+                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
     memory/src/      store.rs tables.rs state.rs errors.rs
     probe/src/       binding.rs tables.rs memory.rs postgres.rs rules.rs commands.rs elsewhere.rs
@@ -224,11 +224,13 @@ create table sync.rows (
   ru       bigint,
   boot     boolean not null,                       -- in a boot: present, or derived and dead or spent
   visible  boolean not null,                       -- a present row's record is visible (engine.md §7.6)
+  parent   bytea,                                  -- JCS of the id its parent field names, if any
   primary key (scope_id, type, id)
 );
 create unique index rows_feed on sync.rows (scope_id, seq, type, id);
 create index rows_boot on sync.rows (scope_id, seq, type, id) where boot;
 create index rows_visible on sync.rows (scope_id, type, ru) where visible;
+create index rows_children on sync.rows (scope_id, type, parent, id) where parent is not null;
 create index rows_global on sync.rows (type, id);  -- engine.md §4.2: a global id, in any scope
 create index scopes_overlays on sync.scopes (tree) where kind = 'overlay';  -- a tree's overlays
 
@@ -313,6 +315,14 @@ create table sync.requests (             -- (account, request_id) and its parts
 
   SQL cannot derive either flag, so migration `0002` adds both without a default, and a store that
   already holds rows refuses it.
+- **`parent`** is the id a row's parent field names, as `Record::parent` reads it from the record
+  its `RowWrite` was built from, and the commit's rows statement writes it beside the row. A row
+  names it only where what it stores holds fields: dead rows kept whole keep it; a thin dead row, a
+  spent row, and a row whose type declares no parent field, hold none, so a store rebuilt from its
+  dump reads back the parents its writes named.
+  `find_children` reads `rows_children` per parent in one statement, so a parent's children cost
+  one probe whatever its scope and its siblings hold. SQL cannot read it out of a record either, so
+  migration `0003` adds it, and a store that already holds rows refuses it.
 - **A keyed statement takes its scope id per key**, as `(select s.id from sync.scopes s where s.key
   = k.scope)`, never by a join with `sync.scopes`, which leaves the planner free to probe a table by
   `scope_id` alone and read a whole scope for one key.
@@ -378,7 +388,7 @@ pub trait Store: Send + Sync + 'static {
 - **Write transaction.** It exposes one repository per table: meta, scopes, rows, revisions,
   replicas, results and requests. Each repository reads and locks only its own table, every call
   takes every key at once, as `= any($1)` or `unnest`, and every query is a verb: `find`,
-  `find_by_type`, `find_holders`, `find_max_serials`, `lock`. Admission writes no account, so a write
+  `find_children`, `find_holders`, `find_max_serials`, `lock`. Admission writes no account, so a write
   transaction has no accounts repository: accounts are the platform's (§9.4), and a read transaction
   reads them for a page's header.
   - **Global ids.** `rows.find_holders(&[RecordKey])` finds global ids of every type in any scope
@@ -391,6 +401,14 @@ pub trait Store: Send + Sync + 'static {
     holding the serials `Record::peer_serials` names, as the `RowWrite` that stored it carried them.
     A group the map leaves out starts at 1; step 11 combines the admission's own numbered records.
     PostgreSQL answers from `sync.row_serials` (§5.1), one index probe per group.
+  - **Children.** `rows.find_children(parents: &[RowAddress], child_type: TypeId) ->
+    Vec<StoredRow>` answers the child type's rows, in each parent's scope, whose parent field names
+    the parent: each parent once in address order, then its children by id, dead ones kept whole
+    included. A parent of a type the child's parent field does not name has none. PostgreSQL reads
+    `sync.rows.parent` through `rows_children` (§5.1); the memory store keeps each scope's child ids
+    by type and parent, as the writes named them.
+  - **Governed overlays.** `scopes.lock_governed(trees: &[ScopeKey]) -> Vec<ScopeHead>` locks every
+    overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
   - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
     Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
     to its latest n in the commit; no admission loads a history.
@@ -408,16 +426,22 @@ pub trait Store: Send + Sync + 'static {
     then puts; a text field's revision prune keeps its latest n after the batch's puts and drops.
     `commit(batch)` issues one statement per table it touches, then commits: the rows statement keeps
     `sync.row_serials` and the revisions statement applies the prunes, each in the same statement.
+    `rollback(self)` ends a write undone, and answers only once the store has released every lock
+    the write took: PostgreSQL sends `ROLLBACK` and awaits its answer, where a dropped `sqlx`
+    transaction would only queue it. Every attempt that stops rolls back before it answers or waits
+    (§7.2, §7.3).
     A row goes in as a `RowWrite`, by `Batch::put_row(&mut self, row: RowWrite)`, and is built from
     the `Row` its writer holds, so its peer serials and its visibility come from that record and no
     write decodes: `RowWrite::new(scope: ScopeKey, row: &Row) -> RowWrite` stores the row with
-    `row.record().peer_serials()` and `row.record().is_visible()`, and `RowWrite::spent(scope:
-    ScopeKey, type_decl: Arc<TypeDecl>, id: RecordId, seq: Seq, thin: Canonical) -> RowWrite` stores
-    a spent id's thin form, holding no peer and not visible. A `StoredRow` read back has no record,
-    so it cannot enter a batch as it is: only `RowWrite::decoded(stored_row: StoredRow) ->
-    Result<RowWrite, StoreFault>`, which decodes it once for its peers and visibility, takes one, and
-    only the corpus dump calls it. `Batch::rows(&self)` answers `&BTreeMap<RowAddress, RowWrite>`,
-    and a store reads `stored_row()`, `peer_serials()` and `visible()` from each. A read decodes
+    `row.record().peer_serials()`, `row.record().is_visible()` and, where what it stores holds
+    fields (present, or dead with a body), `row.record().parent()`, and
+    `RowWrite::spent(scope: ScopeKey, type_decl: Arc<TypeDecl>, id: RecordId, seq: Seq, thin:
+    Canonical) -> RowWrite` stores a spent id's thin form, holding no peer, not visible and naming no
+    parent. A `StoredRow` read back has no record, so it cannot enter a batch as it is: only
+    `RowWrite::decoded(stored_row: StoredRow) -> Result<RowWrite, StoreFault>`, which decodes it
+    once for its peers, visibility and parent, takes one, and only the corpus dump calls it.
+    `Batch::rows(&self)` answers `&BTreeMap<RowAddress, RowWrite>`, and a store reads `stored_row()`,
+    `peer_serials()`, `visible()` and `parent()` from each. A read decodes
     nothing for either: `StoredRow::loaded` takes the stored columns as they are and returns the
     row, infallibly, and `RowState::Present` holds the hash, `rc` and `ru` alone.
     Deleting scopes and their rows (G3–G5) comes with retention (§9.3).
@@ -442,7 +466,8 @@ pub trait Store: Send + Sync + 'static {
   For products there are the typed range reads `find_rows(scope, type)` and
   `find_rows_by_ids(scope, type, ids)`, which return decoded `Row`s.
 - **Faults.** `StoreFault` names §7.3's classes, each with the adapter's `AdapterReport`: transient
-  `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`; fault
+  `Deadlock`, `Serialization`, `LockTimeout`, `Connection`, `Pool` and `Shutdown`, and the engine's
+  own `Contended { contended }`, the owner each attempt met in order (§7.2); fault
   `StatementTimeout`, `Adapter` (any other failure of the adapter's own) and a stored row the engine
   cannot read back. The memory store's lost race is `Serialization`, and its poisoned mutex a fault.
 - **Static dispatch.** The engine is generic over `S: Store`, and over a binding whose parts implement
@@ -490,7 +515,7 @@ pub trait Locked<T>: Send {
     fn declared(&self, scope: &ScopeKey) -> bool;
     fn is_readable(&mut self, scope: &ScopeKey) -> impl Future<Output = Result<bool, StoreFault>> + Send;
     fn find_scopes(&mut self, keys: &[ScopeKey]) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
-    fn find_rows(&mut self, scope: &ScopeKey, type_id: TypeId) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+    fn find_children(&mut self, parents: &[RowAddress], child_type: TypeId) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
     fn find_stored(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<Vec<Stored>, StoreFault>> + Send;
     fn find_id_states(&mut self, scope: &ScopeKey, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, StoreFault>> + Send;
     fn lock_ids(&mut self, type_id: TypeId, ids: &[RecordId]) -> impl Future<Output = Result<(), StoreFault>> + Send;
@@ -550,7 +575,7 @@ pub trait Projection<T>: Send + Sync {
   registry command the product leaves unbound and a product command the registry does not declare
   (`BindingError`), so a dispatch is an exhaustive match.
 - **Projections.** `project` is pure and turns `Committed`, the admission's origin, server time,
-  changes and created and killed scopes, into the product's writes. `write` puts them through the
+  changes and created scopes, into the product's writes. `write` puts them through the
   product's storage in the admitting transaction, so the statement budget counts them. Its hooks for
   a purged scope and an erased account come with §9.3 and §9.4.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
@@ -571,7 +596,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | engine.md §6.1 | Stage | I/O before it |
 |---|---|---|
 | 1–2 | `shape::check` (types, fields, bounds, quanta, NUL, skew, clamps) | none |
-| 3.1 | owner gate, then origin scope mutex (§7.2) | in-process |
+| 3.1 | owner gates, the caller's and those an earlier attempt learned, then origin scope mutex (§7.2) | in-process |
 | 3.2–3.5 | `access::refuse` | `BEGIN`; the replica row or the request lock; the overlay's tree `FOR KEY SHARE`; scope rows and argument trees in one ascending pass, each in its own mode (§7.2) |
 | 3.6 | — | advisory locks on fresh global ids, ascending |
 | 4 | server-origin lookup (§9.1) | the request row |
@@ -583,7 +608,7 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
 | 11 | `serial::assign` | none |
 | 12 | `caps::check` | none |
 | 13–14 | `apply::scopes` (seq, counters, rows, spent, `rc`/`ru`, digest) | none |
-| 15 | `lifecycle::deaths` | lock the dying scopes: tree, then overlays, ascending |
+| 15 | `lifecycle::deaths` | try the dying overlays' owners' gates, else rerun from 3.1; lock the dying scopes: tree, then overlays, ascending |
 | 16 | `result::store` | none (joins the batch) |
 | 17 | `Batch` commit with the projection's writes, then publication | one statement per table, then `COMMIT` |
 
@@ -601,11 +626,12 @@ port is just as deterministic over `sync_memory`, so the corpus loses nothing (R
 
 Locks follow engine.md §6.1 step 3's order and nothing else:
 
-1. **The owner gate.** A striped set of 4 096 async mutexes keyed by the hash of the calling account,
-   taken with `LOCK_TIMEOUT_MS`. The caller is known before any read, and every scope an admission
+1. **The owner gates.** A striped set of 4 096 async mutexes keyed by the hash of an account, taken
+   with `LOCK_TIMEOUT_MS` in one ascending pass: the calling account's, and every owner an earlier
+   attempt learned at step 15. The caller is known before any read, and every scope an admission
    writes is the caller's own, so keying by the caller is keying by the owner of everything it touches.
 2. **The origin scope mutex.** A second striped set of 4 096, keyed by the hash of the scope key, also
-   taken with `LOCK_TIMEOUT_MS`. Both stay held through commit and publication.
+   taken with `LOCK_TIMEOUT_MS`. The gates and the mutex stay held through commit and publication.
 3. **PostgreSQL locks:**
    - the replica row, or the request's advisory lock;
    - the overlay's tree `FOR KEY SHARE`;
@@ -635,7 +661,14 @@ Step 8's target pass is the same function.
 Stripes keep the gates' memory constant whatever the number of accounts. A collision only serializes
 two admissions that could have run side by side. The origin scope, an overlay and every target are the
 caller's own (§6.1 steps 3.7 and 8), so the owner gate keeps the frames of every scope one admission
-touches in seq order; the scope mutex alone would order only the origin's.
+touches in seq order; the scope mutex alone would order only the origin's. Step 15's deaths alone reach
+other accounts' overlays, and a death frame leaves after every frame those owners committed first because
+the admission holds their gates too. Step 15 only tries them, without waiting. When one is held, the
+attempt rolls back and awaits the rollback, so every row lock it took is free, drops every gate and the
+scope mutex, waits for that gate holding nothing, releases it, and reruns, taking the owners it learned
+at step 3.1. Past `ADMISSION_ATTEMPTS` it answers transient, naming the owner each attempt met.
+A gate is waited for only in step 3.1's ascending pass or alone, with nothing held, and never while a
+mutex or a row lock is held, so the gates close no cycle.
 
 This is one admitting process, as engine.md §6.1 step 3.1 contracts. The in-process gates make it fast,
 and the PostgreSQL locks make it correct. No other process writes rows while the service runs (S-3),
@@ -657,6 +690,9 @@ library implements §6.6 as written, with no retry of its own:
   - Otherwise it stops the request with `retry {n, retryAfterMs: 0}`.
 - **A server-origin admit** that faults answers `refused internal`, final at its first fault, since its
   caller holds no queue.
+- **A rollback that fails.** A stop that decided its answer keeps it, since nothing committed: a
+  refusal is still answered and, for a replica, stored, and the failed rollback is logged. A
+  contended attempt decided nothing, so its rollback's failure is its answer, classed as above.
 
 A fault after `COMMIT` but before publication loses only frames. Clients recover them by pulling
 (engine.md §7.5), so publication is never retried.

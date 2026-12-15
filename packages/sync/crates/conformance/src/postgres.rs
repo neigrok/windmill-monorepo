@@ -104,6 +104,11 @@ impl<'s, P: PgSection> PgServerState<'s, P> {
         })
     }
 
+    // The state's clock, which an engine over the store starts from.
+    pub fn clock(&self) -> &ServerClock {
+        &self.clock
+    }
+
     // The state seeded into an empty store and dumped back.
     pub async fn round_trip(
         state: &Json,

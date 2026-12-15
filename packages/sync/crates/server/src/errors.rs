@@ -2,10 +2,11 @@ use std::error::Error;
 use std::fmt;
 
 use sync_core::errors::{CursorError, JsonError, RecordError, StampError};
-use sync_core::id::{AccountId, ReplicaId, ScopeKey};
+use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::seq::{IntentNumber, Seq};
 
+use crate::admission::lifecycle::{ScopeEvent, ScopeLife};
 use crate::ports::store::RowAddress;
 use crate::refusal::Refusal;
 
@@ -24,6 +25,7 @@ pub enum TransientCause {
     Connection(AdapterReport),
     Pool(AdapterReport),
     Shutdown(AdapterReport),
+    Contended { contended: Vec<AccountId> },
 }
 
 #[derive(Debug, PartialEq)]
@@ -46,6 +48,20 @@ pub enum FaultCause {
     },
     UnconfinedRead {
         scope: Box<ScopeKey>,
+    },
+    CounterBelowAlive {
+        scope: Box<ScopeKey>,
+        type_name: Box<str>,
+        counter: u64,
+        alive: u64,
+    },
+    GoverningIdNoTree {
+        id: Box<RecordId>,
+    },
+    ScopeTransition {
+        scope: Box<ScopeKey>,
+        from: ScopeLife,
+        event: ScopeEvent,
     },
 }
 
@@ -100,6 +116,15 @@ impl fmt::Display for StoreFault {
             Self::Transient(TransientCause::Shutdown(report)) => {
                 write!(formatter, "transient shutdown ({report})")
             }
+            Self::Transient(TransientCause::Contended { contended }) => {
+                let owners: Vec<&str> = contended.iter().map(AccountId::as_str).collect();
+                write!(
+                    formatter,
+                    "transient contention ({} attempts each met a held owner gate: {})",
+                    contended.len(),
+                    owners.join(", ")
+                )
+            }
             Self::Fault(FaultCause::StatementTimeout(report)) => {
                 write!(formatter, "fault: statement timeout ({report})")
             }
@@ -134,6 +159,27 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::UnconfinedRead { scope }) => write!(
                 formatter,
                 "fault: the product read {scope}, which is neither declared, locked nor a readable tree"
+            ),
+            Self::Fault(FaultCause::CounterBelowAlive {
+                scope,
+                type_name,
+                counter,
+                alive,
+            }) => write!(
+                formatter,
+                "fault: {scope} counts {counter} alive {type_name} records, fewer than the {alive} this admission found alive"
+            ),
+            Self::Fault(FaultCause::GoverningIdNoTree { id }) => write!(
+                formatter,
+                "fault: the governing id {} names no tree, so no tree scope can be made for it",
+                id.canonical().as_str()
+            ),
+            Self::Fault(FaultCause::ScopeTransition { scope, from, event }) => write!(
+                formatter,
+                "fault: {scope} is {}, and the scope machine takes no {} from {}",
+                from.name(),
+                event.name(),
+                from.name()
             ),
         }
     }

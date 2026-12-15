@@ -67,6 +67,15 @@ impl<'p> Reader<'p> {
         }
         Access::Readable(tree)
     }
+
+    // A tree an admission writes: one it reads and owns; one it only reads is `forbidden`.
+    pub fn owned_tree<'h>(&self, tree: Option<&'h ScopeHead>) -> Result<&'h ScopeHead, Refusal> {
+        let tree = self.tree(tree).admitted()?;
+        if !self.owns(tree) {
+            return Err(Refusal::new(RefusalCode::Forbidden));
+        }
+        Ok(tree)
+    }
 }
 
 #[cfg(test)]
@@ -127,6 +136,23 @@ mod tests {
         assert_eq!(
             Reader::new(Some(&jane)).tree(Some(&private)).admitted(),
             Err(Refusal::new(RefusalCode::NotFound))
+        );
+
+        let owned = [&private, &open, &dead].map(|tree| {
+            let to_john = Reader::new(Some(&john)).owned_tree(Some(tree));
+            let to_jane = Reader::new(Some(&jane)).owned_tree(Some(tree));
+            [to_john.map(ScopeHead::open), to_jane.map(ScopeHead::open)]
+        });
+        let forbidden = Refusal::new(RefusalCode::Forbidden);
+        let not_found = Refusal::new(RefusalCode::NotFound);
+        let scope_dead = Refusal::new(RefusalCode::ScopeDead);
+        assert_eq!(
+            owned,
+            [
+                [Ok(false), Err(not_found.clone())],
+                [Ok(true), Err(forbidden)],
+                [Err(scope_dead), Err(not_found)],
+            ]
         );
     }
 }

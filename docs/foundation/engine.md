@@ -1169,13 +1169,20 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    for an overlay intent, its tree's row held shared (3.4); for every intent, its scope row and the
    trees its command's arguments name, in one ascending-key pass (3.5); fresh global ids (3.6); the
    rows (step 5); then the scopes a governing record creates or kills, tree first (step 15).
-   The order has no cycle except through step 15's locks or an id locked on demand (3.6): every
-   scope and tree row of 3.5 is taken in that one pass, and 3.4's shared mode conflicts only with a
-   death. A deadlock through those is retried as transient (§6.6). No overlay outlives its tree.
-   1. Every admission door takes the catalog's owner admission gate, then the in-process mutex of
-      the origin scope key, each with timeout `LOCK_TIMEOUT_MS`. Both remain held through commit
-      and publication. Target scopes acquire no process mutex. This contract has one active
-      admitting process; `ChangeFeed` is the boundary for a future multi-process relay.
+   The order has no cycle except through step 15's row locks or an id locked on demand (3.6): every
+   owner gate is taken in 3.1's one pass before any mutex or row lock, and step 15 never waits for
+   one; every scope and tree row of 3.5 is taken in that one pass, and 3.4's shared mode conflicts
+   only with a death. A deadlock through those is retried as transient (§6.6). No overlay outlives
+   its tree.
+   1. Every admission door takes, in one ascending pass, the catalog's owner admission gates of the
+      caller and of every owner an earlier attempt of this admission learned at step 15, then the
+      in-process mutex of the origin scope key, each with timeout `LOCK_TIMEOUT_MS`. All remain
+      held through commit and publication. Step 15 tries the gate of each other owner whose overlay
+      dies without waiting; when one is held, the attempt rolls back, releases every gate and the
+      mutex, waits for that gate while holding nothing, releases it, and reruns the admission with
+      the owners it learned. Those only grow, and the attempts are bounded; past the bound the
+      intent is transient (§6.6). Target scopes acquire no process mutex. This contract has one
+      active admitting process; `ChangeFeed` is the boundary for a future multi-process relay.
    2. `BEGIN`; `SET LOCAL lock_timeout`.
    3. A replica origin locks its `sync_replicas` row, inserting it with `last_n = 0` when absent,
       and re-checks, in this order, that the row is bound to the origin's account, else the push
@@ -1216,13 +1223,16 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
    command discovery. Lock their governing global ids in the existing id-lock order before reading
    target rows, so a declared absent tree cannot race another owner's governing create. After the
    origin, lock declared target scope rows in ascending key order,
-   taking each overlay's governing tree `FOR KEY SHARE` before its overlay row. Authoritative scope
-   rows must be owned by the caller and alive (`forbidden` or `scope-dead` otherwise). An absent
+   taking each overlay's governing tree `FOR KEY SHARE` before its overlay row. A stored target
+   answers as the caller's intent in it would at step 3.7 (`forbidden`, `scope-dead` or, for a tree
+   it cannot read, `not-found`, INV-7(e)), and an overlay, stored or not, as its tree. An absent
    target is allowed only when the exact tree has a governing create in this same intent;
-   otherwise the whole intent is `not-found`. A dead scope is never recreated. Run the command
-   once, normalize its local deltas and `into` into `Effects`, and load target records only after
-   these locks. Generated deltas pass target registration, domain, writer, identity and life rules,
-   then steps 5, 6 and 9. Generated text and text bases reject NUL.
+   otherwise the whole intent is `not-found`, after step 14. A refusal before then tells an absent
+   target tree from one the caller cannot read, which INV-7(e) allows: every target tree is named
+   by a global governing id, which may reveal that it is in use. A dead scope is never recreated.
+   Run the command once, normalize its local deltas and `into` into `Effects`, and load target
+   records only after these locks. Generated deltas pass target registration, domain, writer,
+   identity and life rules, then steps 5, 6 and 9. Generated text and text bases reject NUL.
    All generated `{scope, delta}` JCS bytes, with internal replacements normalized (§6.4), share
    `EFFECT_MAX_BYTES` (§9.7), independent of the input's `PUSH_MAX_BYTES`; maximal Unicode ids can make a bulk
    effect larger than its command. Tests may shrink this budget. Dividing effects among targets
@@ -1278,9 +1288,10 @@ server-origin intent carries null stamps, which step 9 mints (§10.3).
     - Server origin with a `requestId`: store the result as the call's part `requestId#k` (§6.3).
 17. **`COMMIT`.** All scopes, product receipts and the result commit in one transaction. Publish
     the origin's frame first, other changed scopes in key order, then lifecycle deaths (§6.8), and
-    release the origin mutex and owner gate. Any refusal or technical failure before commit rolls
-    back every effect and product receipt. Foreign read locks and lifecycle locks can still
-    deadlock; Postgres deadlock, serialization and lock timeout failures remain transient (§6.6).
+    release the origin mutex and the owner gates. Any refusal or technical failure before commit
+    rolls back every effect and product receipt. Foreign read locks and lifecycle row locks can
+    still deadlock in the database, never through a gate (3.1); Postgres deadlock, serialization and
+    lock timeout failures remain transient (§6.6).
 
 **Step R.**
 1. `ROLLBACK`.
@@ -1500,10 +1511,10 @@ scope's started at C.6's counts. Only step 13 changes them. The cap check reads 
 ### §6.6 Faults and poison
 
 - **Transient:** connection failure, pool exhaustion, a mutex or `lock_timeout` timeout,
-  serialization failure, deadlock or shutdown. Roll back, record nothing, stop the request, and
-  return the results so far with `retry {n, retryAfterMs: 1000}`. A transient failure before the
-  push takes its first intent, in the bind (§6.2 step 3) included, answers `503 unavailable` with
-  `retryAfterMs: 1000` instead.
+  serialization failure, deadlock, contention past `ADMISSION_ATTEMPTS` (§6.1 step 3.1) or shutdown.
+  Roll back, record nothing, stop the request, and return the results so far with
+  `retry {n, retryAfterMs: 1000}`. A transient failure before the push takes its first intent, in
+  the bind (§6.2 step 3) included, answers `503 unavailable` with `retryAfterMs: 1000` instead.
 - **Fault:** any other exception, including `statement_timeout`.
   1. Roll back.
   2. In a new transaction that locks the replica row and re-checks it as §6.1 step 3.3 does, upsert

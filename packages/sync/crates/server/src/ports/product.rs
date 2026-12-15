@@ -19,7 +19,7 @@ use sync_core::seq::{IntentNumber, Serial};
 use sync_core::stamp::{ServerStamp, Stamp};
 
 use crate::errors::{BindingError, RuleError, StoreFault};
-use crate::ports::store::{Epoch, ScopeHead, Stored};
+use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
 
 // A product plugged into the engine, each part generic over the transaction the product stores in.
 pub struct Binding<R, C, E, P> {
@@ -101,12 +101,12 @@ pub trait Locked<T>: Send {
         keys: &[ScopeKey],
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send;
 
-    // A type's rows in a locked scope, staged changes included, spent ids left out.
-    fn find_rows(
+    // A child type's rows as stored under these parents, each in its parent's locked scope.
+    fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
-    ) -> impl Future<Output = Result<Vec<Row>, StoreFault>> + Send;
+        parents: &[RowAddress],
+        child_type: TypeId,
+    ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, StoreFault>> + Send;
 
     // Records by id as the scope holds them, staged or stored, spent ids included.
     fn find_stored(
@@ -823,20 +823,35 @@ impl CommandOutcome {
     }
 }
 
-// One record an admission changed in a scope: as it was locked, absent when new, and as joined.
+// Who wrote a delta into an admission: the intent itself, its command, or a rule's check.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Source {
+    Intent,
+    Command,
+    Check,
+}
+
+// One record an admission changed in a scope: as locked, as joined, and which sources created it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
     scope: ScopeKey,
     before: Option<Row>,
     after: Row,
+    created_by: BTreeSet<Source>,
 }
 
 impl Change {
-    pub fn new(scope: ScopeKey, before: Option<Row>, after: Row) -> Self {
+    pub fn new(
+        scope: ScopeKey,
+        before: Option<Row>,
+        after: Row,
+        created_by: BTreeSet<Source>,
+    ) -> Self {
         Self {
             scope,
             before,
             after,
+            created_by,
         }
     }
 
@@ -851,16 +866,19 @@ impl Change {
     pub fn after(&self) -> &Row {
         &self.after
     }
+
+    pub fn created_by(&self) -> &BTreeSet<Source> {
+        &self.created_by
+    }
 }
 
-// An admission as it commits: who and when, the records it changed, the scopes it made and killed.
+// An admission as it commits: who and when, the records it changed, the scopes it made.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Committed {
     origin: Origin,
     server_now: EpochMs,
     changes: Vec<Change>,
     created: BTreeSet<ScopeKey>,
-    killed: BTreeSet<ScopeKey>,
 }
 
 impl Committed {
@@ -869,14 +887,12 @@ impl Committed {
         server_now: EpochMs,
         changes: Vec<Change>,
         created: BTreeSet<ScopeKey>,
-        killed: BTreeSet<ScopeKey>,
     ) -> Self {
         Self {
             origin,
             server_now,
             changes,
             created,
-            killed,
         }
     }
 
@@ -894,10 +910,6 @@ impl Committed {
 
     pub fn created(&self) -> &BTreeSet<ScopeKey> {
         &self.created
-    }
-
-    pub fn killed(&self) -> &BTreeSet<ScopeKey> {
-        &self.killed
     }
 }
 

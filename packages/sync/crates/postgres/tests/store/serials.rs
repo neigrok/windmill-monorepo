@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use sqlx::Row as _;
-use sync_core::id::RecordId;
+use sync_core::id::{RecordId, RecordKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::row::Row;
@@ -9,7 +9,8 @@ use sync_core::seq::Seq;
 use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_server::ports::store::{
-    Batch, Epoch, RowRepository, RowWrite, ScopeHead, SerialGroup, Store, WriteTransaction,
+    Batch, Epoch, RowAddress, RowRepository, RowWrite, ScopeHead, SerialGroup, Store,
+    WriteTransaction,
 };
 
 use crate::database::{
@@ -106,7 +107,7 @@ async fn row_serials_hold_the_set_serials_of_alive_rows_as_rows_are_renumbered_k
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_memory_store_built_from_a_dump_finds_the_greatest_serials_postgres_finds() {
+async fn a_memory_store_built_from_a_dump_finds_the_serials_and_the_children_postgres_finds() {
     let registry = serial_registry();
     with_registry_store("dumped_serials", Arc::clone(&registry), async |store, _pool| {
         let john = probe_scope("John Doe").with_seq(Seq::new(1).unwrap());
@@ -137,14 +138,31 @@ async fn a_memory_store_built_from_a_dump_finds_the_greatest_serials_postgres_fi
             SerialGroup::new(john.key().clone(), first.record(), no),
             SerialGroup::new(john.key().clone(), second.record(), no),
         ];
-        let mut write = store.write().await.unwrap();
-        let in_postgres = write.rows().find_max_serials(&groups).await.unwrap();
-        let mut write = memory.write().await.unwrap();
-        let in_memory = write.rows().find_max_serials(&groups);
+        let run_type = registry.type_decl("run").unwrap().id();
+        let run = |id: &str| {
+            let id = RecordId::new(&Json::String(id.into())).unwrap();
+            RowAddress::new(john.key().clone(), RecordKey::new(run_type, id))
+        };
+        let runs = [run("run00001"), run("run00002")];
+        let lap_type = first.type_decl().id();
 
-        let greatest: Vec<u64> = in_memory.values().map(|serial| serial.get()).collect();
-        assert_eq!(in_memory, in_postgres);
+        let mut write = store.write().await.unwrap();
+        let serials_in_postgres = write.rows().find_max_serials(&groups).await.unwrap();
+        let children_in_postgres = write.rows().find_children(&runs, lap_type).await.unwrap();
+
+        let mut write = memory.write().await.unwrap();
+        let serials_in_memory = write.rows().find_max_serials(&groups);
+        let children_in_memory = write.rows().find_children(&runs, lap_type);
+
+        let greatest: Vec<u64> = serials_in_memory.values().map(|serial| serial.get()).collect();
+        let children: Vec<&str> = children_in_memory
+            .iter()
+            .map(|row| row.address().key().id().canonical().as_str())
+            .collect();
+        assert_eq!(serials_in_memory, serials_in_postgres);
+        assert_eq!(children_in_memory, children_in_postgres);
         assert_eq!(greatest, [4, 2]);
+        assert_eq!(children, [r#""lap00001""#, r#""lap00002""#]);
     })
     .await;
 }

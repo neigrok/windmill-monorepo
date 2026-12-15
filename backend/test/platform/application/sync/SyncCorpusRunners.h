@@ -108,32 +108,39 @@ public:
       const Effects own = rule->effects(local, changes);
       for (const auto& [key, deltas] : own.byScope) result.byScope[key].insert(result.byScope[key].end(), deltas.begin(), deltas.end());
     }
-    append(result, "check", ctx.caller.account, ctx.serverNow);
+    append(result, "check");
     return result;
   }
 
-  void append(Effects& result, const std::string& phase, const UserId& account, Ms now) {
+  // The plan's deltas as JS's EffectPlanProduct hands them over, unshaped: the engine shapes each at its scope's
+  // turn, in admission order, so a target's shape refusal never answers ahead of the origin's identity refusal.
+  void append(Effects& result, const std::string& phase) {
+    auto slot = [](const Json::Value& stamp) { return stamp.isString() ? parseHlc(stamp.asString()).value_or(Stamp{}) : Stamp{}; };
     for (const std::string& key : plan_[phase].getMemberNames()) {
       const ScopeKey scope = world_.storeKey(key);
-      for (const Json::Value& delta : plan_[phase][key]) {
-        Json::Value wire(Json::objectValue);
-        wire["scope"] = scope.ref();
-        wire["d"].append(delta);
-        wire["d"][0].removeMember("v");
-        std::map<std::string, TextWrite> replacements;
-        for (const std::string& name : delta["x"].getMemberNames()) {
-          const auto& text = delta["x"][name];
-          if (text["replace"] != Json::Value(true)) continue;
-          const auto archive = text.get("archive", Json::Value(Json::objectValue));
-          if (phase != "command" || !text["text"].isString() || !archive.isObject()) throw Refusal(code::invalid);
-          replacements.emplace(name, TextWrite{.text = text["text"].asString(), .replacement = true,
-            .archiveNonempty = text["archiveNonempty"] == Json::Value(true), .archive = archive});
-          wire["d"][0]["x"][name] = object({{"text", text["text"]}, {"base", object({{"rev", 0}})}});
+      for (const Json::Value& wire : plan_[phase][key]) {
+        Delta delta{.t = wire["t"].asString(), .id = RecordId(wire["id"])};
+        if (wire.isMember("life")) {
+          const LifeState state = wire["life"][0] == Json::Value("alive") ? LifeState::alive : LifeState::dead;
+          delta.lattice.life = Life(state, slot(wire["life"][1]));
         }
-        auto shaped = shapeIntent(world_.catalog().registry(), wire, Sender{account, true}, now, 300'000);
-        for (auto& [name, text] : replacements) shaped.intent.d.front().x[name] = std::move(text);
-        for (const std::string& name : delta["v"].getMemberNames()) shaped.intent.d.front().v[name] = delta["v"][name];
-        result.byScope[scope].push_back(std::move(shaped.intent.d.front()));
+        if (wire.isMember("born")) delta.lattice.born = slot(wire["born"]);
+        for (const std::string& name : wire["f"].getMemberNames()) delta.lattice.f.emplace(name, Reg(wire["f"][name][0], slot(wire["f"][name][1])));
+        for (const std::string& name : wire["v"].getMemberNames()) delta.v[name] = wire["v"][name];
+        for (const std::string& name : wire["x"].getMemberNames()) {
+          const auto& text = wire["x"][name];
+          if (text["replace"] == Json::Value(true)) {
+            const auto archive = text.get("archive", Json::Value(Json::objectValue));
+            if (!text["text"].isString() || !archive.isObject()) throw Refusal(code::invalid);
+            delta.x.emplace(name, TextWrite{.text = text["text"].asString(), .replacement = true,
+              .archiveNonempty = text["archiveNonempty"] == Json::Value(true), .archive = archive});
+            continue;
+          }
+          const Json::Value& base = text["base"];
+          const TextBase from = base.isMember("rev") ? TextBase{.rev = base["rev"].asUInt64()} : TextBase{.text = base["text"].asString()};
+          delta.x.emplace(name, TextWrite{.text = text["text"].asString(), .base = from});
+        }
+        result.byScope[scope].push_back(std::move(delta));
       }
     }
   }
@@ -159,7 +166,7 @@ public:
   CommandOutcome run(CommandCtx& ctx) override {
     auto result = command_.run(ctx);
     Effects effects;
-    effects_.append(effects, "command", ctx.caller.account, ctx.serverNow);
+    effects_.append(effects, "command");
     for (auto& [key, deltas] : effects.byScope) result.into.push_back(IntoScope{key, std::move(deltas)});
     if (plan_.isMember("detail")) result.detail = plan_["detail"];
     return result;

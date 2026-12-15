@@ -27,23 +27,33 @@ impl Standing {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Node {
     Admission,
-    AdmissionRules,
     CommandsCalls,
     Push,
     DoorsLive,
 }
 
-// A vector of a claimed file whose behaviour a later node brings, named so nothing else hides.
+// A claimed file's vector a later node brings, named with what it waits for so nothing else hides.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PendingVector {
     path: &'static str,
     entry: &'static str,
     node: Node,
+    reason: &'static str,
 }
 
 impl PendingVector {
-    pub const fn new(path: &'static str, entry: &'static str, node: Node) -> Self {
-        Self { path, entry, node }
+    pub const fn new(
+        path: &'static str,
+        entry: &'static str,
+        node: Node,
+        reason: &'static str,
+    ) -> Self {
+        Self {
+            path,
+            entry,
+            node,
+            reason,
+        }
     }
 
     pub fn path(&self) -> &'static str {
@@ -57,23 +67,27 @@ impl PendingVector {
     pub fn node(&self) -> Node {
         self.node
     }
+
+    pub fn reason(&self) -> &'static str {
+        self.reason
+    }
 }
 
 pub const LEDGER: Ledger = {
-    use Node::{AdmissionRules, CommandsCalls, DoorsLive, Push};
+    use Node::{CommandsCalls, DoorsLive, Push};
     use Standing::{Claimed, Client, Pending, Product};
 
     Ledger::new(&[
         ("admit/access.json", Claimed(Runner::Admit)),
         ("admit/caps.json", Claimed(Runner::Admit)),
-        ("admit/check.json", Pending(AdmissionRules)),
+        ("admit/check.json", Claimed(Runner::Admit)),
         ("admit/commands.json", Pending(CommandsCalls)),
-        ("admit/cross-scope.json", Pending(CommandsCalls)),
+        ("admit/cross-scope.json", Claimed(Runner::Admit)),
         ("admit/guards.json", Claimed(Runner::Admit)),
         ("admit/identity.json", Claimed(Runner::Admit)),
-        ("admit/lifecycle.json", Pending(AdmissionRules)),
+        ("admit/lifecycle.json", Claimed(Runner::Admit)),
         ("admit/record-bound.json", Claimed(Runner::Admit)),
-        ("admit/references.json", Pending(CommandsCalls)),
+        ("admit/references.json", Claimed(Runner::Admit)),
         ("admit/requests.json", Pending(CommandsCalls)),
         ("admit/restore.json", Pending(CommandsCalls)),
         ("admit/scoped-receipts.json", Pending(CommandsCalls)),
@@ -126,7 +140,7 @@ pub const LEDGER: Ledger = {
         ("live/death.json", Pending(DoorsLive)),
         ("machine/intent.json", Client),
         ("machine/replica.json", Client),
-        ("machine/scope.json", Pending(AdmissionRules)),
+        ("machine/scope.json", Claimed(Runner::MachineScope)),
         ("protocol/hello.jsonl", Pending(Push)),
         ("protocol/join.jsonl", Pending(Push)),
         ("protocol/live.jsonl", Pending(DoorsLive)),
@@ -169,49 +183,262 @@ pub const LEDGER: Ledger = {
     ])
     .with_pending(&[
         PendingVector::new(
+            "admit/check.json",
+            "a lap under a run the same intent creates is admitted",
+            CommandsCalls,
+            "probe.start creates the run its lap names",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a dead target rolls back origin and effects",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a declared scope created by this command accepts a later consequence",
+            CommandsCalls,
+            "probe.copy runs before the plan's check",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a foreign target rolls back every scope and the command receipt",
+            CommandsCalls,
+            "probe.copy writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a generated check rejects NUL in its text base atomically",
+            CommandsCalls,
+            "probe.tick runs before the check effect it refuses",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a generated check rejects NUL in text atomically",
+            CommandsCalls,
+            "probe.tick runs before the check effect it refuses",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a generated command rejects NUL in its text base atomically",
+            CommandsCalls,
+            "probe.tick writes the generated text it refuses",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a generated command rejects NUL in text atomically",
+            CommandsCalls,
+            "probe.tick writes the generated text it refuses",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a local adapter spanning two relevant scopes is a technical contract fault",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects before the contract fault",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a missing target without its governing create rolls back every scope",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a normalized replacement counts canonical generated bytes at budget 151",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a normalized replacement counts canonical generated bytes at budget 187",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a normalized replacement counts canonical generated bytes at budget 188",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a raw replacement counts canonical generated bytes at budget 151",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a raw replacement counts canonical generated bytes at budget 187",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a raw replacement counts canonical generated bytes at budget 188",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a replayed command with a declared existing target advances neither scope",
+            CommandsCalls,
+            "probe.copy replays by its stored receipt",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a target delta must belong to the target scope kind",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a target field domain is enforced before any writes",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a target no-op advances neither the origin nor the target",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a target parent refusal rolls back a command receipt and every scope",
+            CommandsCalls,
+            "probe.copy writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "a target text resolves its own revision and keeps its own superseded head",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "an undeclared command target is a technical contract fault",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects before the contract fault",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "an undeclared consequence target is a technical contract fault and rolls back the command",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects before the contract fault",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "generated effects share their byte limit across targets independently of input size",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects, which EFFECT_MAX_BYTES bounds",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "one command and its consequence coalesce origin and two owned targets at each own sequence and digest",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
+            "admit/cross-scope.json",
+            "overlapping command effects join before the later consequence and advance once",
+            CommandsCalls,
+            "probe.tick writes the plan's command effects",
+        ),
+        PendingVector::new(
             "admit/guards.json",
             "a command resolved as a replay skips its guards",
             CommandsCalls,
+            "probe.start's replay rule decides that its guards are skipped",
         ),
         PendingVector::new(
             "admit/guards.json",
             "a command that is not a replay checks its guards",
             CommandsCalls,
+            "probe.end's replay rule decides that its guards are checked",
+        ),
+        PendingVector::new(
+            "admit/lifecycle.json",
+            "a command writing into a scope it creates (a copy of an empty tree) leaves the new scope at seq 0 with digest 0",
+            CommandsCalls,
+            "probe.copy creates the tree it writes into",
         ),
         PendingVector::new(
             "admit/record-bound.json",
             "a row a command writes into a scope the intent creates is measured too",
             CommandsCalls,
+            "probe.copy writes the row the bound measures",
         ),
         PendingVector::new(
-            "admit/serial.json",
-            "a new lap without a runId is parent-dead before step 11, so absent never meets absent",
-            AdmissionRules,
+            "admit/references.json",
+            "a proposed child that exists is id-taken",
+            CommandsCalls,
+            "probe.sprout creates the child board its creation leaf proposes",
         ),
         PendingVector::new(
-            "admit/server-stamps.json",
-            "a server delta observes a same-intent client delta on its register, so the server delta wins",
-            AdmissionRules,
+            "admit/references.json",
+            "a sprout creates its child board, owned by the step, at the server stamp",
+            CommandsCalls,
+            "probe.sprout creates the child board its creation leaf proposes",
         ),
         PendingVector::new(
-            "admit/server-stamps.json",
-            "a consequence stamped after the join observes a stored future (admissible) stamp it overwrites, so the server write wins",
-            AdmissionRules,
+            "admit/references.json",
+            "a sprout of a step that owns a subtree answers that board",
+            CommandsCalls,
+            "probe.sprout creates the child board its creation leaf proposes",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "a step in an absent tree is admitted: a reference requires no record",
+            CommandsCalls,
+            "probe.sprout creates the child board its creation leaf proposes",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "adopt answers the tree's tag already labelled, a scope-local id map",
+            CommandsCalls,
+            "probe.adopt answers through its scope-local id map",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "adopt creates its tag with its label",
+            CommandsCalls,
+            "probe.adopt answers through its scope-local id map",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "adopt of a taken id is id-taken",
+            CommandsCalls,
+            "probe.adopt answers through its scope-local id map",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "adopt reads only its own tree",
+            CommandsCalls,
+            "probe.adopt answers through its scope-local id map",
+        ),
+        PendingVector::new(
+            "admit/references.json",
+            "the same step id in another tree is another step",
+            CommandsCalls,
+            "probe.sprout creates the child board its creation leaf proposes",
         ),
         PendingVector::new(
             "admit/shape.json",
             "a time argument beyond the bound is clamped to serverNow",
             CommandsCalls,
+            "probe.start's time argument is clamped as its call binds",
         ),
         PendingVector::new(
             "admit/shape.json",
             "an instant argument at the bound is admitted",
             CommandsCalls,
+            "probe.end's instant argument is bounded as its call binds",
         ),
         PendingVector::new(
             "pull/serve.json",
             "beforePull: probe.tick ends a run started TICK_AFTER_MS ago before the page, and leaves a fresh one open",
             Push,
+            "a pull runs probe.tick before its page once the push node binds commands to beforePull",
         ),
     ])
 };

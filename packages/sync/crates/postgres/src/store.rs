@@ -141,6 +141,11 @@ impl WriteTransaction for PgWrite {
 
         self.transaction.commit().await.map_err(store_fault)
     }
+
+    // ROLLBACK sent and answered, so every row lock the write took is free when this returns.
+    async fn rollback(self) -> Result<(), StoreFault> {
+        self.transaction.rollback().await.map_err(store_fault)
+    }
 }
 
 // A read transaction over one snapshot: it reads through the repositories and lends none.

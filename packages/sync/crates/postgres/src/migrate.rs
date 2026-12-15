@@ -14,6 +14,11 @@ pub const SYNC: Migrator = Migrator::new(
             "boot_and_visible",
             include_str!("../migrations/0002_boot_and_visible.sql"),
         ),
+        Migration::new(
+            3,
+            "children",
+            include_str!("../migrations/0003_children.sql"),
+        ),
     ],
 );
 

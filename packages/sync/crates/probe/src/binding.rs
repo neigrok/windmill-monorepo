@@ -19,19 +19,21 @@ pub struct ProbeBinding {
 
 impl ProbeBinding {
     pub const REGISTRY: &[u8] = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+    pub const REVISIONS_KEPT: RevisionsKept = RevisionsKept::Latest(1);
 
     pub fn new() -> Result<Self, ProbeError> {
         let document = Json::parse(Self::REGISTRY).map_err(ProbeError::NotJson)?;
         let registry = Registry::load(&document).map_err(ProbeError::Refused)?;
         let commands = ProbeCommands::new(&registry).map_err(ProbeError::Binding)?;
+        let rules = ProbeRules::new(&registry)?;
 
         let binding = Binding::new(
             Arc::new(registry),
-            ProbeRules::new(),
+            rules,
             commands,
             ProbeElsewhere::new(),
             ProbeProjection::new(),
-            RevisionsKept::Latest(1),
+            Self::REVISIONS_KEPT,
         );
         Ok(Self { binding })
     }

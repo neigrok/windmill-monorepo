@@ -4,7 +4,7 @@ use std::pin::pin;
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 
-use sync_core::clock::EpochMs;
+use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
@@ -15,13 +15,19 @@ use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
 use sync_memory::store::MemoryStore;
 use sync_probe::binding::ProbeBinding;
+use sync_probe::commands::ProbeCommands;
+use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
+use sync_probe::projection::ProbeProjection;
+use sync_probe::rules::ProbeRules;
+use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::engine::Engine;
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{Binding, Origin};
 use sync_server::runtimes::InlineRuntime;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
+use crate::families::effect_plan::{EffectPlan, PlannedRules};
 use crate::names::EntryName;
 
 // `admit/*.json`: the vector's intent admitted over its seeded memory store, as `{result, state}`.
@@ -37,7 +43,7 @@ pub fn admissions(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusErr
     Ok(answers)
 }
 
-// One admit vector as the engine takes it: who calls from where, the intent, its time and bound.
+// One admit vector as the engine takes it: caller, origin, intent, time, bound and effect plan.
 pub struct AdmitVector<'v> {
     caller: AccountId,
     origin: Origin,
@@ -45,6 +51,7 @@ pub struct AdmitVector<'v> {
     state: &'v Json,
     server_now: EpochMs,
     record_bound: Option<ByteCount>,
+    plan: Option<&'v Json>,
 }
 
 impl<'v> AdmitVector<'v> {
@@ -97,15 +104,30 @@ impl<'v> AdmitVector<'v> {
             state,
             server_now,
             record_bound: record_bound.map(ByteCount::new),
+            plan: input.get("effectPlan"),
         })
     }
 
     // `{result, state}`, its replicas and results as the vector had them: push bookkeeping is elsewhere.
     pub fn answer(&self, file: &CorpusFile, vector: &Vector) -> Result<Json, CorpusError> {
-        let binding = ProbeBinding::new();
-        let binding = binding.map_err(|_| file.malformed(vector, "the probe does not bind"))?;
-        let binding = binding.into_binding();
-        let registry = Arc::clone(binding.registry());
+        let probe = ProbeBinding::new();
+        let probe = probe.map_err(|_| file.malformed(vector, "the probe does not bind"))?;
+        let registry = Arc::clone(probe.registry());
+        let rules = ProbeRules::new(&registry);
+        let rules = rules.map_err(|_| file.malformed(vector, "the probe's rules do not bind"))?;
+        let commands = ProbeCommands::new(&registry);
+        let commands =
+            commands.map_err(|_| file.malformed(vector, "the probe's commands do not bind"))?;
+        let plan = EffectPlan::new(self.plan, &registry);
+        let plan = plan.map_err(|reason| file.malformed(vector, reason))?;
+        let binding = Binding::new(
+            Arc::clone(&registry),
+            PlannedRules::new(rules, plan),
+            commands,
+            ProbeElsewhere::new(),
+            ProbeProjection::new(),
+            ProbeBinding::REVISIONS_KEPT,
+        );
 
         let seeded = ServerState::<MemoryProbeTables>::seeded(self.state, Arc::clone(&registry));
         let seeded = match seeded {
@@ -132,15 +154,33 @@ impl<'v> AdmitVector<'v> {
         let Poll::Ready(admitted) = admission.poll(&mut context) else {
             unreachable!("an admission over the memory store is ready when first polled");
         };
-        let result = match admitted {
+        let result = match &admitted {
             Ok(admitted) => admitted.to_json(),
             Err(error) => Json::String(format!("error: {error}").into()),
+        };
+
+        // §10.3: a refusal need not advance the clock, so it passes at or after the expected one.
+        let refused = matches!(admitted, Ok(Admitted::Answered(IntentResult::Refused(_))));
+        let current = engine.clock().current();
+        let expected = vector.expect().get("state").and_then(|state| state.get("clock"));
+        let expected = expected.and_then(|expected| {
+            let ms = expected.get("ms").and_then(Json::as_number).and_then(Number::safe_count)?;
+            let counter = expected.get("counter").and_then(Json::as_number)?;
+            let counter = counter.safe_count().and_then(|counter| u32::try_from(counter).ok())?;
+            ServerClock::new(ms, counter).ok()
+        });
+        let caught_up = |expected: &ServerClock| {
+            (current.ms(), current.counter()) >= (expected.ms(), expected.counter())
+        };
+        let clock = match expected {
+            Some(expected) if refused && caught_up(&expected) => expected,
+            Some(_) | None => current,
         };
 
         let Ok(tables) = engine.store().snapshot() else {
             return Err(file.malformed(vector, "the admitted store gives no snapshot"));
         };
-        let after = ServerState::new(registry, MemoryStore::new(tables), engine.clock().current());
+        let after = ServerState::new(registry, MemoryStore::new(tables), clock);
         let dumped = match after.dump() {
             Ok(dumped) => dumped,
             Err(error) => return Ok(Json::String(format!("refused: {error}").into())),

@@ -303,11 +303,16 @@ struct AdmissionRun {
         throw Refusal(.forbidden)
       }
       guard registry.scopeKind(of: target.ref) != nil, registry.isScopeID(target.ref) else { throw Refusal(.invalid) }
-      if let stored = state.scopes[target] {
-        guard stored.owner.isSameID(as: origin.account) else { throw Refusal(.forbidden) }
-        guard stored.isAlive else { throw Refusal(.scopeDead) }
-      }
-      if case .overlay = target.kind {
+      switch target.kind {
+      case .product:
+        if let stored = state.scopes[target] {
+          guard stored.owner.isSameID(as: origin.account) else { throw Refusal(.forbidden) }
+          guard stored.isAlive else { throw Refusal(.scopeDead) }
+        }
+      case .tree where state.scopes[target] == nil:
+        break
+      // A target answers as the caller's intent in it would, so a tree it cannot read is not-found.
+      case .tree, .overlay:
         switch state.access(target, as: origin.account, registry: registry) {
         case .writable, .absent: break
         case .gone: throw Refusal(.scopeDead)

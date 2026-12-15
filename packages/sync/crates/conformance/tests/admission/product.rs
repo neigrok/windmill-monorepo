@@ -11,13 +11,17 @@ use sync_probe::commands::ProbeCommands;
 use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_server::admission::locked::LockedView;
 use sync_server::admission::result::{Admitted, IntentResult};
+use sync_server::admission::shape;
+use sync_server::admission::working::Working;
 use sync_server::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault};
 use sync_server::ports::product::{
     Binding, Change, Committed, Declared, Effects, Elsewhere, IntentView, Locked, Origin,
     Projection, RevisionsKept, Rules, ServerDelta, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
+use sync_server::ports::store::{RowAddress, Store};
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::InlineRuntime;
 
@@ -146,7 +150,7 @@ fn the_product_sees_the_scopes_an_admission_created_and_its_ids_held_elsewhere_s
     let created_scopes = Arc::new(Mutex::new(Vec::new()));
     let binding = Binding::new(
         Arc::clone(&registry),
-        ProbeRules::new(),
+        ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
         HeldElsewhere::new(vec![held_elsewhere]),
         CreatedScopes::new(Arc::clone(&created_scopes)),
@@ -318,4 +322,50 @@ fn a_product_reaching_past_what_the_admission_declared_and_locked_is_a_fault_nam
             }),
         ]
     );
+}
+
+#[test]
+fn a_parent_read_or_a_child_read_outside_the_locked_scopes_is_a_fault_naming_the_scope() {
+    let binding = ProbeBinding::new().unwrap();
+    let registry = Arc::clone(binding.registry());
+    let engine = ProbeEngine::new(
+        r#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0},
+        "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}}}"#,
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding.into_binding(),
+        InlineRuntime::new(),
+    )
+    .unwrap();
+    let john = AccountId::new("John Doe").unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
+    let product = ScopeRef::new("self/probe").unwrap();
+    let janes_product = ScopeKey::new(&product, Some(&jane)).unwrap();
+    let run = registry.type_decl("run").unwrap().id();
+    let lap = registry.type_decl("lap").unwrap().id();
+    let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
+    let janes_run = RowAddress::new(janes_product.clone(), RecordKey::new(run, run_id));
+
+    let big_task = Json::parse(
+        br#"{"scope": "self/probe", "d": [{"t": "card", "id": "card0001", "born": null,
+            "life": ["alive", null], "f": {"title": ["Big task", null]}}]}"#,
+    )
+    .unwrap();
+    let server_now = EpochMs::new(1_000_000).unwrap();
+    let server = Origin::Server { request: None };
+    let intent = shape::check(&registry, &john, &server, &big_task, server_now).unwrap();
+    let working = Working::new(intent, server_now);
+    let mut transaction = finished(engine.engine().store().write()).unwrap();
+    let declared = BTreeSet::new();
+    let mut locked = LockedView::new(&mut transaction, &working, &john, &declared);
+
+    let parents = finished(locked.lock_rows(std::slice::from_ref(&janes_run)));
+    let children = finished(locked.find_children(std::slice::from_ref(&janes_run), lap));
+
+    let unconfined = || {
+        let scope = Box::new(janes_product.clone());
+        Err(StoreFault::Fault(FaultCause::UnconfinedRead { scope }))
+    };
+    assert_eq!(parents.map(|parents| parents.len()), unconfined());
+    assert_eq!(children.map(|children| children.len()), unconfined());
 }

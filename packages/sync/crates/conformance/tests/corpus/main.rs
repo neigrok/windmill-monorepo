@@ -1,6 +1,7 @@
 #![cfg(test)]
 
 mod compositions;
+#[path = "../support/database.rs"]
 mod database;
 mod states;
 

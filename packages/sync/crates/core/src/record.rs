@@ -7,7 +7,7 @@ use crate::declarations::identity::IdentityKind;
 use crate::declarations::registry::Registry;
 use crate::declarations::types::TypeDecl;
 use crate::errors::{RecordError, RecordFault};
-use crate::id::FieldId;
+use crate::id::{FieldId, RecordId};
 use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
 use crate::json::{Json, Object};
 use crate::seq::{Seq, Serial};
@@ -750,6 +750,13 @@ impl Record {
             };
         let fields = type_decl.visible_when().iter().filter_map(|id| type_decl.field_by_id(*id));
         fields.into_iter().any(holds_value)
+    }
+
+    // The id its parent field names, while the field holds one.
+    pub fn parent(&self) -> Option<RecordId> {
+        let field = self.type_decl().parent()?;
+        let register = self.lattices.register(field)?;
+        RecordId::new(register.value()).ok()
     }
 
     // A serial's peer group: the JCS of `{serialNext field: value}`, an absent register left out.

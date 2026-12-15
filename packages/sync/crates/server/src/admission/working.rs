@@ -13,13 +13,13 @@ use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
 use sync_core::stamp::ServerStamp;
 
-use crate::admission::identity::Identified;
+use crate::admission::identity::{Identified, Op};
 use crate::admission::result;
 use crate::admission::shape::Intent;
 use crate::errors::StoreFault;
 use crate::ports::product::{
     Change, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView, Origin,
-    ServerDelta,
+    ServerDelta, Source,
 };
 use crate::ports::store::{
     Epoch, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead, Stored, StoredRow,
@@ -301,7 +301,8 @@ impl Working {
         let staged = self.records.in_order().map(|record| {
             let before = self.rows.get(record.address()).and_then(HeldRow::row).cloned();
             let scope = record.address().scope().clone();
-            Change::new(scope, before, self.staged_row(record))
+            let created_by = record.created_by().clone();
+            Change::new(scope, before, self.staged_row(record), created_by)
         });
         staged.collect()
     }
@@ -394,29 +395,50 @@ pub enum Effect {
 }
 
 impl Effect {
-    // A command's deltas by scope, as step 8 appends them.
-    pub fn commanded(effects: &Effects<CommandDelta>) -> BTreeMap<ScopeKey, Vec<Self>> {
-        let commanded = effects.deltas().iter().map(|(scope, deltas)| {
-            let deltas = deltas.iter().cloned().map(Self::Command).collect();
-            (scope.clone(), deltas)
-        });
-        commanded.collect()
-    }
-
-    // The rules' deltas by scope, as step 10 appends them.
-    pub fn checked(effects: &Effects<ServerDelta>) -> BTreeMap<ScopeKey, Vec<Self>> {
-        let checked = effects.deltas().iter().map(|(scope, deltas)| {
-            let deltas = deltas.iter().cloned().map(Self::Check).collect();
-            (scope.clone(), deltas)
-        });
-        checked.collect()
-    }
-
     pub fn delta(&self) -> &ServerDelta {
         match self {
             Self::Command(command) => command.delta(),
             Self::Check(delta) => delta,
         }
+    }
+}
+
+// What a command or the check appends by scope, read only in admission order: origin, then targets.
+#[derive(Debug)]
+pub struct ScopedEffects {
+    origin: ScopeKey,
+    scopes: BTreeMap<ScopeKey, Vec<Effect>>,
+}
+
+impl ScopedEffects {
+    // A command's deltas, as step 8 appends them.
+    pub fn commanded(origin: &ScopeKey, effects: &Effects<CommandDelta>) -> Self {
+        let scopes = effects.deltas().iter().map(|(scope, deltas)| {
+            let deltas = deltas.iter().cloned().map(Effect::Command).collect();
+            (scope.clone(), deltas)
+        });
+        Self {
+            origin: origin.clone(),
+            scopes: scopes.collect(),
+        }
+    }
+
+    // The rules' deltas, as step 10 appends them.
+    pub fn checked(origin: &ScopeKey, effects: &Effects<ServerDelta>) -> Self {
+        let scopes = effects.deltas().iter().map(|(scope, deltas)| {
+            let deltas = deltas.iter().cloned().map(Effect::Check).collect();
+            (scope.clone(), deltas)
+        });
+        Self {
+            origin: origin.clone(),
+            scopes: scopes.collect(),
+        }
+    }
+
+    pub fn in_order(&self) -> impl Iterator<Item = (&ScopeKey, &[Effect])> {
+        let origin = self.scopes.get_key_value(&self.origin);
+        let targets = self.scopes.iter().filter(|(scope, _)| **scope != self.origin);
+        origin.into_iter().chain(targets).map(|(scope, effects)| (scope, effects.as_slice()))
     }
 }
 
@@ -436,6 +458,17 @@ impl<'w> Pending<'w> {
                 RowAddress::new(intent_scope.clone(), key)
             }
             Self::Effect(appended) => appended.address(),
+        }
+    }
+
+    // Who wrote it: the intent, or the command or the check that appended it.
+    pub fn source(&self) -> Source {
+        match self {
+            Self::Intent(_) => Source::Intent,
+            Self::Effect(appended) => match appended.effect() {
+                Effect::Command(_) => Source::Command,
+                Effect::Check(_) => Source::Check,
+            },
         }
     }
 
@@ -526,7 +559,7 @@ impl Records {
     }
 }
 
-// A record after every join of this admission so far, and what apply owes it.
+// A record after every join of this admission so far, what wrote it, and what apply owes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct JoinedRecord {
     address: RowAddress,
@@ -534,6 +567,9 @@ pub struct JoinedRecord {
     is_new: bool,
     changed: bool,
     archived: Vec<Revision>,
+    ops: BTreeSet<Op>,
+    created_by: BTreeSet<Source>,
+    parent: Option<Json>,
 }
 
 impl JoinedRecord {
@@ -550,6 +586,9 @@ impl JoinedRecord {
             is_new,
             changed,
             archived: Vec::new(),
+            ops: BTreeSet::new(),
+            created_by: BTreeSet::new(),
+            parent: None,
         }
     }
 
@@ -557,10 +596,35 @@ impl JoinedRecord {
         Self { after, ..self }
     }
 
+    // What the earlier joins of this record archived and which ops wrote it, kept by a later one.
+    pub fn with_earlier(mut self, earlier: Option<&JoinedRecord>) -> Self {
+        let Some(earlier) = earlier else {
+            return self;
+        };
+        self.archived.extend(earlier.archived.iter().cloned());
+        self.ops.extend(earlier.ops.iter().copied());
+        self.created_by.extend(earlier.created_by.iter().copied());
+        self
+    }
+
     // The superseded text heads this record's joins pushed out, for the revision table.
     pub fn with_archived(mut self, archived: Vec<Revision>) -> Self {
         self.archived.extend(archived);
         self
+    }
+
+    // One delta identity admitted for it: its op, and who created it when the op is a create.
+    pub fn with_write(mut self, op: Op, source: Source) -> Self {
+        self.ops.insert(op);
+        if op == Op::Create {
+            self.created_by.insert(source);
+        }
+        self
+    }
+
+    // The parent reference as the join wrote it, read before G1 drops a dead record's fields.
+    pub fn with_parent(self, parent: Option<Json>) -> Self {
+        Self { parent, ..self }
     }
 
     pub fn address(&self) -> &RowAddress {
@@ -583,6 +647,18 @@ impl JoinedRecord {
 
     pub fn archived(&self) -> &[Revision] {
         &self.archived
+    }
+
+    pub fn ops(&self) -> &BTreeSet<Op> {
+        &self.ops
+    }
+
+    pub fn created_by(&self) -> &BTreeSet<Source> {
+        &self.created_by
+    }
+
+    pub fn parent(&self) -> Option<&Json> {
+        self.parent.as_ref()
     }
 }
 

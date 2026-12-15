@@ -4,6 +4,7 @@ use std::sync::Arc;
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
+use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
 use sync_core::limits::ByteCount;
@@ -237,12 +238,12 @@ impl<'t> PgRows<'t> {
             "with written as (
                select * from unnest($1::text[], $2::text[], $3::bytea[], $4::bigint[], $5::text[],
                                     $6::bytea[], $7::bytea[], $8::bytea[], $9::bigint[],
-                                    $10::bigint[], $11::boolean[], $12::boolean[])
-                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru, boot, visible)
+                                    $10::bigint[], $11::boolean[], $12::boolean[], $13::bytea[])
+                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru, boot, visible, parent)
              ),
              numbered as (
-               select * from unnest($13::text[], $14::text[], $15::bytea[], $16::text[],
-                                    $17::bytea[], $18::bigint[])
+               select * from unnest($14::text[], $15::text[], $16::bytea[], $17::text[],
+                                    $18::bytea[], $19::bigint[])
                  as n(scope, type, id, field, next, serial)
              ),
              unnumbered as (
@@ -265,14 +266,15 @@ impl<'t> PgRows<'t> {
                  grp = excluded.grp, serial = excluded.serial
              )
              insert into sync.rows (scope_id, type, id, seq, state, wire, body, hash, rc, ru, boot,
-                                    visible)
+                                    visible, parent)
              select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.seq,
-                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru, w.boot, w.visible
+                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru, w.boot, w.visible,
+                    w.parent
              from written w
              on conflict (scope_id, type, id) do update set
                seq = excluded.seq, state = excluded.state, wire = excluded.wire,
                body = excluded.body, hash = excluded.hash, rc = excluded.rc, ru = excluded.ru,
-               boot = excluded.boot, visible = excluded.visible",
+               boot = excluded.boot, visible = excluded.visible, parent = excluded.parent",
         );
         let write = columns.bind(write);
         serials.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
@@ -426,25 +428,38 @@ impl RowRepository for PgRows<'_> {
         Ok(greatest)
     }
 
-    async fn find_by_type(
+    // Each parent once, in address order, then its children in id order; a parent of a type the child
+    // type's parent field does not name has none.
+    async fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        parents: &[RowAddress],
+        child_type: TypeId,
     ) -> Result<Vec<StoredRow>, StoreFault> {
-        let rows = sqlx::query(
-            "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
+        let child_decl = self.registry.type_decl_by_id(child_type);
+        let parent_type = child_decl.parent().and_then(FieldDecl::target);
+        let wanted: BTreeSet<&RowAddress> =
+            parents.iter().filter(|parent| Some(parent.key().type_id()) == parent_type).collect();
+        let scopes: Vec<&str> = wanted.iter().map(|parent| parent.scope().as_str()).collect();
+        let ids: Vec<&[u8]> =
+            wanted.iter().map(|parent| parent.key().id().canonical().as_str().as_bytes()).collect();
+
+        let children = sqlx::query(
+            "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
                     encode(r.hash, 'hex') as hash, r.rc, r.ru
-             from sync.rows r
-             where r.scope_id = (select s.id from sync.scopes s where s.key = $1) and r.type = $2
-             order by r.id",
+             from unnest($1::text[], $2::bytea[]) with ordinality as k(scope, parent, at)
+             join sync.rows r
+               on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
+                  and r.type = $3 and r.parent = k.parent
+             order by k.at, r.id",
         )
-        .bind(scope.as_str())
-        .bind(self.registry.type_decl_by_id(type_id).name())
+        .bind(scopes)
+        .bind(ids)
+        .bind(child_decl.name())
         .fetch_all(&mut *self.connection)
         .await
         .map_err(store_fault)?;
 
-        rows.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
+        children.iter().map(|row| RowColumns::decode(self.registry, row)).collect()
     }
 }
 
@@ -463,6 +478,7 @@ pub struct RowColumns<'r> {
     updated: Vec<Option<i64>>,
     boots: Vec<bool>,
     visibles: Vec<bool>,
+    parents: Vec<Option<&'r [u8]>>,
 }
 
 impl<'r> RowColumns<'r> {
@@ -471,11 +487,12 @@ impl<'r> RowColumns<'r> {
     }
 
     // A row's wire and body as their canonical bytes, spent keeping no times, beside whether a boot
-    // keeps it and whether its write found it visible.
+    // keeps it, whether its write found it visible and the parent its write named.
     pub fn push(&mut self, write: &'r RowWrite) {
         let row = write.stored_row();
         self.boots.push(Feed::Boot.keeps(row));
         self.visibles.push(write.visible());
+        self.parents.push(write.parent().map(|parent| parent.canonical().as_str().as_bytes()));
 
         self.scopes.push(row.address().scope().as_str());
         self.types.push(row.type_decl().name());
@@ -508,7 +525,7 @@ impl<'r> RowColumns<'r> {
         }
     }
 
-    // The twelve arrays in the column order of `sync.rows`, from the query's first parameter.
+    // The thirteen arrays in the column order of `sync.rows`, from the query's first parameter.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
@@ -526,6 +543,7 @@ impl<'r> RowColumns<'r> {
             .bind(self.updated)
             .bind(self.boots)
             .bind(self.visibles)
+            .bind(self.parents)
     }
 
     // A stored row as kept: its wire and body checked canonical, its hash read, not recomputed.
@@ -620,7 +638,7 @@ impl<'r> SerialColumns<'r> {
         }
     }
 
-    // The six arrays in the column order of `sync.row_serials`, after the rows' twelve.
+    // The six arrays in the column order of `sync.row_serials`, after the rows' thirteen.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,

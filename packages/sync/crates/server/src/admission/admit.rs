@@ -3,30 +3,34 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::commands::EngineCommand;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey, ScopePlace};
+use sync_core::id::{AccountId, RecordKey, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::limits::ADMISSION_ATTEMPTS;
 
 use crate::admission::access;
 use crate::admission::apply::Applied;
 use crate::admission::caps::Counts;
+use crate::admission::check::Parents;
+use crate::admission::effects::Targets;
+use crate::admission::gates::{Contention, Held};
 use crate::admission::guards;
 use crate::admission::identity;
 use crate::admission::join::{JoinPass, Observed};
+use crate::admission::lifecycle::Deaths;
 use crate::admission::locked::LockedView;
 use crate::admission::result::{Admitted, Counted, IntentResult, Receipt};
 use crate::admission::serial;
-use crate::admission::shape;
-use crate::admission::working::{Effect, Working};
+use crate::admission::shape::{self, Intent};
+use crate::admission::working::{ScopedEffects, Working};
 use crate::engine::Engine;
-use crate::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault};
-use crate::ports::product::{
-    CommandCall, Commands, Committed, Elsewhere, Origin, Projection, Rules,
-};
+use crate::errors::{AdmitError, FaultCause, FaultCount, RuleError, StoreFault, TransientCause};
+use crate::ports::product::{CommandCall, Commands, Elsewhere, Origin, Projection, Rules};
+use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
-    Batch, LockMode, MetaRepository, ReplicaRepository, ResultRepository, RevisionRepository,
-    RowAddress, RowRepository, ScopeLocks, ScopeRepository, Store, WriteTransaction,
+    Batch, MetaRepository, ReplicaRepository, ResultRepository, RevisionRepository, RowAddress,
+    RowRepository, ScopeHead, ScopeRepository, Store, WriteTransaction,
 };
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -36,6 +40,24 @@ enum Stop {
     Answered(Admitted),
     Rejected(AdmitError),
     Store(StoreFault),
+    Contended(Contention),
+}
+
+impl Stop {
+    // After its rollback: a decided stop keeps its answer; contention takes the rollback's fault.
+    fn rolled_back(self, rollback: Result<(), StoreFault>) -> Self {
+        let Err(fault) = rollback else {
+            return self;
+        };
+
+        match self {
+            Self::Contended(_) => Self::Store(fault),
+            Self::Refused(_) | Self::Answered(_) | Self::Rejected(_) | Self::Store(_) => {
+                tracing::warn!(%fault, "a stopped admission's rollback failed; its answer stands");
+                self
+            }
+        }
+    }
 }
 
 impl From<StoreFault> for Stop {
@@ -86,227 +108,285 @@ where
             Err(refusal) => return self.refuse(caller, origin, digest, refusal).await,
         };
 
-        let held = self.gates().hold(caller, intent.scope()).await;
-        let _held = held.map_err(AdmitError::Transient)?;
+        let mut owners = BTreeSet::from([caller.clone()]);
+        let mut contended = Vec::new();
+        loop {
+            let held = self.gates().hold(&owners, intent.scope()).await;
+            let mut held = held.map_err(AdmitError::Transient)?;
 
-        let admitted = async {
-            let mut transaction = self.store().write().await?;
-            let receipt = self.bind(&mut transaction, caller, origin, digest).await?;
-
-            let working = Working::new(intent, server_now);
-            let held_tree = match access::tree_locks(working.intent()) {
-                Some(locks) => transaction.scopes().lock(&locks).await?,
-                None => Vec::new(),
-            };
-            let working = working.with_locked(held_tree);
-
-            let tree = working.intent().tree().map(ScopeKey::tree);
-            let tree = tree.as_ref().and_then(|tree| working.head(tree));
-            let scope_locks = access::scope_locks(registry, working.intent(), caller, tree);
-            let held_scopes = transaction.scopes().lock(&scope_locks).await?;
-            let working = working.with_locked(held_scopes);
-            access::refuse(registry, &working, caller, origin)?;
-
-            let addresses: Vec<RowAddress> = working
-                .intent()
-                .record_keys()
-                .into_iter()
-                .map(|key| RowAddress::new(working.intent().scope().clone(), key))
-                .collect();
-            let global_keys = identity::global_keys(registry, &addresses);
-            let working =
-                self.hold_global_ids(&mut transaction, working, caller, &global_keys).await?;
-
-            let rows = transaction.rows().lock(&addresses).await?;
-            let governed: Vec<ScopeKey> = working
-                .intent()
-                .deltas()
-                .iter()
-                .filter(|delta| delta.type_decl().governs())
-                .filter_map(|delta| {
-                    let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
-                    identity::governed_tree(&key)
-                })
-                .collect();
-            let governed_trees = if governed.is_empty() {
-                Vec::new()
-            } else {
-                transaction.scopes().find(&governed).await?
-            };
-            let working = working.with_rows(rows)?.with_trees(governed_trees);
-
-            let identified = identity::apply(&working)?;
-            let working = working.with_identified(identified);
-
-            let epoch = transaction.meta().find_epoch().await?;
-            let view = working.view(caller, origin, &epoch);
-            let no_targets = BTreeSet::new();
-
-            let command = working.intent().command();
-            let engine_command =
-                command.and_then(|command| registry.command(command.id()).engine());
-            let product_command = match (command, engine_command) {
-                (Some(command), None) => Some(command),
-                (Some(_), Some(_)) | (None, _) => None,
-            };
-
-            let replays = match product_command {
-                Some(command) => {
-                    let call = CommandCall::new(view, command.id(), command.args());
-                    let mut locked =
-                        LockedView::new(&mut transaction, &working, caller, &no_targets);
-                    self.binding().commands().replays(&call, &mut locked).await?
+            let attempted = self
+                .attempt(
+                    caller,
+                    origin,
+                    digest,
+                    intent.clone(),
+                    server_now,
+                    &mut held,
+                )
+                .await;
+            let contention = match attempted {
+                Ok(answer) => return Ok(answer),
+                Err(Stop::Refused(refusal)) => {
+                    return self.refuse(caller, origin, digest, refusal).await;
                 }
-                None => false,
-            };
-            if !replays {
-                guards::hold(registry, &working)?;
-            }
-
-            let mut declared = {
-                let mut locked = LockedView::new(&mut transaction, &working, caller, &no_targets);
-                let rules = self.binding().rules().declare(&view, &mut locked).await?;
-                rules.scopes().clone()
-            };
-            if let Some(command) = product_command {
-                let call = CommandCall::new(view, command.id(), command.args());
-                let mut locked = LockedView::new(&mut transaction, &working, caller, &no_targets);
-                let scopes = self.binding().commands().declare(&call, &mut locked).await?;
-                declared.extend(scopes.scopes().iter().cloned());
-            }
-            declared.remove(working.intent().scope());
-
-            // A tree no record id can name has no governing row to lock.
-            let governing: Vec<RecordKey> = declared
-                .iter()
-                .filter_map(|target| {
-                    let (ScopePlace::Tree(tree) | ScopePlace::Overlay { tree, .. }) =
-                        target.place()
-                    else {
-                        return None;
-                    };
-                    let id = RecordId::new(&Json::String(tree.as_str().into())).ok()?;
-                    Some(RecordKey::new(registry.governor()?, id))
-                })
-                .collect();
-            if !governing.is_empty() {
-                transaction.rows().lock_ids(&governing).await?;
-            }
-
-            let mut tree_locks = ScopeLocks::new();
-            let mut target_locks = ScopeLocks::new();
-            for target in &declared {
-                if let ScopePlace::Overlay { tree, .. } = target.place() {
-                    tree_locks.lock(ScopeKey::tree(&tree), LockMode::KeyShare);
+                Err(Stop::Store(fault)) => {
+                    return self.count_fault(caller, origin, digest, fault).await;
                 }
-                target_locks.lock(target.clone(), LockMode::NoKeyUpdate);
+                Err(Stop::Answered(answer)) => return Ok(answer),
+                Err(Stop::Rejected(error)) => return Err(error),
+                Err(Stop::Contended(contention)) => contention,
+            };
+            drop(held);
+
+            contended.push(contention.contended().clone());
+            if contended.len() == ADMISSION_ATTEMPTS {
+                let cause = TransientCause::Contended { contended };
+                return Err(AdmitError::Transient(StoreFault::Transient(cause)));
             }
+            let waited = self.gates().wait_out(contention.contended()).await;
+            waited.map_err(AdmitError::Transient)?;
+            owners.extend(contention.learned().iter().cloned());
+        }
+    }
 
-            let held_trees = if tree_locks.locks().is_empty() {
-                Vec::new()
-            } else {
-                transaction.scopes().lock(&tree_locks).await?
-            };
-            let held_targets = if target_locks.locks().is_empty() {
-                Vec::new()
-            } else {
-                transaction.scopes().lock(&target_locks).await?
-            };
-            let working = working.with_locked(held_trees).with_locked(held_targets);
-
-            for target in &declared {
-                access::refuse_target(&working, caller, target)?;
+    // One attempt under its gates: one transaction, committed at step 17 or rolled back at a stop.
+    async fn attempt(
+        &self,
+        caller: &AccountId,
+        origin: &Origin,
+        digest: PayloadDigest,
+        intent: Intent,
+        server_now: EpochMs,
+        held: &mut Held<'_>,
+    ) -> Result<Admitted, Stop> {
+        let working = Working::new(intent, server_now);
+        let mut transaction = self.store().write().await?;
+        let decided = self.decide(&mut transaction, caller, origin, digest, working, held).await;
+        let (batch, frames, result) = match decided {
+            Ok(decided) => decided,
+            Err(stop) => {
+                let rolled_back = transaction.rollback().await;
+                return Err(stop.rolled_back(rolled_back));
             }
-
-            let outcome = match (working.intent().command(), engine_command) {
-                (Some(command), None) => {
-                    let view = working.view(caller, origin, &epoch);
-                    let call = CommandCall::new(view, command.id(), command.args());
-                    let mut locked = LockedView::new(&mut transaction, &working, caller, &declared);
-                    Some(self.binding().commands().run(&call, &mut locked).await?)
-                }
-                (Some(_), Some(EngineCommand::Capture | EngineCommand::Restore)) => {
-                    return Err(Stop::Refused(Refusal::new(RefusalCode::Internal)));
-                }
-                (None, _) => None,
-            };
-            let working = match outcome {
-                Some(outcome) => {
-                    let effects = Effect::commanded(outcome.effects());
-                    let working = working.with_command(outcome);
-                    self.append(&mut transaction, working, caller, &declared, effects).await?
-                }
-                None => working,
-            };
-
-            let working = self.join(&mut transaction, working).await?;
-
-            let changes = working.staged_changes();
-            let checked = {
-                let view = working.view(caller, origin, &epoch);
-                let mut locked = LockedView::new(&mut transaction, &working, caller, &declared);
-                self.binding().rules().check(&view, &changes, &mut locked).await?
-            };
-            let working = if checked.is_empty() {
-                working
-            } else {
-                let effects = Effect::checked(&checked);
-                let working =
-                    self.append(&mut transaction, working, caller, &declared, effects).await?;
-                self.join(&mut transaction, working).await?
-            };
-
-            let groups = serial::groups(working.records());
-            let greatest = if groups.is_empty() {
-                BTreeMap::new()
-            } else {
-                transaction.rows().find_max_serials(&groups).await?
-            };
-            let numbered = serial::assign(working.records(), &greatest);
-            let working = working.with_numbered(&numbered);
-
-            let counts = Counts::new(&working)?;
-
-            let created_trees = identity::created_trees(&working, caller)?;
-            let working = created_trees.into_iter().fold(working, Working::with_created_tree);
-            access::refuse_absent_targets(&working, &declared)?;
-
-            let revisions_kept = self.binding().revisions_kept();
-            let applied = Applied::new(&working, &counts, registry, revisions_kept, &epoch);
-            let seq = applied.seq(&working);
-            let (mut batch, changes, frames) = applied.into_parts();
-
-            let result = IntentResult::Ok {
-                seq,
-                write: working.write_map(),
-                detail: working.detail().cloned(),
-            };
-            if let Some(receipt) = &receipt {
-                receipt.store(&result, 0, &mut batch);
-            }
-
-            let committed = Committed::new(
-                origin.clone(),
-                working.server_now(),
-                changes,
-                working.created().clone(),
-                BTreeSet::new(),
-            );
-            let writes = self.binding().projection().project(&committed);
-            self.binding().projection().write(writes, &mut transaction).await?;
-            transaction.commit(batch).await?;
-
-            self.publisher().publish(&frames);
-            Ok::<Admitted, Stop>(Admitted::Answered(result))
         };
 
-        match admitted.await {
-            Ok(answer) => Ok(answer),
-            Err(Stop::Refused(refusal)) => self.refuse(caller, origin, digest, refusal).await,
-            Err(Stop::Store(fault)) => self.count_fault(caller, origin, digest, fault).await,
-            Err(Stop::Answered(answer)) => Ok(answer),
-            Err(Stop::Rejected(error)) => Err(error),
+        transaction.commit(batch).await?;
+        self.publisher().publish(&frames);
+        Ok(Admitted::Answered(result))
+    }
+
+    // Steps 3.3 to 16 in the attempt's transaction: the batch step 17 commits, frames and answer.
+    async fn decide(
+        &self,
+        transaction: &mut S::Write,
+        caller: &AccountId,
+        origin: &Origin,
+        digest: PayloadDigest,
+        working: Working,
+        held: &mut Held<'_>,
+    ) -> Result<(Batch, Vec<Frame>, IntentResult), Stop> {
+        let registry = self.binding().registry();
+
+        let receipt = self.bind(transaction, caller, origin, digest).await?;
+
+        let held_tree = match access::tree_locks(working.intent()) {
+            Some(locks) => transaction.scopes().lock(&locks).await?,
+            None => Vec::new(),
+        };
+        let working = working.with_locked(held_tree);
+
+        let tree = working.intent().tree().map(ScopeKey::tree);
+        let tree = tree.as_ref().and_then(|tree| working.head(tree));
+        let scope_locks = access::scope_locks(registry, working.intent(), caller, tree);
+        let held_scopes = transaction.scopes().lock(&scope_locks).await?;
+        let working = working.with_locked(held_scopes);
+        access::refuse(registry, &working, caller, origin)?;
+
+        let addresses: Vec<RowAddress> = working
+            .intent()
+            .record_keys()
+            .into_iter()
+            .map(|key| RowAddress::new(working.intent().scope().clone(), key))
+            .collect();
+        let global_keys = identity::global_keys(registry, &addresses);
+        let working = self.hold_global_ids(transaction, working, caller, &global_keys).await?;
+
+        let rows = transaction.rows().lock(&addresses).await?;
+        let governed: Vec<ScopeKey> = working
+            .intent()
+            .deltas()
+            .iter()
+            .filter(|delta| delta.type_decl().governs())
+            .filter_map(|delta| {
+                let key = RecordKey::new(delta.type_decl().id(), delta.id().clone());
+                identity::governed_tree(&key)
+            })
+            .collect();
+        let governed_trees = if governed.is_empty() {
+            Vec::new()
+        } else {
+            transaction.scopes().find(&governed).await?
+        };
+        let working = working.with_rows(rows)?.with_trees(governed_trees);
+
+        let identified = identity::apply(&working)?;
+        let working = working.with_identified(identified);
+
+        let epoch = transaction.meta().find_epoch().await?;
+        let view = working.view(caller, origin, &epoch);
+        let no_targets = BTreeSet::new();
+
+        let command = working.intent().command();
+        let engine_command = command.and_then(|command| registry.command(command.id()).engine());
+        let product_command = match (command, engine_command) {
+            (Some(command), None) => Some(command),
+            (Some(_), Some(_)) | (None, _) => None,
+        };
+
+        let replays = match product_command {
+            Some(command) => {
+                let call = CommandCall::new(view, command.id(), command.args());
+                let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
+                self.binding().commands().replays(&call, &mut locked).await?
+            }
+            None => false,
+        };
+        if !replays {
+            guards::hold(registry, &working)?;
         }
+
+        let mut declared = Vec::new();
+        {
+            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
+            declared.push(self.binding().rules().declare(&view, &mut locked).await?);
+        }
+        if let Some(command) = product_command {
+            let call = CommandCall::new(view, command.id(), command.args());
+            let mut locked = LockedView::new(transaction, &working, caller, &no_targets);
+            declared.push(self.binding().commands().declare(&call, &mut locked).await?);
+        }
+        let targets = Targets::new(working.intent().scope(), &declared);
+
+        let governing = targets.governing_ids(registry);
+        if !governing.is_empty() {
+            transaction.rows().lock_ids(&governing).await?;
+        }
+        let tree_locks = targets.tree_locks();
+        let held_trees = if tree_locks.locks().is_empty() {
+            Vec::new()
+        } else {
+            transaction.scopes().lock(&tree_locks).await?
+        };
+        let target_locks = targets.locks();
+        let held_targets = if target_locks.locks().is_empty() {
+            Vec::new()
+        } else {
+            transaction.scopes().lock(&target_locks).await?
+        };
+        let working = working.with_locked(held_trees).with_locked(held_targets);
+        targets.refuse(&working, caller)?;
+        let declared = targets.scopes();
+
+        let outcome = match (working.intent().command(), engine_command) {
+            (Some(command), None) => {
+                let view = working.view(caller, origin, &epoch);
+                let call = CommandCall::new(view, command.id(), command.args());
+                let mut locked = LockedView::new(transaction, &working, caller, declared);
+                Some(self.binding().commands().run(&call, &mut locked).await?)
+            }
+            (Some(_), Some(EngineCommand::Capture | EngineCommand::Restore)) => {
+                return Err(Stop::Refused(Refusal::new(RefusalCode::Internal)));
+            }
+            (None, _) => None,
+        };
+        let working = match outcome {
+            Some(outcome) => {
+                let effects = ScopedEffects::commanded(working.intent().scope(), outcome.effects());
+                let working = working.with_command(outcome);
+                self.append(transaction, working, caller, declared, effects).await?
+            }
+            None => working,
+        };
+
+        let working = self.join(transaction, working).await?;
+
+        let changes = working.staged_changes();
+        let checked = {
+            let view = working.view(caller, origin, &epoch);
+            let mut locked = LockedView::new(transaction, &working, caller, declared);
+            self.binding().rules().check(&view, &changes, &mut locked).await?
+        };
+        let working = if checked.is_empty() {
+            working
+        } else {
+            let effects = ScopedEffects::checked(working.intent().scope(), &checked);
+            let working = self.append(transaction, working, caller, declared, effects).await?;
+            self.join(transaction, working).await?
+        };
+
+        let parents = Parents::new(&working)?;
+        let unloaded = parents.unloaded(&working);
+        let working = if unloaded.is_empty() {
+            working
+        } else {
+            let mut locked = LockedView::new(transaction, &working, caller, declared);
+            let rows = locked.lock_rows(&unloaded).await?;
+            working.with_rows(rows)?
+        };
+        parents.refuse_dead(&working)?;
+
+        let groups = serial::groups(working.records());
+        let greatest = if groups.is_empty() {
+            BTreeMap::new()
+        } else {
+            transaction.rows().find_max_serials(&groups).await?
+        };
+        let numbered = serial::assign(working.records(), &greatest);
+        let working = working.with_numbered(&numbered);
+
+        let counts = Counts::new(&working)?;
+        counts.refuse_growth(&working)?;
+
+        let created_trees = identity::created_trees(&working, caller)?;
+        let working = created_trees.into_iter().fold(working, Working::with_created_tree);
+        targets.refuse_absent(&working)?;
+
+        let revisions_kept = self.binding().revisions_kept();
+        let applied = Applied::new(&working, &counts, registry, revisions_kept, &epoch);
+
+        let deaths = Deaths::new(&working)?;
+        let applied = if deaths.is_empty() {
+            applied
+        } else {
+            let trees = deaths.trees();
+            let locked_trees = transaction.scopes().lock(&deaths.tree_locks()).await?;
+            let locked_overlays = transaction.scopes().lock_governed(&trees).await?;
+            let locked: Vec<ScopeHead> = locked_trees
+                .iter()
+                .map(|held| held.head().clone())
+                .chain(locked_overlays)
+                .collect();
+            held.try_owners(&locked).map_err(Stop::Contended)?;
+
+            let killed = deaths.kill(applied.batch(), &locked, working.server_now())?;
+            applied.with_deaths(killed)
+        };
+
+        let seq = applied.seq(&working);
+        let (mut batch, committed, frames) = applied.into_parts(origin, &working);
+
+        let result = IntentResult::Ok {
+            seq,
+            write: working.write_map(),
+            detail: working.detail().cloned(),
+        };
+        if let Some(receipt) = &receipt {
+            receipt.store(&result, 0, &mut batch);
+        }
+
+        let writes = self.binding().projection().project(&committed);
+        self.binding().projection().write(writes, transaction).await?;
+        Ok((batch, frames, result))
     }
 
     // Step 3.3: the caller's replica locked with its next `n`; a stale `n` answers its stored result.
@@ -317,15 +397,12 @@ where
         origin: &Origin,
         digest: PayloadDigest,
     ) -> Result<Option<Receipt>, Stop> {
-        match origin {
-            Origin::Replica { .. } => {}
+        let (replica, n) = match origin {
+            Origin::Replica { replica, n } => (replica, n),
             Origin::Server { request: None } => return Ok(None),
             Origin::Server { request: Some(_) } => {
                 return Err(Stop::Refused(Refusal::new(RefusalCode::Internal)));
             }
-        }
-        let Origin::Replica { replica, n } = origin else {
-            unreachable!("a server origin answered above");
         };
 
         let bound = transaction.replicas().bind(replica, caller).await?;
@@ -393,12 +470,12 @@ where
         working: Working,
         caller: &AccountId,
         declared: &BTreeSet<ScopeKey>,
-        effects: BTreeMap<ScopeKey, Vec<Effect>>,
+        effects: ScopedEffects,
     ) -> Result<Working, Stop> {
         let origin = working.intent().scope();
         let undeclared =
-            effects.keys().find(|scope| *scope != origin && !declared.contains(*scope));
-        if let Some(undeclared) = undeclared {
+            effects.in_order().find(|(scope, _)| *scope != origin && !declared.contains(*scope));
+        if let Some((undeclared, _)) = undeclared {
             let scope = Box::new(undeclared.clone());
             return Err(Stop::Store(StoreFault::Fault(
                 FaultCause::UndeclaredEffect { scope },
@@ -406,7 +483,7 @@ where
         }
 
         let addresses: Vec<RowAddress> = effects
-            .iter()
+            .in_order()
             .flat_map(|(scope, effects)| {
                 effects.iter().map(|effect| {
                     let delta = effect.delta();
@@ -439,7 +516,7 @@ where
         };
         let working = working.with_rows(rows)?.with_trees(governed_trees);
 
-        let appended = identity::apply_effects(&working, effects)?;
+        let appended = identity::apply_effects(&working, &effects)?;
         Ok(working.with_appended(appended))
     }
 
@@ -487,9 +564,16 @@ where
 
         let stored = async {
             let mut transaction = self.store().write().await?;
-            let Some(receipt) = self.bind(&mut transaction, caller, origin, digest).await? else {
-                unreachable!("a replica origin binds its replica");
+            let bound = self.bind(&mut transaction, caller, origin, digest).await;
+            let receipt = match bound {
+                Ok(Some(receipt)) => receipt,
+                Ok(None) => unreachable!("a replica origin binds its replica"),
+                Err(stop) => {
+                    let rolled_back = transaction.rollback().await;
+                    return Err(stop.rolled_back(rolled_back));
+                }
             };
+
             let mut batch = Batch::new();
             receipt.store(&result, 0, &mut batch);
             transaction.commit(batch).await?;
@@ -502,6 +586,7 @@ where
             Err(Stop::Rejected(error)) => Err(error),
             Err(Stop::Store(fault)) => self.count_fault(caller, origin, digest, fault).await,
             Err(Stop::Refused(_)) => unreachable!("step R refuses nothing of its own"),
+            Err(Stop::Contended(_)) => unreachable!("step R takes no other owner's gate"),
         }
     }
 
@@ -523,12 +608,22 @@ where
 
         let counted = async {
             let mut transaction = self.store().write().await?;
-            let Some(receipt) = self.bind(&mut transaction, caller, origin, digest).await? else {
-                unreachable!("a replica origin binds its replica");
+            let prior = async {
+                let Some(receipt) = self.bind(&mut transaction, caller, origin, digest).await?
+                else {
+                    unreachable!("a replica origin binds its replica");
+                };
+                let stored = transaction.results().find(&[receipt.key()]).await?;
+                let prior = stored.iter().find(|stored| stored.digest() == digest);
+                Ok::<_, Stop>((receipt, prior.map_or(0, |stored| stored.faults())))
             };
-            let stored = transaction.results().find(&[receipt.key()]).await?;
-            let prior = stored.iter().find(|stored| stored.digest() == digest);
-            let prior_faults = prior.map_or(0, |stored| stored.faults());
+            let (receipt, prior_faults) = match prior.await {
+                Ok(prior) => prior,
+                Err(stop) => {
+                    let rolled_back = transaction.rollback().await;
+                    return Err(stop.rolled_back(rolled_back));
+                }
+            };
 
             let mut batch = Batch::new();
             let counted = receipt.count_fault(prior_faults, &mut batch);
@@ -549,6 +644,7 @@ where
                 count: FaultCount::Uncounted(Box::new(counting)),
             }),
             Err(Stop::Refused(_)) => unreachable!("counting a fault refuses nothing of its own"),
+            Err(Stop::Contended(_)) => unreachable!("counting a fault takes no other owner's gate"),
         }
     }
 }

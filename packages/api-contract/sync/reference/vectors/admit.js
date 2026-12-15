@@ -705,6 +705,10 @@ function check() {
   return [
     admitted('a lap created under a dead run is parent-dead', { state: deadRun, intent: probe([create('lap', 'lap00009', s(5000), { runId: 'run00001', at: 5000, weight: 1 })]) }),
     admitted('a lap created under an absent run is parent-dead', { state: base, intent: probe([create('lap', 'lap00009', s(5000), { runId: 'run00077', at: 5000, weight: 1 })]) }),
+    admitted('the product rules answer before the parent rule: a run a delta creates is invalid beside a lap under an absent run', {
+      state: base,
+      intent: probe([create('run', 'run00009', s(5000), { startedAt: 5000 }), create('lap', 'lap00009', s(5000), { runId: 'run00077', at: 5000, weight: 1 })]),
+    }),
     admitted('a lap updated under a dead run is parent-dead', { state: strandedLap, intent: probe([update('lap', 'lap00001', s(1200), s(5000), { weight: 12 })]) }),
     admitted('a lap deleted under a dead run is admitted', { state: strandedLap, intent: probe([{ t: 'lap', id: 'lap00001', born: s(1200), life: ['dead', s(5000)] }]) }),
     admitted('a lap under a run the same intent creates is admitted', {
@@ -1062,6 +1066,91 @@ function crossScope() {
   delete missing.scopes[TREE];
   delete missing.rows[TREE];
   const copy = { scope: 'self/probe', cmd: { name: 'probe.copy', args: { src: BOARD, dst: 'b_00000002' } } };
+  // §6.1 step 8 answers a declared target as an intent in it (step 3.7): a tree the caller cannot read is
+  // not-found, as an absent one is (INV-7(e)), and an open tree it does not own is forbidden.
+  const foreign = (state, scope) => {
+    const out = structuredClone(state);
+    Object.assign(out.scopes[TREE], { owner: 'B', ...scope });
+    return out;
+  };
+  const targetAccess = [
+    ['a declared tree of another account that the caller cannot read is not-found, as an absent one is', foreign(base, {}), 'not-found'],
+    ['a declared dead tree of another account is not-found', foreign(base, { state: 'dead', deadAt: 5000 }), 'not-found'],
+    ['a declared open tree of another account is forbidden: read, not owned', foreign(treeState({ visibility: 'public' }), {}), 'forbidden'],
+    ['a declared dead tree of the caller is scope-dead', dead, 'scope-dead'],
+    ['a declared absent tree without its governing create is not-found', missing, 'not-found'],
+  ].map(([name, state, code]) => {
+    const sample = admitted(name, { state, origin: SERVER_A, intent: { scope: 'self/probe', d: [local] }, effectPlan: { declared: [TREE] } });
+    assert.equal(sample.expect.result.code, code, name);
+    return sample;
+  });
+  // A's alive board b_00000001 and dead board b_00000002, each with its tree and no overlay, and B's
+  // private board b_00000003: what step 8 answers for a declared target, and where that answer falls
+  // among the refusals after it. An overlay answers as its tree, stored or not.
+  const reach = (cards = []) => serverState({
+    scopes: {
+      [PROBE_A]: productScope('A'),
+      [PROBE_B]: productScope('B'),
+      [TREE]: treeScope('A', BOARD),
+      'tree:b_00000002': treeScope('A', 'b_00000002', { state: 'dead', deadAt: 9000 }),
+      'tree:b_00000003': treeScope('B', 'b_00000003'),
+    },
+    rows: {
+      [PROBE_A]: [
+        row({ t: 'board', id: BOARD, life: ['alive', s(2000)], born: s(2000), seq: 1 }),
+        row({ t: 'board', id: 'b_00000002', life: ['dead', s(9000)], born: s(2000), seq: 2 }),
+        ...cards.map((id, index) => card(id, { title: 'Full', seq: 3 + index })),
+      ],
+      [PROBE_B]: [row({ t: 'board', id: 'b_00000003', life: ['alive', s(2000, 0, OTHER)], born: s(2000, 0, OTHER), seq: 1 })],
+      [TREE]: [row({ t: 'meta', id: 'meta', f: { title: ['Plan', s(2000)] }, seq: 1 })],
+      'tree:b_00000002': [row({ t: 'meta', id: 'meta', f: { title: ['Old plan', s(2000)] }, seq: 1 })],
+      'tree:b_00000003': [row({ t: 'meta', id: 'meta', f: { title: ['Bee plan', s(2000, 0, OTHER)] }, seq: 1 })],
+    },
+  });
+  const atCap = reach(['card0001', 'card0002', 'card0003']);
+  const day = { t: 'day', id: '2027-01-01', life: ['alive', null], f: { score: [5, null] } };
+  const overCap = create('card', 'card0009', null, { title: 'Big task' });
+  const stranded = create('lap', 'lap00009', null, { runId: 'run00077', at: 5000 });
+  const reached = [
+    ['an absent overlay of the caller\'s dead tree is scope-dead, as its tree', reach(), day, 'acct:A/overlay/b_00000002', 'scope-dead'],
+    ['an absent overlay of the caller\'s dead tree is scope-dead before a cap refusal', atCap, overCap, 'acct:A/overlay/b_00000002', 'scope-dead'],
+    ['an absent overlay of another account\'s private tree is not-found before a parent-dead refusal', reach(), stranded, 'acct:A/overlay/b_00000003', 'not-found'],
+    ['an absent overlay of an absent tree is not-found before a parent-dead refusal', reach(), stranded, 'acct:A/overlay/b_00000009', 'not-found'],
+    ['an absent overlay of another account\'s private tree is not-found before a cap refusal', atCap, overCap, 'acct:A/overlay/b_00000003', 'not-found'],
+    ['an absent overlay of the caller\'s alive tree waits for step 14, and is not-found there', reach(), day, OVERLAY_A, 'not-found'],
+    ['an absent tree target waits for step 14, so a parent-dead refusal answers first', reach(), stranded, 'tree:b_00000009', 'parent-dead'],
+    ['another account\'s private tree target is not-found before a parent-dead refusal', reach(), stranded, 'tree:b_00000003', 'not-found'],
+    ['the caller\'s dead tree target is scope-dead before a parent-dead refusal', reach(), stranded, 'tree:b_00000002', 'scope-dead'],
+    ['another account\'s stored product scope is a forbidden target', reach(), day, PROBE_B, 'forbidden'],
+    ['another account\'s absent product scope is a forbidden target, as a stored one is', reach(), day, 'acct:C/probe', 'forbidden'],
+  ].map(([name, state, delta, target, code]) => {
+    const sample = admitted(name, { state, origin: SERVER_A, intent: probe([delta]), effectPlan: { declared: [target] } });
+    assert.equal(sample.expect.result.code, code, name);
+    return sample;
+  });
+  // Effects apply the origin's first, then each target's in key order, every delta shaped where it lands.
+  const twoBoards = serverState({
+    scopes: { [PROBE_A]: productScope('A'), [PROBE_B]: productScope('B'), [TREE]: treeScope('A', BOARD), 'tree:b_00000002': treeScope('A', 'b_00000002') },
+    rows: {
+      [PROBE_A]: [
+        row({ t: 'board', id: BOARD, life: ['alive', s(1000)], born: s(1000), seq: 1 }),
+        row({ t: 'board', id: 'b_00000002', life: ['alive', s(1000)], born: s(1000), seq: 2 }),
+      ],
+      [PROBE_B]: [row({ t: 'board', id: 'b_00000003', life: ['alive', s(1000, 0, OTHER)], born: s(1000, 0, OTHER), seq: 1 })],
+      [TREE]: [row({ t: 'tag', id: 'oak', life: ['alive', s(1000)], born: s(1000), f: { label: ['Oak', s(1000)] }, seq: 1 })],
+      'tree:b_00000002': [row({ t: 'tag', id: 'ash', life: ['alive', s(1000)], born: s(1000), f: { label: ['Ash', s(1000)] }, seq: 1 })],
+    },
+  });
+  const ordered = [
+    ['a check refusing in the origin and in a target of a smaller key answers the origin\'s refusal', { scope: 'tree/b_00000002', d: [title('Plan')] },
+      { declared: [TREE], check: { 'tree:b_00000002': [create('tag', 'ash', null, { label: 'Ash' })], [TREE]: [{ t: 'tag', id: 'oak', born: s(999), life: ['dead', null] }] } }, 'id-taken'],
+    ['a target\'s check delta that does not shape answers after the origin\'s identity refusal', probe([day]),
+      { declared: [TREE], check: { [PROBE_A]: [create('board', 'b_00000003', null)], [TREE]: [{ t: 'tag', id: 'elm', life: ['alive', null], f: { label: ['Elm', null] } }] } }, 'id-taken'],
+  ].map(([name, intent, effectPlan, code]) => {
+    const sample = admitted(name, { state: twoBoards, origin: SERVER_A, intent, effectPlan });
+    assert.equal(sample.expect.result.code, code, name);
+    return sample;
+  });
   const full = structuredClone(base);
   full.rows[PROBE_A].push(...['card0001', 'card0002', 'card0003'].map((id) => card(id, { title: 'Full' })));
   full.scopes[PROBE_A].counters.card = 3;
@@ -1125,6 +1214,9 @@ function crossScope() {
     admitted('a replayed command with a declared existing target advances neither scope', { state: copied, origin: SERVER_A, intent: copy, effectPlan: { declared: ['tree:b_00000002'] } }),
     admitted('a target parent refusal rolls back a command receipt and every scope', { state: base, origin: SERVER_A, intent: copy, effectPlan: { declared: [PROBE_A], command: { [PROBE_A]: [create('lap', 'lap00009', null, { runId: 'run00009', at: 1000, weight: 10 })] } } }),
     admitted('a local adapter spanning two relevant scopes is a technical contract fault', { state: twoTrees, origin: SERVER_A, intent: tick, effectPlan: { declared: [TREE, 'tree:b_00000002'], command: { [TREE]: [tag], 'tree:b_00000002': [tag] }, legacyTypes: ['tag'], fault: true } }),
+    ...targetAccess,
+    ...reached,
+    ...ordered,
     ...generated,
   ];
 }

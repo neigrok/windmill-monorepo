@@ -509,17 +509,23 @@ private:
       if (!resolve(registry_, key.ref(), caller_.account)) throw Refusal(code::invalid);
       if (key.kind() != ScopeKind::tree && key.account() != caller_.account) throw Refusal(code::forbidden);
       const auto row = store().scope(*txn_, key, RowLock::noKeyUpdate);
+      const std::optional<ScopeFacts> facts = row ? std::optional(row->facts()) : std::nullopt;
+      if (key.kind() == ScopeKind::product && row) {
+        if (row->owner != caller_.account) throw Refusal(code::forbidden);
+        if (row->dead) throw Refusal(code::scopeDead);
+      } else if (row || key.kind() == ScopeKind::overlay) {
+        // A target answers as the caller's intent in it would, an overlay, stored or not, as its tree.
+        std::optional<ScopeFacts> tree = facts;
+        if (key.kind() == ScopeKind::overlay) {
+          const auto held = trees.find(key.governingTree());
+          tree = held == trees.end() ? std::nullopt : std::optional(held->second.facts());
+        }
+        const Access access = accessOf(key, facts, tree, caller_.account);
+        if (!access.write) throw Refusal(access.refusal);
+      }
       if (!row) {
         missingScopes_.insert(key);
         continue;
-      }
-      if (row->owner != caller_.account) throw Refusal(code::forbidden);
-      if (row->dead) throw Refusal(code::scopeDead);
-      if (key.kind() == ScopeKind::overlay) {
-        const auto tree = trees.find(key.governingTree());
-        const auto facts = tree == trees.end() ? std::nullopt : std::optional(tree->second.facts());
-        const Access access = accessOf(key, row->facts(), facts, caller_.account);
-        if (!access.write) throw Refusal(access.refusal);
       }
       scopes_.insert_or_assign(key, *row);
     }

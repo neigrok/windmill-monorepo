@@ -5,6 +5,7 @@ mod faults;
 mod feed;
 mod large_scopes;
 mod locks;
+mod migrate;
 mod parity;
 mod races;
 mod reads;

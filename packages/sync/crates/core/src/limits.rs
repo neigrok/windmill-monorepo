@@ -56,3 +56,4 @@ pub const REQUEST_RETENTION: Duration = Duration::from_secs(90 * 86_400);
 
 // The library's own bounds.
 pub const JSON_MAX_DEPTH: usize = 1_000;
+pub const ADMISSION_ATTEMPTS: usize = 4;

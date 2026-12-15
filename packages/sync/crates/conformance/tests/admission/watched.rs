@@ -12,7 +12,7 @@ use sync_server::ports::store::{
     SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
 
-// What a test watches in the store: each call by name, an injected fault and one held call.
+// What a test watches in the store: each call by name, an injected fault, and one held call.
 #[derive(Default)]
 pub struct Watch {
     calls: Mutex<Vec<&'static str>>,
@@ -52,14 +52,7 @@ impl Watch {
 
     async fn enter(&self, call: &'static str) -> Result<(), StoreFault> {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner).push(call);
-
-        let paused = {
-            let mut pause = self.pause.lock().unwrap_or_else(PoisonError::into_inner);
-            pause.take_if(|pause| pause.at == call)
-        };
-        if let Some(pause) = paused {
-            let _passed = pause.valve.lock().await;
-        }
+        self.pass(call).await;
 
         let injected = {
             let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
@@ -80,6 +73,17 @@ impl Watch {
             Some(Injected::Transient(_) | Injected::Fault(_) | Injected::FaultOnce(_)) | None => {
                 Ok(())
             }
+        }
+    }
+
+    // A point a test may hold, such as after a commit, which is no call of the store's.
+    async fn pass(&self, point: &'static str) {
+        let paused = {
+            let mut pause = self.pause.lock().unwrap_or_else(PoisonError::into_inner);
+            pause.take_if(|pause| pause.at == point)
+        };
+        if let Some(pause) = paused {
+            let _passed = pause.valve.lock().await;
         }
     }
 }
@@ -210,7 +214,16 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
 
     async fn commit(self, batch: Batch) -> Result<(), StoreFault> {
         self.watch.enter("commit").await?;
-        self.transaction.commit(batch).await
+        self.transaction.commit(batch).await?;
+        self.watch.pass("committed").await;
+        Ok(())
+    }
+
+    async fn rollback(self) -> Result<(), StoreFault> {
+        self.watch.enter("rollback").await?;
+        self.transaction.rollback().await?;
+        self.watch.pass("rolled back").await;
+        Ok(())
     }
 }
 
@@ -262,13 +275,13 @@ impl<R: RowRepository> RowRepository for Watched<'_, R> {
         self.repository.find_max_serials(groups).await
     }
 
-    async fn find_by_type(
+    async fn find_children(
         &mut self,
-        scope: &ScopeKey,
-        type_id: TypeId,
+        parents: &[RowAddress],
+        child_type: TypeId,
     ) -> Result<Vec<StoredRow>, StoreFault> {
-        self.watch.enter("rows.find_by_type").await?;
-        self.repository.find_by_type(scope, type_id).await
+        self.watch.enter("rows.find_children").await?;
+        self.repository.find_children(parents, child_type).await
     }
 }
 

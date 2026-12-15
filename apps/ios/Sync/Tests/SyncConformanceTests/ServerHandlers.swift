@@ -322,10 +322,44 @@ struct EffectPlanRules: ServerRules {
     for (key, values) in groups.members {
       guard let scope = try? ScopeKey(parsing: key), let deltas = try? values.asArray() else { throw Refusal(.invalid) }
       byScope[scope] = try deltas.map { delta throws(Refusal) in
-        try IntentShape.effect(delta, in: scope, source: source, registry: context.registry)
+        if let shaped = try? IntentShape.effect(delta, in: scope, source: source, registry: context.registry) { return shaped }
+        return try Self.unshaped(delta)
       }
     }
     return byScope
+  }
+
+  // A delta that does not shape, as written, for the engine to refuse in admission order; one no planned delta holds is `invalid`.
+  static func unshaped(_ json: JSON) throws(Refusal) -> PlannedDelta {
+    func slot(_ json: JSON) throws(Refusal) -> StampSlot {
+      if json.isNull { return .server }
+      guard case .string(let text) = json, let stamp = try? Stamp(text) else { throw Refusal(.invalid) }
+      return .given(stamp)
+    }
+
+    guard case .object(let object) = json, object.members.allSatisfy({ ["t", "id", "life", "born", "f", "x", "v"].contains($0.key) }),
+          case .string(let type)? = object["t"], let id = try? RecordID(json: object["id"] ?? .null)
+    else { throw Refusal(.invalid) }
+    var delta = PlannedDelta(key: RecordKey(type, id), op: .create)
+    if let life = object["life"] {
+      guard case .array(let pair) = life, pair.count == 2, case .string(let state) = pair[0],
+            let state = Life.State(rawValue: state) else { throw Refusal(.invalid) }
+      delta.life = PlannedLife(state, try slot(pair[1]))
+    }
+    if let born = object["born"] { delta.born = try slot(born) }
+    guard case .object(let fields) = object["f"] ?? [:], case .object(let texts) = object["x"] ?? [:],
+          case .object(let serials) = object["v"] ?? [:] else { throw Refusal(.invalid) }
+    for (name, register) in fields.members {
+      guard case .array(let pair) = register, pair.count == 2 else { throw Refusal(.invalid) }
+      delta.fields[name] = PlannedRegister(pair[0], try slot(pair[1]))
+    }
+    for (name, write) in texts.members {
+      guard case .object(let parts) = write, parts.members.count == 2, case .string(let text)? = parts["text"],
+            let base = try? TextBase(json: parts["base"] ?? .null) else { throw Refusal(.invalid) }
+      delta.texts[name] = TextWrite(text: text, base: base)
+    }
+    for (name, value) in serials.members { delta.serials[name] = value }
+    return delta
   }
 
   func keptRevisions(_ revisions: [Revision]) -> [Revision] { probe.keptRevisions(revisions) }

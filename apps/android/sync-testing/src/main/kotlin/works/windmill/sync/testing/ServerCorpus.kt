@@ -159,8 +159,21 @@ internal class EffectPlanRules(val plan: Json) : ServerRules {
     }
     fun effects(stage: String, context: RuleContext) = plan[stage]?.obj().orEmpty().map { (key, values) ->
         val scope = ScopeKey(key)
-        scope to values.arr().map { IntentShape.effect(it, scope, stage, context.registry) }
+        scope to values.arr().map { delta ->
+            try { IntentShape.effect(delta, scope, stage, context.registry) } catch (_: Refusal) { unshaped(delta) }
+        }
     }.toMap()
+    // A delta that does not shape, as written, for the engine to refuse in admission order; one no planned delta holds is `invalid`.
+    fun unshaped(json: Json): PlannedDelta = try {
+        fun slot(value: Json): Stamp? = if (value === Json.Null) null else Stamp(value.str())
+        require(json.obj().keys.all { it in listOf("t", "id", "life", "born", "f", "x", "v") })
+        PlannedDelta(json.recordKey, "create",
+            life = json["life"]?.arr()?.let { require(it.size == 2); PlannedLife(it[0].str(), slot(it[1])) },
+            born = json["born"]?.let(::slot), mintsBorn = json["born"] === Json.Null,
+            fields = json["f"]?.obj()?.mapValues { (_, register) -> register.arr().let { require(it.size == 2); PlannedRegister(it[0], slot(it[1])) } }.orEmpty(),
+            texts = json["x"]?.obj()?.mapValues { (_, write) -> require(write.obj().size == 2); TextWrite(write) }.orEmpty(),
+            serials = json["v"]?.obj().orEmpty())
+    } catch (_: IllegalArgumentException) { throw Refusal("invalid") }
     override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) =
         probe.pruneRevisions(revisions, archived, now, scope, context)
 }
