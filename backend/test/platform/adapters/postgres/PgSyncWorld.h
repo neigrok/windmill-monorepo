@@ -265,9 +265,9 @@ public:
     }
 
     state["revisions"] = Json::Value(Json::objectValue);
-    for (const auto& row : sql.exec("select scope_key, id, field, rev, text from " + std::string(revisionTable().table) +
-                                    " order by scope_key, id collate \"C\", field, rev")) {
-      Json::Value revision(Json::objectValue);
+    for (const auto& row : sql.exec("select scope_key, id, field, rev, text, " + std::string(revisionTable().archive) + " as archive from " +
+                                    std::string(revisionTable().table) + " order by scope_key, id collate \"C\", field, rev")) {
+      Json::Value revision = parseJson(row["archive"].template as<std::string>("{}"));
       revision["t"] = revisionTable().type;
       revision["id"] = row["id"].template as<std::string>();
       revision["field"] = row["field"].template as<std::string>();
@@ -370,13 +370,14 @@ public:
   }
 
 private:
-  // The one text type of the probe or roadmap world, and the table its superseded heads sit in.
+  // The one text type of the probe or roadmap world, the table its superseded heads sit in, and the archive metadata kept there.
   struct RevisionTable {
     const char* table;
     const char* type;
+    const char* archive;
   };
   RevisionTable revisionTable() const {
-    return bound_ == WorldProduct::roadmap ? RevisionTable{"roadmap_step_notes_revisions", "stepNote"} : RevisionTable{"probe_marks_revisions", "mark"};
+    return bound_ == WorldProduct::roadmap ? RevisionTable{"roadmap_step_notes_revisions", "stepNote", "null::jsonb"} : RevisionTable{"probe_marks_revisions", "mark", "archive"};
   }
 
   // Every account the state names: its accounts, its scopes' owners, its replicas' and requests' accounts.

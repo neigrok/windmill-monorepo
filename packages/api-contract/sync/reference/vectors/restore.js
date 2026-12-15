@@ -63,9 +63,12 @@ function fields() {
   const epoch = admitted('another epoch skips every operation', world(),
     restore('self/probe', 'probe.restore', [cardTitle(stamp(5000))], 'ep-0'));
   assert.deepEqual(epoch.expect.result.detail.command.inverse.outcomes, [{ index: 0, s: 'skipped', code: 'epoch-changed' }]);
-  const text = admitted('a text at its expected revision is replaced, its head archived', world(),
-    restore(`self/overlay/${BOARD}`, 'probe.restoreOverlay', [{ kind: 'field', t: 'mark', id: 'oak', slot: { kind: 'text', name: 'memo' }, expected: { kind: 'text', revision: 2 }, before: '' }]));
+  const emptied = restore(`self/overlay/${BOARD}`, 'probe.restoreOverlay', [{ kind: 'field', t: 'mark', id: 'oak', slot: { kind: 'text', name: 'memo' }, expected: { kind: 'text', revision: 2 }, before: '' }]);
+  const text = admitted('a text at its expected revision is replaced, its head archived', world(), emptied);
   assert.equal(text.expect.result.detail.command.inverse.outcomes[0].s, 'applied');
+  const written = admitted('a text its own intent writes first is judged and archived at its committed revision', world(),
+    { ...emptied, d: [{ t: 'mark', id: 'oak', x: { memo: { text: 'mine too', base: { rev: 2 } } } }] });
+  assert.equal(written.expect.result.detail.command.inverse.outcomes[0].s, 'applied');
   const lives = admitted('a revivable record and a keyed record take back their lives', world(),
     restore(`tree/${BOARD}`, 'probe.restoreTree', [
       { kind: 'field', t: 'tag', id: 'elm', slot: { kind: 'life' }, expected: stamp(5000), before: 'alive' },
@@ -73,7 +76,7 @@ function fields() {
       { kind: 'field', t: 'meta', id: 'meta', slot: field('title'), expected: stamp(5000), before: 'Root' },
     ]));
   assert.deepEqual(lives.expect.result.detail.command.inverse.outcomes.map(({ s }) => s), ['applied', 'applied', 'applied']);
-  return [applied, moved, independent, epoch, text, lives];
+  return [applied, moved, independent, epoch, text, written, lives];
 }
 
 function creations() {

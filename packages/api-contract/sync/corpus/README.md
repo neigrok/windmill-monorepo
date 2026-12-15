@@ -163,8 +163,8 @@ as `product.receipts[<scope key>][<called run id>] = <resolved run id>`, copy re
   with that `runId`, the laps the intent itself deletes included, in the same seq, at the stamp of
   step 9's next pass (§10.3: it observes the laps' stored life stamps and the intent's client stamps, so
   the server delta wins).
-- **Text revisions**: the probe keeps one superseded head per `(record, field)`; an older rev is gone
-  (`base-unknown`).
+- **Text revisions**: the probe keeps one superseded head per `(record, field)`, with the `archive`
+  metadata of the replacement that superseded it; an older rev is gone (`base-unknown`).
 
 ## The gym product
 
@@ -847,6 +847,13 @@ whenever the intent carries a command, `[]` included. A refusal leaves `expect.s
 `input.state`. In a server-origin intent every stamp position (life, born, register) is `null`;
 admission mints one stamp per intent by §10.3 and puts it there and in the write map.
 
+`input.effectPlan` adds effects to the probe's own for that admission: `declared`, scope keys its effect
+discovery names; `command` and `check`, `{[scope key]: delta[]}` its command and its step 10 append; and
+`detail`, the command's. A command's text may be a §6.4 replacement. `legacyTypes` names the types whose
+check is local to one scope, and `fault: true` expects a technical fault, `{fault: true, state}`. A `check`,
+and a `declared` under an engine command, go only with an admission that touches a record, since the engine
+runs the rules of touched types alone.
+
 | File | Covers |
 |---|---|
 | `shape.json` | §6.1 step 2: registration, ids, keys, stamps, §4.1 shapes, writer rules, domains, units, quanta, commands and arguments, guards, whole puts (a life, every client field, one stamp); `clock-skew` beyond `serverNow + MAX_SKEW_MS` and admission at the bound; time fields and time arguments clamped; instants beyond the bound `invalid` |
@@ -855,9 +862,10 @@ admission mints one stamp per intent by §10.3 and puts it there and in the writ
 | `guards.json` | step 7, the replay rule, a command replay skipping guards |
 | `commands.json` | the probe commands |
 | `check.json` | the parent rule and the run-delete consequence (laps die only when the run's joined life turns dead) |
-| `serial.json`, `caps.json`, `lifecycle.json`, `text.json` | steps 11, 12, 15 and §6.11 through admission |
+| `serial.json`, `caps.json`, `lifecycle.json` | steps 11, 12 and 15 through admission |
+| `text.json` | §6.11 through admission, and §6.4's command replacements: the field bound, when the outgoing head is archived and under what metadata, one equal to the head, and a text written twice in one admission, whose committed head alone is archived and whose head between the writes no base names, neither `{rev: 0}` nor the seq the admission takes |
 | `server-stamps.json` | §10.3: one tick per pass of step 9, after observing the registers the server deltas write, as stored and as a same-intent client delta writes them |
-| `restore.json` | K-3 (engine.md §6.4): `probe.restore`, `probe.restoreTree` and `probe.restoreOverlay` hold or skip each operation by its own condition (a field's version, a text's revision, an absent field of one birth, a created record's footprint and row sequence, a wholly absent id, the epoch) and write what holds under a fresh server stamp, a keyed record's revival with the values it carries where the stored record is dead (a record found alive keeps its own), with `{inverse: {outcomes}}` in the scoped detail's `command`; malformed operations are `invalid`; `probe.unbranch` kills the board a branch created, with its tree, and takes back the parent title while its evidence holds, skips whole when the created tree moved, and is `invalid` without proof of the board and tree; an inverse command whose detail reports no outcome is a technical contract fault that commits nothing |
+| `restore.json` | K-3 (engine.md §6.4): `probe.restore`, `probe.restoreTree` and `probe.restoreOverlay` hold or skip each operation by its own condition (a field's version, a text's revision, an absent field of one birth, a created record's footprint and row sequence, a wholly absent id, the epoch), as the scope stood before the intent, and write what holds under a fresh server stamp, a keyed record's revival with the values it carries where the stored record is dead (a record found alive keeps its own), with `{inverse: {outcomes}}` in the scoped detail's `command`; malformed operations are `invalid`; `probe.unbranch` kills the board a branch created, with its tree, and takes back the parent title while its evidence holds, skips whole when the created tree moved, and is `invalid` without proof of the board and tree; an inverse command whose detail reports no outcome is a technical contract fault that commits nothing |
 | `references.json` | E-8 through admission: `probe.sprout` creates its child with its `parent`, answers the subtree a step owns, admits a step in an absent tree, keeps the same step id in another tree apart, and refuses a taken proposed child; malformed typed leaves (a number, outside the tag pattern, empty, no board id) in arguments and in a nested `parent` are `invalid` with the state unchanged; a null `parent` names nothing; `probe.adopt` creates, answers a labelled tag of its own tree only, and refuses a taken id |
 
 The parent rule is checked against the joined records of the intent, so a lap under a run the same

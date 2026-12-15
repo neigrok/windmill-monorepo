@@ -166,18 +166,24 @@ struct PlacedDelta: Hashable {
 }
 
 // One record the intent touches: its state as locked, the row its joins build with its fields as the last join wrote them
-// (before G1 drops a dead record's), the ops that joined it, and the source of each create among them.
+// (before G1 drops a dead record's), the ops that joined it, the source of each create among them, and the texts they wrote.
 struct Touched {
   let locked: IdState
   var joined: Row?
   var joinedFields: [String: Register] = [:]
   var ops: Set<Op> = []
   var createdBy: [ChangeSource] = []
+  var written: Set<String> = []
   var superseded: [String: TextState] = [:]
   var archives: [String: JSON.Object] = [:]
 
   var changed: Bool { joined.map { $0.content != locked.row?.content } ?? false }
   var diesHere: Bool { locked.isAlive && joined?.isAlive == false }
+
+  func head(of field: String, in row: Row) -> TextHead {
+    guard let text = row.texts[field] else { return TextHead(text: "", rev: 0, merged: false) }
+    return written.contains(field) ? TextHead(text: text.text, rev: nil, merged: text.merged) : TextHead(text)
+  }
 }
 
 // Admission owns a copy of all tables; the caller keeps it only after every scope succeeds.
@@ -548,15 +554,17 @@ struct AdmissionRun {
     for (name, value) in placed.delta.serials { row.serials[name] = value }
     record.joinedFields = row.lattice.fields
     for (name, write) in delta.texts.sorted(by: { $0.key < $1.key }) {
-      try merge(write, into: &row, in: place.scope, field: type.field(name)!, superseded: &record.superseded)
+      try merge(write, into: &row, in: place.scope, field: type.field(name)!, of: &record)
     }
     for (name, replacement) in placed.delta.replacements {
       guard let field = type.field(name), case .text = field.kind else { throw Refusal(.invalid) }
       if let bounds = field.bounds, bounds.unit.length(of: replacement.text) > bounds.max ?? .max { throw Refusal(.tooLarge) }
-      if let head = row.texts[name], !replacement.archiveNonempty || !head.text.isEmpty {
-        record.superseded[name] = head
+      let head = record.head(of: name, in: row)
+      if head.isCommitted && (!replacement.archiveNonempty || !head.text.isEmpty) {
+        record.superseded[name] = row.texts[name]
         record.archives[name] = replacement.archive
       }
+      record.written.insert(name)
       row.texts[name] = TextState(text: replacement.text, rev: nextSeq(of: place.scope), merged: false)
     }
     if row.lattice.life?.isAlive == false && type.revivable != true {
@@ -573,15 +581,16 @@ struct AdmissionRun {
 
   // §6.11 onto the head this intent has so far; a new head takes its scope's next seq as its rev.
   func merge(_ write: TextWrite, into row: inout Row, in scope: ScopeKey, field: FieldDef,
-             superseded: inout [String: TextState]) throws(Refusal) {
-    let head = row.texts[field.name] ?? TextState(text: "", rev: 0, merged: false)
+             of record: inout Touched) throws(Refusal) {
+    let head = record.head(of: field.name, in: row)
     let key = row.key
     let merged = try TextMerge.merge(head: head, base: write.base, mine: write.text, workCells: admission.limits.mergeWorkCells) { rev in
       state.revisionText(of: key, field: field.name, rev: rev, in: scope)
     }
     if let bounds = field.bounds, bounds.unit.length(of: merged.text) > bounds.max ?? .max { throw Refusal(.tooLarge) }
     if merged.text.utf8.elementsEqual(head.text.utf8) && merged.merged == head.merged { return }
-    if let stored = row.texts[field.name], superseded[field.name] == nil { superseded[field.name] = stored }
+    if head.isCommitted { record.superseded[field.name] = row.texts[field.name] }
+    record.written.insert(field.name)
     row.texts[field.name] = TextState(text: merged.text, rev: nextSeq(of: scope), merged: merged.merged)
   }
 

@@ -18,9 +18,14 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
     private class Touched(val locked: IdState) {
         var row: Row? = null; var fields: Map<String, Register> = emptyMap()
         val ops = mutableSetOf<String>(); val createdBy = mutableListOf<String>()
-        val superseded = mutableMapOf<String, TextState>(); val archives = mutableMapOf<String, Json>()
+        val written = mutableSetOf<String>(); val superseded = mutableMapOf<String, TextState>(); val archives = mutableMapOf<String, Json>()
         val changed get() = row?.content != locked.row?.content
         val diesHere get() = locked.isAlive && row?.isAlive == false
+        fun head(name: String, text: TextState?) = when {
+            text == null -> TextHead("", 0, false)
+            name in written -> TextHead(text.text, null, text.merged)
+            else -> TextHead(text)
+        }
     }
     private inner class Run(val origin: IntentOrigin, val now: Long, val scope: ScopeKey, val state: ServerState, val intent: CheckedIntent) {
         val locks = mutableMapOf<Place, IdState>(); val touched = linkedMapOf<Place, Touched>()
@@ -167,19 +172,20 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
                 record.fields = row.lattice.fields
                 val texts = row.texts.toMutableMap()
                 for ((name, write) in delta.texts.toSortedMap()) {
-                    val head = texts[name] ?: TextState("", 0, false)
+                    val head = record.head(name, texts[name])
                     val merged = TextMerge.merge(head, write.base, write.text, limits.mergeWorkCells) { rev -> state.revisions[placed.place.scope.text]?.firstOrNull { it.recordKey == row.key && it.member("field").str() == name && it.member("rev").long() == rev }?.member("text")?.str() }
                     boundText(merged.text, type.fields.getValue(name))
                     if (merged.text != head.text || merged.merged != head.merged) {
-                        texts[name]?.let { record.superseded.putIfAbsent(name, it) }
-                        texts[name] = TextState(merged.text, nextSeq(placed.place.scope), merged.merged)
+                        if (head.isCommitted) record.superseded[name] = texts.getValue(name)
+                        record.written.add(name); texts[name] = TextState(merged.text, nextSeq(placed.place.scope), merged.merged)
                     }
                 }
                 for ((name, replacement) in placed.delta.replacements) {
                     val field = type.fields[name]; if (field?.kind != "text") throw Refusal("invalid")
                     boundText(replacement.text, field)
-                    texts[name]?.let { if (!replacement.archiveNonempty || it.text.isNotEmpty()) { record.superseded[name] = it; record.archives[name] = replacement.archive } }
-                    texts[name] = TextState(replacement.text, nextSeq(placed.place.scope), false)
+                    val head = record.head(name, texts[name])
+                    if (head.isCommitted && (!replacement.archiveNonempty || head.text.isNotEmpty())) { record.superseded[name] = texts.getValue(name); record.archives[name] = replacement.archive }
+                    record.written.add(name); texts[name] = TextState(replacement.text, nextSeq(placed.place.scope), false)
                 }
                 row = row.copy(texts = texts)
                 if (row.lattice.life?.isAlive == false && type.json["revivable"]?.bool() != true) row = row.copy(lattice = Lattice(row.lattice.life, row.lattice.born), texts = emptyMap(), serials = emptyMap())

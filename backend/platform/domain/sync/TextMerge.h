@@ -46,10 +46,11 @@ struct TextMerge {
   bool conflict = false;
   std::string baseText;
 };
-// §6.11 steps 1–2. `head` is the stored text at `headRev` ("" at rev 0 when never written). `revision` is the
-// kept superseded head that a {rev} base other than headRev names, loaded by the caller; nullopt when the
-// product no longer keeps it. `workCells` bounds diff3. Answers nullopt for base-unknown.
-std::optional<TextMerge> mergeText(std::string_view head, Seq headRev, const TextBase& base, std::string_view mine,
+// §6.11 steps 1–2. `head` is the stored text at `headRev` ("" at rev 0 when never written), or at none, which no
+// base names, when this admission wrote it. `revision` is the kept superseded head that a {rev} base other than
+// headRev names, loaded by the caller; nullopt when the product no longer keeps it. `workCells` bounds diff3.
+// Answers nullopt for base-unknown.
+std::optional<TextMerge> mergeText(std::string_view head, std::optional<Seq> headRev, const TextBase& base, std::string_view mine,
                                    const std::optional<std::string>& revision, std::size_t workCells);
 
 // §6.11 step 4's flag: conflict, or the head was merged and the base was not the head.

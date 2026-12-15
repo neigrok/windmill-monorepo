@@ -134,7 +134,7 @@ void PgJournalType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector
       if (name == "body") {
         const auto body = row.x.find(name);
         add("body", body == row.x.end() ? std::string() : pgText(body->second.text));
-        add("body_rev", body == row.x.end() ? std::optional<std::int64_t>() : std::optional(static_cast<std::int64_t>(body->second.rev)));
+        add("body_rev", body == row.x.end() ? std::optional<std::int64_t>() : std::optional(static_cast<std::int64_t>(body->second.rev.value())));
         add("body_merged", body == row.x.end() ? std::optional<bool>() : std::optional(body->second.merged));
         continue;
       }

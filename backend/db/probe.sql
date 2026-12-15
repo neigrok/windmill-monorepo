@@ -176,7 +176,8 @@ create table if not exists probe_marks (
 create index if not exists probe_marks_feed on probe_marks (scope_key, seq);
 alter table probe_marks add column if not exists opens text, add column if not exists opens_stamp text;
 
--- A mark's superseded memo heads (§6.11 step 4); the probe keeps one per record and field.
+-- A mark's superseded memo heads (§6.11 step 4), each with the metadata its replacement archived it with (§6.4); the
+-- probe keeps one per record and field.
 create table if not exists probe_marks_revisions (
   scope_key text not null references sync_scopes(key) on delete cascade,
   id        text not null,
@@ -185,6 +186,7 @@ create table if not exists probe_marks_revisions (
   text      text not null,
   primary key (scope_key, id, field, rev)
 );
+alter table probe_marks_revisions add column if not exists archive jsonb;
 
 -- The receipts the probe's commands resolve their replays by: the run a probe.start id resolved to, the
 -- board a probe.copy destination was copied from, and the arguments a probe.branch child was created with.

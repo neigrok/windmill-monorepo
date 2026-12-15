@@ -159,9 +159,9 @@ std::vector<Region> regionsOf(std::vector<Hunk> hunks) {
 }
 
 // §6.11 step 1: the text a delta's base names, or nullopt for a revision that is no longer kept.
-std::optional<std::string> baseTextOf(std::string_view head, Seq headRev, const TextBase& base, std::string_view mine,
+std::optional<std::string> baseTextOf(std::string_view head, std::optional<Seq> headRev, const TextBase& base, std::string_view mine,
                                       const std::optional<std::string>& revision) {
-  if (base.rev && *base.rev == headRev) return std::string(head);
+  if (base.rev && base.rev == headRev) return std::string(head);
   if (base.rev) return revision;
   if (!base.text.empty()) return base.text;
   if (extends(mine, head)) return std::string(head);
@@ -254,7 +254,7 @@ Diff3 diff3(std::string_view baseText, std::string_view headText, std::string_vi
   return merged;
 }
 
-std::optional<TextMerge> mergeText(std::string_view head, Seq headRev, const TextBase& base, std::string_view mine,
+std::optional<TextMerge> mergeText(std::string_view head, std::optional<Seq> headRev, const TextBase& base, std::string_view mine,
                                    const std::optional<std::string>& revision, std::size_t workCells) {
   const std::optional<std::string> baseText = baseTextOf(head, headRev, base, mine, revision);
   if (!baseText) return std::nullopt;

@@ -90,11 +90,11 @@ struct LatticeRecord {
   Json::Value toJson() const;
 };
 
-// §9.1 x: a text field's whole text, the seq of the write that set it (0 before any, and on a merge
-// step 13 has yet to number), and whether a conflict made it (§6.11).
+// §9.1 x: a text field's whole text, the seq of the write that set it (0 before any, none while the
+// admission that wrote it has yet to number it at step 13), and whether a conflict made it (§6.11).
 struct TextVal {
   std::string text;
-  Seq rev = 0;
+  std::optional<Seq> rev = 0;
   bool merged = false;
 
   Json::Value toJson() const;

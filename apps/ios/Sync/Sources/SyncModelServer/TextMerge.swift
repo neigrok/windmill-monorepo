@@ -5,6 +5,25 @@ import SyncCore
 // script takes (base tokens + 1) × (side tokens + 1) cells; past `workCells` diff3 computes none and makes the whole text
 // one conflict.
 
+// The head a text write meets: rev 0 before any write, and none from this admission's write until step 13 numbers it.
+public struct TextHead {
+  public let text: String
+  public let rev: Int64?
+  public let merged: Bool
+
+  var isCommitted: Bool { rev.map { $0 > 0 } ?? false }
+
+  init(text: String, rev: Int64?, merged: Bool) {
+    self.text = text
+    self.rev = rev
+    self.merged = merged
+  }
+
+  public init(_ stored: TextState) {
+    self.init(text: stored.text, rev: stored.rev, merged: stored.merged)
+  }
+}
+
 public enum TextMerge {
   public enum Edit: String, Sendable {
     case keep, delete, insert
@@ -219,7 +238,7 @@ public enum TextMerge {
 
   // Steps 1–2 of §6.11 and step 4's `merged`; `revision` answers a superseded head by its rev.
   public static func merge(
-    head: TextState, base: TextBase, mine: String, workCells: Int, revision: (Int64) -> String?
+    head: TextHead, base: TextBase, mine: String, workCells: Int, revision: (Int64) -> String?
   ) throws(Refusal) -> Merged {
     let baseText = try resolve(base, head: head, mine: mine, revision: revision)
     let (text, conflict) = merged(base: baseText, head: head.text, mine: mine, workCells: workCells)
@@ -227,7 +246,7 @@ public enum TextMerge {
     return Merged(text: text, conflict: conflict, merged: isMerged, baseText: baseText)
   }
 
-  static func resolve(_ base: TextBase, head: TextState, mine: String, revision: (Int64) -> String?) throws(Refusal) -> String {
+  static func resolve(_ base: TextBase, head: TextHead, mine: String, revision: (Int64) -> String?) throws(Refusal) -> String {
     switch base {
     case .rev(let rev):
       if rev == head.rev { return head.text }

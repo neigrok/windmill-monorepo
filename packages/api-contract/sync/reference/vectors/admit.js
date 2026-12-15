@@ -869,7 +869,15 @@ function text() {
     ...extra,
   });
   const memo = (text, rev, merged = false, seq = rev) => row({ t: 'mark', id: 'oak', x: { memo: { text, rev, merged } }, seq });
-  const write = (text, base) => intent(`self/overlay/${BOARD}`, [{ t: 'mark', id: 'oak', x: { memo: { text, base } } }]);
+  const mark = (written) => ({ t: 'mark', id: 'oak', x: { memo: written } });
+  const write = (text, base) => intent(`self/overlay/${BOARD}`, [mark({ text, base })]);
+  const replace = (text, options = {}) => mark({ text, replace: true, ...options });
+  const keeping = (head) => ov([head], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red' }] } });
+  const commanded = (name, state, ...deltas) => admitted(name, {
+    state, origin: SERVER_A, intent: { scope: 'self/probe', cmd: { name: 'probe.tick', args: {} } }, effectPlan: { declared: [OVERLAY_A], command: { [OVERLAY_A]: deltas } },
+  });
+  const checked = (name, state, written, delta) => admitted(name, { state, intent: written, effectPlan: { check: { [OVERLAY_A]: [delta] } } });
+  const archive = { archivedAt: 5000, documentStamp: { ms: 4000, counter: 0, actor: 'r_a' } };
   const withRevision = ov([memo('red green blue', 4)], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red blue' }] } });
   return [
     admitted('a first write with an empty base stores mine at this seq', { state: ov([]), intent: write('red blue', { text: '' }) }),
@@ -895,6 +903,26 @@ function text() {
       state: ov([memo('red', 1)]),
       intent: intent(`self/overlay/${BOARD}`, [{ t: 'mark', id: 'oak', f: { done: [true, s(5000)] }, x: { memo: { text: 'red blue', base: { rev: 1 } } } }]),
     }),
+    admitted('a register written alone leaves its record\'s text at its rev, with no revision', {
+      state: keeping(memo('red blue', 3)),
+      intent: intent(`self/overlay/${BOARD}`, [{ t: 'mark', id: 'oak', f: { done: [true, s(5000)] } }]),
+    }),
+    checked('rev 0 names no text this intent has written: a check based on it is base-unknown', ov([]), write('red', { text: '' }), mark({ text: 'red blue', base: { rev: 0 } })),
+    commanded('rev 0 names no text this command has replaced: a write based on it is base-unknown', ov([memo('red blue', 3)]), replace('gold'), mark({ text: 'gold blue', base: { rev: 0 } })),
+    checked('the seq this admission takes names no text it has written: a check based on it is base-unknown', ov([]), write('red', { text: '' }), mark({ text: 'red blue', base: { rev: 1 } })),
+    commanded('the seq this admission takes names no text its command has replaced: a write based on it is base-unknown', ov([memo('red blue', 3)]), replace('gold'), mark({ text: 'gold blue', base: { rev: 4 } })),
+    commanded('the rev of the head this command has replaced names no text: a write based on it is base-unknown', ov([memo('red blue', 3)]), replace('gold'), mark({ text: 'gold blue', base: { rev: 3 } })),
+    commanded('a replacement of 40 bytes stays within its field bound', ov([memo('red blue', 3)]), replace('x'.repeat(40))),
+    commanded('a replacement over 40 bytes is too-large', ov([memo('red blue', 3)]), replace('x'.repeat(41))),
+    commanded('a replacement archives the head it replaces with the metadata its binding gives', keeping(memo('red blue', 3)), replace('gold', { archive })),
+    commanded('a replacement archives an empty head unless it passes empty heads over', keeping(memo('', 3)), replace('gold')),
+    commanded('a replacement that passes empty heads over keeps no revision of one', keeping(memo('', 3)), replace('gold', { archiveNonempty: true, archive })),
+    commanded('a replacement that passes empty heads over archives a nonempty one', keeping(memo('red blue', 3)), replace('gold', { archiveNonempty: true, archive })),
+    commanded('a text one command replaces twice archives its committed head alone, as the first replacement gives it', keeping(memo('red blue', 3)), replace('gold', { archive }), replace('green')),
+    checked('a text an intent and its check both write archives its committed head alone', keeping(memo('red blue', 3)), write('red blue green', { rev: 3 }), mark({ text: 'gold', base: { text: 'red blue green' } })),
+    checked('a text first written twice in one admission keeps no revision', ov([]), write('red', { text: '' }), mark({ text: 'red blue', base: { text: 'red' } })),
+    commanded('a replacement equal to the head changes nothing alone', keeping(memo('red blue', 3)), replace('red blue', { archive })),
+    commanded('a replacement equal to the head archives it beside a changed register', keeping(memo('red blue', 3)), { ...replace('red blue', { archive }), f: { done: [true, null] } }),
   ];
 }
 
@@ -1175,6 +1203,10 @@ function crossScope() {
   });
   const replacementBytes = Buffer.byteLength(jcs({ scope: budgetScope, delta: normalized }));
   assert.equal(replacementBytes, 188);
+  const consequence = title('Consequence');
+  const consequenceBytes = Buffer.byteLength(jcs({ scope: TREE, delta: consequence }));
+  const sharedBytes = replacementBytes + consequenceBytes;
+  assert.ok(Math.max(replacementBytes, consequenceBytes) < sharedBytes - 1);
   const generated = [
     ...[replacement, normalized].flatMap((delta, index) => [151, replacementBytes - 1, replacementBytes].map((bytes) => {
       const name = `a ${index === 0 ? 'raw' : 'normalized'} replacement counts canonical generated bytes at budget ${bytes}`;
@@ -1183,6 +1215,13 @@ function crossScope() {
       assert.equal(sample.expect.result.code ?? sample.expect.result.s, bytes < replacementBytes ? 'too-large' : 'ok', name);
       return sample;
     })),
+    ...[sharedBytes, sharedBytes - 1].map((bytes) => {
+      const name = `a command and its check, each within it alone, ${bytes === sharedBytes ? 'fill' : 'pass'} their shared budget of ${bytes} bytes`;
+      const sample = admitted(name, { state: budgetState, origin: { kind: 'server', account: budgetOwner }, intent: tick,
+        effectPlan: { declared: [budgetScope, TREE], command: { [budgetScope]: [replacement] }, check: { [TREE]: [consequence] } }, limits: { EFFECT_MAX_BYTES: bytes } });
+      assert.equal(sample.expect.result.code ?? sample.expect.result.s, bytes < sharedBytes ? 'too-large' : 'ok', name);
+      return sample;
+    }),
     ...['command', 'check'].flatMap((phase) => [
       { t: 'mark', id: 'oak', x: { memo: { text: 'a\u0000b', base: { text: '' } } } },
       { t: 'mark', id: 'oak', x: { memo: { text: 'text', base: { text: 'a\u0000b' } } } },

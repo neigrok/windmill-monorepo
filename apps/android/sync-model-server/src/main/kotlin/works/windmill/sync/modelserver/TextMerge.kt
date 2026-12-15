@@ -2,6 +2,12 @@ package works.windmill.sync.modelserver
 
 import works.windmill.sync.core.*
 
+// The head a text write meets: rev 0 before any write, and none from this admission's write until step 13 numbers it.
+class TextHead(val text: String, val rev: Long?, val merged: Boolean) {
+    constructor(stored: TextState) : this(stored.text, stored.rev, stored.merged)
+    val isCommitted get() = rev != null && rev > 0
+}
+
 // Swift §6.11 port. Strings compare by scalars; no normalization or locale operations.
 object TextMerge {
     enum class Edit { keep, delete, insert }
@@ -99,7 +105,7 @@ object TextMerge {
     }
     fun conflict(head: String, mine: String) = trimmed(head, false) + "\n\n" + trimmed(mine, true)
     private fun extends(x: String, y: String): Boolean = tokens(x).take(tokens(y).size) == tokens(y)
-    fun merge(head: TextState, base: TextBase, mine: String, workCells: Int = Constants.MERGE_WORK_CELLS, revision: (Long) -> String?): Merged {
+    fun merge(head: TextHead, base: TextBase, mine: String, workCells: Int = Constants.MERGE_WORK_CELLS, revision: (Long) -> String?): Merged {
         val text = when (base) {
             is TextBase.Rev -> if (base.rev == head.rev) head.text else revision(base.rev) ?: throw Refusal("base-unknown")
             is TextBase.Text -> if (base.text.isEmpty()) when { extends(mine, head.text) -> head.text; extends(head.text, mine) -> mine; else -> "" } else base.text

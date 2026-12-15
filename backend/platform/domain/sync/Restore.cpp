@@ -239,7 +239,7 @@ Json::Value versionIn(const std::optional<Row>& row, const Json::Value& slot) {
     const auto text = row->x.find(slot["name"].asString());
     if (text == row->x.end()) return Json::nullValue;
     version["kind"] = "text";
-    version["revision"] = Json::UInt64(text->second.rev);
+    version["revision"] = Json::UInt64(text->second.rev.value());
     return version;
   }
   std::optional<Stamp> stamp;

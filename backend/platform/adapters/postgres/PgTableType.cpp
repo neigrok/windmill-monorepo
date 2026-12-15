@@ -240,7 +240,7 @@ void PgTableType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector<R
           case Part::stamp: params.append(reg == row.lattice.f.end() ? std::optional<std::string>() : toString(reg->second.stamp)); break;
           case Part::text: params.append(text == row.x.end() ? std::optional<std::string>() : pgText(text->second.text)); break;
           case Part::rev:
-            params.append(text == row.x.end() ? std::optional<std::int64_t>() : static_cast<std::int64_t>(text->second.rev));
+            params.append(text == row.x.end() ? std::optional<std::int64_t>() : static_cast<std::int64_t>(text->second.rev.value()));
             break;
           case Part::merged: params.append(text != row.x.end() && text->second.merged); break;
           case Part::serial: {
