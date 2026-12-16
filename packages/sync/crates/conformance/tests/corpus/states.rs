@@ -1,23 +1,34 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use sqlx::postgres::PgPoolOptions;
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
-use sync_conformance::families::state::{StateProduct, round_trips, server_states};
+use sync_conformance::families::state::{StateProduct, WrittenState, server_states};
+use sync_conformance::names::CorpusPath;
+use sync_conformance::postgres::InPostgres;
+use sync_conformance::probe::load_probe_registry;
+use sync_conformance::stores::{CorpusStore, InMemory};
+use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeKey;
 use sync_core::jcs::Canonical;
-use sync_memory::state::{KeptSection, ServerState};
-use sync_memory::store::MemoryStore;
-use sync_memory::tables::{AccountTable, Tables};
-use sync_postgres::migrate::migrate;
-use sync_postgres::store::PgStore;
+use sync_memory::state::{KeptSection, ProductSection, ServerState};
+use sync_memory::store::{MemoryStore, finished};
+use sync_memory::tables::Tables;
 use sync_probe::memory::MemoryProbeTables;
-use sync_probe::postgres::{MIGRATOR, PgProbeTables};
 use sync_probe::tables::ProbeWrite;
-use sync_server::ports::store::{Epoch, ReadTransaction, Store, Tally};
+use sync_server::ports::store::{ReadTransaction, Store, Tally};
 
 use crate::database::with_database;
+
+// What came back of the corpus's server states from one store, and each difference.
+#[derive(Default)]
+struct Returned {
+    states: usize,
+    sections_without_tables: usize,
+    visible_tallies: usize,
+    findings: usize,
+    differences: Vec<String>,
+}
 
 // Each scope's hello reads in a store: whether it holds a visible row of any declared type, and each
 // declared type's tally of its visible rows.
@@ -37,161 +48,125 @@ async fn hello_reads<S: Store>(store: &S, scopes: &[ScopeKey]) -> Vec<(bool, Vec
     reads
 }
 
-#[test]
-fn every_server_state_in_the_corpus_round_trips_through_the_memory_store() {
-    let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+impl Returned {
+    // Each state the corpus writes, once however many entries write it, through a store and back.
+    async fn new<C>(stores: &C) -> Self
+    where
+        C: CorpusStore<MemoryProbeTables> + CorpusStore<KeptSection>,
+    {
+        let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+        let mut registries = BTreeMap::new();
+        let mut seen = BTreeSet::new();
 
-    let mut carrying = Vec::new();
-    let mut mismatched = Vec::new();
-    for path in corpus.files().unwrap() {
-        let file = corpus.read(&path).unwrap();
-        let trips = round_trips(&file).unwrap();
-        if !trips.is_empty() {
-            carrying.push(path.as_str().to_string());
+        let mut returned = Self::default();
+        for path in corpus.files().unwrap() {
+            let file = corpus.read(&path).unwrap();
+            for written in server_states(&file).unwrap() {
+                let text = Canonical::new(written.state()).as_str().to_string();
+                if !seen.insert((written.product().clone(), text)) {
+                    continue;
+                }
+
+                let product = written.product();
+                let registry = registries
+                    .entry(product.clone())
+                    .or_insert_with(|| product.registry().unwrap());
+                match product {
+                    StateProduct::Probe => {
+                        let probe: Tables<MemoryProbeTables> =
+                            returned.put(stores, registry, &path, &written).await;
+                        let found =
+                            |write: &&ProbeWrite| matches!(write, ProbeWrite::Finding { .. });
+                        let writes = probe.product().writes();
+                        returned.findings += writes.iter().filter(found).count();
+                    }
+                    StateProduct::Kept(_) | StateProduct::Composed => {
+                        let _kept: Tables<KeptSection> =
+                            returned.put(stores, registry, &path, &written).await;
+                    }
+                }
+            }
         }
-
-        let failing = trips.iter().filter(|trip| !trip.holds());
-        mismatched
-            .extend(failing.map(|trip| format!("{} {}", path.as_str(), trip.entry().as_str())));
+        returned
     }
 
-    assert_eq!(mismatched, Vec::<String>::new());
-    assert_eq!(
-        carrying,
-        [
-            "admit/access.json",
-            "admit/caps.json",
-            "admit/check.json",
-            "admit/commands.json",
-            "admit/cross-scope.json",
-            "admit/guards.json",
-            "admit/identity.json",
-            "admit/lifecycle.json",
-            "admit/record-bound.json",
-            "admit/references.json",
-            "admit/requests.json",
-            "admit/restore.json",
-            "admit/scoped-receipts.json",
-            "admit/serial.json",
-            "admit/server-stamps.json",
-            "admit/shape.json",
-            "admit/text.json",
-            "gym/admit.json",
-            "journal/admit.json",
-            "live/death.json",
-            "protocol/hello.jsonl",
-            "protocol/join.jsonl",
-            "protocol/live.jsonl",
-            "protocol/pull.jsonl",
-            "protocol/push.jsonl",
-            "protocol/skew.jsonl",
-            "protocol/whole.jsonl",
-            "pull/hello.json",
-            "pull/serve.json",
-            "push/serve.json",
-            "roadmap/admit.json",
-        ]
-    );
+    // One state seeded, then read back whole, its hello reads as the memory store answers them.
+    async fn put<P, C>(
+        &mut self,
+        stores: &C,
+        registry: &Arc<Registry>,
+        path: &CorpusPath,
+        written: &WrittenState<'_>,
+    ) -> Tables<P>
+    where
+        P: ProductSection + PartialEq,
+        C: CorpusStore<P>,
+    {
+        let entry = format!("{} {}", path.as_str(), written.entry().as_str());
+        let seeded = ServerState::<P>::seeded(written.state(), Arc::clone(registry)).unwrap();
+        let clock = *seeded.clock();
+        let tables = seeded.store().snapshot().unwrap();
+        let scopes: Vec<ScopeKey> = tables.rows().scope_keys().cloned().collect();
+        let expected = hello_reads(seeded.store(), &scopes).await;
+
+        let store = stores.seed(seeded).await.unwrap();
+        let state = stores.state(&store, clock).await.unwrap();
+        let mut held = state.store().snapshot().unwrap();
+        if held.product() != tables.product() {
+            if written.product().has_tables() {
+                self.differences.push(format!("{entry}: the product's tables"));
+            } else {
+                self.sections_without_tables += 1;
+                held.replace_product(Arc::clone(tables.shared_product()));
+            }
+        }
+
+        let read_back = MemoryStore::new(Arc::clone(registry), held.clone());
+        let from_store = hello_reads(&store, &scopes).await;
+        let from_tables = hello_reads(&read_back, &scopes).await;
+        if from_store != expected || from_tables != expected {
+            let found = format!("{from_store:?}, read back {from_tables:?}, for {expected:?}");
+            self.differences.push(format!("{entry}: hello reads {found}"));
+        }
+
+        let dumped = ServerState::new(read_back, clock).dump().unwrap();
+        if dumped != Canonical::new(written.state()) {
+            self.differences.push(format!("{entry}: {}", dumped.as_str()));
+        }
+
+        let tallies = from_store.iter().flat_map(|(_, tallies)| tallies);
+        self.visible_tallies += tallies.filter(|tally| tally.count() > 0).count();
+        self.states += 1;
+        held
+    }
+}
+
+#[test]
+fn every_server_state_in_the_corpus_round_trips_through_the_memory_store() {
+    let returned = finished(Returned::new(&InMemory));
+
+    assert_eq!(returned.differences, Vec::<String>::new());
+    assert_eq!(returned.states, 644);
+    assert_eq!(returned.sections_without_tables, 0);
+    assert_eq!(returned.visible_tallies, 3211);
+    assert_eq!(returned.findings, 243);
 }
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn every_server_state_in_the_corpus_round_trips_through_postgres() {
-    with_database("corpus_states", async |options, pool| {
-        migrate(&pool).await.unwrap();
-        MIGRATOR.run(&pool).await.unwrap();
-        let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+    with_database("corpus_states", async |options, _| {
+        let registry = Arc::new(load_probe_registry().unwrap());
+        let stores = InPostgres::new(&options, registry).await.unwrap();
 
-        let mut round_trips = 0;
-        let mut visible_tallies = 0;
-        let mut findings = 0;
-        let mut mismatched = Vec::new();
-        for path in corpus.files().unwrap() {
-            let file = corpus.read(&path).unwrap();
-            let written_states = server_states(&file).unwrap();
-            if written_states.is_empty() {
-                continue;
-            }
+        let returned = Returned::new(&stores).await;
 
-            let mut stores: BTreeMap<StateProduct, PgStore> = BTreeMap::new();
-            for written in written_states {
-                let store = stores.entry(written.product().clone()).or_insert_with(|| {
-                    let registry = written.product().registry().unwrap();
-                    PgStore::new(options.clone(), PgPoolOptions::new(), registry)
-                });
-                let registry = store.registry();
-                sqlx::raw_sql(
-                    "delete from sync.row_serials; delete from sync.rows;
-                     delete from sync.text_revisions;
-                     delete from sync.scopes; delete from sync.meta; delete from sync.accounts;
-                     delete from sync.replicas; delete from sync.results; delete from sync.requests;
-                     delete from probe.receipts; delete from probe.copies;
-                     delete from probe.branches; delete from probe.findings",
-                )
-                .execute(&pool)
-                .await
-                .unwrap();
-
-                let expected = Canonical::new(written.state()).as_str().to_string();
-                let answered = written.product().round_trip_postgres(store, written.state()).await;
-
-                round_trips += 1;
-                if answered != expected {
-                    let entry = written.entry().as_str();
-                    mismatched.push(format!("{} {entry}: {answered}", path.as_str()));
-                }
-
-                if *written.product() == StateProduct::Probe {
-                    let seeded = ServerState::<MemoryProbeTables>::seeded(
-                        written.state(),
-                        Arc::clone(registry),
-                    );
-                    let projected = seeded.unwrap().store().snapshot().unwrap().product().writes();
-                    let mut read = store.read().await.unwrap();
-                    let stored = PgProbeTables::new(read.connection()).find_all().await.unwrap();
-
-                    let found = |write: &&ProbeWrite| matches!(write, ProbeWrite::Finding { .. });
-                    findings += stored.iter().filter(found).count();
-                    if stored != projected {
-                        let entry = written.entry().as_str();
-                        let differing = format!("product rows {stored:?} for {projected:?}");
-                        mismatched.push(format!("{} {entry}: {differing}", path.as_str()));
-                    }
-                }
-
-                let seeded = ServerState::<KeptSection>::seeded(written.state(), registry.clone());
-                let seeded = seeded.unwrap();
-                let tables = seeded.store().snapshot().unwrap();
-                let scopes: Vec<ScopeKey> = tables.rows().scope_keys().cloned().collect();
-                let in_memory = hello_reads(seeded.store(), &scopes).await;
-                let in_postgres = hello_reads(store, &scopes).await;
-
-                let dumped = store.read().await.unwrap().find_all().await.unwrap();
-                let mut dumped_tables =
-                    Tables::new(Epoch::new("ep-1"), AccountTable::default(), ());
-                dumped_tables.apply(&dumped);
-                let dumped_store = MemoryStore::new(Arc::clone(registry), dumped_tables);
-                let in_dump = hello_reads(&dumped_store, &scopes).await;
-
-                let tallies = in_postgres.iter().flat_map(|(_, tallies)| tallies);
-                visible_tallies += tallies.filter(|tally| tally.count() > 0).count();
-                if in_postgres != in_memory || in_dump != in_memory {
-                    let entry = written.entry().as_str();
-                    let differing = format!(
-                        "hello reads {in_postgres:?}, dumped {in_dump:?}, for {in_memory:?}"
-                    );
-                    mismatched.push(format!("{} {entry}: {differing}", path.as_str()));
-                }
-            }
-            for store in stores.values() {
-                store.pool().close().await;
-            }
-        }
-
-        assert_eq!(mismatched, Vec::<String>::new());
-        assert_eq!(round_trips, 2175);
-        assert_eq!(visible_tallies, 10580);
-        assert_eq!(findings, 1070);
+        assert_eq!(returned.differences, Vec::<String>::new());
+        assert_eq!(returned.states, 644);
+        assert_eq!(returned.sections_without_tables, 282);
+        assert_eq!(returned.visible_tallies, 3211);
+        assert_eq!(returned.findings, 243);
+        stores.close().await;
     })
     .await;
 }

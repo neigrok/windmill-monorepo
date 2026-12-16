@@ -76,11 +76,19 @@ impl Column {
         ReplicaId::new(value).map_err(|error| self.id_error(error))
     }
 
-    // The JCS bytes of a record id, which order the id as the engine does.
+    // A record id's JCS bytes, proven: two spellings of one id would be two rows of one record.
     pub fn record_id(self, value: &[u8]) -> Result<RecordId, ColumnError> {
-        let canonical = self.canonical(value)?;
-        let json = self.json(canonical.as_str())?;
-        RecordId::new(&json).map_err(|error| self.id_error(error))
+        let json = Json::parse(value).map_err(|error| ColumnError::Json {
+            column: self.name,
+            error,
+        })?;
+        let id = RecordId::new(&json).map_err(|error| self.id_error(error))?;
+
+        if id.canonical().as_str().as_bytes() != value {
+            let found = String::from_utf8_lossy(value).into_owned();
+            return Err(self.unexpected(found, "a record id in its canonical form"));
+        }
+        Ok(id)
     }
 
     pub fn canonical(self, value: &[u8]) -> Result<Canonical, ColumnError> {
@@ -102,8 +110,11 @@ impl Column {
         Digest::parse(hex).map_err(|error| self.digest_error(error))
     }
 
-    pub fn row_hash(self, hex: &str) -> Result<RowHash, ColumnError> {
-        RowHash::parse(hex).map_err(|error| self.digest_error(error))
+    pub fn row_hash(self, value: &[u8]) -> Result<RowHash, ColumnError> {
+        let Ok(bytes) = <[u8; 32]>::try_from(value) else {
+            return Err(self.unexpected(format!("{} bytes", value.len()), "a sha256"));
+        };
+        Ok(RowHash::from_bytes(bytes))
     }
 
     pub fn payload_digest(self, hex: &str) -> Result<PayloadDigest, ColumnError> {

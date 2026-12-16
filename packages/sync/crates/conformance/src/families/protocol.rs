@@ -1,7 +1,10 @@
 use sync_core::json::Json;
 use sync_core::number::Number;
+use sync_probe::memory::MemoryProbeTables;
+use sync_probe::tables::ProbeTables;
 use sync_server::actions::pull::PullLimits;
 use sync_server::actions::push::PushLimits;
+use sync_server::ports::store::Store;
 
 use crate::corpus::CorpusFile;
 use crate::errors::CorpusError;
@@ -9,10 +12,15 @@ use crate::families::cut_store::{Cut, Cuts};
 use crate::families::probe_server::ProbeServer;
 use crate::families::sent::SentRequest;
 use crate::names::EntryName;
+use crate::runner::{Answer, Run};
+use crate::stores::CorpusStore;
 
 // `protocol/*.jsonl` as its server lives it: seeded from the header, it answers each http line in order,
 // lost or not, takes the state a restore loads, and ends in one state. The other lines are a client's.
-pub fn transcripts(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
+pub async fn transcript<C>(file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
+where
+    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+{
     let mut lines = file.lines()?;
     let header = lines.next().map(|(_, header)| header);
     let registry = header.and_then(|header| header.get("registry")).and_then(Json::as_str);
@@ -21,33 +29,44 @@ pub fn transcripts(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusEr
         return Err(file.malformed_line(1, "the header names no server of the probe"));
     };
 
-    let mut server = ProbeServer::new(state);
+    let mut server = ProbeServer::new(stores, state).await;
     let mut answers = Vec::new();
     for (line, entry) in lines {
         let malformed = |reason| file.malformed_line(line, reason);
 
         if let Some(endpoint) = entry.get("http") {
             let sent = SentRequest::new(entry).map_err(malformed)?;
-            let response = match endpoint.as_str() {
-                Some("push") => server.push(&sent, PushLimits::new(), injected(file, line, entry)?),
-                Some("pull") => server.pull(&sent, PullLimits::new()),
-                Some("hello") => server.hello(&sent),
-                Some(_) | None => Err("http names no endpoint"),
+            let response = match (&server, endpoint.as_str()) {
+                (Err(error), _) => Ok(Json::String(format!("refused: {error}").into())),
+                (Ok(server), Some("push")) => {
+                    let cuts = injected(file, line, entry)?;
+                    server.push(&sent, PushLimits::new(), cuts).await
+                }
+                (Ok(server), Some("pull")) => server.pull(&sent, PullLimits::new()).await,
+                (Ok(server), Some("hello")) => server.hello(&sent).await,
+                (Ok(_), Some(_) | None) => Err("http names no endpoint"),
             };
             let response = response.map_err(malformed)?;
-            answers.push((EntryName::line(line, "response"), response));
+            let answer = Answer::new(EntryName::line(line, "response"), response);
+            answers.push(answer.with_statements(stores.take_statements().await?));
         }
         if entry.get("server").and_then(Json::as_str) == Some("load") {
             let Some(state) = entry.get("state") else {
                 return Err(malformed("a load has no state"));
             };
-            server = ProbeServer::new(state);
+            server = ProbeServer::new(stores, state).await;
         }
         if entry.get("end").is_some() {
-            answers.push((EntryName::line(line, "server"), server.state().clone()));
+            let state = match &server {
+                Ok(server) => server.state().await,
+                Err(error) => Ok(Json::String(format!("refused: {error}").into())),
+            };
+            let state =
+                state.unwrap_or_else(|error| Json::String(format!("refused: {error}").into()));
+            answers.push(Answer::new(EntryName::line(line, "server"), state));
         }
     }
-    Ok(answers)
+    Ok(Run::new(answers))
 }
 
 // `inject: {budget?, fault?: [n]}` of a push line.

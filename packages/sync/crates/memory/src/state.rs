@@ -167,7 +167,12 @@ impl<P: ProductSection> ServerState<P> {
         Ok(Self::new(MemoryStore::new(registry, tables), clock))
     }
 
+    // The state as the corpus writes one, in its canonical text.
     pub fn dump(&self) -> Result<Canonical, StateError> {
+        Ok(Canonical::new(&self.to_json()?))
+    }
+
+    pub fn to_json(&self) -> Result<Json, StateError> {
         let tables = self.store.snapshot()?;
         let registry = self.store.registry();
 
@@ -269,7 +274,7 @@ impl<P: ProductSection> ServerState<P> {
             section.as_object().is_none_or(|section| !section.members().is_empty())
         });
         let state = held.map(|(name, section)| (Box::from(name), section));
-        Ok(Canonical::new(&Json::Object(Object::new(state.collect()))))
+        Ok(Json::Object(Object::new(state.collect())))
     }
 
     pub fn decode_clock(clock: StateObject<'_>) -> Result<ServerClock, StateError> {

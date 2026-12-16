@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::errors::JsonError;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey, ScopeRef};
@@ -17,6 +19,8 @@ use tokio::runtime::{Builder, Runtime};
 use tokio::task;
 use tokio::time::Instant;
 
+use crate::calls::lock_waiters;
+use crate::commands::let_go_at_a_lock_wait;
 use crate::database::with_database;
 use crate::watched::Watch;
 use crate::{ProbeEngine, Unanswered};
@@ -256,9 +260,7 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
                 engine.admit(&john, &Origin::Server { request: None }, &death).await
             })
         };
-        while !watch.calls().contains(&"scopes.lock_governed") {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        watch.reach_pause().await;
 
         let kates = {
             let engine = Arc::clone(&engine);
@@ -273,11 +275,7 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
             .unwrap();
             tokio::spawn(async move { engine.admit(&kate, &replica, &mark).await })
         };
-        let lock_waiters = "select count(*) from pg_stat_activity
-                            where datname = current_database() and wait_event_type = 'Lock'";
-        while sqlx::query_scalar::<_, i64>(lock_waiters).fetch_one(&pool).await.unwrap() < 1 {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        lock_waiters(&pool, 1).await;
 
         let after_rollback = Arc::new(tokio::sync::Mutex::new(()));
         let held_after_rollback = Arc::clone(&after_rollback).lock_owned().await;
@@ -323,6 +321,216 @@ async fn over_postgres_a_death_meeting_a_held_owner_frees_the_tree_row_before_it
                 "death tree:b_00000001 gone to John Doe",
             ]
         );
+    })
+    .await;
+}
+
+// Two servers share no gate, so row locks alone order an overlay's write and its tree's death.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn over_postgres_an_overlays_write_and_its_trees_death_on_two_servers_each_wait_for_the_other()
+ {
+    with_database("death_and_overlay", async |options, pool| {
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let first_watch = Arc::new(Watch::default());
+        let first_server = ProbeEngine::in_postgres(
+            options.clone(),
+            state(),
+            now,
+            &first_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let first_server = first_server.await.unwrap();
+        let second_watch = Arc::new(Watch::default());
+        let second_server = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &second_watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let second_server = second_server.await.unwrap();
+        let server = Origin::Server { request: None };
+        let [john, jane, kate] =
+            ["John Doe", "Jane Doe", "Kate Roe"].map(|name| AccountId::new(name).unwrap());
+        let kates_phone = |n: u64| Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000c").unwrap(),
+            n: IntentNumber::new(n).unwrap(),
+        };
+        let mark = |tree: &str| {
+            let mark = format!(
+                r#"{{"scope": "self/overlay/{tree}", "d": [
+                    {{"t": "mark", "id": "oak", "f": {{"done": [true, "3000:0:r_cccccccccccc"]}}}}]}}"#
+            );
+            Json::parse(mark.as_bytes()).unwrap()
+        };
+
+        let before_commit = Arc::new(tokio::sync::Mutex::new(()));
+        let held = Arc::clone(&before_commit).lock_owned().await;
+        first_watch.pause("commit", before_commit);
+        let mark_of_johns = mark("b_00000001");
+        let first_of_kates = kates_phone(1);
+        let write_first = first_server.admit(&kate, &first_of_kates, &mark_of_johns);
+        let death_after = async {
+            first_watch.reach_pause().await;
+            let death = board_death("b_00000001", "r_aaaaaaaaaaaa").unwrap();
+            second_server.admit(&john, &server, &death).await
+        };
+        let (written, died, ()) =
+            tokio::join!(write_first, death_after, let_go_at_a_lock_wait(&pool, held));
+        assert_eq!([written, died], [ok(Seq::new(2).unwrap()), ok(Seq::new(2).unwrap())]);
+
+        let before_commit = Arc::new(tokio::sync::Mutex::new(()));
+        let held = Arc::clone(&before_commit).lock_owned().await;
+        first_watch.pause("commit", before_commit);
+        let death = board_death("b_00000002", "r_bbbbbbbbbbbb").unwrap();
+        let death_first = first_server.admit(&jane, &server, &death);
+        let write_after = async {
+            first_watch.reach_pause().await;
+            second_server.admit(&kate, &kates_phone(2), &mark("b_00000002")).await
+        };
+        let (died, refused, ()) =
+            tokio::join!(death_first, write_after, let_go_at_a_lock_wait(&pool, held));
+        let not_found = IntentResult::Refused(Refusal::new(RefusalCode::NotFound));
+        assert_eq!([died, refused], [ok(Seq::new(2).unwrap()), Ok(Admitted::Answered(not_found))]);
+
+        let overlays: Vec<String> = sqlx::query_scalar(
+            "select key || ' ' || state || ' at ' || seq from sync.scopes where kind <> 'product' order by key",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            overlays,
+            [
+                "acct:Jane Doe/overlay/b_00000001 dead at 1",
+                "acct:John Doe/overlay/b_00000002 dead at 1",
+                "acct:Kate Roe/overlay/b_00000001 dead at 2",
+                "tree:b_00000001 dead at 1",
+                "tree:b_00000002 dead at 1",
+            ]
+        );
+    })
+    .await;
+}
+
+// Jane and Kate write overlays of John's eight trees in opposite orders; a deadlock answers transient.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn over_postgres_overlay_writes_racing_the_deaths_of_their_trees_never_deadlock_or_outlive_them()
+ {
+    with_database("deaths_and_overlays", async |options, pool| {
+        let trees: Vec<String> = (1..=8).map(|n| format!("b_0000000{n}")).collect();
+        let heads = trees.iter().map(|tree| {
+            format!(
+                r#""tree:{tree}": {{"kind": "tree", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000", "governedBy": "acct:John Doe/probe#board#{tree}"}}"#
+            )
+        });
+        let boards = trees.iter().map(|tree| {
+            format!(
+                r#"{{"t": "board", "id": "{tree}", "life": ["alive", "2000:0:r_aaaaaaaaaaaa"], "born": "2000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}}"#
+            )
+        });
+        let metas = trees.iter().map(|tree| {
+            format!(
+                r#""tree:{tree}": [{{"t": "meta", "id": "meta", "f": {{"visibility": ["public", "2500:0:srv"]}}, "seq": 1, "rc": 1000, "ru": 1000}}]"#
+            )
+        });
+        let state = format!(
+            r#"{{"epoch": "ep-1", "clock": {{"ms": 0, "counter": 0}},
+                "accounts": {{"Jane Doe": {{"name": "Jane Doe"}}, "John Doe": {{"name": "John Doe"}}, "Kate Roe": {{"name": "Kate Roe"}}}},
+                "scopes": {{"acct:John Doe/probe": {{"kind": "product", "owner": "John Doe", "state": "alive", "seq": 1, "counters": {{}},
+                    "digest": "0000000000000000000000000000000000000000000000000000000000000000"}}, {}}},
+                "rows": {{"acct:John Doe/probe": [{}], {}}}}}"#,
+            heads.collect::<Vec<_>>().join(", "),
+            boards.collect::<Vec<_>>().join(", "),
+            metas.collect::<Vec<_>>().join(", ")
+        );
+
+        let now = EpochMs::new(1_000_000).unwrap();
+        let binding = || ProbeBinding::new().unwrap().into_binding();
+        let watch = Arc::new(Watch::default());
+        let writers = ProbeEngine::in_postgres(
+            options.clone(),
+            &state,
+            now,
+            &watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let writers = writers.await.unwrap();
+        let closer = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            now,
+            &watch,
+            binding(),
+            TokioRuntime::new(),
+        );
+        let closer = closer.await.unwrap();
+
+        let server = Origin::Server { request: None };
+        let marks = async |account: &str, replica: &str, trees: Vec<&String>| {
+            let account = AccountId::new(account).unwrap();
+            let replica = ReplicaId::new(replica).unwrap();
+            let mut answers = BTreeMap::new();
+            for (n, tree) in (1..).zip(trees.repeat(6)) {
+                let mark = format!(
+                    r#"{{"scope": "self/overlay/{tree}", "d": [
+                        {{"t": "mark", "id": "oak{n}", "f": {{"done": [true, "3000:0:r_cccccccccccc"]}}}}]}}"#
+                );
+                let mark = Json::parse(mark.as_bytes()).unwrap();
+                let n = IntentNumber::new(n).unwrap();
+                let origin = Origin::Replica { replica, n };
+                let answer = writers.admit(&account, &origin, &mark).await.unwrap();
+                let key = format!("acct:{}/overlay/{tree}", account.as_str());
+                answers.entry(key).or_insert_with(Vec::new).push(answer.code().to_string());
+            }
+            answers
+        };
+        let deaths = async {
+            let john = AccountId::new("John Doe").unwrap();
+            let mut answers = Vec::new();
+            for tree in &trees {
+                let death = board_death(tree, "r_aaaaaaaaaaaa").unwrap();
+                answers.push(closer.admit(&john, &server, &death).await.unwrap().code().to_string());
+            }
+            answers
+        };
+        let (janes, kates, deaths) = tokio::join!(
+            marks(
+                "Jane Doe",
+                "rp_0000000000000000000000000000000b",
+                trees.iter().collect()
+            ),
+            marks(
+                "Kate Roe",
+                "rp_0000000000000000000000000000000c",
+                trees.iter().rev().collect()
+            ),
+            deaths
+        );
+
+        assert_eq!(deaths, ["ok"; 8]);
+        let mut written = Vec::new();
+        for (overlay, answers) in janes.iter().chain(&kates) {
+            let kept = answers.iter().take_while(|answer| *answer == "ok").count();
+            assert!(answers[kept..].iter().all(|answer| answer == "not-found"), "{answers:?}");
+            if kept > 0 {
+                written.push(format!("{overlay} dead at {kept}"));
+            }
+        }
+        let overlays: Vec<String> = sqlx::query_scalar(
+            "select key || ' ' || state || ' at ' || seq from sync.scopes where kind = 'overlay' order by key",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(overlays, written);
     })
     .await;
 }

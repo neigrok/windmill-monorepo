@@ -5,23 +5,27 @@ use sha2::{Digest as _, Sha256};
 use crate::errors::DigestError;
 use crate::jcs::Canonical;
 
-// h(r): the SHA-256 of a row's page form, read as a big-endian 256-bit integer.
+// The SHA-256 of a text a row stores: of an alive row's page form, the h(r) a scope digest sums.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RowHash([u8; 32]);
 
 impl RowHash {
-    pub fn new(page_form: &Canonical) -> Self {
-        let hash = Sha256::digest(page_form.as_str().as_bytes());
-        Self(hash.into())
+    pub fn new(text: &Canonical) -> Self {
+        Self::sha256(text.as_str().as_bytes())
+    }
+
+    // Of bytes not known to be a text yet, which only a hash kept for them can make one.
+    pub(crate) fn sha256(text: &[u8]) -> Self {
+        Self(Sha256::digest(text).into())
+    }
+
+    // One a store kept as its `bytes`.
+    pub fn from_bytes(kept: [u8; 32]) -> Self {
+        Self(kept)
     }
 
     pub fn bytes(&self) -> &[u8; 32] {
         &self.0
-    }
-
-    // 64 lowercase hexadecimal characters, as a store reads a kept hash back.
-    pub fn parse(hex: &str) -> Result<Self, DigestError> {
-        Ok(Self(PayloadDigest::parse(hex)?.0))
     }
 
     // Most significant first.
@@ -32,6 +36,16 @@ impl RowHash {
         }
 
         limbs
+    }
+}
+
+impl fmt::Display for RowHash {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for byte in self.0 {
+            write!(formatter, "{byte:02x}")?;
+        }
+
+        Ok(())
     }
 }
 
@@ -239,7 +253,7 @@ mod tests {
         let parsed = PayloadDigest::parse(written);
         let refused = PayloadDigest::parse(&written.to_uppercase());
 
-        let row_hash = RowHash::parse(written);
+        let row_hash = RowHash::new(&empty);
 
         assert_eq!(digest.to_string(), written);
         assert_eq!(parsed, Ok(digest));
@@ -247,7 +261,8 @@ mod tests {
             refused,
             Err(DigestError::NotLowercaseHex { at: 5, found: 'F' })
         );
-        assert_eq!(row_hash, Ok(RowHash::new(&empty)));
+        assert_eq!(row_hash.to_string(), written);
+        assert_eq!(RowHash::from_bytes(*row_hash.bytes()), row_hash);
     }
 
     #[test]

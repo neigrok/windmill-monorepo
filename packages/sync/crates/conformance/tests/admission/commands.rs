@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
+use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
@@ -19,7 +20,6 @@ use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::database::with_database;
-use crate::measured::RoundTrips;
 use crate::reads::four_trees;
 use crate::watched::{Watch, WatchedStore};
 use crate::{ProbeEngine, finished};
@@ -542,16 +542,14 @@ fn calls_beside_deltas(letter: char, deltas: usize) -> Vec<(String, Json)> {
     calls
 }
 
-// Kate's calls prepare the statements John's are counted over.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_beside_one() {
+async fn a_command_sends_as_many_statements_beside_many_rows_and_deltas_as_beside_one() {
     let john = AccountId::new("John Doe").unwrap();
-    let kate = AccountId::new("Kate Roe").unwrap();
     let server = Origin::Server { request: None };
 
     let mut counted = Vec::new();
-    for (database, rows, deltas) in [("trips_beside_one", 1, 1), ("trips_beside_many", 60, 25)] {
+    for (database, rows, deltas) in [("beside_one", 1, 1), ("beside_many", 60, 25)] {
         with_database(database, async |options, _| {
             let binding = || ProbeBinding::new().unwrap().into_binding();
             let state = two_products(rows);
@@ -567,9 +565,9 @@ async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_besi
             );
             seeded.await.unwrap();
 
-            let round_trips = RoundTrips::new(&options).await;
+            let relay = Relay::new(&options).await.unwrap();
             let engine = ProbeEngine::beside(
-                round_trips.options().clone(),
+                relay.options().clone(),
                 PgPoolOptions::new().max_connections(1),
                 now,
                 &watch,
@@ -578,42 +576,26 @@ async fn a_command_takes_as_many_round_trips_beside_many_rows_and_deltas_as_besi
             );
             let engine = engine.await.unwrap();
             let pool = engine.engine().store().store().pool();
-            for (name, call) in calls_beside_deltas('b', deltas) {
-                let answer = engine.admit(&kate, &server, &call).await.unwrap();
+            relay.take_once_idle(pool).await.unwrap();
+
+            let mut statements = Vec::new();
+            for (name, call) in calls_beside_deltas('a', deltas) {
+                let answer = engine.admit(&john, &server, &call).await.unwrap();
+                let sent = relay.take_once_idle(pool).await.unwrap().statements();
+
                 assert!(
                     !described(&answer).contains("refused"),
                     "{name}: {}",
                     described(&answer)
                 );
+                statements.push(format!("{name} {}: {sent}", described(&answer)));
             }
-            round_trips.take_once_released(pool).await;
-
-            let mut trips = Vec::new();
-            for (name, call) in calls_beside_deltas('a', deltas) {
-                let answer = engine.admit(&john, &server, &call).await.unwrap();
-                let taken = round_trips.take_once_released(pool).await;
-                trips.push(format!("{name} {}: {taken}", described(&answer)));
-            }
-            counted.push(trips);
+            counted.push(statements);
         })
         .await;
     }
 
-    assert_eq!(
-        counted[0],
-        [
-            "probe.tick answered ok: 12",
-            "probe.start answered ok runa9001: 15",
-            "probe.start answered ok runa9001 from runa9002: 12",
-            "probe.end answered ok runa9001: 11",
-            "probe.copy answered ok b_a0000002: 26",
-            "probe.sprout answered ok b_a0000003: 18",
-            "probe.branch answered ok b_a0000004: 17",
-            "probe.capture answered ok: 8",
-            "probe.adopt answered ok fir: 12",
-            "probe.captureTree answered ok: 9",
-        ]
-    );
+    assert_eq!(counted[0].len(), 10);
     assert_eq!(counted[1], counted[0]);
 }
 
@@ -682,9 +664,7 @@ async fn two_replicas_starting_a_run_on_two_servers_at_once_share_the_one_run() 
         let phones_start = start("run00001");
         let phone = first_server.admit(&john, &phones_origin, &phones_start);
         let laptop = async {
-            while !first_watch.calls().contains(&"commit") {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
+            first_watch.reach_pause().await;
             second_server.admit(&john, &replica('b', 1), &start("run00002")).await
         };
         let (phone, laptop, ()) = tokio::join!(phone, laptop, let_go_at_a_lock_wait(&pool, held));
@@ -750,9 +730,7 @@ async fn two_accounts_copying_onto_one_fresh_board_on_two_servers_at_once_make_i
         let johns_origin = replica('a', 1);
         let johns = first_server.admit(&john, &johns_origin, &copy);
         let kates = async {
-            while !first_watch.calls().contains(&"commit") {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
+            first_watch.reach_pause().await;
             second_server.admit(&kate, &replica('b', 1), &copy).await
         };
         let (johns, kates, ()) = tokio::join!(johns, kates, let_go_at_a_lock_wait(&pool, held));

@@ -13,8 +13,9 @@ sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "r
 
 [dev-dependencies]
 futures-util = "0.3.31"
+sync_conformance = { path = "../conformance" }
 sync_memory = { path = "../memory" }
-tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt", "time"] }
+tokio = { version = "1.54.1", features = ["macros", "rt", "time"] }
 
 [lints]
 workspace = true

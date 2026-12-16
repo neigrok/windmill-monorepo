@@ -16,7 +16,6 @@ mod product;
 mod publication;
 mod push_faults;
 mod push_races;
-mod push_trips;
 mod pushes;
 mod reads;
 mod restores;
@@ -25,21 +24,19 @@ mod round_trips;
 mod watched;
 
 use std::error::Error;
-use std::future::Future;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sync_conformance::postgres::PgServerState;
+use sync_conformance::families::sent::{SentIntent, Unanswered};
+use sync_conformance::postgres::InPostgres;
 use sync_core::clock::{EpochMs, ServerClock};
-use sync_core::id::{AccountId, RequestId};
+use sync_core::id::AccountId;
 use sync_core::json::Json;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::gates::MemoryKeyHash;
 use sync_memory::publisher::MemoryPublisher;
 use sync_memory::state::ServerState;
-use sync_memory::store::{MemoryStore, MemoryWrite};
+use sync_memory::store::{MemoryStore, MemoryWrite, finished};
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::{PgStore, PgWrite};
 use sync_probe::memory::MemoryProbeTables;
@@ -48,8 +45,7 @@ use sync_server::admission::bounds::Bounds;
 use sync_server::admission::gates::Gates;
 use sync_server::admission::result::Admitted;
 use sync_server::engine::{Engine, EngineClock};
-use sync_server::errors::{AdmitError, BindingError, CallError};
-use sync_server::ports::call::{FixedIntent, InOrder};
+use sync_server::errors::BindingError;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::product::{Binding, Commands, Elsewhere, Origin, Projection, Rules};
@@ -58,13 +54,6 @@ use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::watched::{Watch, WatchedStore, WatchedWrite};
-
-// Why the engine gave an intent no answer, by its origin.
-#[derive(Debug, PartialEq)]
-pub(crate) enum Unanswered {
-    Replica(AdmitError),
-    Server(CallError),
-}
 
 // The engine over a watched store seeded with a probe state: in memory, or in a PostgreSQL database.
 pub(crate) struct ProbeEngine<S, R, C, I, E, P, Rt> {
@@ -110,26 +99,13 @@ where
         })
     }
 
-    // One intent from its origin: a replica's at the serverNow read for it, the server's as a call of one.
     pub(crate) async fn admit(
         &self,
         caller: &AccountId,
         origin: &Origin,
         intent: &Json,
     ) -> Result<Admitted, Unanswered> {
-        match origin {
-            Origin::Replica { replica, n } => {
-                let server_now = self.engine.clock().server_now();
-                let admitted = self.engine.admit(caller, replica, *n, intent, server_now).await;
-                admitted.map_err(Unanswered::Replica)
-            }
-            Origin::Server { request } => {
-                let request = request.as_ref().map(RequestId::as_str);
-                let admits = InOrder::new(FixedIntent::new(intent));
-                let called = self.engine.call(caller, request, "admit", intent, &admits).await;
-                called.map_err(Unanswered::Server)
-            }
-        }
+        SentIntent::new(caller, origin, intent).admit(&self.engine).await
     }
 
     pub(crate) fn with_bounds(self, bounds: Bounds) -> Self {
@@ -213,8 +189,10 @@ where
         MIGRATOR.run(store.pool()).await?;
 
         let state = Json::parse(state.as_bytes())?;
-        let seeded = PgServerState::<MemoryProbeTables>::seeded(&state, &store).await?;
+        let registry = Arc::clone(binding.registry());
+        let seeded = ServerState::<MemoryProbeTables>::seeded(&state, registry)?;
         let clock = *seeded.clock();
+        InPostgres::fill(store.write().await?, &seeded.store().snapshot()?).await?;
         let store = WatchedStore::new(store, Arc::clone(watch));
 
         Ok(Self::over(store, clock, now, binding, runtime)?)
@@ -240,18 +218,10 @@ where
 
     // As the memory engine's: the state its database and its clock hold.
     pub(crate) async fn dumped(&self) -> Result<String, Box<dyn Error>> {
-        let store = self.engine.store().store();
+        let registry = Arc::clone(self.engine.binding().registry());
+        let tables = InPostgres::read::<MemoryProbeTables>(self.engine.store().store()).await?;
         let clock = self.engine.clock().current();
-        let state = PgServerState::new(store, clock, MemoryProbeTables::default());
-        Ok(state.dump().await?.as_str().to_string())
-    }
-}
-
-// A future over the memory store, ready when first polled.
-pub(crate) fn finished<F: Future>(future: F) -> F::Output {
-    let mut context = Context::from_waker(Waker::noop());
-    match pin!(future).poll(&mut context) {
-        Poll::Ready(output) => output,
-        Poll::Pending => unreachable!("an admission over the memory store is ready when polled"),
+        let state = ServerState::new(MemoryStore::new(registry, tables), clock);
+        Ok(state.dump()?.as_str().to_string())
     }
 }

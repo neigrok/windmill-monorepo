@@ -30,11 +30,14 @@ sync_conformance -> sync_postgres
 sync_conformance -> sync_probe'
 
 # Crates outside the workspace each built crate but sync_core may depend on, one `crate -> dependency`
-# per line. The design allows sync_server tokio and tracing.
+# per line. The design allows sync_server tokio and tracing, and the test-only sync_conformance what its
+# relay between a store and its PostgreSQL server needs.
 OUTSIDE_ALLOWED_EDGES='sync_postgres -> sqlx
 sync_probe -> sqlx
 sync_server -> tokio
-sync_server -> tracing'
+sync_server -> tracing
+sync_conformance -> sqlx
+sync_conformance -> tokio'
 
 # Crates sync_core may depend on outside its tests, one per line. Each addition is a reviewed decision.
 CORE_ALLOWED_CRATES='ryu-js

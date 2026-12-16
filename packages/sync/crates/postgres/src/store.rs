@@ -37,6 +37,14 @@ impl PgStore {
         Self { pool, registry }
     }
 
+    // The store of another registry over this one's pool.
+    pub fn with_registry(&self, registry: Arc<Registry>) -> Self {
+        Self {
+            pool: self.pool.clone(),
+            registry,
+        }
+    }
+
     // The store's pool, on which a product service runs its migrations.
     pub fn pool(&self) -> &PgPool {
         &self.pool

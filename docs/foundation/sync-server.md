@@ -90,7 +90,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_http` | the doors: `/v1/sync/hello`, `push`, `pull` and the `live` socket, the body limits and the error envelope | `sync_server`, `sync_core`, `axum` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
-| `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above |
+| `sync_conformance` | the corpus runner, the differential driver against the JS reference and the statement-budget harness (test-only) | every crate above, `sqlx`, `tokio` |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. A
 product service's domain crate depends on none of these: only its binding crate does
@@ -115,7 +115,8 @@ packages/sync/
                      live/        hub.rs socket.rs access.rs frame.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
                      accounts.rs columns.rs errors.rs migrate.rs
-                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql)
+                     (+ migrations/0001_sync.sql 0002_boot_and_visible.sql 0003_children.sql 0004_alive_rows.sql
+                      0005_proven_texts.sql)
     http/src/        router.rs hello.rs push.rs pull.rs live.rs envelope.rs limits.rs
     memory/src/      store.rs tables.rs state.rs gates.rs clock.rs publisher.rs credentials.rs
                      session_replicas.rs errors.rs
@@ -123,7 +124,8 @@ packages/sync/
                      errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
-    conformance/     src/ (runner, families, budgets)  tests/ (one binary)
+    conformance/     src/ (runner, stores, relay, families, budgets)  budgets.json
+                     tests/ (corpus/, admission/: a binary each)
   check-dependencies.sh
 ```
 
@@ -136,10 +138,11 @@ packages/sync/
   §9.1). The parser keeps any finite literal, and the typed decoder that reads an integer field checks
   `Number::safe_integer()`.
 - `Canonical` is the text that the JCS encoder (RFC 8785) produced. The encoder is its only
-  constructor besides the checked `Canonical::parse`, which rejects any input that does not re-encode
-  to itself. Object keys sort by UTF-16 code units, as RFC 8785 requires. Records sort by the UTF-8 bytes
-  of their ids' JCS, as the corpus requires. These are two different orders, and each has its own named
-  function and its own test.
+  constructor besides two that prove a text: `Canonical::parse`, which rejects any input that does not
+  re-encode to itself, and `Canonical::proven`, which takes a stored text only with the sha256 kept for
+  it and rejects any text that hashes to another. Object keys sort by UTF-16 code units, as RFC 8785
+  requires. Records sort by the UTF-8 bytes of their ids' JCS, as the corpus requires. These are two
+  different orders, and each has its own named function and its own test.
 - Numbers serialize the ECMAScript way (`ryu-js`), so a stored row, its hash and every implementation
   agree on every byte.
 - The encoder writes into one caller-owned `String` and builds no intermediate strings.
@@ -175,8 +178,9 @@ packages/sync/
 - Text merge implements engine.md §6.11 (token diff3 bounded by `MERGE_WORK_CELLS`).
 - `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add_hash` and `sub_hash`
   modulo 2^256.
-  `RowHash` is the SHA-256 of a row's `Canonical` page form (engine.md §6.12). A digest changes only by
-  `digest - h(before) + h(after)`, and `h(before)` is read from storage, never recomputed (§5.1).
+  `RowHash` is the SHA-256 of a text a row stores: h(row) is that of a present row's page form
+  (engine.md §6.12). A digest changes only by `digest - h(before) + h(after)`, and `h(before)` is the hash
+  kept in storage, which proves the text it is read with (§7.4).
 - `Cursor` is engine.md §9.4's cursor. It decodes strictly and re-encodes to itself, or it is
   undecodable.
 
@@ -223,8 +227,9 @@ create table sync.rows (
   seq      bigint not null,
   state    sync.row_state not null,                -- present | dead | spent
   wire     bytea not null,                         -- exactly what a page carries for this row
+  hash     bytea not null check (octet_length(hash) = 32),  -- sha256 of wire: h(row) of a present row
   body     bytea,                                  -- the full record, iff dead and revivable
-  hash     bytea check (octet_length(hash) = 32),  -- h(wire), iff the row counts in the digest
+  body_hash bytea check (octet_length(body_hash) = 32),     -- sha256 of body, iff there is one
   rc       bigint,                                 -- none iff spent
   ru       bigint,
   boot     boolean not null,                       -- in a boot: present, or derived and dead or spent
@@ -821,11 +826,21 @@ every global id the scope does not hold, `find_max_serials` for every serial gro
 every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
 statement, so a commit stays one statement per table. A command's reads are its own fixed count: each
 finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
-once its
-connection has prepared it and two the first time; a connection's return to the pool costs one more,
-off the request's path. `sync_conformance` counts statements through the store for every corpus
-scenario and compares them with `budgets.json`, so a change that adds a round trip changes that file
-in review (§12.5).
+once its connection has prepared it and two the first time; a connection's return to the pool costs
+one more, off the request's path. `sync_conformance` counts the statements themselves, at the
+connection, for every corpus scenario and compares them with `budgets.json`, so a change that adds one
+changes that file in review (§12.5).
+
+**Stored texts.** Each text a row stores has its sha256 beside it, `hash` of its `wire` and `body_hash`
+of its `body`, and whoever reads a text from PostgreSQL proves it by that hash, in `RowColumns` and
+nowhere else. A present row's `hash` is its h(row). A dead or spent row's is never in a digest, so
+`StoredRow::hash` answers none for it. A text that hashes to another value is a fault that names the
+row and both hashes, at every reader alike: a page, a lock, a find, an admission's write. Such a row is
+never served and never rewritten, so the damage stays where it can be found. A page reads no body, so it
+proves none. A record id has no hash and places its row, so it is read back proven canonical. A reader
+that decodes a record still refuses a text that is no JSON, is no record of its type, names another
+record than its row's, or holds another `seq`, `rc` or `ru` than its row's columns. A page orders its rows
+by the `seq` column and decodes none, so there only the audit (§9.5) finds that column altered.
 
 ### §7.5 Runtime
 
@@ -1023,7 +1038,7 @@ operations keep that copy:
 ### §9.5 Digest audit
 
 `sync-digest audit` recomputes every scope's digest from its rows in a read snapshot and reports each
-scope whose stored digest differs. It is a tool, never a repair path. Engine.md has no repair, and a
+scope whose stored digest differs, and each row that does not decode as it is stored. It is a tool, never a repair path. Engine.md has no repair, and a
 mismatch is a defect to find.
 
 ### §9.6 Import
@@ -1108,9 +1123,14 @@ standing outside its file's role, and a claimed file's vector that is unanswered
 answered other than its `expect`. Once the build is done, every all-role and server-role file that is
 not a product's is claimed.
 
-Each claimed file runs against both stores:
+Each claimed file that holds server states runs against both stores through one harness, which asks a
+store three things: to seed a state, to dump all it holds, and how many statements it sent:
 - **`sync_memory`**, whose codec is exactly the corpus's server state JSON;
-- **`sync_postgres`** on a scratch database.
+- **`sync_postgres`** on a scratch database. Each dump is seeded again, and every column of every table
+  must come out of it as the engine left it, so a column no dump shows is compared too.
+
+A claimed file that holds none runs once, and the test finds out one that holds a state and is served
+by no store.
 
 The state's parts are split across the engine:
 - `clock` seeds the engine's `Hlc` and is read back from it;
@@ -1122,8 +1142,10 @@ The state's parts are split across the engine:
 - revisions carry their metadata;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
-So a PostgreSQL run seeds and compares exactly what a memory run does. Every server state the corpus
-writes round-trips through the memory store's codec, none pinned.
+So a PostgreSQL run seeds and compares exactly what a memory run does, a crash, a failure and a fault of
+a commit included. Every server state the corpus writes round-trips through both stores, none pinned. The
+one part PostgreSQL does not hold is the section of a product whose tables the library does not build: it is
+kept beside the store, and the test pins how many states have one.
 
 ### §12.2 The JS reference as oracle
 
@@ -1149,17 +1171,25 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - a `409` taking its binding back while another server pushes as the same replica, at each point the two
   can cross; and a push cut off before and after every store call it makes, or cancelled while its commit
   is in flight, then sent again, each intent applied once;
-- a push's round trips: the same for each intent it admits, each it answers again and for its bind and
-  prune, however many results are stored, the two reading only their own replica's entries;
-- a fault injected at every statement of an admission, after which nothing is written and nothing is
-  published;
+- a push's statements: the same for each intent it admits, each it answers again and for its bind and
+  prune (`budgets.json`), however many results are stored, the two reading only their own replica's
+  entries;
+- each statement of one admission of every kind failing, transient and as a fault, and of a command and a
+  refusal having its connection lost: nothing is written but the fault's own count, nothing is published,
+  and the next push goes on;
+- each statement of a call of two parts broken, the parts committed by then standing: after a transient
+  failure or a lost connection the same call past its lease ends with each part once, and a fault refuses
+  the call for good;
+- a present, a dead, a dead revivable and a spent row whose text is altered, cut short, respaced or another
+  row's: one fault to a page, a lock, a find and a write, and no table changes; and a present row whose
+  `seq`, `rc` or `ru` column is altered: a fault to its write, and no table changes;
 - every keyed statement reading only its keys' index entries, counted in the transaction beside a
   few large scopes and again beside thousands of small ones, after a plain `ANALYZE`;
 - a hello's reads and a boot's page and count, beside the same two layouts, reading only the rows
   they answer with however many dead and spent rows lie between them;
 - `find_alive` reading only a scope's alive rows, and each of the probe's finds only what it answers,
   beside the same two layouts;
-- every probe command taking as many round trips beside sixty rows and twenty-five deltas as beside
+- every probe command taking as many statements beside sixty rows and twenty-five deltas as beside
   one, and leaving in PostgreSQL the answers, the state and the findings it leaves in memory;
 - two servers at once, over one database: two replicas of one account that start a run share the one
   run, and two accounts that copy onto one fresh board make it once, the second refused `id-taken`;
@@ -1174,8 +1204,12 @@ stress test pins that it loses no update and never shows a torn commit.
 
 ### §12.5 Budgets
 
-`budgets.json` names, for each operation, its exact statement count, and the harness counts statements
-through the store. Latency budgets are measured by a `criterion` suite and a load test in CI:
+`budgets.json` names, for each operation, its exact statement count and the corpus vector it is counted
+at; for a push, what it sends once and for each intent; and for each file the stores serve, its total.
+The harness counts statements at the connection, through a relay between the store and the server. A
+statement is a query the store sends, simple or prepared: the first use's preparing and a connection's
+return to the pool are trips and not statements, so a count does not depend on what ran before it.
+Latency budgets are measured by a `criterion` suite and a load test in CI:
 - decision stages on the memory store, per intent of 16 deltas: p99 ≤ 100 µs;
 - push of one intent on a local PostgreSQL: p99 ≤ 10 ms;
 - a 1 MiB boot page from a 10 000-row scope: p99 ≤ 20 ms;

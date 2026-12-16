@@ -6,11 +6,13 @@ use sqlx::query::Query;
 use sqlx::{PgConnection, Postgres, Row};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
+use sync_core::digest::RowHash;
 use sync_core::id::{RecordId, RecordKey, ScopeKey, TypeId};
+use sync_core::jcs::Canonical;
 use sync_core::limits::ByteCount;
 use sync_core::row::Row as SyncRow;
 use sync_core::seq::{Seq, Serial};
-use sync_server::errors::StoreFault;
+use sync_server::errors::{FaultCause, StoreFault};
 use sync_server::ports::store::{
     Batch, Feed, FeedMark, FeedPage, FeedPageBuilder, RowAddress, RowRepository, RowState,
     RowWrite, SerialGroup, StoredRow, Tally,
@@ -52,7 +54,8 @@ impl<'t> PgRows<'t> {
         };
 
         let rows = sqlx::query(
-            "select seq, type, id, wire from sync.read_feed($1, $2, $3, $4, $5, $6, $7)",
+            "select $1 as scope, seq, type, id, wire, hash
+             from sync.read_feed($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(scope.as_str())
         .bind(after.map(|mark| mark.seq().get().cast_signed()))
@@ -69,11 +72,10 @@ impl<'t> PgRows<'t> {
         let mut last = None;
         for row in &rows {
             let seq: i64 = row.try_get("seq").map_err(store_fault)?;
-            let wire: Vec<u8> = row.try_get("wire").map_err(store_fault)?;
 
             let seq = Column::new("sync.rows.seq").seq(seq)?;
-            let wire = Column::new("sync.rows.wire").text(wire)?;
-            if !page.offer(seq, &wire) {
+            let (wire, _) = RowColumns::decode_wire(self.registry, row)?;
+            if !page.offer(seq, wire.as_str()) {
                 break;
             }
             last = Some(row);
@@ -174,7 +176,7 @@ impl<'t> PgRows<'t> {
 
         let rows = sqlx::query(
             "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from sync.rows r
              where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
                and r.type = $2 and r.state <> 'spent'
@@ -203,7 +205,7 @@ impl<'t> PgRows<'t> {
     pub async fn find_all(&mut self) -> Result<Vec<RowWrite>, StoreFault> {
         let rows = sqlx::query(
             "select s.key as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from sync.rows r
              join sync.scopes s on s.id = r.scope_id
              order by s.key, r.type, r.id",
@@ -237,13 +239,15 @@ impl<'t> PgRows<'t> {
         let write = sqlx::query(
             "with written as (
                select * from unnest($1::text[], $2::text[], $3::bytea[], $4::bigint[], $5::text[],
-                                    $6::bytea[], $7::bytea[], $8::bytea[], $9::bigint[],
-                                    $10::bigint[], $11::boolean[], $12::boolean[], $13::bytea[])
-                 as w(scope, type, id, seq, state, wire, body, hash, rc, ru, boot, visible, parent)
+                                    $6::bytea[], $7::bytea[], $8::bytea[], $9::bytea[],
+                                    $10::bigint[], $11::bigint[], $12::boolean[], $13::boolean[],
+                                    $14::bytea[])
+                 as w(scope, type, id, seq, state, wire, hash, body, body_hash, rc, ru, boot,
+                      visible, parent)
              ),
              numbered as (
-               select * from unnest($14::text[], $15::text[], $16::bytea[], $17::text[],
-                                    $18::bytea[], $19::bigint[])
+               select * from unnest($15::text[], $16::text[], $17::bytea[], $18::text[],
+                                    $19::bytea[], $20::bigint[])
                  as n(scope, type, id, field, next, serial)
              ),
              unnumbered as (
@@ -265,16 +269,17 @@ impl<'t> PgRows<'t> {
                on conflict (scope_id, type, id, field) do update set
                  grp = excluded.grp, serial = excluded.serial
              )
-             insert into sync.rows (scope_id, type, id, seq, state, wire, body, hash, rc, ru, boot,
-                                    visible, parent)
+             insert into sync.rows (scope_id, type, id, seq, state, wire, hash, body, body_hash, rc,
+                                    ru, boot, visible, parent)
              select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.seq,
-                    w.state::sync.row_state, w.wire, w.body, w.hash, w.rc, w.ru, w.boot, w.visible,
-                    w.parent
+                    w.state::sync.row_state, w.wire, w.hash, w.body, w.body_hash, w.rc, w.ru, w.boot,
+                    w.visible, w.parent
              from written w
              on conflict (scope_id, type, id) do update set
                seq = excluded.seq, state = excluded.state, wire = excluded.wire,
-               body = excluded.body, hash = excluded.hash, rc = excluded.rc, ru = excluded.ru,
-               boot = excluded.boot, visible = excluded.visible, parent = excluded.parent",
+               hash = excluded.hash, body = excluded.body, body_hash = excluded.body_hash,
+               rc = excluded.rc, ru = excluded.ru, boot = excluded.boot,
+               visible = excluded.visible, parent = excluded.parent",
         );
         let write = columns.bind(write);
         serials.bind(write).execute(&mut *self.connection).await.map_err(store_fault)?;
@@ -288,7 +293,7 @@ impl RowRepository for PgRows<'_> {
     async fn find(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
         let find = sqlx::query(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
              join sync.rows r
                on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
@@ -308,7 +313,7 @@ impl RowRepository for PgRows<'_> {
     async fn lock(&mut self, rows: &[RowAddress]) -> Result<Vec<StoredRow>, StoreFault> {
         let lock = sqlx::query(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from unnest($1::text[], $2::text[], $3::bytea[]) as k(scope, type, id)
              join sync.rows r
                on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
@@ -404,17 +409,16 @@ impl RowRepository for PgRows<'_> {
         }
 
         let found = sqlx::query(
-            "select peer.serial
+            "select g.place, peer.serial
              from unnest($1::text[], $2::text[], $3::text[], $4::bytea[])
-                  with ordinality as g(scope, type, field, next, at)
-             left join lateral (
+                  with ordinality as g(scope, type, field, next, place)
+             cross join lateral (
                select v.serial from sync.row_serials v
                where v.scope_id = (select s.id from sync.scopes s where s.key = g.scope)
                  and v.type = g.type and v.field = g.field and v.grp = sha256(g.next)
                order by v.serial desc
                limit 1
-             ) as peer on true
-             order by g.at",
+             ) as peer",
         )
         .bind(scopes)
         .bind(types)
@@ -424,12 +428,14 @@ impl RowRepository for PgRows<'_> {
         .await
         .map_err(store_fault)?;
 
+        let mut places: BTreeMap<i64, &SerialGroup> = (1..).zip(wanted).collect();
         let mut greatest = BTreeMap::new();
-        for (group, row) in wanted.into_iter().zip(&found) {
-            let serial: Option<i64> = row.try_get("serial").map_err(store_fault)?;
+        for row in &found {
+            let place: i64 = row.try_get("place").map_err(store_fault)?;
+            let serial: i64 = row.try_get("serial").map_err(store_fault)?;
 
-            let Some(serial) = serial else {
-                continue;
+            let Some(group) = places.remove(&place) else {
+                unreachable!("a serial is found once, at the place of a group asked for");
             };
             let serial = Column::new("sync.row_serials.serial").serial(serial)?;
             greatest.insert(group.clone(), serial);
@@ -455,7 +461,7 @@ impl RowRepository for PgRows<'_> {
 
         let children = sqlx::query(
             "select k.scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from unnest($1::text[], $2::bytea[]) with ordinality as k(scope, parent, at)
              join sync.rows r
                on r.scope_id = (select s.id from sync.scopes s where s.key = k.scope)
@@ -476,7 +482,7 @@ impl RowRepository for PgRows<'_> {
     async fn find_alive(&mut self, scope: &ScopeKey) -> Result<Vec<StoredRow>, StoreFault> {
         let alive = sqlx::query(
             "select $1 as scope, r.type, r.id, r.seq, r.state::text as state, r.wire, r.body,
-                    encode(r.hash, 'hex') as hash, r.rc, r.ru
+                    r.hash, r.body_hash, r.rc, r.ru
              from sync.rows r
              where r.scope_id = (select s.id from sync.scopes s where s.key = $1)
                and r.state = 'present'
@@ -533,8 +539,9 @@ pub struct RowColumns<'r> {
     seqs: Vec<i64>,
     states: Vec<&'static str>,
     wires: Vec<&'r [u8]>,
+    hashes: Vec<[u8; 32]>,
     bodies: Vec<Option<&'r [u8]>>,
-    hashes: Vec<Option<[u8; 32]>>,
+    body_hashes: Vec<Option<[u8; 32]>>,
     created: Vec<Option<i64>>,
     updated: Vec<Option<i64>>,
     boots: Vec<bool>,
@@ -547,8 +554,7 @@ impl<'r> RowColumns<'r> {
         Self::default()
     }
 
-    // A row's wire and body as their canonical bytes, spent keeping no times, beside whether a boot
-    // keeps it, whether its write found it visible and the parent its write named.
+    // A row's wire and body, each with its hash, a spent one with no times, and what its write found of it.
     pub fn push(&mut self, write: &'r RowWrite) {
         let row = write.stored_row();
         self.boots.push(Feed::Boot.keeps(row));
@@ -564,29 +570,32 @@ impl<'r> RowColumns<'r> {
         match row.state() {
             RowState::Present { hash, rc, ru } => {
                 self.states.push("present");
+                self.hashes.push(*hash.bytes());
                 self.bodies.push(None);
-                self.hashes.push(Some(*hash.bytes()));
+                self.body_hashes.push(None);
                 self.created.push(Some(rc.get().cast_signed()));
                 self.updated.push(Some(ru.get().cast_signed()));
             }
             RowState::Dead { body, rc, ru } => {
                 self.states.push("dead");
+                self.hashes.push(*RowHash::new(row.wire()).bytes());
                 self.bodies.push(body.as_ref().map(|body| body.as_str().as_bytes()));
-                self.hashes.push(None);
+                self.body_hashes.push(body.as_ref().map(|body| *RowHash::new(body).bytes()));
                 self.created.push(Some(rc.get().cast_signed()));
                 self.updated.push(Some(ru.get().cast_signed()));
             }
             RowState::Spent => {
                 self.states.push("spent");
+                self.hashes.push(*RowHash::new(row.wire()).bytes());
                 self.bodies.push(None);
-                self.hashes.push(None);
+                self.body_hashes.push(None);
                 self.created.push(None);
                 self.updated.push(None);
             }
         }
     }
 
-    // The thirteen arrays in the column order of `sync.rows`, from the query's first parameter.
+    // The fourteen arrays in the column order of `sync.rows`, from the query's first parameter.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
@@ -598,8 +607,9 @@ impl<'r> RowColumns<'r> {
             .bind(self.seqs)
             .bind(self.states)
             .bind(self.wires)
-            .bind(self.bodies)
             .bind(self.hashes)
+            .bind(self.bodies)
+            .bind(self.body_hashes)
             .bind(self.created)
             .bind(self.updated)
             .bind(self.boots)
@@ -607,16 +617,15 @@ impl<'r> RowColumns<'r> {
             .bind(self.parents)
     }
 
-    // A stored row as kept: its wire and body checked canonical, its hash read, not recomputed.
+    // A stored row as kept, each text it stores proven.
     pub fn decode(registry: &Registry, row: &PgRow) -> Result<StoredRow, StoreFault> {
         let scope: String = row.try_get("scope").map_err(store_fault)?;
         let type_name: String = row.try_get("type").map_err(store_fault)?;
         let id: Vec<u8> = row.try_get("id").map_err(store_fault)?;
         let seq: i64 = row.try_get("seq").map_err(store_fault)?;
         let state: String = row.try_get("state").map_err(store_fault)?;
-        let wire: Vec<u8> = row.try_get("wire").map_err(store_fault)?;
         let body: Option<Vec<u8>> = row.try_get("body").map_err(store_fault)?;
-        let hash: Option<String> = row.try_get("hash").map_err(store_fault)?;
+        let body_hash: Option<Vec<u8>> = row.try_get("body_hash").map_err(store_fault)?;
         let rc: Option<i64> = row.try_get("rc").map_err(store_fault)?;
         let ru: Option<i64> = row.try_get("ru").map_err(store_fault)?;
 
@@ -624,23 +633,27 @@ impl<'r> RowColumns<'r> {
         let type_decl = Column::new("sync.rows.type").type_decl(registry, &type_name)?;
         let id = Column::new("sync.rows.id").record_id(&id)?;
         let seq = Column::new("sync.rows.seq").seq(seq)?;
-        let wire = Column::new("sync.rows.wire").canonical(&wire)?;
+        let (wire, hash) = Self::decode_wire(registry, row)?;
 
         let state = match (state.as_str(), rc, ru) {
-            ("present", Some(rc), Some(ru)) => {
-                let Some(hash) = hash else {
-                    unreachable!("sync.rows keeps the hash of every present row");
-                };
-                RowState::Present {
-                    hash: Column::new("sync.rows.hash").row_hash(&hash)?,
-                    rc: Column::new("sync.rows.rc").epoch_ms(rc)?,
-                    ru: Column::new("sync.rows.ru").epoch_ms(ru)?,
-                }
-            }
+            ("present", Some(rc), Some(ru)) => RowState::Present {
+                hash,
+                rc: Column::new("sync.rows.rc").epoch_ms(rc)?,
+                ru: Column::new("sync.rows.ru").epoch_ms(ru)?,
+            },
             ("dead", Some(rc), Some(ru)) => {
-                let body = body.map(|body| Column::new("sync.rows.body").canonical(&body));
+                let body = match (body, body_hash) {
+                    (Some(body), Some(hash)) => {
+                        let hash = Column::new("sync.rows.body_hash").row_hash(&hash)?;
+                        Some(Self::prove(registry, row, "body", body, hash)?)
+                    }
+                    (None, None) => None,
+                    (body, hash) => unreachable!(
+                        "sync.rows keeps a body beside its hash, not {body:?} beside {hash:?}"
+                    ),
+                };
                 RowState::Dead {
-                    body: body.transpose()?,
+                    body,
                     rc: Column::new("sync.rows.rc").epoch_ms(rc)?,
                     ru: Column::new("sync.rows.ru").epoch_ms(ru)?,
                 }
@@ -653,6 +666,44 @@ impl<'r> RowColumns<'r> {
 
         let type_decl = Arc::clone(type_decl);
         Ok(StoredRow::loaded(scope, type_decl, id, seq, wire, state))
+    }
+
+    // A row's wire and the hash that proves it: of all its texts, the one a page reads.
+    pub fn decode_wire(
+        registry: &Registry,
+        row: &PgRow,
+    ) -> Result<(Canonical, RowHash), StoreFault> {
+        let wire: Vec<u8> = row.try_get("wire").map_err(store_fault)?;
+        let hash: Vec<u8> = row.try_get("hash").map_err(store_fault)?;
+
+        let hash = Column::new("sync.rows.hash").row_hash(&hash)?;
+        let wire = Self::prove(registry, row, "wire", wire, hash)?;
+        Ok((wire, hash))
+    }
+
+    // A row's text as it was written, or the fault that says which row holds another.
+    pub fn prove(
+        registry: &Registry,
+        row: &PgRow,
+        column: &'static str,
+        text: Vec<u8>,
+        kept: RowHash,
+    ) -> Result<Canonical, StoreFault> {
+        let error = match Canonical::proven(text, kept) {
+            Ok(text) => return Ok(text),
+            Err(error) => error,
+        };
+
+        let scope: String = row.try_get("scope").map_err(store_fault)?;
+        let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
+        let key = Self::decode_key(registry, row)?;
+        let type_name = registry.type_decl_by_id(key.type_id()).name().into();
+        Err(StoreFault::Fault(FaultCause::RowUnproven {
+            row: Box::new(RowAddress::new(scope, key)),
+            type_name,
+            column,
+            error: Box::new(error),
+        }))
     }
 
     // A row's key, from its type and id columns alone.
@@ -699,7 +750,7 @@ impl<'r> SerialColumns<'r> {
         }
     }
 
-    // The six arrays in the column order of `sync.row_serials`, after the rows' thirteen.
+    // The six arrays in the column order of `sync.row_serials`, after the rows' fourteen.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,

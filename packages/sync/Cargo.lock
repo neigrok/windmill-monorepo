@@ -1023,6 +1023,7 @@ version = "0.0.0"
 dependencies = [
  "futures-util",
  "sqlx",
+ "sync_conformance",
  "sync_core",
  "sync_memory",
  "sync_server",

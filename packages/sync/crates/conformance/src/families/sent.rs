@@ -1,14 +1,84 @@
+use std::fmt;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, RequestId};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::Json;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
+use sync_server::admission::result::Admitted;
+use sync_server::engine::Engine;
 use sync_server::envelope::Answer;
-use sync_server::errors::ActionFault;
+use sync_server::errors::{ActionFault, AdmitError, CallError};
+use sync_server::ports::call::{FixedIntent, InOrder};
+use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::{Commands, Elsewhere, Origin, Projection, Rules};
+use sync_server::ports::runtime::Runtime;
+use sync_server::ports::store::Store;
+
+// One intent from its origin: a replica's at the serverNow read for it, the server's as a call of one.
+#[derive(Clone, Copy)]
+pub struct SentIntent<'i> {
+    caller: &'i AccountId,
+    origin: &'i Origin,
+    intent: &'i Json,
+}
+
+// Why the engine gave an intent no answer, by its origin.
+#[derive(Debug, PartialEq)]
+pub enum Unanswered {
+    Replica(AdmitError),
+    Server(CallError),
+}
+
+impl<'i> SentIntent<'i> {
+    pub fn new(caller: &'i AccountId, origin: &'i Origin, intent: &'i Json) -> Self {
+        Self {
+            caller,
+            origin,
+            intent,
+        }
+    }
+
+    pub async fn admit<S, R, C, I, E, P, Rt>(
+        self,
+        engine: &Engine<S, R, C, I, E, P, Rt>,
+    ) -> Result<Admitted, Unanswered>
+    where
+        S: Store,
+        R: Rules<S::Write>,
+        C: Commands<S::Write>,
+        I: Inverses<S::Write>,
+        E: Elsewhere<S::Write>,
+        P: Projection<S::Write>,
+        Rt: Runtime,
+    {
+        match self.origin {
+            Origin::Replica { replica, n } => {
+                let server_now = engine.clock().server_now();
+                let admitted = engine.admit(self.caller, replica, *n, self.intent, server_now);
+                admitted.await.map_err(Unanswered::Replica)
+            }
+            Origin::Server { request } => {
+                let request = request.as_ref().map(RequestId::as_str);
+                let admits = InOrder::new(FixedIntent::new(self.intent));
+                let called = engine.call(self.caller, request, "admit", self.intent, &admits);
+                called.await.map_err(Unanswered::Server)
+            }
+        }
+    }
+}
+
+impl fmt::Display for Unanswered {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Replica(error) => write!(formatter, "{error}"),
+            Self::Server(error) => write!(formatter, "{error}"),
+        }
+    }
+}
 
 // A request as a vector's input or a script's line writes it: whom it is served as, by a credential that
 // resolves or not, when it is served, and its body, `jcs(request)`.
@@ -86,12 +156,15 @@ impl<'j> SentRequest<'j> {
         }
     }
 
-    // The answer as the corpus writes a response, `{body, status}`, or the fault that gave none.
+    // The answer as the corpus writes one, `{body, status}`, or its fault, or why its body is not canonical.
     pub fn response(answer: Result<Answer, ActionFault>) -> Result<Json, &'static str> {
         let answer = match answer {
             Ok(answer) => answer,
             Err(fault) => return Ok(Json::String(format!("fault: {fault}").into())),
         };
+        if let Err(error) = Canonical::parse(answer.body().as_str().as_bytes()) {
+            return Ok(Json::String(format!("a body {error}").into()));
+        }
 
         let mut response = ObjectWriter::new();
         response.canonical("body", answer.body());

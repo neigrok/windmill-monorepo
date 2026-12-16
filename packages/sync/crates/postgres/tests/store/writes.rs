@@ -1,8 +1,9 @@
 use std::slice;
 use std::sync::Arc;
 
+use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
-use sync_core::id::{RecordId, RecordKey, ReplicaId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
@@ -10,8 +11,9 @@ use sync_core::seq::{IntentNumber, Seq};
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Batch, ReadTransaction, ResultKey, ResultRepository, Revision, RevisionKey, RevisionRepository,
-    RowAddress, RowRepository, RowWrite, Store, StoredResult, TextField, WriteTransaction,
+    Account, Batch, ReadTransaction, Replica, Request, RequestKey, RequestPart, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    RowWrite, ScopeHead, Store, StoredResult, TextField, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store};
@@ -221,7 +223,83 @@ async fn the_clock_floor_is_the_greatest_server_stamp_any_scope_stores() {
 
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_rewritten_head_stands_whole_with_its_new_clock_and_counters() {
+async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_revision_once() {
+    with_store("written_again", async |store, _pool| {
+        let registry = probe_registry();
+        let card = registry.type_decl("card").unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let jane = AccountId::new("Jane Doe").unwrap();
+        let head = probe_scope("John Doe");
+        let replica = ReplicaId::new("rp_0000000000000000000000000000000a").unwrap();
+        let ms = |ms: u64| EpochMs::new(ms).unwrap();
+        let first_digest = PayloadDigest::parse(
+            "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d",
+        )
+        .unwrap();
+        let second_digest = PayloadDigest::parse(
+            "0000000000000000000000000000000000000000000000000000000000000001",
+        )
+        .unwrap();
+
+        let id = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let row = RowAddress::new(head.key().clone(), RecordKey::new(card.id(), id));
+        let title = TextField::new(row, card.field("title").unwrap().id());
+        let revision = |rev: u64, text: &str, archive: &str| {
+            let key = RevisionKey::new(title.clone(), Seq::new(rev).unwrap());
+            let archive = Json::parse(archive.as_bytes()).unwrap();
+            Revision::new(key, text, archive.as_object().unwrap().clone())
+        };
+        let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
+        let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
+
+        let mut first = Batch::new();
+        first.put_scope(head);
+        first.put_replica(Replica::new(replica, john.clone()));
+        first.put_result(StoredResult::new(result_key, first_digest, None, 1));
+        first.put_request(Request::new(request_key.clone(), first_digest, ms(1_000)));
+        first.keep_revision(revision(1, "Original text", "{}"));
+        first.keep_revision(revision(2, "Original text", "{}"));
+        let mut write = store.write().await.unwrap();
+        write.accounts().put(&[Account::new(john.clone(), "John Doe")]).await.unwrap();
+        write.commit(first).await.unwrap();
+
+        let second = || {
+            let done = Json::String("Done".into());
+            let request = Request::new(request_key.clone(), second_digest, ms(2_000));
+            let request = request.with_part(RequestPart::new(1, done.clone())).done(done.clone());
+            let janes = Replica::new(replica, jane.clone());
+
+            let mut second = Batch::new();
+            second.put_replica(janes.with_last_n(IntentNumber::new(2).unwrap()));
+            second.put_result(StoredResult::new(result_key, second_digest, Some(done), 2));
+            second.put_request(request);
+            second.keep_revision(revision(2, "Big text", r#"{"title": "Big task"}"#));
+            second.prune_revisions(title.clone(), 2);
+            second
+        };
+        let mut write = store.write().await.unwrap();
+        write.accounts().put(&[Account::new(john.clone(), "Johnny Doe")]).await.unwrap();
+        write.commit(second()).await.unwrap();
+
+        let mut read = store.read().await.unwrap();
+        let accounts = read.find_all_accounts().await.unwrap();
+        let stored = read.find_all().await.unwrap();
+
+        assert_eq!(accounts, [Account::new(john, "Johnny Doe")]);
+        assert_eq!(stored.replicas(), second().replicas());
+        assert_eq!(stored.results(), second().results());
+        assert_eq!(stored.requests(), second().requests());
+        let mut revisions = Batch::new();
+        revisions.keep_revision(revision(1, "Original text", "{}"));
+        revisions.keep_revision(revision(2, "Big text", r#"{"title": "Big task"}"#));
+        assert_eq!(stored.revisions(), revisions.revisions());
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_rewritten_head_stands_whole_with_its_new_clock_counters_owner_and_governor() {
     with_store("rewritten_head", async |store, _pool| {
         let registry = probe_registry();
         let card = registry.type_id("card").unwrap();
@@ -235,19 +313,29 @@ async fn a_rewritten_head_stands_whole_with_its_new_clock_and_counters() {
             .with_seq(Seq::new(2).unwrap())
             .with_counter(card, 2)
             .with_server_stamp(&stamp(2000));
+        let tree = |owner: &str, governor: &str| {
+            let tree = TreeId::new("b_00000001").unwrap();
+            let product = probe_scope(owner).key().clone();
+            let governor = registry.type_id(governor).unwrap();
+            ScopeHead::tree(tree, AccountId::new(owner).unwrap(), product, governor).unwrap()
+        };
+        let rewritten_tree = tree("Jane Doe", "card");
 
         let mut batch = Batch::new();
         batch.put_scope(written);
+        batch.put_scope(tree("John Doe", "board"));
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         let mut batch = Batch::new();
         batch.put_scope(rewritten.clone());
+        batch.put_scope(rewritten_tree.clone());
         store.write().await.unwrap().commit(batch).await.unwrap();
 
         let mut read = store.read().await.unwrap();
-        let stored = read.find_scopes(slice::from_ref(rewritten.key())).await.unwrap();
+        let keys = [rewritten.key().clone(), rewritten_tree.key().clone()];
+        let stored = read.find_scopes(&keys).await.unwrap();
 
-        assert_eq!(stored, [rewritten]);
+        assert_eq!(stored, [rewritten, rewritten_tree]);
     })
     .await;
 }

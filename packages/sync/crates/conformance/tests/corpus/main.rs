@@ -1,8 +1,11 @@
 #![cfg(test)]
 
+mod budgets;
 mod compositions;
+mod damaged_rows;
 #[path = "../support/database.rs"]
 mod database;
+mod statement_faults;
 mod states;
 
 use std::path::PathBuf;
@@ -10,6 +13,8 @@ use std::path::PathBuf;
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
 use sync_conformance::errors::CorpusError;
 use sync_conformance::ledger::LEDGER;
+use sync_conformance::stores::InMemory;
+use sync_memory::store::finished;
 
 #[test]
 fn every_corpus_file_stands_within_its_role_and_every_claimed_vector_passes() {
@@ -18,6 +23,15 @@ fn every_corpus_file_stands_within_its_role_and_every_claimed_vector_passes() {
     let findings = LEDGER.audit(&corpus).unwrap();
 
     assert_eq!(findings, []);
+}
+
+#[test]
+fn every_vector_served_over_the_memory_store_passes() {
+    let corpus = Corpus::new(PathBuf::from(GOLDEN_CORPUS));
+
+    let service = finished(LEDGER.serve(&corpus, &InMemory)).unwrap();
+
+    assert_eq!(service.findings(), []);
 }
 
 #[test]

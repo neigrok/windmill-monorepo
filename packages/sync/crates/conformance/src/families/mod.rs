@@ -1,5 +1,6 @@
 pub mod admit;
 pub mod constants;
+pub mod corpus_engine;
 pub mod cut_store;
 pub mod derive;
 pub mod digest;

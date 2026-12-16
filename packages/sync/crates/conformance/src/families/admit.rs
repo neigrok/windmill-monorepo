@@ -1,52 +1,67 @@
 use std::collections::BTreeMap;
-use std::future::Future;
-use std::pin::pin;
 use std::sync::Arc;
-use std::task::{Context, Poll, Waker};
 
-use sync_core::clock::{EpochMs, ServerClock};
-use sync_core::id::{AccountId, ReplicaId, RequestId};
+use sync_core::clock::EpochMs;
+use sync_core::declarations::registry::Registry;
+use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::number::Number;
 use sync_core::seq::IntentNumber;
-use sync_memory::clock::{MemoryClock, MemoryEntropy};
-use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
+use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::ServerState;
-use sync_memory::store::MemoryStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::elsewhere::ProbeElsewhere;
+use sync_probe::errors::ProbeError;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_probe::tables::ProbeTables;
 use sync_server::admission::bounds::Bounds;
-use sync_server::admission::gates::Gates;
 use sync_server::admission::result::{Admitted, IntentResult};
-use sync_server::engine::{Engine, EngineClock};
 use sync_server::errors::AdmitError;
-use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::product::{Binding, Origin};
-use sync_server::refusal::{Refusal, RefusalCode};
-use sync_server::runtimes::InlineRuntime;
+use sync_server::ports::store::Store;
+use sync_server::refusal::RefusalCode;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
+use crate::families::corpus_engine::CorpusEngine;
 use crate::families::effect_plan::{EffectPlan, PlannedCommands, PlannedInverses, PlannedRules};
-use crate::names::EntryName;
+use crate::families::sent::{SentIntent, Unanswered};
+use crate::probe::load_probe_registry;
+use crate::stores::CorpusStore;
 
-// `admit/*.json`: the vector's intent admitted over its seeded memory store, as `{result, state}`.
-pub fn admissions(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
-    let mut answers = Vec::new();
+// `admit/*.json`: the intent admitted over its seeded state, as `{result, state}` or `{fault, state}`.
+pub async fn admission<C>(
+    file: &CorpusFile,
+    vector: &Vector,
+    stores: &C,
+) -> Result<Json, CorpusError>
+where
+    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+{
+    let admission = AdmitVector::new(file, vector)?;
+    let engine = match admission.engine(stores).await {
+        Ok(engine) => engine,
+        Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
+    };
 
-    for vector in file.vectors()? {
-        let admission = AdmitVector::new(file, vector)?;
-        let answer = admission.answer(file, vector)?;
-        answers.push((vector.name().clone(), answer));
-    }
+    let admitted = admission.sent().admit(engine.engine()).await;
+    let refused = match &admitted {
+        Ok(Admitted::Answered(IntentResult::Refused(_))) => true,
+        Err(Unanswered::Replica(AdmitError::Faulted { .. })) => true,
+        Ok(_) | Err(_) => false,
+    };
+    let after = engine.state(engine.clock_after(vector, refused)).await;
+    let state = match after.and_then(|after| admission.state_left(&after)) {
+        Ok(state) => state,
+        Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
+    };
 
-    Ok(answers)
+    let answer = BTreeMap::from([AdmitVector::answer(&admitted), (Box::from("state"), state)]);
+    Ok(Json::Object(Object::new(answer)))
 }
 
 // One admit vector as the engine takes it: caller, origin, intent, time, bounds and effect plan.
@@ -57,7 +72,8 @@ pub struct AdmitVector<'v> {
     state: &'v Json,
     server_now: EpochMs,
     bounds: Bounds,
-    plan: Option<&'v Json>,
+    registry: Arc<Registry>,
+    plan: Arc<EffectPlan>,
 }
 
 impl<'v> AdmitVector<'v> {
@@ -115,6 +131,10 @@ impl<'v> AdmitVector<'v> {
             };
         }
 
+        let registry = Arc::new(load_probe_registry()?);
+        let plan = EffectPlan::new(input.get("effectPlan"), &registry);
+        let plan = plan.map_err(|reason| file.malformed(vector, reason))?;
+
         Ok(Self {
             caller,
             origin,
@@ -122,146 +142,87 @@ impl<'v> AdmitVector<'v> {
             state,
             server_now,
             bounds,
-            plan: input.get("effectPlan"),
+            registry,
+            plan: Arc::new(plan),
         })
     }
 
-    // `{result, state}` or `{fault, state}`, its replicas and results as the vector had them: push
-    // bookkeeping is elsewhere.
-    pub fn answer(&self, file: &CorpusFile, vector: &Vector) -> Result<Json, CorpusError> {
-        let probe = ProbeBinding::new();
-        let probe = probe.map_err(|_| file.malformed(vector, "the probe does not bind"))?;
-        let registry = Arc::clone(probe.registry());
-        let rules = ProbeRules::new(&registry);
-        let rules = rules.map_err(|_| file.malformed(vector, "the probe's rules do not bind"))?;
-        let commands = ProbeCommands::new(&registry);
-        let commands =
-            commands.map_err(|_| file.malformed(vector, "the probe's commands do not bind"))?;
-        let inverses = ProbeInverses::new(&registry);
-        let inverses =
-            inverses.map_err(|_| file.malformed(vector, "the probe's inverses do not bind"))?;
-        let plan = EffectPlan::new(self.plan, &registry);
-        let plan = plan.map_err(|reason| file.malformed(vector, reason))?;
-        let plan = Arc::new(plan);
-        let projection = ProbeProjection::new(&registry);
-        let projection = projection
-            .map_err(|_| file.malformed(vector, "the probe's projection does not bind"))?;
+    pub fn server_now(&self) -> EpochMs {
+        self.server_now
+    }
+
+    pub fn sent(&self) -> SentIntent<'_> {
+        SentIntent::new(&self.caller, &self.origin, self.intent)
+    }
+
+    // The probe's engine over the vector's state, with its plan beside the probe's own rules.
+    pub async fn engine<'c, C>(
+        &self,
+        stores: &'c C,
+    ) -> Result<CorpusEngine<'c, C, PlannedRules, PlannedCommands, PlannedInverses>, StateError>
+    where
+        C: CorpusStore<MemoryProbeTables>,
+    {
+        let unbound = |error: ProbeError| {
+            let reason = error.to_string().into();
+            StateError::new("registry", StateFault::Product(reason))
+        };
+        let registry = &self.registry;
+        let rules = ProbeRules::new(registry).map_err(unbound)?;
+        let commands = ProbeCommands::new(registry).map_err(unbound)?;
+        let inverses = ProbeInverses::new(registry).map_err(unbound)?;
         let binding = Binding::new(
-            Arc::clone(&registry),
-            PlannedRules::new(rules, Arc::clone(&plan)),
-            PlannedCommands::new(commands, Arc::clone(&plan)),
-            PlannedInverses::new(inverses, plan),
+            Arc::clone(registry),
+            PlannedRules::new(rules, Arc::clone(&self.plan)),
+            PlannedCommands::new(commands, Arc::clone(&self.plan)),
+            PlannedInverses::new(inverses, Arc::clone(&self.plan)),
             ProbeElsewhere::new(),
-            projection,
+            ProbeProjection::new(registry).map_err(unbound)?,
             ProbeBinding::REVISIONS_KEPT,
         );
 
-        let seeded = ServerState::<MemoryProbeTables>::seeded(self.state, Arc::clone(&registry));
-        let seeded = match seeded {
-            Ok(seeded) => seeded,
-            Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
-        };
+        let engine = CorpusEngine::new(stores, self.state, binding, self.server_now).await?;
+        Ok(engine.with_bounds(self.bounds))
+    }
 
-        let wall = Arc::new(MemoryClock::new(self.server_now));
-        let clock = EngineClock::new(*seeded.clock(), wall);
-        let engine = Engine::new(
-            seeded.into_store(),
-            binding,
-            clock,
-            Gates::new(Arc::new(MemoryKeyHash::new())),
-            Arc::new(MemoryEntropy::new()),
-            Arc::new(MemoryPublisher::new()),
-            InlineRuntime::new(),
-        );
-        let engine = engine.map_err(|_| file.malformed(vector, "the store is not the probe's"))?;
-        let engine = engine.with_bounds(self.bounds);
-
-        let mut context = Context::from_waker(Waker::noop());
-        let admission = pin!(async {
-            match &self.origin {
-                Origin::Replica { replica, n } => {
-                    let server_now = engine.clock().server_now();
-                    let admitted = engine.admit(&self.caller, replica, *n, self.intent, server_now);
-                    match admitted.await {
-                        Err(AdmitError::Faulted { .. }) => {
-                            let internal = Refusal::new(RefusalCode::Internal);
-                            Ok(Admitted::Answered(IntentResult::Refused(internal)))
-                        }
-                        answered => answered.map_err(|error| error.to_string()),
-                    }
-                }
-                Origin::Server { request } => {
-                    let request = request.as_ref().map(RequestId::as_str);
-                    let admits = InOrder::new(FixedIntent::new(self.intent));
-                    let called = engine.call(&self.caller, request, "admit", self.intent, &admits);
-                    called.await.map_err(|error| error.to_string())
-                }
+    // A vector expects a technical fault as `{fault: true}`: the server's `internal`, or a replica's first.
+    pub fn answer(admitted: &Result<Admitted, Unanswered>) -> (Box<str>, Json) {
+        match admitted {
+            Err(Unanswered::Replica(AdmitError::Faulted { .. })) => {
+                (Box::from("fault"), Json::Bool(true))
             }
-        });
-        let Poll::Ready(admitted) = admission.poll(&mut context) else {
-            unreachable!("an admission over the memory store is ready when first polled");
-        };
-        // The reference throws at a technical fault, which a vector expects as `{fault: true}`. The
-        // server's answers `internal`, which no rule refuses, and a replica's first one is read so.
-        let result = match &admitted {
             Ok(Admitted::Answered(IntentResult::Refused(refusal)))
                 if *refusal.code() == RefusalCode::Internal =>
             {
                 (Box::from("fault"), Json::Bool(true))
             }
             Ok(admitted) => (Box::from("result"), admitted.to_json()),
-            Err(error) => {
-                let error = Json::String(format!("error: {error}").into());
+            Err(unanswered) => {
+                let error = Json::String(format!("error: {unanswered}").into());
                 (Box::from("result"), error)
             }
-        };
+        }
+    }
 
-        // §10.3: a refusal need not advance the clock, so it passes at or after the expected one.
-        let refused = matches!(admitted, Ok(Admitted::Answered(IntentResult::Refused(_))));
-        let current = engine.clock().current();
-        let expected = vector.expect().get("state").and_then(|state| state.get("clock"));
-        let expected = expected.and_then(|expected| {
-            let ms = expected.get("ms").and_then(Json::as_number).and_then(Number::safe_count)?;
-            let counter = expected.get("counter").and_then(Json::as_number)?;
-            let counter = counter.safe_count().and_then(|counter| u32::try_from(counter).ok())?;
-            ServerClock::new(ms, counter).ok()
-        });
-        let caught_up = |expected: &ServerClock| {
-            (current.ms(), current.counter()) >= (expected.ms(), expected.counter())
-        };
-        let clock = match expected {
-            Some(expected) if refused && caught_up(&expected) => expected,
-            Some(_) | None => current,
-        };
+    // The state as the vector writes it: push bookkeeping as it came, and no finding its rows project.
+    pub fn state_left(&self, after: &ServerState<MemoryProbeTables>) -> Result<Json, StateError> {
+        let state = after.to_json()?;
 
-        let Ok(tables) = engine.store().snapshot() else {
-            return Err(file.malformed(vector, "the admitted store gives no snapshot"));
-        };
-        let projected = tables.product().clone();
-        let after = ServerState::new(MemoryStore::new(Arc::clone(&registry), tables), clock);
-        let dumped = match after.dump() {
-            Ok(dumped) => dumped,
-            Err(error) => return Ok(Json::String(format!("refused: {error}").into())),
-        };
-        let dumped = Json::parse(dumped.as_str().as_bytes()).map_err(|error| {
-            CorpusError::AnswerNotJson {
-                path: file.path().clone(),
-                vector: vector.name().clone(),
-                error,
-            }
-        })?;
-
-        let reseeded = ServerState::<MemoryProbeTables>::seeded(&dumped, registry);
-        let reseeded = reseeded.and_then(|state| Ok(state.store().snapshot()?));
-        if !reseeded.is_ok_and(|tables| *tables.product() == projected) {
-            let untrue = "refused: the probe's findings are not those its rows project";
-            return Ok(Json::String(untrue.into()));
+        let projected =
+            ServerState::<MemoryProbeTables>::seeded(&state, Arc::clone(&self.registry));
+        let projected = projected?.store().snapshot()?;
+        if projected.product() != after.store().snapshot()?.product() {
+            let reason = Box::from("its findings are not those its rows project");
+            return Err(StateError::new(
+                "state.product",
+                StateFault::Product(reason),
+            ));
         }
 
-        let Some(dumped) = dumped.as_object() else {
+        let Some(sections) = state.as_object() else {
             unreachable!("a dumped state is an object");
         };
-        let mut sections: BTreeMap<Box<str>, Json> = dumped
+        let mut sections: BTreeMap<Box<str>, Json> = sections
             .members()
             .iter()
             .filter(|(name, _)| !matches!(&**name, "replicas" | "results"))
@@ -272,11 +233,6 @@ impl<'v> AdmitVector<'v> {
                 sections.insert(Box::from(name), section.clone());
             }
         }
-
-        let answer = BTreeMap::from([
-            result,
-            (Box::from("state"), Json::Object(Object::new(sections))),
-        ]);
-        Ok(Json::Object(Object::new(answer)))
+        Ok(Json::Object(Object::new(sections)))
     }
 }

@@ -1,113 +1,98 @@
-use std::sync::Arc;
-
+use sync_core::clock::EpochMs;
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::Json;
-use sync_memory::clock::{MemoryClock, MemoryEntropy};
-use sync_memory::credentials::MemoryCredentials;
-use sync_memory::gates::MemoryKeyHash;
-use sync_memory::publisher::MemoryPublisher;
+use sync_memory::errors::StateError;
 use sync_memory::session_replicas::MemorySessionReplicas;
-use sync_memory::state::ServerState;
-use sync_memory::store::{MemoryStore, finished};
-use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
-use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
+use sync_probe::tables::ProbeTables;
 use sync_server::actions::hello::Hello;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::actions::push::{Push, PushLimits};
-use sync_server::admission::gates::Gates;
-use sync_server::engine::{Engine, EngineClock};
 use sync_server::envelope::Received;
-use sync_server::ports::clock::Clock;
-use sync_server::ports::publisher::{Frame, Publisher};
-use sync_server::runtimes::InlineRuntime;
+use sync_server::ports::publisher::Frame;
+use sync_server::ports::store::Store;
 
-use crate::families::cut_store::{CutStore, Cuts};
+use crate::families::corpus_engine::CorpusEngine;
+use crate::families::cut_store::Cuts;
 use crate::families::sent::SentRequest;
+use crate::stores::CorpusStore;
 
-// The probe's server as the corpus drives it: one state, and an engine started over it for each request,
-// so each is served at the time its entry names.
-pub struct ProbeServer {
-    state: Json,
-    frames: Vec<Frame>,
+// An engine started over one state in a corpus store: each request finds what the last one left there.
+pub struct ProbeServer<'c, C: CorpusStore<MemoryProbeTables>> {
+    started: CorpusEngine<'c, C, ProbeRules, ProbeCommands, ProbeInverses>,
+    version: String,
 }
 
-impl ProbeServer {
-    pub fn new(state: &Json) -> Self {
-        Self {
-            state: state.clone(),
-            frames: Vec::new(),
-        }
+impl<'c, C> ProbeServer<'c, C>
+where
+    C: CorpusStore<MemoryProbeTables, Store: Store<Write: ProbeTables>>,
+{
+    pub async fn new(stores: &'c C, state: &Json) -> Result<Self, StateError> {
+        let started = CorpusEngine::probe(stores, state, EpochMs::ZERO).await?;
+        let version = started.engine().binding().registry().version().to_string();
+        Ok(Self { started, version })
     }
 
-    // The state the last request left, as the corpus writes one.
-    pub fn state(&self) -> &Json {
-        &self.state
+    // The state its requests left, as the corpus writes one.
+    pub async fn state(&self) -> Result<Json, StateError> {
+        let clock = self.started.engine().clock().current();
+        self.started.state(clock).await?.to_json()
     }
 
-    pub fn push(
-        &mut self,
+    // Each push is a session of its own, which has brought no replica yet.
+    pub async fn push(
+        &self,
         sent: &SentRequest<'_>,
         limits: PushLimits,
         cuts: Cuts,
     ) -> Result<Json, &'static str> {
-        let started = StartedProbe::new(&self.state, sent)?;
-        started.engine.store().cut(cuts);
-
+        let engine = self.started.engine();
+        let credentials = sent.credentials()?;
         let session_replicas = MemorySessionReplicas::new();
-        let push = Push::new(
-            &started.engine,
-            &started.credentials,
-            &session_replicas,
-            limits,
-        );
-        let headers = sent.headers();
-        let received = Received::new(Some(&started.version), &headers, sent.body());
-        let answer = finished(push.run(&received, sent.server_now()));
+        let push = Push::new(engine, &credentials, &session_replicas, limits);
 
-        (self.state, self.frames) = started.stop()?;
-        SentRequest::response(answer)
+        self.started.wall().set(sent.server_now());
+        let headers = sent.headers();
+        let received = Received::new(Some(&self.version), &headers, sent.body());
+        let pushed = engine.store().run(cuts, push.run(&received, sent.server_now())).await;
+
+        SentRequest::response(pushed.ok_or("a push crashed, which no push of the corpus does")?)
     }
 
     // Its beforePull commands run through the engine that serves it.
-    pub fn pull(
-        &mut self,
+    pub async fn pull(
+        &self,
         sent: &SentRequest<'_>,
         limits: PullLimits,
     ) -> Result<Json, &'static str> {
-        let started = StartedProbe::new(&self.state, sent)?;
+        let engine = self.started.engine();
+        let credentials = sent.credentials()?;
+        let pull = Pull::new(engine.store(), &credentials, engine, limits);
 
-        let engine = &started.engine;
-        let pull = Pull::new(engine.store(), &started.credentials, engine, limits);
+        self.started.wall().set(sent.server_now());
         let headers = sent.headers();
-        let received = Received::new(Some(&started.version), &headers, sent.body());
-        let answer = finished(pull.run(&received, sent.server_now()));
+        let received = Received::new(Some(&self.version), &headers, sent.body());
 
-        (self.state, self.frames) = started.stop()?;
-        SentRequest::response(answer)
+        SentRequest::response(pull.run(&received, sent.server_now()).await)
     }
 
-    pub fn hello(&mut self, sent: &SentRequest<'_>) -> Result<Json, &'static str> {
-        let started = StartedProbe::new(&self.state, sent)?;
+    pub async fn hello(&self, sent: &SentRequest<'_>) -> Result<Json, &'static str> {
+        let credentials = sent.credentials()?;
+        let hello = Hello::new(self.started.engine().store(), &credentials);
 
-        let hello = Hello::new(started.engine.store(), &started.credentials);
         let headers = sent.headers();
-        let received = Received::new(Some(&started.version), &headers, sent.body());
-        let answer = finished(hello.run(&received, sent.server_now()));
+        let received = Received::new(Some(&self.version), &headers, sent.body());
 
-        (self.state, self.frames) = started.stop()?;
-        SentRequest::response(answer)
+        SentRequest::response(hello.run(&received, sent.server_now()).await)
     }
 
-    // The last request's live events, in the order it published them: `{key, frame}` for a change,
-    // `{key, dead: true}` for a death.
+    // Its requests' live events in order: `{key, frame}` for a change, `{key, dead: true}` for a death.
     pub fn live(&self) -> Result<Json, &'static str> {
         let mut published = ObjectWriter::new();
         let mut events = published.array("live");
-        for frame in &self.frames {
+        for frame in &self.started.frames() {
             let mut event = events.object();
             match frame {
                 Frame::Change {
@@ -144,65 +129,5 @@ impl ProbeServer {
         let published = Json::parse(published.finish().as_str().as_bytes());
         let published = published.map_err(|_| "the frames are not JSON")?;
         published.get("live").cloned().ok_or("the frames are no list")
-    }
-}
-
-// The engine over a seeded state, its wall clock at the time one request is served, and the sessions
-// that request's credential resolves in.
-struct StartedProbe {
-    engine: Engine<
-        CutStore<MemoryStore<MemoryProbeTables>>,
-        ProbeRules,
-        ProbeCommands,
-        ProbeInverses,
-        ProbeElsewhere,
-        ProbeProjection,
-        InlineRuntime,
-    >,
-    publisher: Arc<MemoryPublisher>,
-    credentials: MemoryCredentials,
-    version: String,
-}
-
-impl StartedProbe {
-    fn new(state: &Json, sent: &SentRequest<'_>) -> Result<Self, &'static str> {
-        let probe = ProbeBinding::new().map_err(|_| "the probe does not bind")?;
-        let registry = Arc::clone(probe.registry());
-        let seeded = ServerState::<MemoryProbeTables>::seeded(state, Arc::clone(&registry));
-        let seeded = seeded.map_err(|_| "the probe's state does not seed")?;
-
-        let wall = Arc::new(MemoryClock::new(sent.server_now()));
-        let clock = EngineClock::new(*seeded.clock(), Arc::clone(&wall) as Arc<dyn Clock>);
-        let publisher = Arc::new(MemoryPublisher::new());
-        let engine = Engine::new(
-            CutStore::new(seeded.into_store(), wall),
-            probe.into_binding(),
-            clock,
-            Gates::new(Arc::new(MemoryKeyHash::new())),
-            Arc::new(MemoryEntropy::new()),
-            Arc::clone(&publisher) as Arc<dyn Publisher>,
-            InlineRuntime::new(),
-        );
-
-        Ok(Self {
-            engine: engine.map_err(|_| "the store is not the probe's")?,
-            publisher,
-            credentials: sent.credentials()?,
-            version: registry.version().to_string(),
-        })
-    }
-
-    // The state it leaves and the frames it published.
-    fn stop(self) -> Result<(Json, Vec<Frame>), &'static str> {
-        let registry = Arc::clone(self.engine.binding().registry());
-        let clock = self.engine.clock().current();
-        let tables = self.engine.store().store().snapshot();
-        let tables = tables.map_err(|_| "the store gives no snapshot after the request")?;
-
-        let state = ServerState::new(MemoryStore::new(registry, tables), clock).dump();
-        let state = state.map_err(|_| "the state after the request does not dump")?;
-        let state = Json::parse(state.as_str().as_bytes());
-        let state = state.map_err(|_| "the state after the request is not JSON")?;
-        Ok((state, self.publisher.frames()))
     }
 }

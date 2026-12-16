@@ -19,7 +19,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
   - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
-    `Canonical::new`, `Canonical::parse` and a top-level `ObjectWriter`'s `finish` make one. The writer
+    `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
+    `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
     takes typed values only (`json`, `canonical`, `count`, `str`, `bool`, `stamp`, and nested `object`
     and `array` writers), and a nested container closes when its opener writes again or finishes.
     `Canonical::compare_record_ids` is the bytewise order records take by their ids.
@@ -109,7 +110,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `diff3` (regions, and `Diff3::WholeConflict` past the bound; a conflict trims ECMAScript
     whitespace, not Rust's) and `merge` (`MergedText`: the base, the merge and the merged flag,
     tokenizing head and mine once; the cap and the store are admission's).
-  - `digest`: §6.12. `RowHash` is the SHA-256 of a page form; `Digest` is four `u64` limbs that
+  - `digest`: §6.12. `RowHash` is the SHA-256 of a text a row stores, an alive row's page form among
+    them; `Digest` is four `u64` limbs that
     `add_hash` and `sub_hash` modulo 2^256 and print as 64 lowercase hex characters. `PayloadDigest`
     is the SHA-256 of an intent's or a call's canonical text, which results and requests keep.
   - `cursor`: §9.4's `Cursor`. `Cursor::decode` refuses a text that is not unpadded base64url of one
@@ -317,9 +319,13 @@ links it yet: the C++ server in `backend/platform` serves every product.
   and `sync.read_feed` (a page's rows in feed order from the mark, in chunks of 256 so each scan is
   `rows_boot` for a boot or `rows_feed` for a live page, one query each, bounded by one row
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
-  store decodes only the last row's key). A read takes rows, hashes and digests as
-  stored, recomputing nothing; it checks each stored text is canonical (one parse per text), and
-  decodes no record it doesn't answer: `find_rows` and
+  store decodes only the last row's key). Each text a row stores has its sha256 beside it, `hash` of the
+  wire and `body_hash` of the body, and `RowColumns` proves each text it reads by it: another text is a
+  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A page reads the wire
+  alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
+  which places a row, is proven canonical. A read
+  decodes no record it doesn't answer, and whoever decodes one (`StoredRow::stored`) refuses a text that
+  is no JSON, no record of its type, or another record than its address names. `find_rows` and
   `find_rows_by_ids` decode the rows they return, and the corpus dump's `find_all` decodes each row
   once, for its `RowWrite`'s peers, visibility and parent. `columns` reads one column into its domain type
   and names the column in its `ColumnError`; `errors` holds `store_fault`, the one SQLSTATE-to-class
@@ -329,7 +335,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `migrations/0001_sync.sql`, `0002_boot_and_visible.sql`, which adds the two flags without a
   default, so a store already holding rows refuses it, and gives `sync.read_feed` its two queries, and
   `0003_children.sql`, which adds `parent` and `rows_children` and refuses a store holding rows for
-  the same reason, and `0004_alive_rows.sql`, the index `rows_alive`. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
+  the same reason, `0004_alive_rows.sql`, the index `rows_alive`, and `0005_proven_texts.sql`, which
+  hashes the texts of the rows already stored and gives `sync.read_feed` each wire's hash. `PgWrite::rollback` sends `ROLLBACK` and awaits it.
 - **`sync_probe`** (test-only) binds the probe product: its registry, its `ProbeCommand`s, and its
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's transaction over `MemoryProbeTables`, the probe's part of the
@@ -356,9 +363,18 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `names` holds `CorpusPath` and `EntryName`, the name of a file's entry: a vector, or a constant of
   `constants.json`. `probe` loads the probe registry the identity, join and digest vectors name.
   `roles` reads the README's role table. `runner` holds the runners and their runs,
-  each of which judges its own answers. `ledger` holds the standings and reconciles them with the files
-  and roles. `findings` holds `Finding`, `families` holds one runner per claimed family, and `errors`
-  holds `CorpusError`.
+  each of which judges its own answers: a `Runner` needs no store, a `StoreRunner` serves states held in
+  one. `ledger` holds the standings, reconciles them with the files and roles, and serves over a store
+  every file that holds server states. `findings` holds `Finding`, `families` holds one runner per claimed
+  family, and `errors` holds `CorpusError`.
+
+  `stores` holds the one seam between a family and a store, `CorpusStore`: seed a state whole, read back
+  the state held, and say how many statements were sent. `InMemory` is the memory store; `postgres` holds
+  `InPostgres`, one database emptied for each state, whose engine runs on one connection through a
+  `relay` while the seeding and the dump go past it. It seeds each dump again and compares every column
+  of every table its catalog names with what the engine left. `Relay` reads the protocol between the two: it counts
+  statements and trips, and breaks the k-th statement as told (`Break`), failing it with an SQLSTATE,
+  ending its session, or running it and losing its answer. `budgets` reads and writes `budgets.json`.
   The corpus README's role table is input: client holds exactly the client-role files, and the other
   standings hold only all-role and server-role files. A family only answers; its run compares each
   answer with the file's `expect` by JCS. The test fails on a corpus file with no standing, a standing
@@ -367,35 +383,39 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `constants.json`, `jcs/`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `derive/`, `registry/`,
   `identity/seeded.json`, `join/`, `digest/`, `text/`, `envelope/`,
   `admit/`, `pull/serve.json` and `pull/hello.json` (the `pull`
-  and `envelope` families run the actions over the memory store, a served account sent as a live
+  and `envelope` families run the actions over a store, a served account sent as a live
   session's bearer token and an unresolved credential as a token no session holds; a hello that names
   `composition: 'windmill'` is served under the contract's composition), `admit/requests.json` (the
   `requests` family runs each vector's calls over one store), `push/serve.json`, and the server role of
   `protocol/` without `live.jsonl`, which waits with `live/` for `DoorsLive`. `push`, `pull` and
-  `protocol` send a `SentRequest` to one `ProbeServer`, which starts an engine over the state before each
-  request and keeps the state and the live events after it; a script's lines are answered in order, every
-  response and the state it ends in whole. Where a vector or a line crashes, fails or faults a commit, a
+  `protocol` send a `SentRequest` to one `ProbeServer`, an engine started over the state, whose every
+  request finds what the last one left in the store; a script's lines are answered in order, every
+  response, canonical as sent, and the state it ends in whole. A pull whose vector expects no state leaves
+  the one it found. Where a vector or a line crashes, fails or faults a commit, a
   `CutStore` ends it there, and a push's work bound, which the corpus counts in admissions, is spent by the
-  `CutStore` moving the clock the engine reads. The `admit`
-  family runs a vector's admissions over the memory store, shrinks `Bounds` where the vector does, and
+  `CutStore` moving the clock the engine reads. Each family builds its engine as a `CorpusEngine` over the
+  `CorpusStore` it is given. The `admit` family runs a vector's admissions, shrinks `Bounds` where the vector does, and
   adds the vector's `effectPlan` to the probe's own rules and commands (`effect_plan`). An inverse has no
   detail of its own to plan, so the vector that plans one without outcomes is answered by the fixture as
   the technical fault it is. Its tests also
   load every `composition.json` under `packages/api-contract` through the registries each lists.
-  The `state` family seeds every server state the corpus writes (a vector's `input.state` and
-  `expect.state`, a script's `server` and `state`) into the memory store and dumps it back, to equal
-  it by JCS. A product's own vectors (`gym/`, `journal/`, `roadmap/`) read under its registry with its
+  The `state` family finds every server state the corpus writes (a vector's `input.state` and
+  `expect.state`, a script's `server` and `state`), and the corpus test seeds each into either store and
+  dumps it back, to equal it by JCS. A product's own vectors (`gym/`, `journal/`, `roadmap/`) read under its registry with its
   section kept as written: a file's directory names its product when the contract holds that
   directory's registry, and a vector that names `composition: 'windmill'` reads under the contract's
-  composition. It stands beside the ledger and changes no standing. `postgres` runs the same round
-  trip through PostgreSQL: `PgServerState` seeds the state the memory codec reads into a `PgStore`
-  with one commit, then reads every table back into memory tables to dump, and a product's
-  `PgSection` moves its own section.
-  Its `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
-  memory or in a migrated PostgreSQL database `PgServerState` seeds. `reads` asks for every kind of tree at
+  composition. It stands beside the ledger and changes no standing. A product's `PgSection` moves
+  its own section into PostgreSQL and back; a product whose tables are not built here has none
+  (`StateProduct::has_tables`), and the test counts those sections and puts each back beside the store.
+  The `corpus` tests hold every file to its standing, serve the served ones over both stores, count what
+  PostgreSQL is sent against `budgets.json`, break each statement of an admission and of a call in turn,
+  and damage each text a row stores before every reader of it.
+  The `admission` tests run the engine over a store `Watch` sees every call of (`ProbeEngine`), in
+  memory or in a migrated PostgreSQL database `InPostgres::fill` fills. `reads` asks for every kind of tree at
   every step a product may ask, with rules, commands and a builder of its own. `tests/support/database.rs`
   gives both test binaries their `sync_pg_test_*` database. `sync_postgres`'s `tests/support/measured.rs`
-  counts a transaction's index entries and a connection's round trips for its own tests and these.
+  counts a transaction's index entries for its own tests and these, and its tests count their round trips
+  through the `Relay`.
 
 ## Crates
 
@@ -407,7 +427,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | `sync_http` | to come |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
 | `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
-| `sync_conformance` | built: the ledger and the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `pull`, `envelope`, `admit` and `requests` runners, and the `state` round trip |
+| `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push` and `protocol` runners over either store, the `state` round trip, and `budgets.json` |
 
 ## Dependency rule
 
@@ -415,9 +435,10 @@ sync-server.md §3's table. `check-dependencies.sh` reads `cargo metadata` and f
 offence, on a crate outside the table, a crate of the table still listed as to come, an edge between
 the crates outside `ALLOWED_EDGES`, a normal dependency of `sync_core` outside
 `CORE_ALLOWED_CRATES`, or one of another crate outside the workspace and `OUTSIDE_ALLOWED_EDGES`
-(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for `sync_server`).
+(`sqlx` for `sync_postgres` and `sync_probe`, `tokio` and `tracing` for `sync_server`, `sqlx` and `tokio`
+for the test-only `sync_conformance`, whose relay stands between a store and its server).
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
-answer as it does. `sync_server`'s own tests run over the memory store and the probe; the engine
+answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.
 
 The law tests (join, digest) run a thousand deterministic cases each, through
@@ -436,11 +457,20 @@ cargo clippy --all-targets --locked -- -D warnings
 cargo test --locked
 ```
 
-The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus round trip,
-admission cycle, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
+The PostgreSQL tests (`sync_postgres`'s own, and `sync_conformance`'s corpus, budgets, statement faults,
+races, server calls and builders over `PgStore`) build ignored unless `SYNC_TEST_DATABASE_URL` names a database at
 build time; each creates a `sync_pg_test_*` database beside it and drops it after. Locally, for a
 server on the `/tmp` socket:
 
 ```sh
 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test --locked
+```
+
+`crates/conformance/budgets.json` holds what every operation sends PostgreSQL. A test fails naming the
+operation, its budget and its count; when a change of cost is meant, write the file anew and review its
+diff:
+
+```sh
+SYNC_WRITE_BUDGETS=1 SYNC_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' \
+  cargo test --locked -p sync_conformance --test corpus budget
 ```
